@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="001-app-status" author="project-peach">
+        <comment>Issue #36: walking-skeleton status row, read by GET /api/v1/status.</comment>
+        <sql>
+            CREATE TABLE app_status (
+                id SMALLINT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            INSERT INTO app_status (id, value) VALUES (1, 'Hello from Peach');
+        </sql>
+    </changeSet>
+</databaseChangeLog>

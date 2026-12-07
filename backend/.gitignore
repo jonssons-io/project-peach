@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[codz]
+*.egg-info/
+.venv/
+
+# Tests and tooling
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Environments (copy the committed *.example files)
+.env
+.env.local
+.env.test
+
+# Generated code (regenerated from openapi/peach.yaml by scripts/generate-models.sh and in the Docker build)
+app/generated/models.py

@@ -1,0 +1,113 @@
+"""Project Peach API — FastAPI application entry point."""
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.responses import Response
+
+from app.auth import get_current_user
+from app.config import settings
+from app.db import engine
+from app.problems import problem_response, validation_detail
+from app.routers import health, status
+
+LOG_FORMAT = "%(asctime)s.%(msecs)03d | %(levelname)-8s | %(name)s | %(message)s"
+LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+logging.basicConfig(
+    level=getattr(logging, settings.log_level.upper(), logging.INFO),
+    format=LOG_FORMAT,
+    datefmt=LOG_DATE_FORMAT,
+)
+logger = logging.getLogger(__name__)
+
+API_PREFIX = "/api/v1"
+
+
+def _configure_uvicorn_logging() -> None:
+    """Give uvicorn's access and error logs the same timestamped format."""
+    formatter = logging.Formatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT)
+    for logger_name in ("uvicorn.access", "uvicorn.error"):
+        for handler in logging.getLogger(logger_name).handlers:
+            handler.setFormatter(formatter)
+
+
+_configure_uvicorn_logging()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application startup and shutdown lifecycle."""
+    logger.info("%s is ready (APP_ENV=%s)", settings.app_name, settings.app_env)
+    yield
+    logger.info("Shutting down %s...", settings.app_name)
+    await engine.dispose()
+    logger.info("Shutdown complete")
+
+
+# The interactive docs are open endpoints, so they exist only locally. The contract allows only /health open.
+_docs_enabled = settings.app_env == "local"
+
+app = FastAPI(
+    title=settings.app_name,
+    description="Household dinner planning API. The contract is openapi/peach.yaml.",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
+)
+
+
+# ── Problem JSON errors ─────────────────────────────────
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> Response:
+    """HTTPExceptions raised by our code, plus Starlette's own 404 and 405."""
+    detail = exc.detail if isinstance(exc.detail, str) else "Request failed."
+    return problem_response(exc.status_code, detail, headers=getattr(exc, "headers", None))
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> Response:
+    return problem_response(422, validation_detail(list(exc.errors())))
+
+
+@app.middleware("http")
+async def unhandled_exception_middleware(request: Request, call_next) -> Response:
+    """
+    Turn any unhandled exception into a 500 Problem JSON.
+
+    A middleware rather than `exception_handler(Exception)`: Starlette runs that handler outside every
+    middleware, so the 500 would miss the CORS headers and the browser would hide it. Added before
+    CORSMiddleware, so CORS wraps it.
+    """
+    try:
+        return await call_next(request)
+    except Exception as exc:
+        logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+        detail = "Database error occurred." if isinstance(exc, SQLAlchemyError) else "Internal server error."
+        return problem_response(500, detail)
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_allow_origins_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ── Routes ──────────────────────────────────────────────
+# Open: /health only, outside the versioned API.
+app.include_router(health.router)
+
+# Everything under /api/v1 requires sign-in, enforced here once for every router included below.
+api_v1 = APIRouter(prefix=API_PREFIX, dependencies=[Depends(get_current_user)])
+api_v1.include_router(status.router)
+
+app.include_router(api_v1)

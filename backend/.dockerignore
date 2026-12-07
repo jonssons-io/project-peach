@@ -1,0 +1,29 @@
+# Version control
+.git
+.gitignore
+.gitattributes
+
+# Python artifacts
+__pycache__
+*.py[codz]
+*.egg-info
+.venv
+.pytest_cache
+.ruff_cache
+
+# Local environment files
+.env
+.env.*
+
+# Generated in the build
+app/generated/models.py
+
+# Not needed in the image
+tests/
+liquibase/
+*.md
+
+# Docker
+docker-compose.yml
+Dockerfile
+.dockerignore
