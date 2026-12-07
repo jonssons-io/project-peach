@@ -1,0 +1,71 @@
+# Local development only. Production runs from the homelab repo (peach/compose.yaml).
+#   docker compose --env-file .env.local up --build
+# Each service gets only the variables in its own `environment:` block. `${VAR:?}` stops compose
+# when a variable is missing from the env file, instead of starting with a hidden default.
+name: peach
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    ports:
+      - "${DB_PORT:?}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # One-shot: applies liquibase/db.changelog-master.xml, then exits. `api` waits for it to succeed.
+  liquibase:
+    image: liquibase/liquibase:4.31
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./liquibase:/liquibase/changelog/liquibase:ro
+    environment:
+      LIQUIBASE_COMMAND_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:?}
+      LIQUIBASE_COMMAND_USERNAME: ${POSTGRES_USER:?}
+      LIQUIBASE_COMMAND_PASSWORD: ${POSTGRES_PASSWORD:?}
+      LIQUIBASE_SEARCH_PATH: /liquibase/changelog
+      LIQUIBASE_COMMAND_CHANGELOG_FILE: liquibase/db.changelog-master.xml
+    command: update
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      liquibase:
+        condition: service_completed_successfully
+    ports:
+      - "${PORT:?}:${PORT:?}"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+      APP_ENV: ${APP_ENV:?}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:?}
+      CLERK_ISSUER: ${CLERK_ISSUER:?}
+      LOCAL_JWT_SECRET: ${LOCAL_JWT_SECRET:?}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:?}
+      LOG_LEVEL: ${LOG_LEVEL:?}
+      DEBUG: ${DEBUG:?}
+      PORT: ${PORT:?}
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck.py"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  postgres_data:

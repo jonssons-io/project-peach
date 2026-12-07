@@ -1,0 +1,112 @@
+"""Helpers for live API integration tests: requests whose responses are checked against openapi/peach.yaml."""
+
+from __future__ import annotations
+
+import json
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+from openapi_core import Config, OpenAPI
+from openapi_core.datatypes import Headers
+from openapi_core.validation.request.datatypes import RequestParameters
+from ruamel.yaml import YAML
+
+SPEC_PATH = Path(__file__).resolve().parents[2] / "openapi" / "peach.yaml"
+
+
+def base_url() -> str:
+    return os.environ.get("LIVE_API_BASE_URL", "http://localhost:8000")
+
+
+@lru_cache(maxsize=1)
+def _spec_dict() -> dict[str, Any]:
+    with SPEC_PATH.open("r", encoding="utf-8") as handle:
+        return YAML(typ="safe").load(handle)
+
+
+@lru_cache(maxsize=1)
+def _openapi() -> OpenAPI:
+    # openapi-core only parses `application/json` by default; the contract's errors are `application/problem+json`.
+    config = Config(extra_media_type_deserializers={"application/problem+json": json.loads})
+    return OpenAPI.from_dict(_spec_dict(), config=config)
+
+
+def _contract_origin() -> str:
+    """The contract's server origin. Requests are matched against it whatever LIVE_API_BASE_URL is."""
+    return _spec_dict()["servers"][0]["url"]
+
+
+class HttpxOpenAPIRequest:
+    def __init__(self, request: httpx.Request) -> None:
+        self.request = request
+        self._parsed_url = urlparse(str(request.url))
+        self.parameters = RequestParameters(
+            query=dict(request.url.params),
+            header=Headers(dict(request.headers)),
+            cookie={},
+        )
+
+    @property
+    def host_url(self) -> str:
+        return _contract_origin()
+
+    @property
+    def path(self) -> str:
+        return self._parsed_url.path
+
+    @property
+    def method(self) -> str:
+        return self.request.method.lower()
+
+    @property
+    def body(self) -> bytes | None:
+        return self.request.content or None
+
+    @property
+    def content_type(self) -> str:
+        return str(self.request.headers.get("content-type") or "").lower()
+
+
+class HttpxOpenAPIResponse:
+    def __init__(self, response: httpx.Response) -> None:
+        self.response = response
+
+    @property
+    def status_code(self) -> int:
+        return self.response.status_code
+
+    @property
+    def headers(self) -> Headers:
+        return Headers(dict(self.response.headers))
+
+    @property
+    def content_type(self) -> str:
+        return str(self.response.headers.get("content-type") or "").lower()
+
+    @property
+    def data(self) -> bytes | None:
+        return self.response.content or None
+
+
+def validate_against_contract(response: httpx.Response) -> None:
+    """Raise if the response doesn't match the operation, status and media type in openapi/peach.yaml."""
+    _openapi().validate_response(HttpxOpenAPIRequest(response.request), HttpxOpenAPIResponse(response))
+
+
+def request(
+    client: httpx.Client,
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    json: dict[str, Any] | None = None,
+    params: dict[str, Any] | None = None,
+) -> httpx.Response:
+    """Send a request and check the response against the contract, whatever its status."""
+    resp = client.request(method, url, headers=headers, json=json, params=params)
+    validate_against_contract(resp)
+    return resp
