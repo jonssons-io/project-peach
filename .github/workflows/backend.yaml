@@ -64,13 +64,14 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      # Generates app/generated/models.py first, which Ruff needs to sort the imports of it
+      - name: Unit tests
+        run: ./scripts/run_unit_tests.sh
+
       - name: Ruff
         run: |
           uv run ruff check
           uv run ruff format --check
-
-      - name: Unit tests
-        run: ./scripts/run_unit_tests.sh
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
@@ -101,6 +102,7 @@ jobs:
           cache-to: type=gha,scope=migrations,mode=max
 
       - name: Start the local stack
+        id: stack
         run: |
           cp .env.local.example .env.local
           cp .env.test.example .env.test
@@ -113,7 +115,7 @@ jobs:
         run: ./scripts/check_migrations_image.sh peach-migrations
 
       - name: Stack logs
-        if: ${{ failure() }}
+        if: ${{ failure() && steps.stack.outcome != 'skipped' }}
         run: docker compose --env-file .env.local logs --no-color
 
   # Builds both images again from verify's layer cache, pushes them under the commit's tag, and
