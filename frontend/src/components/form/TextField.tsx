@@ -7,6 +7,8 @@ type TextFieldProps = Omit<FieldProps, 'children' | 'error'> & {
   field: AnyFieldApi
   placeholder?: string
   autoComplete?: string
+  /** The input type, for the keyboard and autofill on phones. */
+  type?: 'text' | 'email'
 }
 
 /** A single-line text input. */
@@ -14,6 +16,7 @@ export function TextField({
   field,
   placeholder,
   autoComplete = 'off',
+  type = 'text',
   ...fieldProps
 }: TextFieldProps) {
   return (
@@ -25,6 +28,7 @@ export function TextField({
         <Input
           {...control}
           name={field.name}
+          type={type}
           autoComplete={autoComplete}
           placeholder={placeholder}
           value={field.state.value}

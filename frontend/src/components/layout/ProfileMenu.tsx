@@ -16,7 +16,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
-import { MembersDialog } from '@/features/household/MembersDialog'
+import { MembersDrawer } from '@/features/household/MembersDrawer'
 import { SettingsDrawer } from '@/features/settings/SettingsDrawer'
 import { type ThemePreference, useTheme } from '@/features/theme/theme'
 
@@ -124,7 +124,7 @@ export function ProfileMenu() {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <MembersDialog
+      <MembersDrawer
         open={membersOpen}
         onOpenChange={setMembersOpen}
       />
