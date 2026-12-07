@@ -4,9 +4,11 @@ import { Button } from '@/components/ui/button'
 import {
   type Ingredient,
   ingredientsQueryOptions,
+  proteinFamiliesQueryOptions,
   storeCategoriesQueryOptions,
   useCreateStoreCategory,
-  useSaveIngredient
+  useSaveIngredient,
+  useSaveProteinFamily
 } from './api'
 import { IngredientForm } from './IngredientForm'
 
@@ -67,23 +69,26 @@ function IngredientPanel({
   const ingredients = useQuery(ingredientsQueryOptions())
   const save = useSaveIngredient()
   const createCategory = useCreateStoreCategory()
+  const families = useQuery(proteinFamiliesQueryOptions())
+  const saveFamily = useSaveProteinFamily()
 
-  if (categories.isPending || ingredients.isPending) {
+  if (categories.isPending || ingredients.isPending || families.isPending) {
     return <p className="p-4 text-muted-foreground text-sm">Laddar…</p>
   }
 
-  if (categories.isError || ingredients.isError) {
+  if (categories.isError || ingredients.isError || families.isError) {
     return (
       <div
         role="alert"
         className="grid justify-items-start gap-3 p-4 text-sm"
       >
-        <p>Det gick inte att hämta kategorierna.</p>
+        <p>Det gick inte att hämta kategorierna och proteinfamiljerna.</p>
         <Button
           variant="outline"
           onClick={() => {
             void categories.refetch()
             void ingredients.refetch()
+            void families.refetch()
           }}
         >
           Försök igen
@@ -103,6 +108,13 @@ function IngredientPanel({
       onCreateCategory={(name) =>
         createCategory.mutateAsync({
           name
+        })
+      }
+      families={families.data}
+      onSaveFamily={(input, id) =>
+        saveFamily.mutateAsync({
+          id,
+          input
         })
       }
       onSubmit={async (input) => {

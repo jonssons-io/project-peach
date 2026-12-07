@@ -17,7 +17,9 @@ function ingredient(name: string, storeCategoryId: string): Ingredient {
     fresh: false,
     canBeFrozen: false,
     freezerMode: null,
-    thawDaysAhead: null
+    thawDaysAhead: null,
+    isProtein: false,
+    proteinFamilyId: null
   }
 }
 

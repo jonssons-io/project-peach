@@ -1,8 +1,9 @@
-// PROVISIONAL (#45): the ingredient and store category endpoints aren't in
-// backend/openapi/peach.yaml yet (#44 publishes them). These hand-written
+// PROVISIONAL (#45, #47): the ingredient, store category and protein family
+// endpoints aren't in backend/openapi/peach.yaml yet (#44 and #46 publish
+// them). These hand-written
 // types and calls follow the contract's conventions from #90 (kebab-case
 // plural paths under /api/v1, camelCase JSON, bearer auth, ProblemDetails
-// errors). Once #44's contract is merged, regenerate the client and replace
+// errors). Once #44's and #46's contracts are merged, regenerate the client and replace
 // this file's types and request functions with the generated ones; the hooks
 // below are the only thing the UI imports.
 import {
@@ -31,6 +32,20 @@ export type StoreCategoryInput = {
   name: string
 }
 
+/**
+ * A household's group of proteins, e.g. Fläsk for bacon and pork tenderloin.
+ * The planner spaces dinners by family, and the emoji is the default for
+ * every recipe whose main protein is in it.
+ */
+export type ProteinFamily = {
+  id: string
+  name: string
+  /** A single emoji, e.g. 🐷. */
+  emoji: string
+}
+
+export type ProteinFamilyInput = Omit<ProteinFamily, 'id'>
+
 export type Ingredient = {
   id: string
   name: string
@@ -47,6 +62,10 @@ export type Ingredient = {
    * thawing ahead. Null unless `canBeFrozen`.
    */
   thawDaysAhead: number | null
+  /** A protein the planner spaces out, e.g. bacon. */
+  isProtein: boolean
+  /** Required when `isProtein`, otherwise null. */
+  proteinFamilyId: string | null
 }
 
 /** The body of create and update: every field except `id`. */
@@ -171,6 +190,63 @@ export async function createStoreCategory(
   return data
 }
 
+export async function listProteinFamilies(): Promise<ProteinFamily[]> {
+  const { data } = await client.get<
+    {
+      200: ProteinFamily[]
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/protein-families',
+    throwOnError: true
+  })
+  return data
+}
+
+export async function createProteinFamily(
+  body: ProteinFamilyInput
+): Promise<ProteinFamily> {
+  const { data } = await client.post<
+    {
+      201: ProteinFamily
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/protein-families',
+    body,
+    headers: jsonHeaders,
+    throwOnError: true
+  })
+  return data
+}
+
+export async function updateProteinFamily(
+  proteinFamilyId: string,
+  body: ProteinFamilyInput
+): Promise<ProteinFamily> {
+  const { data } = await client.put<
+    {
+      200: ProteinFamily
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/protein-families/{proteinFamilyId}',
+    path: {
+      proteinFamilyId
+    },
+    body,
+    headers: jsonHeaders,
+    throwOnError: true
+  })
+  return data
+}
+
 export const ingredientsQueryOptions = () =>
   queryOptions({
     queryKey: [
@@ -185,6 +261,14 @@ export const storeCategoriesQueryOptions = () =>
       'store-categories'
     ],
     queryFn: listStoreCategories
+  })
+
+export const proteinFamiliesQueryOptions = () =>
+  queryOptions({
+    queryKey: [
+      'protein-families'
+    ],
+    queryFn: listProteinFamilies
   })
 
 /** Creates the ingredient, or updates it when an id is given. */
@@ -287,6 +371,29 @@ export function useCreateStoreCategory() {
       )
       return queryClient.invalidateQueries({
         queryKey: storeCategoriesQueryOptions().queryKey
+      })
+    }
+  })
+}
+
+/**
+ * Creates the protein family, or updates its name and emoji when an id is
+ * given. The saved family is put in the cache right away, so the picker
+ * shows it before the refetch.
+ */
+export function useSaveProteinFamily() {
+  const queryClient = useQueryClient()
+  const { queryKey } = proteinFamiliesQueryOptions()
+  return useMutation({
+    mutationFn: ({ id, input }: { id?: string; input: ProteinFamilyInput }) =>
+      id ? updateProteinFamily(id, input) : createProteinFamily(input),
+    onSuccess: (family) => {
+      queryClient.setQueryData(queryKey, (old) => [
+        ...(old ?? []).filter((f) => f.id !== family.id),
+        family
+      ])
+      return queryClient.invalidateQueries({
+        queryKey
       })
     }
   })

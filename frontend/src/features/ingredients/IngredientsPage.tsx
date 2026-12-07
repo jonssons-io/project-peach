@@ -34,6 +34,8 @@ import { cn } from '@/lib/utils'
 import {
   type Ingredient,
   ingredientsQueryOptions,
+  type ProteinFamily,
+  proteinFamiliesQueryOptions,
   storeCategoriesQueryOptions,
   useDeleteIngredient,
   useMoveIngredient
@@ -52,6 +54,7 @@ type DrawerState = {
 export function IngredientsPage() {
   const ingredients = useQuery(ingredientsQueryOptions())
   const categories = useQuery(storeCategoriesQueryOptions())
+  const families = useQuery(proteinFamiliesQueryOptions())
   const [search, setSearch] = useState('')
   const [drawer, setDrawer] = useState<DrawerState>({
     open: false
@@ -83,9 +86,9 @@ export function IngredientsPage() {
         </Button>
       </div>
 
-      {ingredients.isPending || categories.isPending ? (
+      {ingredients.isPending || categories.isPending || families.isPending ? (
         <p className="text-muted-foreground">Laddar ingredienser…</p>
-      ) : ingredients.isError || categories.isError ? (
+      ) : ingredients.isError || categories.isError || families.isError ? (
         <div
           role="alert"
           className="grid justify-items-start gap-3"
@@ -96,6 +99,7 @@ export function IngredientsPage() {
             onClick={() => {
               void ingredients.refetch()
               void categories.refetch()
+              void families.refetch()
             }}
           >
             Försök igen
@@ -131,6 +135,7 @@ export function IngredientsPage() {
           </div>
           <IngredientGroups
             groups={groupIngredients(ingredients.data, categories.data, search)}
+            families={families.data}
             onEdit={openEdit}
             onDelete={askDelete}
           />
@@ -177,6 +182,7 @@ export function IngredientsPage() {
 
 type GroupsProps = {
   groups: IngredientGroup[]
+  families: ProteinFamily[]
   onEdit: (ingredient: Ingredient) => void
   onDelete: (ingredient: Ingredient) => void
 }
@@ -221,7 +227,7 @@ const screenReaderInstructions = {
  * The categories and their ingredients. An ingredient's grip handle drags
  * it to another category, which saves its new store category.
  */
-function IngredientGroups({ groups, onEdit, onDelete }: GroupsProps) {
+function IngredientGroups({ groups, families, onEdit, onDelete }: GroupsProps) {
   const move = useMoveIngredient()
   const [dragging, setDragging] = useState<Ingredient>()
   const sensors = useSensors(
@@ -293,6 +299,9 @@ function IngredientGroups({ groups, onEdit, onDelete }: GroupsProps) {
               <IngredientRow
                 key={ingredient.id}
                 ingredient={ingredient}
+                family={families.find(
+                  (f) => f.id === ingredient.proteinFamilyId
+                )}
                 onEdit={onEdit}
                 onDelete={onDelete}
               />
@@ -366,10 +375,12 @@ function CategoryGroup({
 
 function IngredientRow({
   ingredient,
+  family,
   onEdit,
   onDelete
 }: {
   ingredient: Ingredient
+  family?: ProteinFamily
   onEdit: (ingredient: Ingredient) => void
   onDelete: (ingredient: Ingredient) => void
 }) {
@@ -406,7 +417,10 @@ function IngredientRow({
             {unitShort(ingredient.baseUnit)}
           </span>
         </div>
-        <IngredientDetails ingredient={ingredient} />
+        <IngredientDetails
+          ingredient={ingredient}
+          family={family}
+        />
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
