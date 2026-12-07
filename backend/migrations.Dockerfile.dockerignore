@@ -1,0 +1,3 @@
+# Used instead of .dockerignore when building migrations.Dockerfile: only liquibase/ goes in.
+*
+!liquibase/

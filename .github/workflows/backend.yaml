@@ -1,0 +1,217 @@
+# Backend CI: checks backend/ and publishes its two images to GHCR. Issue #36.
+#
+#   ghcr.io/jonssons-io/project-peach-api         backend/Dockerfile
+#   ghcr.io/jonssons-io/project-peach-migrations  backend/migrations.Dockerfile (Liquibase plus liquibase/)
+#
+# Both images are built from the same commit and get the same tag, sha-<first 12 characters of the
+# commit>. There is no `latest` or any other moving tag, and a tag that already exists is never pushed
+# again. A release is a homelab pull request that sets both image lines in peach/compose.yaml to that
+# tag plus the digests in this run's summary.
+#
+# - Pull request: `verify` only. Nothing is pushed.
+# - Push to main, or a run by hand (Actions, backend, Run workflow): `verify`, then `publish`.
+name: backend
+
+"on":
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yaml"
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer push to a pull request cancels its running checks. On main a running publish is never cut
+# off halfway; a run still waiting is replaced by a newer one, so an in-between commit may get no images.
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash  # -eo pipefail
+    working-directory: backend
+
+env:
+  API_IMAGE: ghcr.io/jonssons-io/project-peach-api
+  MIGRATIONS_IMAGE: ghcr.io/jonssons-io/project-peach-migrations
+
+jobs:
+  # Lint, unit tests, both image builds, integration tests against the local compose stack, and the
+  # migrations image checked against a database the stack's liquibase service migrated.
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # The same uv as backend/Dockerfile
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.10.4"
+          python-version: "3.12"
+          working-directory: backend
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Ruff
+        run: |
+          uv run ruff check
+          uv run ruff format --check
+
+      - name: Unit tests
+        run: ./scripts/run_unit_tests.sh
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      # Tagged peach-api, the name compose gives the api service it would build, so the stack below
+      # runs this image instead of building another.
+      - name: Build the API image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: backend
+          file: backend/Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          load: true
+          tags: peach-api
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: Build the migrations image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: backend
+          file: backend/migrations.Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          load: true
+          tags: peach-migrations
+          cache-from: type=gha,scope=migrations
+          cache-to: type=gha,scope=migrations,mode=max
+
+      - name: Start the local stack
+        run: |
+          cp .env.local.example .env.local
+          cp .env.test.example .env.test
+          docker compose --env-file .env.local up -d --no-build --wait --wait-timeout 180
+
+      - name: Integration tests
+        run: ./scripts/run_integration_tests.sh
+
+      - name: Check the migrations image
+        run: ./scripts/check_migrations_image.sh peach-migrations
+
+      - name: Stack logs
+        if: ${{ failure() }}
+        run: docker compose --env-file .env.local logs --no-color
+
+  # Builds both images again from verify's layer cache, pushes them under the commit's tag, and
+  # writes the tag and digests to the run summary.
+  publish:
+    if: ${{ github.event_name != 'pull_request' }}
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Tag
+        id: tag
+        run: echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tags are immutable: an image whose tag is already in GHCR (a rerun, or a second run by hand on
+      # the same commit) isn't built or pushed again, and its existing digest is reported.
+      - name: Look for existing tags
+        id: existing
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          for name in api migrations; do
+            if [[ $name == api ]]; then image=$API_IMAGE; else image=$MIGRATIONS_IMAGE; fi
+            if out=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$image:$TAG" 2>&1); then
+              digest=$(jq -r .digest <<<"$out")
+              echo "::notice::$image:$TAG already exists ($digest); not pushed again"
+              echo "$name=$digest" >> "$GITHUB_OUTPUT"
+            elif grep -qiE 'not found|manifest unknown|name unknown' <<<"$out"; then
+              echo "$image:$TAG doesn't exist yet"
+            else
+              echo "$out"
+              exit 1
+            fi
+          done
+
+      - name: Push the API image
+        id: api
+        if: ${{ steps.existing.outputs.api == '' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: backend
+          file: backend/Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          tags: ${{ env.API_IMAGE }}:${{ steps.tag.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=project-peach-api
+            org.opencontainers.image.description=Peach backend API (FastAPI)
+          cache-from: type=gha,scope=api
+
+      - name: Push the migrations image
+        id: migrations
+        if: ${{ steps.existing.outputs.migrations == '' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: backend
+          file: backend/migrations.Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          tags: ${{ env.MIGRATIONS_IMAGE }}:${{ steps.tag.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=project-peach-migrations
+            org.opencontainers.image.description=Peach database migrations (Liquibase with the changelog)
+          cache-from: type=gha,scope=migrations
+
+      - name: Summary
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          API_DIGEST: ${{ steps.api.outputs.digest || steps.existing.outputs.api }}
+          MIGRATIONS_DIGEST: ${{ steps.migrations.outputs.digest || steps.existing.outputs.migrations }}
+        run: |
+          {
+            echo "## Published \`$TAG\`"
+            echo
+            echo "Commit \`$GITHUB_SHA\`. For the homelab release PR, \`peach/compose.yaml\`:"
+            echo
+            echo '```yaml'
+            echo "    image: $API_IMAGE:$TAG@$API_DIGEST"
+            echo "    image: $MIGRATIONS_IMAGE:$TAG@$MIGRATIONS_DIGEST"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
