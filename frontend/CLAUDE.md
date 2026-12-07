@@ -1,5 +1,10 @@
 # Frontend rules
 
+## Drawers and dialogs
+
+- A form for adding or editing something that isn't inline opens in a **drawer**: `DrawerShell` in `src/components/drawer`.
+- A **dialog** is only for things that need the user's attention or confirmation, such as a destructive action. Use `ConfirmDialog` in `src/components/dialog` (added in #45) or `Dialog` in `src/components/ui`.
+
 ## Forms
 
 Build every form input from the field components in `src/components/form` (`NumberField`, `SelectField`, `CheckboxField`, or `Field` for a new kind of control). A field is laid out as:
