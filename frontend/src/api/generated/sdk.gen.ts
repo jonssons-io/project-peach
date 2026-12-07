@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetHealthData, GetHealthResponses, GetStatusData, GetStatusErrors, GetStatusResponses } from './types.gen';
+import type { CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, GetHealthData, GetHealthResponses, GetStatusData, GetStatusErrors, GetStatusResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -27,3 +27,20 @@ export const getHealth = <ThrowOnError extends boolean = false>(options?: Option
  * A value read from the database through the backend
  */
 export const getStatus = <ThrowOnError extends boolean = false>(options?: Options<GetStatusData, ThrowOnError>): RequestResult<GetStatusResponses, GetStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetStatusResponses, GetStatusErrors, ThrowOnError>({ url: '/api/v1/status', ...options });
+
+/**
+ * Store this device's push subscription
+ */
+export const createPushSubscription = <ThrowOnError extends boolean = false>(options: Options<CreatePushSubscriptionData, ThrowOnError>): RequestResult<CreatePushSubscriptionResponses, CreatePushSubscriptionErrors, ThrowOnError> => (options.client ?? client).post<CreatePushSubscriptionResponses, CreatePushSubscriptionErrors, ThrowOnError>({
+    url: '/api/v1/push/subscriptions',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Send a test push to every stored subscription
+ */
+export const sendTestPush = <ThrowOnError extends boolean = false>(options?: Options<SendTestPushData, ThrowOnError>): RequestResult<SendTestPushResponses, SendTestPushErrors, ThrowOnError> => (options?.client ?? client).post<SendTestPushResponses, SendTestPushErrors, ThrowOnError>({ url: '/api/v1/push/test', ...options });
