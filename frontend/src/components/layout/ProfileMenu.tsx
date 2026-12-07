@@ -1,6 +1,6 @@
 import { useClerk, useUser } from '@clerk/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { LogOutIcon, SunMoonIcon, UsersIcon } from 'lucide-react'
+import { LogOutIcon, SettingsIcon, SunMoonIcon, UsersIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Avatar } from '@/components/ui/avatar'
 import {
@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { MembersDialog } from '@/features/household/MembersDialog'
+import { SettingsDrawer } from '@/features/settings/SettingsDrawer'
 import { type ThemePreference, useTheme } from '@/features/theme/theme'
 
 const THEME_OPTIONS: {
@@ -41,13 +42,14 @@ function isThemePreference(value: string): value is ThemePreference {
   return THEME_OPTIONS.some((option) => option.value === value)
 }
 
-/** The signed-in user's picture, opening a menu with members, theme and sign-out. */
+/** The signed-in user's picture, opening a menu with members, settings, theme and sign-out. */
 export function ProfileMenu() {
   const { user } = useUser()
   const { signOut } = useClerk()
   const queryClient = useQueryClient()
   const { theme, setTheme } = useTheme()
   const [membersOpen, setMembersOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   if (!user) return null
 
@@ -88,6 +90,10 @@ export function ProfileMenu() {
             <UsersIcon />
             Medlemmar
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
+            <SettingsIcon />
+            Inställningar
+          </DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               <SunMoonIcon />
@@ -121,6 +127,10 @@ export function ProfileMenu() {
       <MembersDialog
         open={membersOpen}
         onOpenChange={setMembersOpen}
+      />
+      <SettingsDrawer
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
       />
     </>
   )
