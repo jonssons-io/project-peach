@@ -39,8 +39,73 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  # PROVISIONAL push endpoints for the web push spike (#39). The real shapes
+  # come from #38's API contract PR; #88 switches the client over.
+  /api/v1/push/subscriptions:
+    post:
+      operationId: createPushSubscription
+      summary: Store this device's push subscription
+      tags: [push]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushSubscription'
+      responses:
+        '204':
+          description: Stored (storing the same endpoint again is a no-op)
+        default:
+          description: Error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/push/test:
+    post:
+      operationId: sendTestPush
+      summary: Send a test push to every stored subscription
+      tags: [push]
+      responses:
+        '202':
+          description: Test push queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestPushResult'
+        default:
+          description: Error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   schemas:
+    PushSubscription:
+      type: object
+      description: The browser's PushSubscription, as PushSubscription.toJSON() returns it
+      required: [endpoint, keys]
+      properties:
+        endpoint:
+          type: string
+          format: uri
+        expirationTime:
+          type: [number, 'null']
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh:
+              type: string
+            auth:
+              type: string
+    TestPushResult:
+      type: object
+      required: [sent]
+      properties:
+        sent:
+          type: integer
+          description: How many subscriptions the push was sent to
     Health:
       type: object
       required: [status]

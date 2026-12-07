@@ -4,9 +4,11 @@ import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { configureApiClient } from './api/client-config'
+import { registerServiceWorker } from './features/push/push'
 import { getRouter } from './router'
 
 configureApiClient()
+registerServiceWorker()
 
 const router = getRouter()
 const { queryClient } = router.options.context
