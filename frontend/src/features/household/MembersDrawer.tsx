@@ -1,17 +1,12 @@
 import { useOrganization, useUser } from '@clerk/react'
 import { isClerkAPIResponseError } from '@clerk/react/errors'
+import { useForm } from '@tanstack/react-form'
 import { useMutation } from '@tanstack/react-query'
-import { type FormEvent, type ReactNode, useId, useState } from 'react'
+import type { ReactNode } from 'react'
+import { DrawerShell } from '@/components/drawer/DrawerShell'
+import { TextField } from '@/components/form/TextField'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 
 /**
  * Both members get the admin role, so they have equal rights in the
@@ -27,28 +22,25 @@ function errorMessage(error: unknown) {
   return 'Något gick fel. Försök igen.'
 }
 
-type MembersDialogProps = {
+type MembersDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-/** Lists the household's members and pending invites, and sends new invites. */
-export function MembersDialog({ open, onOpenChange }: MembersDialogProps) {
+/**
+ * Lists the household's members and pending invites, and sends new invites.
+ * Opened from the profile menu.
+ */
+export function MembersDrawer({ open, onOpenChange }: MembersDrawerProps) {
   return (
-    <Dialog
+    <DrawerShell
       open={open}
       onOpenChange={onOpenChange}
+      title="Medlemmar"
+      description="Alla i hushållet ser samma planering och har samma behörighet."
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Medlemmar</DialogTitle>
-          <DialogDescription>
-            Alla i hushållet ser samma planering och har samma behörighet.
-          </DialogDescription>
-        </DialogHeader>
-        {open ? <MembersPanel /> : null}
-      </DialogContent>
-    </Dialog>
+      {open ? <MembersPanel /> : null}
+    </DrawerShell>
   )
 }
 
@@ -67,13 +59,13 @@ export function MembersPanel() {
   })
 
   if (!isLoaded || !organization) {
-    return <p className="text-muted-foreground text-sm">Laddar…</p>
+    return <p className="p-4 text-muted-foreground text-sm">Laddar…</p>
   }
 
   return (
-    <div className="grid gap-6">
+    <>
       <ul
-        className="grid gap-3"
+        className="grid flex-1 content-start gap-3 overflow-y-auto p-4"
         aria-label="Medlemmar"
       >
         {memberships?.data?.map((membership) => {
@@ -123,7 +115,7 @@ export function MembersPanel() {
           await invitations?.revalidate?.()
         }}
       />
-    </div>
+    </>
   )
 }
 
@@ -170,56 +162,71 @@ function RevokeButton({ onRevoke }: { onRevoke: () => Promise<void> }) {
   )
 }
 
+/** An error message if `text` isn't an email address. */
+export function emailError(text: string): string | undefined {
+  const trimmed = text.trim()
+  if (trimmed === '') return 'Fyll i en e-postadress.'
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return 'Ange en hel e-postadress, t.ex. namn@exempel.se.'
+  }
+  return undefined
+}
+
 type InviteFormProps = {
   onInvite: (emailAddress: string) => Promise<void>
 }
 
+/** Sends an invite by email. Sits in the drawer's footer. */
 export function InviteForm({ onInvite }: InviteFormProps) {
-  const inputId = useId()
-  const [email, setEmail] = useState('')
   const invite = useMutation({
-    mutationFn: (emailAddress: string) => onInvite(emailAddress),
-    onSuccess: () => setEmail('')
+    mutationFn: (emailAddress: string) => onInvite(emailAddress)
   })
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const emailAddress = email.trim()
-    if (emailAddress) invite.mutate(emailAddress)
-  }
+  const form = useForm({
+    defaultValues: {
+      email: ''
+    },
+    onSubmit: async ({ value, formApi }) => {
+      await invite.mutateAsync(value.email.trim())
+      formApi.reset()
+    }
+  })
 
   return (
     <form
-      onSubmit={handleSubmit}
-      className="grid gap-2"
+      noValidate
+      className="grid shrink-0 gap-3 border-t p-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void form.handleSubmit().catch(() => {
+          // The mutation shows the error.
+        })
+      }}
     >
-      <label
-        htmlFor={inputId}
-        className="font-medium text-sm"
-      >
-        Bjud in med e-post
-      </label>
-      <div className="flex gap-2">
-        <Input
-          id={inputId}
-          type="email"
-          required
-          autoComplete="email"
-          placeholder="namn@exempel.se"
-          value={email}
-          onChange={(event) => {
-            setEmail(event.target.value)
+      <form.Field
+        name="email"
+        validators={{
+          onBlur: ({ value }) => (value.trim() ? emailError(value) : undefined),
+          onSubmit: ({ value }) => emailError(value)
+        }}
+        listeners={{
+          onChange: () => {
+            // A new address hides the last send's result.
             if (invite.isError || invite.isSuccess) invite.reset()
-          }}
-          aria-invalid={invite.isError || undefined}
-        />
-        <Button
-          type="submit"
-          disabled={invite.isPending}
-        >
-          {invite.isPending ? 'Skickar…' : 'Skicka inbjudan'}
-        </Button>
-      </div>
+          }
+        }}
+      >
+        {(field) => (
+          <TextField
+            field={field}
+            label="Bjud in med e-post"
+            required
+            type="email"
+            autoComplete="email"
+            placeholder="namn@exempel.se"
+            assistiveText="Hen får ett mejl med en länk för att gå med i hushållet."
+          />
+        )}
+      </form.Field>
       {invite.isError ? (
         <p
           role="alert"
@@ -236,6 +243,18 @@ export function InviteForm({ onInvite }: InviteFormProps) {
           Inbjudan skickad till {invite.variables}.
         </p>
       ) : null}
+      <form.Subscribe selector={(state) => state.isSubmitting}>
+        {(isSubmitting) => (
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? 'Skickar…' : 'Skicka inbjudan'}
+            </Button>
+          </div>
+        )}
+      </form.Subscribe>
     </form>
   )
 }
