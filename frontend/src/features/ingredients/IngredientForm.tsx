@@ -13,10 +13,13 @@ import type {
   FreezerMode,
   Ingredient,
   IngredientInput,
+  ProteinFamily,
+  ProteinFamilyInput,
   StoreCategory
 } from './api'
-import { FreshIcon, FrozenIcon, ThawIcon } from './icons'
+import { FreshIcon, FrozenIcon, ProteinIcon, ThawIcon } from './icons'
 import { BASE_UNITS, FREEZER_MODES, sameName, sortCategories } from './labels'
+import { ProteinFamilyField } from './ProteinFamilyField'
 
 export const MAX_THAW_DAYS = 7
 
@@ -66,6 +69,9 @@ type FormValues = {
   thawMode: ThawMode
   /** Days ahead when `thawMode` is daysAhead, kept as text while editing. */
   thawDays: string
+  isProtein: boolean
+  /** The picked family's id, or '' while none is picked. */
+  proteinFamilyId: string
 }
 
 function toFormValues(
@@ -84,11 +90,16 @@ function toFormValues(
     thawDays:
       ingredient?.thawDaysAhead && ingredient.thawDaysAhead > 0
         ? ingredient.thawDaysAhead.toString()
-        : '1'
+        : '1',
+    isProtein: ingredient?.isProtein ?? false,
+    proteinFamilyId: ingredient?.proteinFamilyId ?? ''
   }
 }
 
-/** Freezer mode and thaw days only apply to freezable ingredients. */
+/**
+ * Freezer mode and thaw days only apply to freezable ingredients, and the
+ * family only to proteins.
+ */
 export function toInput(values: FormValues): IngredientInput {
   const thawDaysAhead = {
     none: null,
@@ -102,7 +113,9 @@ export function toInput(values: FormValues): IngredientInput {
     fresh: values.fresh,
     canBeFrozen: values.canBeFrozen,
     freezerMode: values.canBeFrozen ? values.freezerMode : null,
-    thawDaysAhead: values.canBeFrozen ? thawDaysAhead : null
+    thawDaysAhead: values.canBeFrozen ? thawDaysAhead : null,
+    isProtein: values.isProtein,
+    proteinFamilyId: values.isProtein ? values.proteinFamilyId : null
   }
 }
 
@@ -118,6 +131,12 @@ export type IngredientFormProps = {
   onCancel: () => void
   /** Adds a store category and resolves with it. */
   onCreateCategory: (name: string) => Promise<StoreCategory>
+  families: ProteinFamily[]
+  /** Creates a protein family, or updates it when an id is given. */
+  onSaveFamily: (
+    input: ProteinFamilyInput,
+    id?: string
+  ) => Promise<ProteinFamily>
   saveFailed?: boolean
 }
 
@@ -134,6 +153,8 @@ export function IngredientForm({
   onSubmit,
   onCancel,
   onCreateCategory,
+  families,
+  onSaveFamily,
   saveFailed = false
 }: IngredientFormProps) {
   const form = useForm({
@@ -142,6 +163,7 @@ export function IngredientForm({
   })
   const canBeFrozen = useStore(form.store, (state) => state.values.canBeFrozen)
   const thawModeValue = useStore(form.store, (state) => state.values.thawMode)
+  const isProtein = useStore(form.store, (state) => state.values.isProtein)
 
   return (
     <form
@@ -210,6 +232,51 @@ export function IngredientForm({
             />
           )}
         </form.Field>
+
+        <form.Field
+          name="isProtein"
+          listeners={{
+            onChange: ({ value }) => {
+              // Unticking clears the family.
+              if (!value) form.setFieldValue('proteinFamilyId', '')
+            }
+          }}
+        >
+          {(field) => (
+            <CheckboxField
+              field={field}
+              label="Protein"
+              icon={<ProteinIcon />}
+              assistiveText="Kött, fisk eller annat som rätten byggs kring"
+              info="Planeringen undviker samma protein, och samma proteinfamilj, för tätt inpå varandra. Hur tätt ställer ni in under Inställningar."
+            />
+          )}
+        </form.Field>
+
+        {isProtein ? (
+          <div className="grid gap-6 rounded-md border border-rose-500/25 bg-rose-500/5 p-4">
+            <form.Field
+              name="proteinFamilyId"
+              validators={{
+                onChangeListenTo: [
+                  'isProtein'
+                ],
+                onChange: ({ value, fieldApi }) =>
+                  fieldApi.form.getFieldValue('isProtein') && !value
+                    ? 'Välj en familj, eller lägg till en ny.'
+                    : undefined
+              }}
+            >
+              {(field) => (
+                <ProteinFamilyField
+                  field={field}
+                  families={families}
+                  onSaveFamily={onSaveFamily}
+                />
+              )}
+            </form.Field>
+          </div>
+        ) : null}
 
         <form.Field name="fresh">
           {(field) => (

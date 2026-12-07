@@ -7,7 +7,13 @@ import {
   waitFor
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Ingredient, IngredientInput, StoreCategory } from './api'
+import type {
+  Ingredient,
+  IngredientInput,
+  ProteinFamily,
+  ProteinFamilyInput,
+  StoreCategory
+} from './api'
 import { IngredientForm, type IngredientFormProps } from './IngredientForm'
 
 const categories: StoreCategory[] = [
@@ -21,6 +27,19 @@ const categories: StoreCategory[] = [
   }
 ]
 
+const families: ProteinFamily[] = [
+  {
+    id: 'fam-flask',
+    name: 'Fläsk',
+    emoji: '🐷'
+  },
+  {
+    id: 'fam-not',
+    name: 'Nöt',
+    emoji: '🐮'
+  }
+]
+
 const bacon: Ingredient = {
   id: 'ing-bacon',
   name: 'Bacon',
@@ -29,7 +48,22 @@ const bacon: Ingredient = {
   fresh: true,
   canBeFrozen: true,
   freezerMode: 'wholePack',
-  thawDaysAhead: 1
+  thawDaysAhead: 1,
+  isProtein: true,
+  proteinFamilyId: 'fam-flask'
+}
+
+const gradde: Ingredient = {
+  id: 'ing-gradde',
+  name: 'Grädde',
+  storeCategoryId: 'cat-mejeri',
+  baseUnit: 'ml',
+  fresh: true,
+  canBeFrozen: false,
+  freezerMode: null,
+  thawDaysAhead: null,
+  isProtein: false,
+  proteinFamilyId: null
 }
 
 function renderForm(props: Partial<IngredientFormProps> = {}) {
@@ -42,6 +76,12 @@ function renderForm(props: Partial<IngredientFormProps> = {}) {
       id: 'cat-new',
       name
     }))
+  const onSaveFamily = vi
+    .fn<(input: ProteinFamilyInput, id?: string) => Promise<ProteinFamily>>()
+    .mockImplementation(async (input, id) => ({
+      id: id ?? 'fam-new',
+      ...input
+    }))
   render(
     <IngredientForm
       categories={categories}
@@ -52,12 +92,15 @@ function renderForm(props: Partial<IngredientFormProps> = {}) {
       onSubmit={onSubmit}
       onCancel={() => {}}
       onCreateCategory={onCreateCategory}
+      families={families}
+      onSaveFamily={onSaveFamily}
       {...props}
     />
   )
   return {
     onSubmit,
-    onCreateCategory
+    onCreateCategory,
+    onSaveFamily
   }
 }
 
@@ -134,7 +177,9 @@ describe('IngredientForm', () => {
         fresh: false,
         canBeFrozen: true,
         freezerMode: 'loose',
-        thawDaysAhead: 2
+        thawDaysAhead: 2,
+        isProtein: false,
+        proteinFamilyId: null
       })
     )
   })
@@ -294,5 +339,195 @@ describe('IngredientForm', () => {
       )
     )
     expect(onCreateCategory).not.toHaveBeenCalled()
+  })
+
+  it('requires a family for a protein', async () => {
+    const { onSubmit } = renderForm({
+      ingredient: gradde
+    })
+
+    expect(screen.queryByText('Proteinfamilj')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Protein'))
+    save()
+
+    expect(
+      await screen.findByText('Välj en familj, eller lägg till en ny.')
+    ).toBeTruthy()
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    fireEvent.change(control<HTMLSelectElement>('Proteinfamilj'), {
+      target: {
+        value: 'fam-not'
+      }
+    })
+    save()
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isProtein: true,
+          proteinFamilyId: 'fam-not'
+        })
+      )
+    )
+  })
+
+  it('clears the family when no longer a protein', async () => {
+    const { onSubmit } = renderForm({
+      ingredient: bacon
+    })
+
+    expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe('fam-flask')
+    fireEvent.click(screen.getByLabelText('Protein'))
+    save()
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isProtein: false,
+          proteinFamilyId: null
+        })
+      )
+    )
+  })
+
+  it('adds a family with an emoji typed in, and selects it', async () => {
+    const { onSaveFamily } = renderForm({
+      ingredient: gradde
+    })
+
+    fireEvent.click(screen.getByLabelText('Protein'))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Ny familj'
+      })
+    )
+    const addButton = screen.getByRole('button', {
+      name: 'Lägg till familj'
+    })
+    fireEvent.click(addButton)
+    expect(await screen.findByText('Fyll i ett namn på familjen.')).toBeTruthy()
+    expect(
+      screen.getByText('Välj en emoji, eller skriv in en egen.')
+    ).toBeTruthy()
+
+    type('Namn på familjen', 'Kalv')
+    // Typing a second emoji replaces the first.
+    type('Egen emoji', '🐮🐄')
+    expect(control('Egen emoji').value).toBe('🐄')
+    fireEvent.click(addButton)
+
+    await waitFor(() =>
+      expect(onSaveFamily).toHaveBeenCalledWith(
+        {
+          name: 'Kalv',
+          emoji: '🐄'
+        },
+        undefined
+      )
+    )
+    await waitFor(() =>
+      expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe('fam-new')
+    )
+  })
+
+  it('rejects text that is not an emoji', async () => {
+    const { onSaveFamily } = renderForm({
+      ingredient: gradde
+    })
+
+    fireEvent.click(screen.getByLabelText('Protein'))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Ny familj'
+      })
+    )
+    type('Namn på familjen', 'Kalv')
+    type('Egen emoji', 'k')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Lägg till familj'
+      })
+    )
+
+    expect(
+      await screen.findByText('Välj en emoji, eller skriv in en egen.')
+    ).toBeTruthy()
+    expect(onSaveFamily).not.toHaveBeenCalled()
+  })
+
+  it('edits the picked family', async () => {
+    const { onSaveFamily } = renderForm({
+      ingredient: bacon
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Redigera Fläsk'
+      })
+    )
+    expect(control('Namn på familjen').value).toBe('Fläsk')
+    expect(
+      screen
+        .getByRole('button', {
+          name: 'Gris'
+        })
+        .getAttribute('aria-pressed')
+    ).toBe('true')
+    type('Namn på familjen', 'Gris')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Vilt'
+      })
+    )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Spara familj'
+      })
+    )
+
+    await waitFor(() =>
+      expect(onSaveFamily).toHaveBeenCalledWith(
+        {
+          name: 'Gris',
+          emoji: '🦌'
+        },
+        'fam-flask'
+      )
+    )
+    expect(
+      await screen.findByRole('option', {
+        name: '🦌 Gris'
+      })
+    ).toBeTruthy()
+  })
+
+  it('picks an existing family instead of adding a duplicate', async () => {
+    const { onSaveFamily } = renderForm({
+      ingredient: gradde
+    })
+
+    fireEvent.click(screen.getByLabelText('Protein'))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Ny familj'
+      })
+    )
+    type('Namn på familjen', 'nöt')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Ko'
+      })
+    )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Lägg till familj'
+      })
+    )
+
+    await waitFor(() =>
+      expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe('fam-not')
+    )
+    expect(onSaveFamily).not.toHaveBeenCalled()
   })
 })

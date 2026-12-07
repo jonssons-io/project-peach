@@ -1,16 +1,20 @@
-// PROVISIONAL (#45): an in-memory stand-in for the ingredient and store
-// category endpoints until the backend (#44) serves them. It is loaded only
+// PROVISIONAL (#45, #47): an in-memory stand-in for the ingredient, store
+// category and protein family endpoints until the backend (#44, #46) serves
+// them. It is loaded only
 // when VITE_MOCK_API=true (see src/api/mocks.ts). Data lives for the page's
 // lifetime and resets on reload.
 import type {
   Ingredient,
   IngredientInput,
+  ProteinFamily,
+  ProteinFamilyInput,
   StoreCategory,
   StoreCategoryInput
 } from './api'
 
 type MockData = {
   storeCategories: StoreCategory[]
+  proteinFamilies: ProteinFamily[]
   ingredients: Ingredient[]
 }
 
@@ -33,6 +37,23 @@ export function seedData(): MockData {
       name: 'Skafferi'
     }
   ]
+  const proteinFamilies: ProteinFamily[] = [
+    {
+      id: 'fam-flask',
+      name: 'Fläsk',
+      emoji: '🐷'
+    },
+    {
+      id: 'fam-kyckling',
+      name: 'Kyckling',
+      emoji: '🐔'
+    },
+    {
+      id: 'fam-not',
+      name: 'Nöt',
+      emoji: '🐮'
+    }
+  ]
   const ingredients: Ingredient[] = [
     {
       id: 'ing-bacon',
@@ -42,7 +63,9 @@ export function seedData(): MockData {
       fresh: true,
       canBeFrozen: true,
       freezerMode: 'wholePack',
-      thawDaysAhead: 1
+      thawDaysAhead: 1,
+      isProtein: true,
+      proteinFamilyId: 'fam-flask'
     },
     {
       id: 'ing-flaskfile',
@@ -52,7 +75,9 @@ export function seedData(): MockData {
       fresh: true,
       canBeFrozen: true,
       freezerMode: 'wholePack',
-      thawDaysAhead: 1
+      thawDaysAhead: 1,
+      isProtein: true,
+      proteinFamilyId: 'fam-flask'
     },
     {
       id: 'ing-broccoli',
@@ -62,7 +87,9 @@ export function seedData(): MockData {
       fresh: true,
       canBeFrozen: false,
       freezerMode: null,
-      thawDaysAhead: null
+      thawDaysAhead: null,
+      isProtein: false,
+      proteinFamilyId: null
     },
     {
       id: 'ing-gradde',
@@ -72,7 +99,9 @@ export function seedData(): MockData {
       fresh: true,
       canBeFrozen: false,
       freezerMode: null,
-      thawDaysAhead: null
+      thawDaysAhead: null,
+      isProtein: false,
+      proteinFamilyId: null
     },
     {
       id: 'ing-tortilla',
@@ -82,11 +111,14 @@ export function seedData(): MockData {
       fresh: false,
       canBeFrozen: true,
       freezerMode: 'loose',
-      thawDaysAhead: null
+      thawDaysAhead: null,
+      isProtein: false,
+      proteinFamilyId: null
     }
   ]
   return {
     storeCategories,
+    proteinFamilies,
     ingredients
   }
 }
@@ -115,8 +147,54 @@ function sameName(a: string, b: string) {
   )
 }
 
+/** A 422 when a protein has no known family, the way the backend checks it. */
+function invalidProtein(
+  body: IngredientInput,
+  families: ProteinFamily[]
+): Response | undefined {
+  if (!body.isProtein) {
+    return body.proteinFamilyId === null
+      ? undefined
+      : problem(
+          422,
+          'Unprocessable Entity',
+          'proteinFamilyId must be null unless isProtein'
+        )
+  }
+  if (!families.some((f) => f.id === body.proteinFamilyId)) {
+    return problem(
+      422,
+      'Unprocessable Entity',
+      'A protein needs an existing proteinFamilyId'
+    )
+  }
+  return undefined
+}
+
+/** Checks a family's name and emoji, or returns the 4xx to answer with. */
+function invalidFamily(
+  body: ProteinFamilyInput,
+  families: ProteinFamily[],
+  id?: string
+): Response | undefined {
+  const name = body.name?.trim() ?? ''
+  if (!name) return problem(422, 'Unprocessable Entity', 'name is required')
+  if (!body.emoji?.trim()) {
+    return problem(422, 'Unprocessable Entity', 'emoji is required')
+  }
+  if (families.some((f) => f.id !== id && sameName(f.name, name))) {
+    return problem(
+      409,
+      'Conflict',
+      `A protein family named ${name} already exists`
+    )
+  }
+  return undefined
+}
+
 /**
- * Answers the ingredient and store category requests from memory. Returns
+ * Answers the ingredient, store category and protein family requests from
+ * memory. Returns
  * undefined for any other request, so the caller can pass it on.
  */
 export function createMockHandler(data: MockData = seedData()) {
@@ -153,10 +231,49 @@ export function createMockHandler(data: MockData = seedData()) {
       }
     }
 
+    if (pathname === '/api/v1/protein-families') {
+      if (method === 'GET') return Response.json(data.proteinFamilies)
+      if (method === 'POST') {
+        const body = (await request.json()) as ProteinFamilyInput
+        const invalid = invalidFamily(body, data.proteinFamilies)
+        if (invalid) return invalid
+        const family = {
+          id: newId('fam'),
+          name: body.name.trim(),
+          emoji: body.emoji.trim()
+        }
+        data.proteinFamilies.push(family)
+        return Response.json(family, {
+          status: 201
+        })
+      }
+    }
+
+    const familyMatch = pathname.match(/^\/api\/v1\/protein-families\/([^/]+)$/)
+    if (familyMatch && method === 'PUT') {
+      const id = decodeURIComponent(familyMatch[1])
+      const index = data.proteinFamilies.findIndex((f) => f.id === id)
+      if (index === -1) {
+        return problem(404, 'Not Found', `No protein family ${id}`)
+      }
+      const body = (await request.json()) as ProteinFamilyInput
+      const invalid = invalidFamily(body, data.proteinFamilies, id)
+      if (invalid) return invalid
+      const family = {
+        id,
+        name: body.name.trim(),
+        emoji: body.emoji.trim()
+      }
+      data.proteinFamilies[index] = family
+      return Response.json(family)
+    }
+
     if (pathname === '/api/v1/ingredients') {
       if (method === 'GET') return Response.json(data.ingredients)
       if (method === 'POST') {
         const body = (await request.json()) as IngredientInput
+        const invalid = invalidProtein(body, data.proteinFamilies)
+        if (invalid) return invalid
         if (data.ingredients.some((i) => sameName(i.name, body.name))) {
           return problem(
             409,
@@ -194,6 +311,8 @@ export function createMockHandler(data: MockData = seedData()) {
         return problem(404, 'Not Found', `No ingredient ${id}`)
       }
       const body = (await request.json()) as IngredientInput
+      const invalid = invalidProtein(body, data.proteinFamilies)
+      if (invalid) return invalid
       if (
         data.ingredients.some((i) => i.id !== id && sameName(i.name, body.name))
       ) {

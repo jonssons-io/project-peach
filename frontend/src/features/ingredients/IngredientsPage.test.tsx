@@ -120,6 +120,71 @@ describe('IngredientsPage', () => {
     ).toBeTruthy()
   })
 
+  it('shows a protein with its family emoji and name', async () => {
+    mockBackend()
+    renderPage()
+
+    const bacon = await row('Chark', 'Bacon')
+    expect(bacon.textContent).toContain('Protein: Fläsk')
+    expect(bacon.textContent).toContain('Protein · Fläsk')
+    expect((await row('Mejeri', 'Grädde')).textContent).not.toContain('Protein')
+  })
+
+  it('marks an ingredient as a protein with a new family', async () => {
+    const data = mockBackend()
+    renderPage()
+
+    await pickFromMenu('Grädde', 'Redigera')
+    const drawer = await screen.findByRole('dialog', {
+      name: 'Redigera ingrediens'
+    })
+    fireEvent.click(await within(drawer).findByLabelText('Protein'))
+    fireEvent.click(
+      within(drawer).getByRole('button', {
+        name: 'Ny familj'
+      })
+    )
+    fireEvent.change(within(drawer).getByLabelText(/^Namn på familjen/), {
+      target: {
+        value: 'Mejeri'
+      }
+    })
+    fireEvent.click(
+      within(drawer).getByRole('button', {
+        name: 'Ost'
+      })
+    )
+    fireEvent.click(
+      within(drawer).getByRole('button', {
+        name: 'Lägg till familj'
+      })
+    )
+    await waitFor(() =>
+      expect(
+        within(drawer).queryByRole('button', {
+          name: 'Lägg till familj'
+        })
+      ).toBeNull()
+    )
+    fireEvent.click(
+      within(drawer).getByRole('button', {
+        name: 'Spara'
+      })
+    )
+
+    await waitFor(async () =>
+      expect((await row('Mejeri', 'Grädde')).textContent).toContain(
+        'Protein · Mejeri'
+      )
+    )
+    const family = data.proteinFamilies.find((f) => f.name === 'Mejeri')
+    expect(family?.emoji).toBe('🧀')
+    expect(data.ingredients.find((i) => i.id === 'ing-gradde')).toMatchObject({
+      isProtein: true,
+      proteinFamilyId: family?.id
+    })
+  })
+
   it('filters with the search box', async () => {
     mockBackend()
     renderPage()
@@ -142,6 +207,7 @@ describe('IngredientsPage', () => {
   it('shows an empty state with no ingredients', async () => {
     mockBackend({
       storeCategories: [],
+      proteinFamilies: [],
       ingredients: []
     })
     renderPage()
