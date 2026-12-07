@@ -1,10 +1,13 @@
-import { ClerkProvider } from '@clerk/react'
+import { svSE } from '@clerk/localizations'
+import { ClerkLoaded, ClerkProvider, useClerk } from '@clerk/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { configureApiClient } from './api/client-config'
+import { ThemeProvider } from './features/theme/theme'
 import { getRouter } from './router'
+import './styles.css'
 
 configureApiClient()
 
@@ -13,27 +16,64 @@ const { queryClient } = router.options.context
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 
-const app = (
-  <QueryClientProvider client={queryClient}>
-    <RouterProvider router={router} />
-  </QueryClientProvider>
-)
+/** Renders the router once Clerk has loaded, so route guards can trust it. */
+function App() {
+  const clerk = useClerk()
+  return (
+    <RouterProvider
+      router={router}
+      context={{
+        clerk
+      }}
+    />
+  )
+}
+
+function MissingClerkKey() {
+  return (
+    <main className="p-6">
+      <p role="alert">
+        VITE_CLERK_PUBLISHABLE_KEY is not set. Add it to frontend/.env.local
+        (see .env.example).
+      </p>
+    </main>
+  )
+}
 
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('Missing #root element')
 
-if (!clerkPublishableKey) {
-  // Sign-in arrives in #41. Until then the app still runs without a key, so
-  // the walking skeleton can be checked before Clerk is set up.
-  console.warn('VITE_CLERK_PUBLISHABLE_KEY is not set; Clerk is disabled.')
-}
-
 createRoot(rootElement).render(
   <StrictMode>
-    {clerkPublishableKey ? (
-      <ClerkProvider publishableKey={clerkPublishableKey}>{app}</ClerkProvider>
-    ) : (
-      app
-    )}
+    <ThemeProvider>
+      {clerkPublishableKey ? (
+        <ClerkProvider
+          publishableKey={clerkPublishableKey}
+          localization={svSE}
+          signInUrl="/sign-in"
+          signUpUrl="/sign-up"
+          afterSignOutUrl="/sign-in"
+          routerPush={(to) =>
+            router.navigate({
+              href: to
+            })
+          }
+          routerReplace={(to) =>
+            router.navigate({
+              href: to,
+              replace: true
+            })
+          }
+        >
+          <QueryClientProvider client={queryClient}>
+            <ClerkLoaded>
+              <App />
+            </ClerkLoaded>
+          </QueryClientProvider>
+        </ClerkProvider>
+      ) : (
+        <MissingClerkKey />
+      )}
+    </ThemeProvider>
   </StrictMode>
 )

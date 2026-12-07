@@ -1,0 +1,127 @@
+import { useClerk, useUser } from '@clerk/react'
+import { useQueryClient } from '@tanstack/react-query'
+import { LogOutIcon, SunMoonIcon, UsersIcon } from 'lucide-react'
+import { useState } from 'react'
+import { Avatar } from '@/components/ui/avatar'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
+import { MembersDialog } from '@/features/household/MembersDialog'
+import { type ThemePreference, useTheme } from '@/features/theme/theme'
+
+const THEME_OPTIONS: {
+  value: ThemePreference
+  label: string
+}[] = [
+  {
+    value: 'light',
+    label: 'Ljust'
+  },
+  {
+    value: 'dark',
+    label: 'Mörkt'
+  },
+  {
+    value: 'system',
+    label: 'Som systemet'
+  }
+]
+
+function isThemePreference(value: string): value is ThemePreference {
+  return THEME_OPTIONS.some((option) => option.value === value)
+}
+
+/** The signed-in user's picture, opening a menu with members, theme and sign-out. */
+export function ProfileMenu() {
+  const { user } = useUser()
+  const { signOut } = useClerk()
+  const queryClient = useQueryClient()
+  const { theme, setTheme } = useTheme()
+  const [membersOpen, setMembersOpen] = useState(false)
+
+  if (!user) return null
+
+  const name =
+    user.fullName ?? user.primaryEmailAddress?.emailAddress ?? 'Profil'
+
+  const handleSignOut = async () => {
+    await signOut({
+      redirectUrl: '/sign-in'
+    })
+    queryClient.clear()
+  }
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          className="cursor-pointer rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          aria-label="Öppna profilmenyn"
+        >
+          <Avatar
+            src={user.imageUrl}
+            name={name}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          className="w-56"
+        >
+          <DropdownMenuLabel>
+            <p className="truncate">{name}</p>
+            <p className="truncate font-normal text-muted-foreground text-xs">
+              {user.primaryEmailAddress?.emailAddress}
+            </p>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setMembersOpen(true)}>
+            <UsersIcon />
+            Medlemmar
+          </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <SunMoonIcon />
+              Utseende
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuRadioGroup
+                value={theme}
+                onValueChange={(value) => {
+                  if (isThemePreference(value)) setTheme(value)
+                }}
+              >
+                {THEME_OPTIONS.map((option) => (
+                  <DropdownMenuRadioItem
+                    key={option.value}
+                    value={option.value}
+                  >
+                    {option.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={handleSignOut}>
+            <LogOutIcon />
+            Logga ut
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <MembersDialog
+        open={membersOpen}
+        onOpenChange={setMembersOpen}
+      />
+    </>
+  )
+}
