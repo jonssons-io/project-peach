@@ -1,0 +1,151 @@
+openapi: 3.1.0
+info:
+  title: Project Peach API
+  description: |
+    Household dinner planning API for Foodie: recipes, the freezer stash, the meal planner and shopping lists.
+    This file is the contract. Backend Pydantic models (`scripts/generate-models.sh`) and the frontend client
+    (`frontend/openapi-ts.config.ts`) are both generated from it, so every API change starts here.
+
+    ## Authentication
+    All endpoints (except where noted) require a valid Bearer token (Clerk session JWT).
+    The signed-in user and their household are derived from the token; they are **never passed in the request**.
+    Endpoints that need no sign-in say so and set `security: []`.
+
+    ## Paths
+    API endpoints live under `/api/v1`, and the paths below include that prefix. `/health` sits at the root,
+    outside the versioned API, because it is used by the container health check and by Uptime Kuma.
+    Clients set the server origin only (for example `http://localhost:8000`).
+
+    ## Errors
+    Every error response is Problem JSON (RFC 9457) with media type `application/problem+json`, using the
+    `ProblemDetails` schema: `status` (the HTTP status code), `title` (its standard phrase) and `detail`
+    (a human-readable explanation). Validation errors are `422`.
+
+    ## Naming
+    - Paths are lowercase and kebab-case; collections are plural nouns (`/api/v1/recipes/{recipeId}`).
+    - JSON properties, path parameters and query parameters are camelCase.
+    - `operationId` is camelCase verb + noun (`listRecipes`, `getRecipe`, `createRecipe`).
+    - Every operation has exactly one tag, named after its resource in PascalCase.
+  version: 0.1.0
+  contact:
+    name: Project Peach
+
+servers:
+  - url: http://localhost:8000
+    description: Local development (docker compose)
+
+# ─────────────────────────────────────────────
+# Security
+# ─────────────────────────────────────────────
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Health
+    description: Liveness check for monitoring. No sign-in needed.
+  - name: Status
+    description: Walking-skeleton status, read from the database.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Clerk session token. Locally, a token minted with `LOCAL_JWT_SECRET`.
+
+  schemas:
+    # ───────── Errors ─────────
+    ProblemDetails:
+      type: object
+      description: Problem JSON (RFC 9457) error body.
+      properties:
+        status:
+          type: integer
+          format: int32
+          description: The HTTP status code.
+          examples: [404]
+        title:
+          type: string
+          description: The standard phrase for the status code.
+          examples: [Not Found]
+        detail:
+          type: string
+          description: A human-readable explanation of this occurrence.
+          examples: [Recipe not found.]
+      required: [status, title, detail]
+
+    # ───────── Health ─────────
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          const: ok
+      required: [status]
+
+    # ───────── Status ─────────
+    Status:
+      type: object
+      properties:
+        value:
+          type: string
+          description: A value read from the database.
+          examples: [Hello from Peach]
+      required: [value]
+
+  # ───────── Reusable Responses ─────────
+  responses:
+    Unauthorized:
+      description: Missing or invalid Bearer token
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    InternalServerError:
+      description: Unexpected server or database error
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
+# ═══════════════════════════════════════════════
+# Paths
+# ═══════════════════════════════════════════════
+paths:
+  # ─────────────────────────
+  # HEALTH
+  # ─────────────────────────
+  /health:
+    get:
+      operationId: getHealth
+      summary: Check that the service is running. No sign-in needed.
+      tags: [Health]
+      security: []
+      responses:
+        '200':
+          description: The service is running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+  # ─────────────────────────
+  # STATUS
+  # ─────────────────────────
+  /api/v1/status:
+    get:
+      operationId: getStatus
+      summary: Get a value read from the database, proving every layer is connected.
+      tags: [Status]
+      responses:
+        '200':
+          description: Current status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
