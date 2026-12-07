@@ -4,6 +4,25 @@ export type ClientOptions = {
     baseUrl: 'http://localhost:8000' | (string & {});
 };
 
+/**
+ * The browser's PushSubscription, as PushSubscription.toJSON() returns it
+ */
+export type PushSubscription = {
+    endpoint: string;
+    expirationTime?: number | null;
+    keys: {
+        p256dh: string;
+        auth: string;
+    };
+};
+
+export type TestPushResult = {
+    /**
+     * How many subscriptions the push was sent to
+     */
+    sent: number;
+};
+
 export type Health = {
     status: string;
 };
@@ -62,3 +81,53 @@ export type GetStatusResponses = {
 };
 
 export type GetStatusResponse = GetStatusResponses[keyof GetStatusResponses];
+
+export type CreatePushSubscriptionData = {
+    body: PushSubscription;
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/subscriptions';
+};
+
+export type CreatePushSubscriptionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreatePushSubscriptionError = CreatePushSubscriptionErrors[keyof CreatePushSubscriptionErrors];
+
+export type CreatePushSubscriptionResponses = {
+    /**
+     * Stored (storing the same endpoint again is a no-op)
+     */
+    204: void;
+};
+
+export type CreatePushSubscriptionResponse = CreatePushSubscriptionResponses[keyof CreatePushSubscriptionResponses];
+
+export type SendTestPushData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/test';
+};
+
+export type SendTestPushErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SendTestPushError = SendTestPushErrors[keyof SendTestPushErrors];
+
+export type SendTestPushResponses = {
+    /**
+     * Test push queued
+     */
+    202: TestPushResult;
+};
+
+export type SendTestPushResponse = SendTestPushResponses[keyof SendTestPushResponses];
