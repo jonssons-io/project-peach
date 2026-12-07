@@ -26,12 +26,17 @@ export const getHealth = <ThrowOnError extends boolean = false>(options?: Option
 /**
  * A value read from the database through the backend
  */
-export const getStatus = <ThrowOnError extends boolean = false>(options?: Options<GetStatusData, ThrowOnError>): RequestResult<GetStatusResponses, GetStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetStatusResponses, GetStatusErrors, ThrowOnError>({ url: '/api/v1/status', ...options });
+export const getStatus = <ThrowOnError extends boolean = false>(options?: Options<GetStatusData, ThrowOnError>): RequestResult<GetStatusResponses, GetStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetStatusResponses, GetStatusErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/status',
+    ...options
+});
 
 /**
  * Store this device's push subscription
  */
 export const createPushSubscription = <ThrowOnError extends boolean = false>(options: Options<CreatePushSubscriptionData, ThrowOnError>): RequestResult<CreatePushSubscriptionResponses, CreatePushSubscriptionErrors, ThrowOnError> => (options.client ?? client).post<CreatePushSubscriptionResponses, CreatePushSubscriptionErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/push/subscriptions',
     ...options,
     headers: {
@@ -43,4 +48,8 @@ export const createPushSubscription = <ThrowOnError extends boolean = false>(opt
 /**
  * Send a test push to every stored subscription
  */
-export const sendTestPush = <ThrowOnError extends boolean = false>(options?: Options<SendTestPushData, ThrowOnError>): RequestResult<SendTestPushResponses, SendTestPushErrors, ThrowOnError> => (options?.client ?? client).post<SendTestPushResponses, SendTestPushErrors, ThrowOnError>({ url: '/api/v1/push/test', ...options });
+export const sendTestPush = <ThrowOnError extends boolean = false>(options?: Options<SendTestPushData, ThrowOnError>): RequestResult<SendTestPushResponses, SendTestPushErrors, ThrowOnError> => (options?.client ?? client).post<SendTestPushResponses, SendTestPushErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/push/test',
+    ...options
+});

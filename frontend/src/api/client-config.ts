@@ -1,3 +1,4 @@
+import { getToken } from '@clerk/react'
 import { client } from '@/api/generated/client.gen'
 
 /**
@@ -6,9 +7,22 @@ import { client } from '@/api/generated/client.gen'
  */
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 
-/** Points the generated REST client at the backend. Call once at startup. */
+/**
+ * The Clerk session token for the signed-in user. It carries the active
+ * organization (the household), which the backend scopes all data to.
+ */
+export async function clerkSessionToken(): Promise<string | undefined> {
+  return (await getToken()) ?? undefined
+}
+
+/**
+ * Points the generated REST client at the backend. Call once at startup.
+ * Every operation the spec marks with bearer security gets
+ * `Authorization: Bearer <Clerk session token>`.
+ */
 export function configureApiClient(): void {
   client.setConfig({
-    baseUrl: API_BASE_URL
+    baseUrl: API_BASE_URL,
+    auth: clerkSessionToken
   })
 }

@@ -8,12 +8,17 @@ info:
   version: 0.0.0-draft
 servers:
   - url: http://localhost:8000
+# Every endpoint needs a Clerk session token (#40), except where an operation
+# sets `security: []`.
+security:
+  - clerkSession: []
 paths:
   /health:
     get:
       operationId: getHealth
       summary: Liveness check, no sign-in needed
       tags: [health]
+      security: []
       responses:
         '200':
           description: The API is up
@@ -80,6 +85,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 components:
+  securitySchemes:
+    clerkSession:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Clerk session token with an active organization (the household)
   schemas:
     PushSubscription:
       type: object

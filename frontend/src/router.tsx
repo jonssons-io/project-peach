@@ -1,5 +1,6 @@
 import { createRouter } from '@tanstack/react-router'
 import * as TanstackQuery from './integrations/tanstack-query/root-provider'
+import type { RouterContext } from './routes/__root'
 import { routeTree } from './routeTree.gen'
 
 export const getRouter = () => {
@@ -8,7 +9,9 @@ export const getRouter = () => {
   return createRouter({
     routeTree,
     context: {
-      ...rqContext
+      ...rqContext,
+      // Set by <RouterProvider context> once Clerk has loaded (see main.tsx).
+      clerk: undefined as unknown as RouterContext['clerk']
     },
     defaultPreload: 'intent'
   })
