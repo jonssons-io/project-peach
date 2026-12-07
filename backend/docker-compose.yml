@@ -22,20 +22,23 @@ services:
       timeout: 5s
       retries: 5
 
-  # One-shot: applies liquibase/db.changelog-master.xml, then exits. `api` waits for it to succeed.
+  # One-shot: applies the changelog, then exits. `api` waits for it to succeed.
+  # liquibase/ is self-contained and mounted alone at /liquibase/changelog, the same fixed path the
+  # production peach-migrations image copies it to. Liquibase records each changeset under its path
+  # relative to the search path (changelog/001-…xml), so that path must stay the same everywhere.
   liquibase:
-    image: liquibase/liquibase:4.31
+    image: liquibase/liquibase:4.31.1
     depends_on:
       db:
         condition: service_healthy
     volumes:
-      - ./liquibase:/liquibase/changelog/liquibase:ro
+      - ./liquibase:/liquibase/changelog:ro
     environment:
       LIQUIBASE_COMMAND_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:?}
       LIQUIBASE_COMMAND_USERNAME: ${POSTGRES_USER:?}
       LIQUIBASE_COMMAND_PASSWORD: ${POSTGRES_PASSWORD:?}
       LIQUIBASE_SEARCH_PATH: /liquibase/changelog
-      LIQUIBASE_COMMAND_CHANGELOG_FILE: liquibase/db.changelog-master.xml
+      LIQUIBASE_COMMAND_CHANGELOG_FILE: db.changelog-master.xml
     command: update
 
   api:
