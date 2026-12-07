@@ -7,9 +7,9 @@ info:
     (`frontend/openapi-ts.config.ts`) are both generated from it, so every API change starts here.
 
     ## Authentication
-    All endpoints (except where noted) require a valid Bearer token (Clerk session JWT).
+    Every endpoint under `/api/v1` requires a valid Bearer token (Clerk session JWT), with no exceptions.
     The signed-in user and their household are derived from the token; they are **never passed in the request**.
-    Endpoints that need no sign-in say so and set `security: []`.
+    The only open endpoint is `/health`, outside the versioned API, which sets `security: []`.
 
     ## Paths
     API endpoints live under `/api/v1`, and the paths below include that prefix. `/health` sits at the root,
