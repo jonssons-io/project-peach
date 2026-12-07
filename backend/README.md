@@ -73,11 +73,34 @@ docker compose --env-file .env.local up -d --build
 
 Integration tests call the running stack and check every documented response against `openapi/peach.yaml`.
 
+```bash
+docker build -f migrations.Dockerfile -t peach-migrations .
+./scripts/check_migrations_image.sh peach-migrations
+```
+
+This checks the migrations image against the running stack: it must run nothing on the stack's database, and on a new
+database its first run must record the same changesets and its second run nothing.
+
 ## Database changes
 
 Add a new file under `liquibase/changelog/`, named `NNN-short-description.xml` with a changeset `id` of the same name
 and `author="project-peach"`, and include it at the end of `db.changelog-master.xml`. Never edit a changeset that has
 run anywhere. Tables and columns are `snake_case`. Then update the SQLAlchemy models in `app/db/models.py` to match.
+
+## Images and CI
+
+`.github/workflows/backend.yaml` runs on every pull request that touches `backend/`: Ruff, the unit tests, both image
+builds, the integration tests against the compose stack, and the migrations image check. On a push to `main` (or a run
+by hand) it then publishes two images from the same commit, both tagged `sha-<first 12 characters of the commit>`:
+
+- `ghcr.io/jonssons-io/project-peach-api`, from `Dockerfile`
+- `ghcr.io/jonssons-io/project-peach-migrations`, from `migrations.Dockerfile`: `liquibase/liquibase` with `liquibase/`
+  copied to `/liquibase/changelog`, `LIQUIBASE_SEARCH_PATH` and `LIQUIBASE_COMMAND_CHANGELOG_FILE` set, and `update` as
+  its command. It needs only `LIQUIBASE_COMMAND_URL`, `LIQUIBASE_COMMAND_USERNAME` and `LIQUIBASE_COMMAND_PASSWORD`.
+
+Tags are never moved or pushed twice, and there is no `latest`. The run's summary gives both image lines with their
+digests. Production runs these images from the homelab repo (`peach/compose.yaml`); a release is a homelab pull
+request that sets both lines to the new tag and digests.
 
 ## Configuration
 

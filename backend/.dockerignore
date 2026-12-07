@@ -27,3 +27,5 @@ liquibase/
 docker-compose.yml
 Dockerfile
 .dockerignore
+migrations.Dockerfile
+migrations.Dockerfile.dockerignore
