@@ -1,0 +1,21 @@
+# Frontend rules
+
+## Forms
+
+Build every form input from the field components in `src/components/form` (`NumberField`, `SelectField`, `CheckboxField`, or `Field` for a new kind of control). A field is laid out as:
+
+```
+label* (i)
+control
+assistive text, or the validation error
+```
+
+- A required field gets a red `*` right after its label, with no space.
+- A unit (`min`, `%`, `st`) goes inside the input, after the value, in the muted text colour.
+
+### Where help text goes
+
+- **Assistive text** is what you need to fill in the field correctly: what it means, an example, the format. It's always visible and one short line. Don't repeat the label.
+- **Tooltip (`info`, the info icon next to the label)** is background you can skip: how the app uses the value, edge cases, a longer example. Never put anything needed to fill in the field there, because it's hidden and awkward to open on a phone. If it would only repeat the assistive text, leave it out.
+- **Section description**: anything true for every field in a section goes there once, not on each field.
+- **Validation error**: it replaces the assistive text, so the message must say on its own how to fix the value.
