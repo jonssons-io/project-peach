@@ -178,6 +178,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.tag.outputs.tag }}
             org.opencontainers.image.title=project-peach-api
             org.opencontainers.image.description=Peach backend API (FastAPI)
           cache-from: type=gha,scope=api
@@ -196,6 +197,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.tag.outputs.tag }}
             org.opencontainers.image.title=project-peach-migrations
             org.opencontainers.image.description=Peach database migrations (Liquibase with the changelog)
           cache-from: type=gha,scope=migrations
