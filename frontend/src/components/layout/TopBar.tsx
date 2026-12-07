@@ -1,17 +1,41 @@
 import { Link } from '@tanstack/react-router'
 import { ProfileMenu } from './ProfileMenu'
 
+const NAV_LINKS = [
+  {
+    to: '/ingredients',
+    label: 'Ingredienser'
+  }
+] as const
+
 /** The bar at the top of every signed-in page. */
 export function TopBar() {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+      <div className="mx-auto flex h-14 max-w-5xl items-center gap-6 px-4">
         <Link
           to="/"
           className="font-semibold text-lg"
         >
           Foodie
         </Link>
+        <nav
+          aria-label="Huvudmeny"
+          className="flex flex-1 items-center gap-4 text-sm"
+        >
+          {NAV_LINKS.map((link) => (
+            <Link
+              key={link.to}
+              to={link.to}
+              className="text-muted-foreground transition-colors hover:text-foreground"
+              activeProps={{
+                className: 'font-medium text-foreground'
+              }}
+            >
+              {link.label}
+            </Link>
+          ))}
+        </nav>
         <ProfileMenu />
       </div>
     </header>

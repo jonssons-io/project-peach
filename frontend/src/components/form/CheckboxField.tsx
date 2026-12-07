@@ -8,6 +8,8 @@ type CheckboxFieldProps = {
   /** A TanStack Form field with a boolean value. */
   field: AnyFieldApi
   label: string
+  /** A small icon before the label, e.g. to match how a list shows it. */
+  icon?: ReactNode
   required?: boolean
   info?: ReactNode
   assistiveText?: ReactNode
@@ -20,6 +22,7 @@ type CheckboxFieldProps = {
 export function CheckboxField({
   field,
   label,
+  icon,
   required = false,
   info,
   assistiveText
@@ -46,10 +49,13 @@ export function CheckboxField({
       <div className="flex items-center gap-1.5">
         <label
           htmlFor={id}
-          className="cursor-pointer font-medium text-sm"
+          className="flex cursor-pointer items-center gap-1.5 font-medium text-sm"
         >
-          {label}
-          {required ? <RequiredMark /> : null}
+          {icon ? <span className="[&_svg]:size-4">{icon}</span> : null}
+          <span>
+            {label}
+            {required ? <RequiredMark /> : null}
+          </span>
         </label>
         {info ? <InfoTooltip label={label}>{info}</InfoTooltip> : null}
       </div>

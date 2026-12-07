@@ -5,6 +5,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { configureApiClient } from './api/client-config'
+import { enableApiMocks } from './api/mocks'
 import { registerServiceWorker } from './features/push/push'
 import { ThemeProvider } from './features/theme/theme'
 import { getRouter } from './router'
@@ -44,6 +45,9 @@ function MissingClerkKey() {
 
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('Missing #root element')
+
+// Mocks (VITE_MOCK_API=true) must be in place before the first request.
+await enableApiMocks()
 
 createRoot(rootElement).render(
   <StrictMode>
