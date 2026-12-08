@@ -18,12 +18,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
+import { MealDrawer } from '@/features/freezer/MealDrawer'
 import {
   type Ingredient,
   ingredientsQueryOptions,
   type ProteinFamily,
   proteinFamiliesQueryOptions
 } from '@/features/ingredients/api'
+import { FrozenIcon } from '@/features/ingredients/icons'
 import {
   type Recipe,
   recipeQueryOptions,
@@ -114,6 +116,7 @@ export function RecipePane({
   // Only to name side recipes.
   const recipes = useQuery(recipesQueryOptions())
   const [deleting, setDeleting] = useState(false)
+  const [freezing, setFreezing] = useState(false)
   const remove = useDeleteRecipe()
 
   const startDelete = () => {
@@ -202,6 +205,12 @@ export function RecipePane({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                {recipe.data.freezable ? (
+                  <DropdownMenuItem onSelect={() => setFreezing(true)}>
+                    <FrozenIcon />
+                    Lägg i frysen
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem onSelect={onEdit}>
                   <PencilIcon />
                   Redigera
@@ -216,6 +225,18 @@ export function RecipePane({
               </DropdownMenuContent>
             </DropdownMenu>
           </span>
+          {recipe.data.freezable ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Lägg receptet i frysen som färdig rätt"
+              title="Lägg i frysen"
+              className="hidden lg:inline-flex"
+              onClick={() => setFreezing(true)}
+            >
+              <FrozenIcon />
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             size="icon"
@@ -250,6 +271,12 @@ export function RecipePane({
           recipes={recipes.data ?? []}
         />
       </div>
+
+      <MealDrawer
+        open={freezing}
+        onOpenChange={setFreezing}
+        recipeId={recipe.data.id}
+      />
 
       <ConfirmDialog
         open={deleting}

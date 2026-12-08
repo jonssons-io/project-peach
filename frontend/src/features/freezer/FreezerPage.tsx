@@ -1,5 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import {
+  BoxIcon,
+  ChevronDownIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon
+} from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
@@ -11,19 +17,30 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { ingredientsQueryOptions } from '@/features/ingredients/api'
 import { FrozenIcon } from '@/features/ingredients/icons'
+import { recipesQueryOptions } from '@/features/recipes/api'
 import {
   type FreezerPack,
   freezerStashQueryOptions,
   useDeleteFreezerPack
 } from './api'
+import { ReadyMealIcon } from './icons'
 import {
   chipLabel,
+  formatServings,
   formatSize,
+  groupMeals,
   groupStash,
   isLoose,
+  type MealGroup,
   type StashGroup,
   sizeChips
 } from './labels'
+import { MealDrawer } from './MealDrawer'
+import {
+  type FreezerMeal,
+  freezerMealsQueryOptions,
+  useDeleteFreezerMeal
+} from './meals-api'
 import { PackDrawer } from './PackDrawer'
 
 /** The pack and ingredient stay set while the drawer animates closed. */
@@ -33,18 +50,50 @@ type DrawerState = {
   ingredientId?: string
 }
 
-/** The Freezer Stash: every pack in the freezer, grouped per ingredient. */
+/** The meal and recipe stay set while the drawer animates closed. */
+type MealDrawerState = {
+  open: boolean
+  meal?: FreezerMeal
+  recipeId?: string
+}
+
+type Deleting =
+  | {
+      kind: 'pack'
+      pack: FreezerPack
+      label: string
+    }
+  | {
+      kind: 'meal'
+      meal: FreezerMeal
+      label: string
+    }
+
+/**
+ * The Freezer Stash: ready-made meals grouped per recipe first, then every
+ * pack grouped per ingredient.
+ */
 export function FreezerPage() {
   const stash = useQuery(freezerStashQueryOptions())
   const ingredients = useQuery(ingredientsQueryOptions())
+  const meals = useQuery(freezerMealsQueryOptions())
+  const recipes = useQuery(recipesQueryOptions())
   const [drawer, setDrawer] = useState<DrawerState>({
     open: false
   })
-  const [deleting, setDeleting] = useState<{
-    pack: FreezerPack
-    label: string
-  }>()
-  const remove = useDeleteFreezerPack()
+  const [mealDrawer, setMealDrawer] = useState<MealDrawerState>({
+    open: false
+  })
+  const [deleting, setDeleting] = useState<Deleting>()
+  const removePack = useDeleteFreezerPack()
+  const removeMeal = useDeleteFreezerMeal()
+  const remove = deleting?.kind === 'meal' ? removeMeal : removePack
+  const queries = [
+    stash,
+    ingredients,
+    meals,
+    recipes
+  ]
 
   const openNew = (ingredientId?: string) =>
     setDrawer({
@@ -57,9 +106,28 @@ export function FreezerPage() {
       pack
     })
   const askDelete = (pack: FreezerPack, label: string) => {
-    remove.reset()
+    removePack.reset()
     setDeleting({
+      kind: 'pack',
       pack,
+      label
+    })
+  }
+  const openNewMeal = (recipeId?: string) =>
+    setMealDrawer({
+      open: true,
+      recipeId
+    })
+  const openEditMeal = (meal: FreezerMeal) =>
+    setMealDrawer({
+      open: true,
+      meal
+    })
+  const askDeleteMeal = (meal: FreezerMeal, label: string) => {
+    removeMeal.reset()
+    setDeleting({
+      kind: 'meal',
+      meal,
       label
     })
   }
@@ -68,6 +136,8 @@ export function FreezerPage() {
     stash.data && ingredients.data
       ? groupStash(stash.data, ingredients.data)
       : []
+  const mealGroups =
+    meals.data && recipes.data ? groupMeals(meals.data, recipes.data) : []
 
   return (
     <section className="grid gap-6">
@@ -76,15 +146,15 @@ export function FreezerPage() {
           <FrozenIcon className="size-6" />
           Frysen
         </h1>
-        <Button onClick={() => openNew()}>
-          <PlusIcon />
-          Lägg i frysen
-        </Button>
+        <AddMenu
+          onMeal={() => openNewMeal()}
+          onPack={() => openNew()}
+        />
       </div>
 
-      {stash.isPending || ingredients.isPending ? (
+      {queries.some((q) => q.isPending) ? (
         <p className="text-muted-foreground">Laddar frysen…</p>
-      ) : stash.isError || ingredients.isError ? (
+      ) : queries.some((q) => q.isError) ? (
         <div
           role="alert"
           className="grid justify-items-start gap-3"
@@ -93,27 +163,47 @@ export function FreezerPage() {
           <Button
             variant="outline"
             onClick={() => {
-              void stash.refetch()
-              void ingredients.refetch()
+              for (const query of queries) {
+                if (query.isError) void query.refetch()
+              }
             }}
           >
             Försök igen
           </Button>
         </div>
-      ) : groups.length === 0 ? (
+      ) : groups.length === 0 && mealGroups.length === 0 ? (
         <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
           <p className="font-medium">Frysen är tom</p>
           <p className="text-muted-foreground text-sm">
-            Lägg in det ni har i frysen, en förpackning i taget eller flera lika
-            stora på en gång. Planeringen använder det som finns här.
+            Lägg in färdiga rätter och det ni har av ingredienser, en i taget
+            eller flera lika stora på en gång. Planeringen använder det som
+            finns här.
           </p>
-          <Button onClick={() => openNew()}>
-            <PlusIcon />
-            Lägg i frysen
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => openNewMeal()}
+            >
+              <ReadyMealIcon />
+              Färdig rätt
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => openNew()}
+            >
+              <FrozenIcon />
+              Ingrediens
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="grid gap-6">
+          <MealSection
+            groups={mealGroups}
+            onAdd={openNewMeal}
+            onEdit={openEditMeal}
+            onDelete={askDeleteMeal}
+          />
           <StashSection
             title="Hela förpackningar"
             groups={groups.filter((g) => !isLoose(g))}
@@ -144,27 +234,45 @@ export function FreezerPage() {
         }
       />
 
+      <MealDrawer
+        open={mealDrawer.open}
+        meal={mealDrawer.meal}
+        recipeId={mealDrawer.recipeId}
+        onOpenChange={(open) =>
+          setMealDrawer((current) => ({
+            ...current,
+            open
+          }))
+        }
+      />
+
       <ConfirmDialog
         open={deleting !== undefined}
         onOpenChange={(open) => {
           if (!open) setDeleting(undefined)
         }}
         title={`Ta bort ${deleting?.label ?? 'förpackningen'}?`}
-        description="Förpackningen tas bort från frysen. Det går inte att ångra."
+        description={
+          deleting?.kind === 'meal'
+            ? 'Lådan tas bort från frysen. Det går inte att ångra.'
+            : 'Förpackningen tas bort från frysen. Det går inte att ångra.'
+        }
         confirmLabel="Ta bort"
         pendingLabel="Tar bort…"
         destructive
         pending={remove.isPending}
         error={
           remove.isError
-            ? 'Det gick inte att ta bort förpackningen. Försök igen.'
+            ? `Det gick inte att ta bort ${deleting?.kind === 'meal' ? 'lådan' : 'förpackningen'}. Försök igen.`
             : undefined
         }
         onConfirm={() => {
           if (!deleting) return
-          remove.mutate(deleting.pack, {
+          const done = {
             onSuccess: () => setDeleting(undefined)
-          })
+          }
+          if (deleting.kind === 'meal') removeMeal.mutate(deleting.meal, done)
+          else removePack.mutate(deleting.pack, done)
         }}
       />
     </section>
@@ -195,8 +303,7 @@ function StashSection({
       aria-label={title}
       className="grid gap-2"
     >
-      <h2 className="flex items-center gap-1.5 font-medium text-muted-foreground text-sm">
-        <FrozenIcon className="size-4" />
+      <h2 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">
         {title}
       </h2>
       <ul className="divide-y rounded-lg border">
@@ -281,6 +388,150 @@ function StashRow({
             · {formatSize(group.total, ingredient)} totalt
           </span>
         ) : null}
+      </div>
+    </li>
+  )
+}
+
+/** The header's add button: a ready-made meal or an ingredient's packs. */
+function AddMenu({
+  onMeal,
+  onPack
+}: {
+  onMeal: () => void
+  onPack: () => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button>
+          <PlusIcon />
+          Lägg i frysen
+          <ChevronDownIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={onMeal}>
+          <ReadyMealIcon />
+          Färdig rätt
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onPack}>
+          <FrozenIcon />
+          Ingrediens
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+type MealActions = {
+  onAdd: (recipeId: string) => void
+  onEdit: (meal: FreezerMeal) => void
+  onDelete: (meal: FreezerMeal, label: string) => void
+}
+
+const MEALS_TITLE = 'Färdiga rätter'
+
+/** Ready-made meals, one row per recipe, above the ingredients. */
+function MealSection({
+  groups,
+  ...actions
+}: MealActions & {
+  groups: MealGroup[]
+}) {
+  if (groups.length === 0) return null
+  return (
+    <section
+      aria-label={MEALS_TITLE}
+      className="grid gap-2"
+    >
+      <h2 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">
+        {MEALS_TITLE}
+      </h2>
+      <ul className="divide-y rounded-lg border">
+        {groups.map((group) => (
+          <MealRow
+            key={group.recipeId}
+            group={group}
+            {...actions}
+          />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/**
+ * A recipe's total servings, then one chip per box (oldest first) with its
+ * servings, and a trailing + to add another box. A chip's menu edits or
+ * removes that box.
+ */
+function MealRow({
+  group,
+  onAdd,
+  onEdit,
+  onDelete
+}: MealActions & {
+  group: MealGroup
+}) {
+  const lowerName = group.name.toLocaleLowerCase('sv')
+  return (
+    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+      <div className="flex items-baseline justify-between gap-4 sm:contents">
+        <span className="truncate font-medium sm:w-44 sm:shrink-0">
+          {group.name}
+        </span>
+        <span className="shrink-0 sm:w-20">
+          <span className="sr-only">{formatServings(group.total)}</span>
+          <span aria-hidden>
+            <span className="font-semibold text-lg tabular-nums">
+              {group.total}
+            </span>
+            <span className="ml-1 text-muted-foreground text-sm">port.</span>
+          </span>
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {group.meals.map((meal) => {
+          const label = `Låda med ${formatServings(meal.servings)} ${lowerName}`
+          return (
+            <DropdownMenu key={meal.id}>
+              <DropdownMenuTrigger
+                className={CHIP}
+                aria-label={label}
+              >
+                <BoxIcon className="text-muted-foreground" />
+                <span className="tabular-nums">{meal.servings}</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onSelect={() => onEdit(meal)}>
+                  <PencilIcon />
+                  Redigera
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() =>
+                    onDelete(
+                      meal,
+                      `lådan med ${formatServings(meal.servings)} ${lowerName}`
+                    )
+                  }
+                  className="text-destructive focus:text-destructive [&_svg]:text-destructive"
+                >
+                  <Trash2Icon />
+                  Ta bort
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
+        })}
+        <button
+          type="button"
+          className={`${CHIP} border-dashed text-muted-foreground hover:text-foreground`}
+          aria-label={`Lägg till låda med ${lowerName}`}
+          onClick={() => onAdd(group.recipeId)}
+        >
+          <PlusIcon />
+        </button>
       </div>
     </li>
   )
