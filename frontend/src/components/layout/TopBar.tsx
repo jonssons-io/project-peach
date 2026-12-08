@@ -5,6 +5,10 @@ const NAV_LINKS = [
   {
     to: '/ingredients',
     label: 'Ingredienser'
+  },
+  {
+    to: '/freezer',
+    label: 'Frysen'
   }
 ] as const
 
