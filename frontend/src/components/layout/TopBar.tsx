@@ -3,6 +3,10 @@ import { ProfileMenu } from './ProfileMenu'
 
 const NAV_LINKS = [
   {
+    to: '/',
+    label: 'Planering'
+  },
+  {
     to: '/recipes',
     label: 'Recept'
   },
@@ -36,6 +40,9 @@ export function TopBar() {
               key={link.to}
               to={link.to}
               className="text-muted-foreground transition-colors hover:text-foreground"
+              activeOptions={{
+                exact: link.to === '/'
+              }}
               activeProps={{
                 className: 'font-medium text-foreground'
               }}

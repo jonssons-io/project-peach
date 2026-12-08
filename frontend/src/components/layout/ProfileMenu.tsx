@@ -1,6 +1,13 @@
 import { useClerk, useUser } from '@clerk/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { LogOutIcon, SettingsIcon, SunMoonIcon, UsersIcon } from 'lucide-react'
+import { useNavigate } from '@tanstack/react-router'
+import {
+  ActivityIcon,
+  LogOutIcon,
+  SettingsIcon,
+  SunMoonIcon,
+  UsersIcon
+} from 'lucide-react'
 import { useState } from 'react'
 import { Avatar } from '@/components/ui/avatar'
 import {
@@ -47,6 +54,7 @@ export function ProfileMenu() {
   const { user } = useUser()
   const { signOut } = useClerk()
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const { theme, setTheme } = useTheme()
   const [membersOpen, setMembersOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -117,6 +125,16 @@ export function ProfileMenu() {
               </DropdownMenuRadioGroup>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          <DropdownMenuItem
+            onSelect={() =>
+              void navigate({
+                to: '/status'
+              })
+            }
+          >
+            <ActivityIcon />
+            Systemstatus
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={handleSignOut}>
             <LogOutIcon />

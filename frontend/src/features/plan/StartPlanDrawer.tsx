@@ -1,0 +1,55 @@
+import { DrawerShell } from '@/components/drawer/DrawerShell'
+import { type PlanPeriod, useStartPlan } from './api'
+import { today } from './dates'
+import { StartPlanForm } from './StartPlanForm'
+
+type StartPlanDrawerProps = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** The draft's period, to change it. Leave out to start a new plan. */
+  period?: PlanPeriod
+}
+
+/** The start-plan flow: choose the period, and the app proposes a plan. */
+export function StartPlanDrawer({
+  open,
+  onOpenChange,
+  period
+}: StartPlanDrawerProps) {
+  const start = useStartPlan()
+  const setOpen = (next: boolean) => {
+    // A failed attempt isn't shown the next time the drawer opens.
+    if (!next) start.reset()
+    onOpenChange(next)
+  }
+
+  return (
+    <DrawerShell
+      open={open}
+      onOpenChange={setOpen}
+      title={period ? 'Ändra period' : 'Ny plan'}
+      description={
+        period
+          ? 'Förslaget görs om för den nya perioden.'
+          : 'Välj period, så föreslår appen en middag per dag.'
+      }
+    >
+      {open ? (
+        <StartPlanForm
+          today={today()}
+          period={period}
+          saveFailed={start.isError}
+          onCancel={() => setOpen(false)}
+          onSubmit={async (value) => {
+            try {
+              await start.mutateAsync(value)
+              setOpen(false)
+            } catch {
+              // Shown through start.isError.
+            }
+          }}
+        />
+      ) : null}
+    </DrawerShell>
+  )
+}

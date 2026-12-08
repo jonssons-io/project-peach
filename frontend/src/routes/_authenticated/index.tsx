@@ -1,16 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { PushPanel } from '@/features/push/PushPanel'
-import { StatusPage } from '@/features/status/StatusPage'
+import { PlanPage } from '@/features/plan/PlanPage'
 
 export const Route = createFileRoute('/_authenticated/')({
-  component: HomePage
+  component: PlanPage
 })
-
-function HomePage() {
-  return (
-    <>
-      <StatusPage />
-      <PushPanel />
-    </>
-  )
-}
