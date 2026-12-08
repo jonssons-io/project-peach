@@ -207,7 +207,10 @@ describe('ready-made meals', () => {
       leftoverFriendly: false,
       freezable,
       isSide: false,
-      sides: []
+      sides: [],
+      specialTags: [],
+      mainProteinIngredientId: null,
+      emoji: null
     })
     const groups = groupMeals(
       [

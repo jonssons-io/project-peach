@@ -33,11 +33,12 @@ import {
   sideKey,
   useDeleteRecipe
 } from './api'
+import { recipeProtein } from './protein'
 import {
-  RecipeFamilies,
+  RecipeProteinInfo,
   RecipeTagIcons,
-  recipeFamilies,
-  SideIcon
+  SideIcon,
+  SpecialTagChips
 } from './RecipeDetails'
 import { RecipeEditor } from './RecipeEditor'
 import { SERVINGS_LIMITS } from './RecipeForm'
@@ -188,6 +189,7 @@ export function RecipePane({
             recipe={recipe.data}
             large
           />
+          <SpecialTagChips tags={recipe.data.specialTags} />
         </span>
       }
       actions={
@@ -327,7 +329,7 @@ export function NewRecipePane({
 }
 
 /**
- * The recipe's families, servings, time, ingredients, sides and
+ * The recipe's protein, servings, time, ingredients, sides and
  * instructions.
  */
 export function RecipeView({
@@ -354,8 +356,8 @@ export function RecipeView({
 
   return (
     <article className="grid gap-6">
-      <RecipeFamilies
-        families={recipeFamilies(recipe, ingredients, families)}
+      <RecipeProteinInfo
+        protein={recipeProtein(recipe, ingredients, families)}
       />
 
       {/* Each item is as tall as the row (the select), its content centred. */}

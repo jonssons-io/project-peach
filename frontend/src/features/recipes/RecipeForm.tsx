@@ -8,15 +8,22 @@ import { RadioGroupField } from '@/components/form/RadioGroupField'
 import { TextareaField } from '@/components/form/TextareaField'
 import { TextField } from '@/components/form/TextField'
 import { Button } from '@/components/ui/button'
-import type { Ingredient } from '@/features/ingredients/api'
+import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import { IngredientDrawer } from '@/features/ingredients/IngredientDrawer'
 import { FrozenIcon } from '@/features/ingredients/icons'
 import { unitShort } from '@/features/ingredients/labels'
+import {
+  familyLabel,
+  isSingleEmoji
+} from '@/features/ingredients/ProteinFamilyField'
 import { LIMITS } from '@/features/settings/settings'
 import type { PreferredSide, Recipe, RecipeInput } from './api'
 import { IngredientPicker } from './IngredientPicker'
+import { PLATE_EMOJI, pickMainProtein, proteinIngredients } from './protein'
 import { LeftoverIcon } from './RecipeDetails'
+import { RecipeEmojiField } from './RecipeEmojiField'
 import { SidePicker } from './SidePicker'
+import { SpecialTagsField } from './SpecialTagsField'
 import { amountText, parseAmount } from './scale'
 
 export const SERVINGS_LIMITS = LIMITS.defaultServings
@@ -58,6 +65,11 @@ type FormValues = {
   leftoverFriendly: boolean
   freezable: boolean
   sides: PreferredSide[]
+  specialTags: string[]
+  /** Only asked for when the lines have several protein ingredients. */
+  mainProteinIngredientId: string
+  /** One emoji, or '' for the main protein family's. */
+  emoji: string
 }
 
 let lineCounter = 0
@@ -90,11 +102,25 @@ function toFormValues(
     sourceUrl: recipe?.sourceUrl ?? '',
     leftoverFriendly: recipe?.leftoverFriendly ?? false,
     freezable: recipe?.freezable ?? false,
-    sides: recipe?.sides ?? []
+    sides: recipe?.sides ?? [],
+    specialTags: recipe?.specialTags ?? [],
+    mainProteinIngredientId: recipe?.mainProteinIngredientId ?? '',
+    emoji: recipe?.emoji ?? ''
   }
 }
 
-export function toInput(values: FormValues): RecipeInput {
+/** The protein ingredients among the form's lines. */
+function lineProteins(lines: LineValues[], ingredients: Ingredient[]) {
+  return proteinIngredients(
+    lines.map((line) => line.ingredientId),
+    ingredients
+  )
+}
+
+export function toInput(
+  values: FormValues,
+  ingredients: Ingredient[] = []
+): RecipeInput {
   const instructions = values.instructions.trim()
   const sourceUrl = values.sourceUrl.trim()
   return {
@@ -111,7 +137,14 @@ export function toInput(values: FormValues): RecipeInput {
     freezable: values.freezable,
     isSide: values.kind === 'side',
     // A side has no sides; any picked before switching are dropped.
-    sides: values.kind === 'side' ? [] : values.sides
+    sides: values.kind === 'side' ? [] : values.sides,
+    specialTags: values.specialTags,
+    mainProteinIngredientId:
+      pickMainProtein(
+        lineProteins(values.lines, ingredients),
+        values.mainProteinIngredientId
+      )?.id ?? null,
+    emoji: values.emoji || null
   }
 }
 
@@ -152,6 +185,10 @@ export type RecipeFormProps = {
    * picked ones are named from it.
    */
   recipes: Recipe[]
+  /** For the proteins' families and the default emoji. */
+  families?: ProteinFamily[]
+  /** Special tags used on the household's recipes, offered to tap. */
+  knownTags?: string[]
   /** Base servings of a new recipe: the household's default. */
   defaultServings: number
   onSubmit: (input: RecipeInput) => Promise<void>
@@ -184,6 +221,8 @@ export function RecipeForm({
   recipe,
   ingredients,
   recipes,
+  families = [],
+  knownTags = [],
   defaultServings,
   onSubmit,
   onCancel,
@@ -194,9 +233,13 @@ export function RecipeForm({
   const [defaultValues] = useState(() => toFormValues(recipe, defaultServings))
   const form = useForm({
     defaultValues,
-    onSubmit: ({ value }) => onSubmit(toInput(value))
+    onSubmit: ({ value }) => onSubmit(toInput(value, allIngredients))
   })
   const lines = useStore(form.store, (state) => state.values.lines)
+  const mainProteinId = useStore(
+    form.store,
+    (state) => state.values.mainProteinIngredientId
+  )
   const [quickAdd, setQuickAdd] = useState<QuickAdd>({
     open: false
   })
@@ -213,6 +256,12 @@ export function RecipeForm({
     (other) => other.isSide && other.id !== recipe?.id
   )
   const kind = useStore(form.store, (state) => state.values.kind)
+  const familyById = (id: string | null) =>
+    families.find((family) => family.id === id)
+  const proteins = lineProteins(lines, allIngredients)
+  const mainFamily = familyById(
+    pickMainProtein(proteins, mainProteinId)?.proteinFamilyId ?? null
+  )
 
   return (
     <>
@@ -327,6 +376,14 @@ export function RecipeForm({
                 />
               )}
             </form.Field>
+            <form.Field name="specialTags">
+              {(field) => (
+                <SpecialTagsField
+                  field={field}
+                  knownTags={knownTags}
+                />
+              )}
+            </form.Field>
           </div>
 
           <form.Field
@@ -351,102 +408,180 @@ export function RecipeForm({
                   </span>
                 </legend>
 
-                {lines.map((line, index) => {
-                  const ingredient = ingredientById(line.ingredientId)
-                  const unknown = line.ingredientId !== '' && !ingredient
-                  return (
-                    <div
-                      key={line.key}
-                      className="grid grid-cols-[1fr_7rem_auto] items-start gap-2 rounded-md border p-3"
-                    >
-                      <form.Field
-                        name={`lines[${index}].ingredientId`}
-                        validators={{
-                          onChange: ({ value }) =>
-                            value
-                              ? undefined
-                              : 'Välj en ingrediens i listan, eller lägg till den som ny.'
-                        }}
-                      >
-                        {(field) => (
-                          <Field
-                            label="Ingrediens"
-                            required
-                            error={
-                              unknown
-                                ? 'Ingrediensen finns inte längre. Välj en annan.'
-                                : fieldError(field)
-                            }
+                <form.Field
+                  name="mainProteinIngredientId"
+                  validators={{
+                    // Rechecked when the lines change, so the error goes
+                    // away once only one protein is left.
+                    onChangeListenTo: [
+                      'lines'
+                    ],
+                    onChange: ({ value, fieldApi }) => {
+                      const options = lineProteins(
+                        fieldApi.form.getFieldValue('lines'),
+                        allIngredients
+                      )
+                      return options.length > 1 &&
+                        !options.some((p) => p.id === value)
+                        ? 'Markera vilket protein receptet planeras efter.'
+                        : undefined
+                    }
+                  }}
+                >
+                  {(mainField) => (
+                    <>
+                      {lines.map((line, index) => {
+                        const ingredient = ingredientById(line.ingredientId)
+                        const unknown = line.ingredientId !== '' && !ingredient
+                        const family = ingredient?.isProtein
+                          ? familyById(ingredient.proteinFamilyId)
+                          : undefined
+                        return (
+                          <div
+                            key={line.key}
+                            className="grid grid-cols-[1fr_7rem_auto] items-start gap-2 rounded-md border p-3"
                           >
-                            {(control) => (
-                              <IngredientPicker
-                                control={control}
-                                ingredients={allIngredients}
-                                usedIds={lines
-                                  .filter((other) => other.key !== line.key)
-                                  .map((other) => other.ingredientId)}
-                                value={field.state.value}
-                                onChange={field.handleChange}
-                                onBlur={field.handleBlur}
-                                onAddNew={(name) =>
-                                  setQuickAdd({
-                                    open: true,
-                                    target: {
-                                      kind: 'line',
-                                      lineKey: line.key
-                                    },
-                                    name
-                                  })
+                            <form.Field
+                              name={`lines[${index}].ingredientId`}
+                              validators={{
+                                onChange: ({ value }) =>
+                                  value
+                                    ? undefined
+                                    : 'Välj en ingrediens i listan, eller lägg till den som ny.'
+                              }}
+                            >
+                              {(field) => (
+                                <Field
+                                  label="Ingrediens"
+                                  required
+                                  error={
+                                    unknown
+                                      ? 'Ingrediensen finns inte längre. Välj en annan.'
+                                      : fieldError(field)
+                                  }
+                                >
+                                  {(control) => (
+                                    <IngredientPicker
+                                      control={control}
+                                      ingredients={allIngredients}
+                                      usedIds={lines
+                                        .filter(
+                                          (other) => other.key !== line.key
+                                        )
+                                        .map((other) => other.ingredientId)}
+                                      value={field.state.value}
+                                      onChange={field.handleChange}
+                                      onBlur={field.handleBlur}
+                                      onAddNew={(name) =>
+                                        setQuickAdd({
+                                          open: true,
+                                          target: {
+                                            kind: 'line',
+                                            lineKey: line.key
+                                          },
+                                          name
+                                        })
+                                      }
+                                    />
+                                  )}
+                                </Field>
+                              )}
+                            </form.Field>
+
+                            <form.Field
+                              name={`lines[${index}].amount`}
+                              validators={{
+                                onChange: ({ value }) => {
+                                  const amount = parseAmount(value)
+                                  if (
+                                    amount === undefined ||
+                                    amount <= 0 ||
+                                    amount > MAX_AMOUNT
+                                  ) {
+                                    return 'Ange en mängd över 0, t.ex. 250 eller 1,5.'
+                                  }
+                                  return undefined
                                 }
-                              />
-                            )}
-                          </Field>
-                        )}
-                      </form.Field>
+                              }}
+                            >
+                              {(field) => (
+                                <NumberField
+                                  field={field}
+                                  label="Mängd"
+                                  required
+                                  inputMode="decimal"
+                                  unit={
+                                    ingredient
+                                      ? unitShort(ingredient.baseUnit)
+                                      : undefined
+                                  }
+                                />
+                              )}
+                            </form.Field>
 
-                      <form.Field
-                        name={`lines[${index}].amount`}
-                        validators={{
-                          onChange: ({ value }) => {
-                            const amount = parseAmount(value)
-                            if (
-                              amount === undefined ||
-                              amount <= 0 ||
-                              amount > MAX_AMOUNT
-                            ) {
-                              return 'Ange en mängd över 0, t.ex. 250 eller 1,5.'
-                            }
-                            return undefined
-                          }
-                        }}
-                      >
-                        {(field) => (
-                          <NumberField
-                            field={field}
-                            label="Mängd"
-                            required
-                            inputMode="decimal"
-                            unit={
-                              ingredient
-                                ? unitShort(ingredient.baseUnit)
-                                : undefined
-                            }
-                          />
-                        )}
-                      </form.Field>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="mt-6"
+                              aria-label={`Ta bort ${ingredient?.name ?? 'raden'}`}
+                              onClick={() => void linesField.removeValue(index)}
+                            >
+                              <Trash2Icon />
+                            </Button>
 
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="mt-6"
-                        aria-label={`Ta bort ${ingredient?.name ?? 'raden'}`}
-                        onClick={() => void linesField.removeValue(index)}
-                      >
-                        <Trash2Icon />
-                      </Button>
-                    </div>
-                  )
-                })}
+                            {ingredient?.isProtein ? (
+                              <div className="col-span-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                                <span className="text-muted-foreground">
+                                  Protein
+                                  {family ? ` · ${familyLabel(family)}` : null}
+                                </span>
+                                {proteins.length > 1 ? (
+                                  <label className="flex cursor-pointer items-center gap-2">
+                                    <input
+                                      type="radio"
+                                      name={mainField.name}
+                                      value={ingredient.id}
+                                      checked={
+                                        mainField.state.value === ingredient.id
+                                      }
+                                      aria-invalid={
+                                        fieldError(mainField) ? true : undefined
+                                      }
+                                      onBlur={mainField.handleBlur}
+                                      onChange={() =>
+                                        mainField.handleChange(ingredient.id)
+                                      }
+                                      className="cursor-pointer accent-primary"
+                                    />
+                                    Huvudprotein
+                                    <span className="sr-only">
+                                      : {ingredient.name}
+                                    </span>
+                                  </label>
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </div>
+                        )
+                      })}
+
+                      {fieldError(mainField) ? (
+                        <p
+                          role="alert"
+                          className="text-destructive text-xs"
+                        >
+                          {fieldError(mainField)}
+                        </p>
+                      ) : proteins.length > 1 ? (
+                        <p className="text-muted-foreground text-xs">
+                          Flera proteiner: markera huvudproteinet. Bara det
+                          sprids ut i planen, så bacon som smaksättning stoppar
+                          inte en kycklingrätt.
+                        </p>
+                      ) : null}
+                    </>
+                  )}
+                </form.Field>
 
                 {fieldError(linesField) ? (
                   <p
@@ -501,6 +636,24 @@ export function RecipeForm({
               )}
             </form.Field>
           ) : null}
+
+          <form.Field
+            name="emoji"
+            validators={{
+              onChange: ({ value }) =>
+                value && !isSingleEmoji(value)
+                  ? 'Välj en emoji, eller skriv in en egen.'
+                  : undefined
+            }}
+          >
+            {(field) => (
+              <RecipeEmojiField
+                field={field}
+                defaultEmoji={mainFamily?.emoji ?? PLATE_EMOJI}
+                defaultLabel={mainFamily?.name ?? 'inget protein'}
+              />
+            )}
+          </form.Field>
 
           <form.Field name="instructions">
             {(field) => (

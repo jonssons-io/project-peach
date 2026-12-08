@@ -35,6 +35,9 @@ function recipe(
     freezable: true,
     isSide: false,
     sides: [],
+    specialTags: [],
+    mainProteinIngredientId: null,
+    emoji: null,
     ...overrides
   }
 }

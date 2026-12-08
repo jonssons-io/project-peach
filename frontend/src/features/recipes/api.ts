@@ -69,6 +69,25 @@ export type Recipe = {
    * already on the plan's shopping list (#53).
    */
   sides: PreferredSide[]
+  /**
+   * The household's own tags, e.g. "Fest" or "Kräftskiva". A special event
+   * day takes only recipes with its tag, and the planner never puts a
+   * tagged recipe on an ordinary day. PROVISIONAL (#51): assumed shape, see
+   * the comment on #50.
+   */
+  specialTags: string[]
+  /**
+   * The ingredient (one of `lines`, marked as a protein) the planner spaces
+   * the recipe by. Required when the recipe has several protein
+   * ingredients, the only one when it has one, and null when it has none.
+   * PROVISIONAL (#51).
+   */
+  mainProteinIngredientId: string | null
+  /**
+   * One emoji that stands for the recipe instead of its main protein
+   * family's, or null to use the family's. PROVISIONAL (#51).
+   */
+  emoji: string | null
 }
 
 /** The body of create and update: every field except `id`. */
