@@ -14,18 +14,23 @@ export async function enableApiMocks(): Promise<void> {
   const [
     { createMockHandler, seedData },
     { createFreezerMockHandler },
-    { createRecipeMockHandler }
+    { createFreezerMealMockHandler },
+    { createRecipeMockHandler, seedRecipes }
   ] = await Promise.all([
     import('@/features/ingredients/mock-api'),
     import('@/features/freezer/mock-api'),
+    import('@/features/freezer/meals-mock-api'),
     import('@/features/recipes/mock-api')
   ])
   const ingredientData = seedData()
+  const recipes = seedRecipes()
   const handlers = [
     createMockHandler(ingredientData),
     // The freezer checks packs against the ingredients' current list.
     createFreezerMockHandler(() => ingredientData.ingredients),
-    createRecipeMockHandler()
+    createRecipeMockHandler(recipes),
+    // Ready-made meals check against the recipes' current list.
+    createFreezerMealMockHandler(() => recipes)
   ]
   client.setConfig({
     fetch: async (input, init) => {

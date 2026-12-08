@@ -1,6 +1,8 @@
 import type { Ingredient } from '@/features/ingredients/api'
 import { unitShort } from '@/features/ingredients/labels'
+import type { Recipe } from '@/features/recipes/api'
 import type { FreezerPack, FreezerStashGroup } from './api'
+import type { FreezerMeal, FreezerMealGroup } from './meals-api'
 
 /** A local date as YYYY-MM-DD, the format the API uses. */
 export function toIsoDate(date: Date): string {
@@ -110,5 +112,56 @@ export function groupStash(
 export function freezableIngredients(ingredients: Ingredient[]): Ingredient[] {
   return ingredients
     .filter((i) => i.canBeFrozen)
+    .sort((a, b) => collator.compare(a.name, b.name))
+}
+
+// Ready-made meals (#57)
+
+/** "1 portion", "4 portioner". */
+export function formatServings(servings: number): string {
+  return `${numberFormat.format(servings)} ${servings === 1 ? 'portion' : 'portioner'}`
+}
+
+export const UNKNOWN_RECIPE = 'Okänt recept'
+
+export type MealGroup = {
+  recipeId: string
+  /** Undefined if the recipe is gone from the list. */
+  recipe?: Recipe
+  name: string
+  meals: FreezerMeal[]
+  /** Servings of every meal together. */
+  total: number
+}
+
+/**
+ * Joins the meals with the recipe list: one group per recipe with meals,
+ * sorted A–Ö, each group's meals oldest first.
+ */
+export function groupMeals(
+  groups: FreezerMealGroup[],
+  recipes: Recipe[]
+): MealGroup[] {
+  return groups
+    .filter((group) => group.meals.length > 0)
+    .map((group) => {
+      const recipe = recipes.find((r) => r.id === group.recipeId)
+      return {
+        recipeId: group.recipeId,
+        recipe,
+        name: recipe?.name ?? UNKNOWN_RECIPE,
+        meals: [
+          ...group.meals
+        ].sort((a, b) => a.addedOn.localeCompare(b.addedOn)),
+        total: group.meals.reduce((sum, meal) => sum + meal.servings, 0)
+      }
+    })
+    .sort((a, b) => collator.compare(a.name, b.name))
+}
+
+/** The recipes tagged freezable, A–Ö. */
+export function freezableRecipes(recipes: Recipe[]): Recipe[] {
+  return recipes
+    .filter((r) => r.freezable)
     .sort((a, b) => collator.compare(a.name, b.name))
 }

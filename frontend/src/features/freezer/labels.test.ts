@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { Ingredient } from '@/features/ingredients/api'
+import type { Recipe } from '@/features/recipes/api'
 import {
   chipLabel,
+  formatServings,
   formatSize,
   freezableIngredients,
+  freezableRecipes,
+  groupMeals,
   groupStash,
   sizeChips,
-  UNKNOWN_INGREDIENT
+  UNKNOWN_INGREDIENT,
+  UNKNOWN_RECIPE
 } from './labels'
 
 function ingredient(
@@ -174,5 +179,100 @@ describe('freezableIngredients', () => {
       'Bacon',
       'Tortilla'
     ])
+  })
+})
+
+describe('ready-made meals', () => {
+  const meal = (id: string, servings: number, addedOn: string) => ({
+    id,
+    recipeId: 'rec-a',
+    servings,
+    addedOn
+  })
+
+  it('says portion or portioner', () => {
+    expect(formatServings(1)).toBe('1 portion')
+    expect(formatServings(6)).toBe('6 portioner')
+  })
+
+  it('groups meals per recipe A–Ö, with totals and unknown recipes', () => {
+    const recipe = (id: string, name: string, freezable = true): Recipe => ({
+      id,
+      name,
+      servings: 4,
+      cookingMinutes: 30,
+      lines: [],
+      instructions: null,
+      sourceUrl: null,
+      leftoverFriendly: false,
+      freezable,
+      isSide: false,
+      sides: []
+    })
+    const groups = groupMeals(
+      [
+        {
+          recipeId: 'rec-b',
+          meals: [
+            meal('x', 2, '2026-11-02'),
+            meal('y', 4, '2026-11-01')
+          ]
+        },
+        {
+          recipeId: 'rec-a',
+          meals: [
+            meal('z', 3, '2026-11-01')
+          ]
+        },
+        {
+          recipeId: 'rec-gone',
+          meals: [
+            meal('w', 1, '2026-11-01')
+          ]
+        },
+        {
+          recipeId: 'rec-empty',
+          meals: []
+        }
+      ],
+      [
+        recipe('rec-a', 'Ärtsoppa'),
+        recipe('rec-b', 'Köttfärssås')
+      ]
+    )
+    expect(
+      groups.map((g) => [
+        g.name,
+        g.total
+      ])
+    ).toEqual([
+      [
+        'Köttfärssås',
+        6
+      ],
+      [
+        'Okänt recept',
+        1
+      ],
+      [
+        'Ärtsoppa',
+        3
+      ]
+    ])
+    expect(groups[0].meals.map((m) => m.id)).toEqual([
+      'y',
+      'x'
+    ])
+    expect(
+      freezableRecipes([
+        recipe('1', 'Ärtsoppa'),
+        recipe('2', 'Wraps', false),
+        recipe('3', 'Biff')
+      ]).map((r) => r.name)
+    ).toEqual([
+      'Biff',
+      'Ärtsoppa'
+    ])
+    expect(UNKNOWN_RECIPE).toBe('Okänt recept')
   })
 })
