@@ -4,17 +4,19 @@ import { useState } from 'react'
 import { CheckboxField } from '@/components/form/CheckboxField'
 import { Field, fieldError, RequiredMark } from '@/components/form/Field'
 import { NumberField } from '@/components/form/NumberField'
+import { RadioGroupField } from '@/components/form/RadioGroupField'
 import { TextareaField } from '@/components/form/TextareaField'
 import { TextField } from '@/components/form/TextField'
 import { Button } from '@/components/ui/button'
 import type { Ingredient } from '@/features/ingredients/api'
-import { FrozenIcon } from '@/features/ingredients/icons'
 import { IngredientDrawer } from '@/features/ingredients/IngredientDrawer'
+import { FrozenIcon } from '@/features/ingredients/icons'
 import { unitShort } from '@/features/ingredients/labels'
 import { LIMITS } from '@/features/settings/settings'
-import type { Recipe, RecipeInput } from './api'
+import type { PreferredSide, Recipe, RecipeInput } from './api'
 import { IngredientPicker } from './IngredientPicker'
 import { LeftoverIcon } from './RecipeDetails'
+import { SidePicker } from './SidePicker'
 import { amountText, parseAmount } from './scale'
 
 export const SERVINGS_LIMITS = LIMITS.defaultServings
@@ -29,8 +31,25 @@ type LineValues = {
   amount: string
 }
 
+/** A main is planned as a dinner; a side is served with one. */
+type Kind = 'main' | 'side'
+
+const KINDS = [
+  {
+    value: 'main',
+    label: 'Huvudrätt',
+    description: 'Planeras in som middag'
+  },
+  {
+    value: 'side',
+    label: 'Tillbehör',
+    description: 'Serveras till en huvudrätt'
+  }
+] as const
+
 type FormValues = {
   name: string
+  kind: Kind
   servings: string
   cookingMinutes: string
   lines: LineValues[]
@@ -38,6 +57,7 @@ type FormValues = {
   sourceUrl: string
   leftoverFriendly: boolean
   freezable: boolean
+  sides: PreferredSide[]
 }
 
 let lineCounter = 0
@@ -56,6 +76,7 @@ function toFormValues(
 ): FormValues {
   return {
     name: recipe?.name ?? '',
+    kind: recipe?.isSide ? 'side' : 'main',
     servings: (recipe?.servings ?? defaultServings).toString(),
     cookingMinutes: recipe?.cookingMinutes.toString() ?? '',
     lines: recipe
@@ -68,7 +89,8 @@ function toFormValues(
     instructions: recipe?.instructions ?? '',
     sourceUrl: recipe?.sourceUrl ?? '',
     leftoverFriendly: recipe?.leftoverFriendly ?? false,
-    freezable: recipe?.freezable ?? false
+    freezable: recipe?.freezable ?? false,
+    sides: recipe?.sides ?? []
   }
 }
 
@@ -86,7 +108,10 @@ export function toInput(values: FormValues): RecipeInput {
     instructions: instructions || null,
     sourceUrl: sourceUrl || null,
     leftoverFriendly: values.leftoverFriendly,
-    freezable: values.freezable
+    freezable: values.freezable,
+    isSide: values.kind === 'side',
+    // A side has no sides; any picked before switching are dropped.
+    sides: values.kind === 'side' ? [] : values.sides
   }
 }
 
@@ -122,6 +147,11 @@ export type RecipeFormProps = {
   /** The recipe to edit. Leave out to add a new one. */
   recipe?: Recipe
   ingredients: Ingredient[]
+  /**
+   * Every recipe: those usable as a side are offered as sides, and the
+   * picked ones are named from it.
+   */
+  recipes: Recipe[]
   /** Base servings of a new recipe: the household's default. */
   defaultServings: number
   onSubmit: (input: RecipeInput) => Promise<void>
@@ -129,10 +159,20 @@ export type RecipeFormProps = {
   saveFailed?: boolean
 }
 
-/** The quick-add drawer, and which line it picks the new ingredient for. */
+/**
+ * The quick-add drawer, and where the new ingredient goes: on a line, or
+ * as a side.
+ */
 type QuickAdd = {
   open: boolean
-  lineKey?: string
+  target?:
+    | {
+        kind: 'line'
+        lineKey: string
+      }
+    | {
+        kind: 'side'
+      }
   name?: string
 }
 
@@ -143,6 +183,7 @@ type QuickAdd = {
 export function RecipeForm({
   recipe,
   ingredients,
+  recipes,
   defaultServings,
   onSubmit,
   onCancel,
@@ -167,6 +208,11 @@ export function RecipeForm({
   ]
   const ingredientById = (id: string) =>
     allIngredients.find((ingredient) => ingredient.id === id)
+  // A recipe can't be its own side.
+  const sideRecipes = recipes.filter(
+    (other) => other.isSide && other.id !== recipe?.id
+  )
+  const kind = useStore(form.store, (state) => state.values.kind)
 
   return (
     <>
@@ -197,6 +243,19 @@ export function RecipeForm({
                 label="Namn"
                 required
                 placeholder="t.ex. Fläskfilé med gräddsås"
+              />
+            )}
+          </form.Field>
+
+          <form.Field name="kind">
+            {(field) => (
+              <RadioGroupField
+                field={field}
+                label="Typ"
+                required
+                columns={2}
+                options={KINDS}
+                info="Ett tillbehör, t.ex. coleslaw, väljs som tillbehör till huvudrätter och planeras aldrig in som middag på egen hand."
               />
             )}
           </form.Field>
@@ -332,7 +391,10 @@ export function RecipeForm({
                                 onAddNew={(name) =>
                                   setQuickAdd({
                                     open: true,
-                                    lineKey: line.key,
+                                    target: {
+                                      kind: 'line',
+                                      lineKey: line.key
+                                    },
                                     name
                                   })
                                 }
@@ -406,6 +468,39 @@ export function RecipeForm({
               </fieldset>
             )}
           </form.Field>
+
+          {kind === 'main' ? (
+            <form.Field name="sides">
+              {(field) => (
+                <Field
+                  label="Tillbehör"
+                  assistiveText="En ingrediens eller ett recept som går att servera till"
+                  info="Planeringen lägger till ett av dem, helst ett som använder något som redan står på inköpslistan."
+                >
+                  {(control) => (
+                    <SidePicker
+                      control={control}
+                      ingredients={allIngredients}
+                      recipes={recipes}
+                      sideRecipes={sideRecipes}
+                      value={field.state.value}
+                      onChange={field.handleChange}
+                      onBlur={field.handleBlur}
+                      onAddNew={(name) =>
+                        setQuickAdd({
+                          open: true,
+                          target: {
+                            kind: 'side'
+                          },
+                          name
+                        })
+                      }
+                    />
+                  )}
+                </Field>
+              )}
+            </form.Field>
+          ) : null}
 
           <form.Field name="instructions">
             {(field) => (
@@ -490,9 +585,20 @@ export function RecipeForm({
             ...list,
             ingredient
           ])
+          const target = quickAdd.target
+          if (target?.kind === 'side') {
+            form.setFieldValue('sides', (sides) => [
+              ...sides,
+              {
+                kind: 'ingredient',
+                ingredientId: ingredient.id
+              }
+            ])
+            return
+          }
           const index = form
             .getFieldValue('lines')
-            .findIndex((line) => line.key === quickAdd.lineKey)
+            .findIndex((line) => line.key === target?.lineKey)
           if (index !== -1) {
             form.setFieldValue(`lines[${index}].ingredientId`, ingredient.id)
           }

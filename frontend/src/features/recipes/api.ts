@@ -21,6 +21,21 @@ export type RecipeLine = {
   amount: number
 }
 
+/**
+ * A side the recipe is served with: a plain ingredient (broccoli) or a
+ * side recipe (coleslaw). PROVISIONAL (#53): the shape
+ * is assumed until #52 publishes the contract.
+ */
+export type PreferredSide =
+  | {
+      kind: 'ingredient'
+      ingredientId: string
+    }
+  | {
+      kind: 'recipe'
+      recipeId: string
+    }
+
 export type Recipe = {
   id: string
   name: string
@@ -42,10 +57,29 @@ export type Recipe = {
    * rest frozen. A tag from #10, added early (#49).
    */
   freezable: boolean
+  /**
+   * A side (coleslaw) rather than a main: it's served with a main, picked
+   * from the main's sides, and never planned as a dinner of its own. A
+   * side has no sides (#53).
+   */
+  isSide: boolean
+  /**
+   * A main's preferred sides, in no order; always empty for a side. The
+   * planner adds one of them, preferring one that reuses an ingredient
+   * already on the plan's shopping list (#53).
+   */
+  sides: PreferredSide[]
 }
 
 /** The body of create and update: every field except `id`. */
 export type RecipeInput = Omit<Recipe, 'id'>
+
+/** Tells two sides apart, e.g. as a React key. */
+export function sideKey(side: PreferredSide): string {
+  return side.kind === 'ingredient'
+    ? `ingredient:${side.ingredientId}`
+    : `recipe:${side.recipeId}`
+}
 
 const bearer = [
   {
@@ -189,9 +223,9 @@ export function useDeleteRecipe() {
       queryClient.removeQueries({
         queryKey: recipeQueryOptions(recipe.id).queryKey
       })
+      // Every recipe: those that had it as a side no longer do.
       return queryClient.invalidateQueries({
-        queryKey: recipesQueryOptions().queryKey,
-        exact: true
+        queryKey: recipesQueryOptions().queryKey
       })
     }
   })

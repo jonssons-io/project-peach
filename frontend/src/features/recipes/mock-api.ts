@@ -2,8 +2,9 @@
 // backend (#48) serves them. TODO(#48): delete with the provisional api.ts.
 // It is loaded only when VITE_MOCK_API=true (see src/api/mocks.ts). Data
 // lives for the page's lifetime and resets on reload. The seed recipes use
-// the ingredient mock's seed ids.
-import type { Recipe, RecipeInput } from './api'
+// the ingredient mock's seed ids. The sides (#53) are PROVISIONAL until
+// #52 publishes their contract.
+import { type Recipe, type RecipeInput, sideKey } from './api'
 
 export function seedRecipes(): Recipe[] {
   return [
@@ -30,7 +31,14 @@ export function seedRecipes(): Recipe[] {
         'Bryn fläskfilén runt om och låt den bli klar i ugnen på 150 grader.\nKoka upp grädden med stekskyn och smaka av såsen.\nKoka broccolin.',
       sourceUrl: null,
       leftoverFriendly: true,
-      freezable: false
+      freezable: false,
+      isSide: false,
+      sides: [
+        {
+          kind: 'recipe',
+          recipeId: 'rec-rostad-broccoli'
+        }
+      ]
     },
     {
       id: 'rec-wraps',
@@ -50,7 +58,9 @@ export function seedRecipes(): Recipe[] {
       instructions: null,
       sourceUrl: 'https://example.com/baconwraps',
       leftoverFriendly: false,
-      freezable: false
+      freezable: false,
+      isSide: false,
+      sides: []
     },
     {
       id: 'rec-kottfarssas',
@@ -74,7 +84,33 @@ export function seedRecipes(): Recipe[] {
       instructions: null,
       sourceUrl: null,
       leftoverFriendly: true,
-      freezable: true
+      freezable: true,
+      isSide: false,
+      sides: [
+        {
+          kind: 'ingredient',
+          ingredientId: 'ing-broccoli'
+        }
+      ]
+    },
+    {
+      id: 'rec-rostad-broccoli',
+      name: 'Ugnsrostad broccoli',
+      servings: 4,
+      cookingMinutes: 20,
+      lines: [
+        {
+          ingredientId: 'ing-broccoli',
+          amount: 500
+        }
+      ],
+      instructions:
+        'Dela broccolin i buketter, ringla över olja och salta.\nRosta i ugnen på 225 grader i 15–20 minuter.',
+      sourceUrl: null,
+      leftoverFriendly: false,
+      freezable: false,
+      isSide: true,
+      sides: []
     }
   ]
 }
@@ -95,7 +131,11 @@ function problem(status: number, title: string, detail: string) {
   )
 }
 
-function invalid(body: RecipeInput): string | undefined {
+function invalid(
+  body: RecipeInput,
+  recipes: Recipe[],
+  id?: string
+): string | undefined {
   if (!body.name?.trim()) return 'name is required'
   if (!Number.isInteger(body.servings) || body.servings < 1) {
     return 'servings must be a positive whole number'
@@ -109,10 +149,35 @@ function invalid(body: RecipeInput): string | undefined {
   ) {
     return 'leftoverFriendly and freezable are required'
   }
+  if (typeof body.isSide !== 'boolean') return 'isSide is required'
+  if (!Array.isArray(body.sides)) return 'sides is required'
+  if (body.isSide && body.sides.length > 0) {
+    return 'a side cannot have sides'
+  }
+  const keys = body.sides.map(sideKey)
+  if (new Set(keys).size !== keys.length) return 'a side is listed twice'
+  for (const side of body.sides) {
+    if (side.kind !== 'recipe') continue
+    if (side.recipeId === id) return 'a recipe cannot be its own side'
+    const sideRecipe = recipes.find((r) => r.id === side.recipeId)
+    if (!sideRecipe?.isSide) return 'a side recipe must exist and be a side'
+  }
   if (!Array.isArray(body.lines) || body.lines.some((l) => !(l.amount > 0))) {
     return 'every line needs an amount above 0'
   }
   return undefined
+}
+
+/**
+ * Assumed: a recipe that is deleted, or becomes a main, is taken off every
+ * other recipe's sides.
+ */
+function removeAsSide(recipes: Recipe[], id: string) {
+  for (const recipe of recipes) {
+    recipe.sides = recipe.sides.filter(
+      (side) => side.kind !== 'recipe' || side.recipeId !== id
+    )
+  }
 }
 
 /**
@@ -130,7 +195,7 @@ export function createRecipeMockHandler(recipes: Recipe[] = seedRecipes()) {
       if (method === 'GET') return Response.json(recipes)
       if (method === 'POST') {
         const body = (await request.json()) as RecipeInput
-        const error = invalid(body)
+        const error = invalid(body, recipes)
         if (error) return problem(422, 'Unprocessable Entity', error)
         const recipe = {
           ...body,
@@ -152,19 +217,21 @@ export function createRecipeMockHandler(recipes: Recipe[] = seedRecipes()) {
     if (method === 'GET') return Response.json(recipes[index])
     if (method === 'DELETE') {
       recipes.splice(index, 1)
+      removeAsSide(recipes, id)
       return new Response(null, {
         status: 204
       })
     }
     if (method === 'PUT') {
       const body = (await request.json()) as RecipeInput
-      const error = invalid(body)
+      const error = invalid(body, recipes, id)
       if (error) return problem(422, 'Unprocessable Entity', error)
       const recipe = {
         ...body,
         id
       }
       recipes[index] = recipe
+      if (!recipe.isSide) removeAsSide(recipes, id)
       return Response.json(recipe)
     }
     return undefined

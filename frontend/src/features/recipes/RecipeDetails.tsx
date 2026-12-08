@@ -1,4 +1,4 @@
-import { Repeat2Icon } from 'lucide-react'
+import { Repeat2Icon, SaladIcon } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import { FrozenIcon } from '@/features/ingredients/icons'
@@ -16,6 +16,22 @@ export function LeftoverIcon({
     <Repeat2Icon
       aria-hidden
       className={cn(LEFTOVER_TEXT, className)}
+      {...props}
+    />
+  )
+}
+
+export const SIDE_TEXT = 'text-violet-700 dark:text-violet-400'
+
+/** A side recipe: a violet salad bowl (#53). */
+export function SideIcon({
+  className,
+  ...props
+}: ComponentProps<typeof SaladIcon>) {
+  return (
+    <SaladIcon
+      aria-hidden
+      className={cn(SIDE_TEXT, className)}
       {...props}
     />
   )
@@ -42,7 +58,7 @@ export function recipeFamilies(
 }
 
 /**
- * A recipe's leftover and freezer tags as icons, meant to sit just right of
+ * A recipe's leftover, freezer and side tags as icons, meant to sit just right of
  * the recipe's name. The icon boxes stretch to the row's height with the
  * icon centred. `title` gives the hover text; screen readers get it too.
  */
@@ -56,7 +72,9 @@ export function RecipeTagIcons({
   large?: boolean
   className?: string
 }) {
-  if (!recipe.leftoverFriendly && !recipe.freezable) return null
+  if (!recipe.leftoverFriendly && !recipe.freezable && !recipe.isSide) {
+    return null
+  }
   return (
     <span
       className={cn(
@@ -75,6 +93,12 @@ export function RecipeTagIcons({
         <Icon
           icon={<FrozenIcon />}
           title="Går att frysa"
+        />
+      ) : null}
+      {recipe.isSide ? (
+        <Icon
+          icon={<SideIcon />}
+          title="Tillbehör"
         />
       ) : null}
     </span>
