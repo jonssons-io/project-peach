@@ -1,0 +1,185 @@
+// PROVISIONAL (#59): the plan endpoints aren't in backend/openapi/peach.yaml
+// yet (#58 publishes them). These hand-written types and calls follow the
+// contract's conventions from #90 (kebab-case plural paths under /api/v1,
+// camelCase JSON, bearer auth, ProblemDetails errors). TODO(#58): once the
+// contract is merged, regenerate the client and replace this file's types and
+// request functions with the generated ones; the query options and hooks
+// below are the only thing the UI imports.
+//
+// The shape assumed here:
+//   GET    /api/v1/plans/current            -> CurrentPlans
+//   POST   /api/v1/plans                    PlanPeriod -> 201 Plan (a draft)
+//   POST   /api/v1/plans/{planId}/confirm   -> Plan (now active)
+//   DELETE /api/v1/plans/{planId}           -> 204 (drafts only)
+// Starting a plan replaces the household's draft, if it has one. It's refused
+// with 409 while a plan is active (until #85), and with 422 when the period is
+// invalid: the first day before today, the last day before the first, or more
+// than 42 days.
+import {
+  queryOptions,
+  useMutation,
+  useQueryClient
+} from '@tanstack/react-query'
+import { client } from '@/api/generated/client.gen'
+
+/** The longest plan, in days. */
+export const MAX_PLAN_DAYS = 42
+
+/** The dinner planned for a day. */
+export type PlanDinner = {
+  recipeId: string
+  servings: number
+}
+
+export type PlanDay = {
+  /** YYYY-MM-DD */
+  date: string
+  /** `null` when no recipe could be placed on the day. */
+  dinner: PlanDinner | null
+}
+
+/**
+ * A draft is the app's proposal, which we adjust and then confirm. A
+ * confirmed plan is active; only one can be.
+ */
+export type PlanStatus = 'draft' | 'active'
+
+export type Plan = {
+  id: string
+  /** YYYY-MM-DD */
+  firstDay: string
+  /** YYYY-MM-DD, included in the plan. */
+  lastDay: string
+  status: PlanStatus
+  /** Every day of the period, in order. */
+  days: PlanDay[]
+}
+
+export type PlanPeriod = Pick<Plan, 'firstDay' | 'lastDay'>
+
+/**
+ * The household's plans that still matter: the active plan until its last
+ * day has passed, and the draft being worked on.
+ */
+export type CurrentPlans = {
+  active: Plan | null
+  draft: Plan | null
+}
+
+const bearer = [
+  {
+    scheme: 'bearer',
+    type: 'http'
+  }
+] as const
+
+export async function getCurrentPlans(): Promise<CurrentPlans> {
+  const { data } = await client.get<
+    {
+      200: CurrentPlans
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/current',
+    throwOnError: true
+  })
+  return data
+}
+
+export async function startPlan(body: PlanPeriod): Promise<Plan> {
+  const { data } = await client.post<
+    {
+      201: Plan
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans',
+    body,
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    throwOnError: true
+  })
+  return data
+}
+
+export async function confirmPlan(planId: string): Promise<Plan> {
+  const { data } = await client.post<
+    {
+      200: Plan
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/{planId}/confirm',
+    path: {
+      planId
+    },
+    throwOnError: true
+  })
+  return data
+}
+
+export async function discardPlan(planId: string): Promise<void> {
+  await client.delete<
+    {
+      204: undefined
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/{planId}',
+    path: {
+      planId
+    },
+    throwOnError: true
+  })
+}
+
+export const currentPlansQueryOptions = () =>
+  queryOptions({
+    queryKey: [
+      'plans',
+      'current'
+    ],
+    queryFn: getCurrentPlans
+  })
+
+function useRefreshPlans() {
+  const queryClient = useQueryClient()
+  return () =>
+    queryClient.invalidateQueries({
+      queryKey: currentPlansQueryOptions().queryKey
+    })
+}
+
+/** Asks the app for a proposal for the period, replacing any draft. */
+export function useStartPlan() {
+  const refresh = useRefreshPlans()
+  return useMutation({
+    mutationFn: startPlan,
+    onSuccess: refresh
+  })
+}
+
+export function useConfirmPlan() {
+  const refresh = useRefreshPlans()
+  return useMutation({
+    mutationFn: (plan: Plan) => confirmPlan(plan.id),
+    onSuccess: refresh
+  })
+}
+
+export function useDiscardPlan() {
+  const refresh = useRefreshPlans()
+  return useMutation({
+    mutationFn: (plan: Plan) => discardPlan(plan.id),
+    onSuccess: refresh
+  })
+}

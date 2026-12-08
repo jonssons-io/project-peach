@@ -1,0 +1,229 @@
+import { useQuery } from '@tanstack/react-query'
+import {
+  CalendarDaysIcon,
+  CalendarRangeIcon,
+  CheckIcon,
+  PlusIcon,
+  Trash2Icon
+} from 'lucide-react'
+import { type ReactNode, useState } from 'react'
+import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
+import { Button } from '@/components/ui/button'
+import { recipesQueryOptions } from '@/features/recipes/api'
+import {
+  currentPlansQueryOptions,
+  type Plan,
+  type PlanPeriod,
+  useConfirmPlan,
+  useDiscardPlan
+} from './api'
+import { formatPeriod, today } from './dates'
+import { PlanWeeks } from './PlanWeeks'
+import { StartPlanDrawer } from './StartPlanDrawer'
+
+/** The period stays set while the drawer animates closed. */
+type DrawerState = {
+  open: boolean
+  period?: PlanPeriod
+}
+
+/**
+ * The planner: the draft being worked on, or else the active plan, or a
+ * prompt to start one.
+ */
+export function PlanPage() {
+  const plans = useQuery(currentPlansQueryOptions())
+  const recipes = useQuery(recipesQueryOptions())
+  const [drawer, setDrawer] = useState<DrawerState>({
+    open: false
+  })
+
+  const plan = plans.data ? (plans.data.draft ?? plans.data.active) : null
+
+  return (
+    <section className="grid gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2 font-semibold text-2xl">
+          <CalendarDaysIcon className="size-6" />
+          Planering
+        </h1>
+      </div>
+
+      {plans.isPending || recipes.isPending ? (
+        <p className="text-muted-foreground">Laddar planen…</p>
+      ) : plans.isError || recipes.isError ? (
+        <div
+          role="alert"
+          className="grid justify-items-start gap-3"
+        >
+          <p>Det gick inte att hämta planen.</p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              void plans.refetch()
+              void recipes.refetch()
+            }}
+          >
+            Försök igen
+          </Button>
+        </div>
+      ) : plan ? (
+        <PlanView
+          plan={plan}
+          onChangePeriod={() =>
+            setDrawer({
+              open: true,
+              period: {
+                firstDay: plan.firstDay,
+                lastDay: plan.lastDay
+              }
+            })
+          }
+        >
+          <PlanWeeks
+            plan={plan}
+            recipes={recipes.data}
+            today={today()}
+          />
+        </PlanView>
+      ) : (
+        <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
+          <p className="font-medium">Ingen plan just nu</p>
+          <p className="text-muted-foreground text-sm">
+            Välj vilka dagar planen ska gälla, så föreslår appen en middag per
+            dag från receptbanken. Sedan kan ni se över förslaget och bekräfta
+            det.
+          </p>
+          {recipes.data.every((recipe) => recipe.isSide) ? (
+            <p className="text-muted-foreground text-sm">
+              Receptbanken har inga huvudrätter, så förslaget blir tomt. Lägg
+              till recept först.
+            </p>
+          ) : null}
+          <Button
+            onClick={() =>
+              setDrawer({
+                open: true
+              })
+            }
+          >
+            <PlusIcon />
+            Planera middagar
+          </Button>
+        </div>
+      )}
+
+      <StartPlanDrawer
+        open={drawer.open}
+        period={drawer.period}
+        onOpenChange={(open) =>
+          setDrawer((current) => ({
+            ...current,
+            open
+          }))
+        }
+      />
+    </section>
+  )
+}
+
+function PlanView({
+  plan,
+  onChangePeriod,
+  children
+}: {
+  plan: Plan
+  onChangePeriod: () => void
+  children: ReactNode
+}) {
+  const confirm = useConfirmPlan()
+  const discard = useDiscardPlan()
+  const [discarding, setDiscarding] = useState(false)
+  const isDraft = plan.status === 'draft'
+
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid gap-1">
+          <p className="flex flex-wrap items-center gap-2 font-medium text-lg">
+            {formatPeriod(plan.firstDay, plan.lastDay)}
+            <span
+              className={
+                isDraft
+                  ? 'rounded-full bg-muted px-2 py-0.5 font-normal text-muted-foreground text-xs'
+                  : 'rounded-full bg-primary px-2 py-0.5 font-normal text-primary-foreground text-xs'
+              }
+            >
+              {isDraft ? 'Förslag' : 'Bekräftad'}
+            </span>
+          </p>
+          <p className="text-muted-foreground text-sm">
+            {isDraft
+              ? 'Se över förslaget och bekräfta det när det ser bra ut.'
+              : `${plan.days.length} dagar, en middag per dag.`}
+          </p>
+        </div>
+        {isDraft ? (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                discard.reset()
+                setDiscarding(true)
+              }}
+            >
+              <Trash2Icon />
+              Släng förslaget
+            </Button>
+            <Button
+              variant="outline"
+              onClick={onChangePeriod}
+            >
+              <CalendarRangeIcon />
+              Ändra period
+            </Button>
+            <Button
+              disabled={confirm.isPending}
+              onClick={() => confirm.mutate(plan)}
+            >
+              <CheckIcon />
+              {confirm.isPending ? 'Bekräftar…' : 'Bekräfta plan'}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
+      {confirm.isError ? (
+        <p
+          role="alert"
+          className="text-destructive text-sm"
+        >
+          Det gick inte att bekräfta planen. Försök igen.
+        </p>
+      ) : null}
+
+      {children}
+
+      <ConfirmDialog
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title="Släng förslaget?"
+        description={`Förslaget för ${formatPeriod(plan.firstDay, plan.lastDay)} tas bort. Ni kan starta en ny plan efteråt.`}
+        confirmLabel="Släng"
+        pendingLabel="Slänger…"
+        destructive
+        pending={discard.isPending}
+        error={
+          discard.isError
+            ? 'Det gick inte att slänga förslaget. Försök igen.'
+            : undefined
+        }
+        onConfirm={() =>
+          discard.mutate(plan, {
+            onSuccess: () => setDiscarding(false)
+          })
+        }
+      />
+    </div>
+  )
+}
