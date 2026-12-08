@@ -3,6 +3,10 @@ import { ProfileMenu } from './ProfileMenu'
 
 const NAV_LINKS = [
   {
+    to: '/recipes',
+    label: 'Recept'
+  },
+  {
     to: '/ingredients',
     label: 'Ingredienser'
   },

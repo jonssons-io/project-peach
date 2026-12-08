@@ -7,13 +7,16 @@ type NumberFieldProps = Omit<FieldProps, 'children' | 'error'> & {
   /** Shown inside the input, after the value, e.g. `min` or `%`. */
   unit?: string
   placeholder?: string
+  /** `decimal` for amounts like 1,5; whole numbers by default. */
+  inputMode?: 'numeric' | 'decimal'
 }
 
-/** A whole-number input with an optional unit inside it. */
+/** A number input with an optional unit inside it. */
 export function NumberField({
   field,
   unit,
   placeholder,
+  inputMode = 'numeric',
   ...fieldProps
 }: NumberFieldProps) {
   return (
@@ -34,7 +37,7 @@ export function NumberField({
           <input
             {...control}
             name={field.name}
-            inputMode="numeric"
+            inputMode={inputMode}
             autoComplete="off"
             className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
             placeholder={placeholder}

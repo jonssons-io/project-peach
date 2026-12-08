@@ -80,6 +80,18 @@ export function seedData(): MockData {
       proteinFamilyId: 'fam-flask'
     },
     {
+      id: 'ing-notfars',
+      name: 'Nötfärs',
+      storeCategoryId: 'cat-chark',
+      baseUnit: 'g',
+      fresh: true,
+      canBeFrozen: true,
+      freezerMode: 'wholePack',
+      thawDaysAhead: 1,
+      isProtein: true,
+      proteinFamilyId: 'fam-not'
+    },
+    {
       id: 'ing-broccoli',
       name: 'Broccoli',
       storeCategoryId: 'cat-frukt',

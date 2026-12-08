@@ -3,6 +3,7 @@
 ## Drawers and dialogs
 
 - A form for adding or editing something that isn't inline opens in a **drawer**: `DrawerShell` in `src/components/drawer`.
+- The exception is a record shown in a **detail pane** beside its list, like a recipe: it's edited in place in that pane, and a new one opens there as an empty form (see `features/recipes`).
 - A **dialog** is only for things that need the user's attention or confirmation, such as a destructive action. Use `ConfirmDialog` in `src/components/dialog` (added in #45) or `Dialog` in `src/components/ui`.
 
 ## Forms
