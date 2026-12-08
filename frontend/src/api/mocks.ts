@@ -11,16 +11,27 @@ export const MOCK_API = import.meta.env.VITE_MOCK_API === 'true'
  */
 export async function enableApiMocks(): Promise<void> {
   if (!MOCK_API) return
-  const { createMockHandler } = await import('@/features/ingredients/mock-api')
-  const handle = createMockHandler()
+  const [{ createMockHandler, seedData }, { createFreezerMockHandler }] =
+    await Promise.all([
+      import('@/features/ingredients/mock-api'),
+      import('@/features/freezer/mock-api')
+    ])
+  const ingredientData = seedData()
+  const handlers = [
+    createMockHandler(ingredientData),
+    // The freezer checks packs against the ingredients' current list.
+    createFreezerMockHandler(() => ingredientData.ingredients)
+  ]
   client.setConfig({
     fetch: async (input, init) => {
       const request = new Request(input, init)
-      const mocked = await handle(request.clone())
-      if (mocked) {
-        // A little latency, so loading states are visible.
-        await new Promise((resolve) => setTimeout(resolve, 300))
-        return mocked
+      for (const handle of handlers) {
+        const mocked = await handle(request.clone())
+        if (mocked) {
+          // A little latency, so loading states are visible.
+          await new Promise((resolve) => setTimeout(resolve, 300))
+          return mocked
+        }
       }
       return fetch(request)
     }

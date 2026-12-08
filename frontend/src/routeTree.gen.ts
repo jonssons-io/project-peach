@@ -13,6 +13,7 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedFreezerRouteImport } from './routes/_authenticated/freezer'
 import { Route as AuthenticatedIngredientsRouteImport } from './routes/_authenticated/ingredients'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
@@ -34,6 +35,11 @@ const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedFreezerRoute = AuthenticatedFreezerRouteImport.update({
+  id: '/freezer',
+  path: '/freezer',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedIngredientsRoute =
   AuthenticatedIngredientsRouteImport.update({
     id: '/ingredients',
@@ -45,11 +51,13 @@ export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
+  '/freezer': typeof AuthenticatedFreezerRoute
   '/ingredients': typeof AuthenticatedIngredientsRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
+  '/freezer': typeof AuthenticatedFreezerRoute
   '/ingredients': typeof AuthenticatedIngredientsRoute
   '/': typeof AuthenticatedIndexRoute
 }
@@ -58,19 +66,21 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
+  '/_authenticated/freezer': typeof AuthenticatedFreezerRoute
   '/_authenticated/ingredients': typeof AuthenticatedIngredientsRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/sign-in' | '/sign-up' | '/ingredients'
+  fullPaths: '/' | '/sign-in' | '/sign-up' | '/freezer' | '/ingredients'
   fileRoutesByTo: FileRoutesByTo
-  to: '/sign-in' | '/sign-up' | '/ingredients' | '/'
+  to: '/sign-in' | '/sign-up' | '/freezer' | '/ingredients' | '/'
   id:
     | '__root__'
     | '/_authenticated'
     | '/sign-in'
     | '/sign-up'
+    | '/_authenticated/freezer'
     | '/_authenticated/ingredients'
     | '/_authenticated/'
   fileRoutesById: FileRoutesById
@@ -111,6 +121,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/freezer': {
+      id: '/_authenticated/freezer'
+      path: '/freezer'
+      fullPath: '/freezer'
+      preLoaderRoute: typeof AuthenticatedFreezerRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/ingredients': {
       id: '/_authenticated/ingredients'
       path: '/ingredients'
@@ -122,11 +139,13 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteChildren {
+  AuthenticatedFreezerRoute: typeof AuthenticatedFreezerRoute
   AuthenticatedIngredientsRoute: typeof AuthenticatedIngredientsRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedFreezerRoute: AuthenticatedFreezerRoute,
   AuthenticatedIngredientsRoute: AuthenticatedIngredientsRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
 }
