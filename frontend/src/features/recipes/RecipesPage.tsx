@@ -163,7 +163,7 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </div>
-              <RecipeList
+              <RecipeSections
                 recipes={filterRecipes(recipes.data, search)}
                 compact={open}
                 activeId={pane?.kind === 'recipe' ? pane.recipeId : undefined}
@@ -241,6 +241,62 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
   )
 }
 
+type RecipeListProps = {
+  recipes: Recipe[]
+  /** One column even on wide screens: the pane is open beside the list. */
+  compact: boolean
+  /** The recipe open in the pane, highlighted. */
+  activeId?: string
+  onEdit: (recipe: Recipe) => void
+  onDelete: (recipe: Recipe) => void
+}
+
+/**
+ * The mains, then the sides (#53), each under its own heading. A section
+ * with no recipes (e.g. none match the search) is left out.
+ */
+function RecipeSections({ recipes, ...props }: RecipeListProps) {
+  const mains = recipes.filter((recipe) => !recipe.isSide)
+  const sides = recipes.filter((recipe) => recipe.isSide)
+
+  if (recipes.length === 0) {
+    return (
+      <p className="text-muted-foreground">Inga recept matchar sökningen.</p>
+    )
+  }
+
+  return (
+    <div className="grid gap-8">
+      {[
+        {
+          title: 'Huvudrätter',
+          list: mains
+        },
+        {
+          title: 'Tillbehör',
+          list: sides
+        }
+      ]
+        .filter((section) => section.list.length > 0)
+        .map((section) => (
+          <section
+            key={section.title}
+            aria-label={section.title}
+            className="grid gap-2"
+          >
+            <h2 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">
+              {section.title}
+            </h2>
+            <RecipeList
+              recipes={section.list}
+              {...props}
+            />
+          </section>
+        ))}
+    </div>
+  )
+}
+
 /**
  * The recipes as light rows, in two columns from `sm` up (one when
  * `compact`). Each row: the main family's emoji, the name, and one line of
@@ -254,24 +310,10 @@ function RecipeList({
   activeId,
   onEdit,
   onDelete
-}: {
-  recipes: Recipe[]
-  /** One column even on wide screens: the pane is open beside the list. */
-  compact: boolean
-  /** The recipe open in the pane, highlighted. */
-  activeId?: string
-  onEdit: (recipe: Recipe) => void
-  onDelete: (recipe: Recipe) => void
-}) {
+}: RecipeListProps) {
   // Only for the protein families: the list shows without them.
   const ingredients = useQuery(ingredientsQueryOptions())
   const families = useQuery(proteinFamiliesQueryOptions())
-
-  if (recipes.length === 0) {
-    return (
-      <p className="text-muted-foreground">Inga recept matchar sökningen.</p>
-    )
-  }
 
   return (
     <ul

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
   ClockIcon,
@@ -23,10 +24,22 @@ import {
   type ProteinFamily,
   proteinFamiliesQueryOptions
 } from '@/features/ingredients/api'
-import { type Recipe, recipeQueryOptions, useDeleteRecipe } from './api'
+import {
+  type Recipe,
+  recipeQueryOptions,
+  recipesQueryOptions,
+  sideKey,
+  useDeleteRecipe
+} from './api'
+import {
+  RecipeFamilies,
+  RecipeTagIcons,
+  recipeFamilies,
+  SideIcon
+} from './RecipeDetails'
 import { RecipeEditor } from './RecipeEditor'
-import { RecipeFamilies, RecipeTagIcons, recipeFamilies } from './RecipeDetails'
 import { SERVINGS_LIMITS } from './RecipeForm'
+import { sideName } from './SidePicker'
 import { formatAmount, scaleAmount } from './scale'
 
 type FrameProps = {
@@ -98,6 +111,8 @@ export function RecipePane({
   const ingredients = useQuery(ingredientsQueryOptions())
   // Only for the protein families: the recipe shows without them.
   const families = useQuery(proteinFamiliesQueryOptions())
+  // Only to name side recipes.
+  const recipes = useQuery(recipesQueryOptions())
   const [deleting, setDeleting] = useState(false)
   const remove = useDeleteRecipe()
 
@@ -232,6 +247,7 @@ export function RecipePane({
           recipe={recipe.data}
           ingredients={ingredients.data}
           families={families.data ?? []}
+          recipes={recipes.data ?? []}
         />
       </div>
 
@@ -283,15 +299,21 @@ export function NewRecipePane({
   )
 }
 
-/** The recipe's families, servings, time, ingredients and instructions. */
+/**
+ * The recipe's families, servings, time, ingredients, sides and
+ * instructions.
+ */
 export function RecipeView({
   recipe,
   ingredients,
-  families
+  families,
+  recipes = []
 }: {
   recipe: Recipe
   ingredients: Ingredient[]
   families: ProteinFamily[]
+  /** To name the side recipes. */
+  recipes?: Recipe[]
 }) {
   const servingsId = useId()
   const [servings, setServings] = useState(recipe.servings)
@@ -387,6 +409,53 @@ export function RecipeView({
           })}
         </ul>
       </section>
+
+      {recipe.sides.length > 0 ? (
+        <section
+          aria-labelledby={`${servingsId}-sides`}
+          className="grid gap-2"
+        >
+          <h3
+            id={`${servingsId}-sides`}
+            className="font-medium text-muted-foreground text-sm uppercase tracking-wide"
+          >
+            Tillbehör
+          </h3>
+          <ul className="flex flex-wrap gap-1.5">
+            {recipe.sides.map((side) => {
+              const name = sideName(side, ingredients, recipes)
+              const chip =
+                'inline-flex items-center gap-1.5 rounded-full border bg-secondary px-3 py-1 text-secondary-foreground text-sm'
+              return (
+                <li key={sideKey(side)}>
+                  {side.kind === 'recipe' && name ? (
+                    <Link
+                      to="/recipes/$recipeId"
+                      params={{
+                        recipeId: side.recipeId
+                      }}
+                      className={`${chip} outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50`}
+                    >
+                      <SideIcon className="size-3.5 shrink-0" />
+                      {name}
+                      <span className="sr-only"> (recept)</span>
+                    </Link>
+                  ) : (
+                    <span className={chip}>
+                      <span className={name ? undefined : 'italic'}>
+                        {name ??
+                          (side.kind === 'recipe'
+                            ? 'Okänt recept'
+                            : 'Okänd ingrediens')}
+                      </span>
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       {recipe.instructions ? (
         <section className="grid gap-2">

@@ -5,7 +5,7 @@ import { StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
 import { createMockHandler } from '@/features/ingredients/mock-api'
-import { seedRecipes } from './mock-api'
+import { createRecipeMockHandler, seedRecipes } from './mock-api'
 import { RecipeEditor } from './RecipeEditor'
 
 vi.mock('@clerk/react', () => ({
@@ -25,16 +25,21 @@ describe('RecipeEditor', () => {
   // Regression: the form's defaults used to be rebuilt on every render,
   // which reset the form in a loop ("Maximum update depth exceeded").
   it('opens a recipe to edit without looping', async () => {
-    const handle = createMockHandler()
+    const handlers = [
+      createMockHandler(),
+      createRecipeMockHandler()
+    ]
     client.setConfig({
       baseUrl: 'https://api.test',
-      fetch: vi.fn<typeof fetch>(
-        async (input) =>
-          (await handle(input as Request)) ??
-          new Response(null, {
-            status: 404
-          })
-      )
+      fetch: vi.fn<typeof fetch>(async (input) => {
+        for (const handle of handlers) {
+          const response = await handle((input as Request).clone())
+          if (response) return response
+        }
+        return new Response(null, {
+          status: 404
+        })
+      })
     })
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
 

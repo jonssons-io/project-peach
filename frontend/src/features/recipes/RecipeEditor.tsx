@@ -6,7 +6,7 @@ import {
   DEFAULT_SETTINGS,
   settingsQueryOptions
 } from '@/features/settings/settings'
-import { type Recipe, useSaveRecipe } from './api'
+import { type Recipe, recipesQueryOptions, useSaveRecipe } from './api'
 import { RecipeForm } from './RecipeForm'
 
 type RecipeEditorProps = {
@@ -18,13 +18,16 @@ type RecipeEditorProps = {
 }
 
 /**
- * The recipe form with the data it needs (the ingredient list, and the
- * household's default servings for a new recipe), saving through the API.
+ * The recipe form with the data it needs (the ingredient and recipe lists,
+ * and the household's default servings for a new recipe), saving through
+ * the API.
  * It fills its container: the fields scroll and the buttons stay at the
  * bottom.
  */
 export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
   const ingredients = useQuery(ingredientsQueryOptions())
+  // For the side picker: without it, only the sides can't be picked.
+  const recipes = useQuery(recipesQueryOptions())
   const { organization } = useOrganization()
   const settings = useQuery({
     ...settingsQueryOptions(organization?.id ?? ''),
@@ -33,7 +36,11 @@ export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
   })
   const save = useSaveRecipe()
 
-  if (ingredients.isPending || (settings.isLoading && !recipe)) {
+  if (
+    ingredients.isPending ||
+    recipes.isLoading ||
+    (settings.isLoading && !recipe)
+  ) {
     return <p className="p-4 text-muted-foreground text-sm">Laddar…</p>
   }
 
@@ -58,6 +65,7 @@ export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
     <RecipeForm
       recipe={recipe}
       ingredients={ingredients.data}
+      recipes={recipes.data ?? []}
       defaultServings={
         settings.data?.defaultServings ?? DEFAULT_SETTINGS.defaultServings
       }

@@ -36,6 +36,40 @@ const ingredients = [
   ingredient('ing-tortilla', 'Tortillabröd', 'pieces')
 ]
 
+const recipe = (
+  id: string,
+  name: string,
+  extra: Partial<Recipe> = {}
+): Recipe => ({
+  id,
+  name,
+  servings: 4,
+  cookingMinutes: 20,
+  lines: [
+    {
+      ingredientId: 'ing-gradde',
+      amount: 100
+    }
+  ],
+  instructions: null,
+  sourceUrl: null,
+  leftoverFriendly: false,
+  freezable: false,
+  isSide: false,
+  sides: [],
+  ...extra
+})
+
+const recipes = [
+  recipe('rec-coleslaw', 'Coleslaw', {
+    isSide: true
+  }),
+  recipe('rec-bearnaise', 'Bearnaisesås', {
+    isSide: true
+  }),
+  recipe('rec-wraps', 'Baconwraps')
+]
+
 function renderForm(props: Partial<RecipeFormProps> = {}) {
   const onSubmit = vi
     .fn<(input: RecipeInput) => Promise<void>>()
@@ -44,6 +78,7 @@ function renderForm(props: Partial<RecipeFormProps> = {}) {
     <QueryClientProvider client={new QueryClient()}>
       <RecipeForm
         ingredients={ingredients}
+        recipes={recipes}
         defaultServings={4}
         onSubmit={onSubmit}
         onCancel={() => {}}
@@ -66,6 +101,19 @@ function type(element: HTMLElement, value: string) {
       value
     }
   })
+}
+
+/** The side picker, told apart from the ingredient lines' pickers. */
+const sidePicker = () => control('Tillbehör')
+
+function sideOptions() {
+  return within(
+    screen.getByRole('listbox', {
+      name: 'Tillbehör'
+    })
+  )
+    .getAllByRole('option')
+    .map((option) => option.textContent)
 }
 
 const save = () =>
@@ -107,7 +155,7 @@ describe('RecipeForm', () => {
     const { onSubmit } = renderForm()
     type(control('Namn'), ' Pasta carbonara ')
     type(control('Tillagningstid'), '25')
-    const picker = screen.getByRole('combobox') as HTMLInputElement
+    const picker = control('Ingrediens')
     fireEvent.focus(picker)
     type(picker, 'bac')
     fireEvent.keyDown(picker, {
@@ -134,13 +182,15 @@ describe('RecipeForm', () => {
       instructions: null,
       sourceUrl: null,
       leftoverFriendly: true,
-      freezable: false
+      freezable: false,
+      isSide: false,
+      sides: []
     })
   })
 
   it('offers to add an ingredient that is not in the list', () => {
     renderForm()
-    const picker = screen.getByRole('combobox') as HTMLInputElement
+    const picker = control('Ingrediens')
     fireEvent.focus(picker)
     type(picker, 'Parmesan')
     const listbox = screen.getByRole('listbox')
@@ -167,7 +217,9 @@ describe('RecipeForm', () => {
         instructions: null,
         sourceUrl: null,
         leftoverFriendly: false,
-        freezable: false
+        freezable: false,
+        isSide: false,
+        sides: []
       }
     })
     fireEvent.click(
@@ -175,7 +227,7 @@ describe('RecipeForm', () => {
         name: 'Lägg till ingrediens'
       })
     )
-    const pickers = screen.getAllByRole('combobox')
+    const pickers = screen.getAllByLabelText(/^Ingrediens[*]?$/)
     expect(pickers[0]).toHaveProperty('value', 'Bacon')
     fireEvent.focus(pickers[1])
     const names = within(screen.getByRole('listbox'))
@@ -186,7 +238,7 @@ describe('RecipeForm', () => {
   })
 
   it('fills in a recipe to edit and rejects a link that is not http', async () => {
-    const recipe: Recipe = {
+    const editing: Recipe = {
       id: 'rec',
       name: 'Gräddsås',
       servings: 4,
@@ -200,10 +252,12 @@ describe('RecipeForm', () => {
       instructions: 'Koka upp.',
       sourceUrl: null,
       leftoverFriendly: false,
-      freezable: true
+      freezable: true,
+      isSide: false,
+      sides: []
     }
     const { onSubmit } = renderForm({
-      recipe
+      recipe: editing
     })
     expect(control('Mängd').value).toBe('2,5')
     type(control('Källa'), 'recept.se')
@@ -214,5 +268,125 @@ describe('RecipeForm', () => {
       )
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('offers ingredients and side recipes, but not mains', () => {
+    renderForm()
+    fireEvent.focus(sidePicker())
+    const names = sideOptions()
+    expect(names).toContain('BearnaisesåsRecept')
+    expect(names).toContain('ColeslawRecept')
+    expect(names).toContain('BaconIngrediens')
+    expect(names.some((name) => name?.startsWith('Baconwraps'))).toBe(false)
+  })
+
+  it('picks several sides, removes one and saves the rest', async () => {
+    const { onSubmit } = renderForm({
+      recipe: recipe('rec-schnitzel', 'Schnitzel')
+    })
+    const picker = sidePicker()
+    fireEvent.focus(picker)
+    type(picker, 'cole')
+    fireEvent.keyDown(picker, {
+      key: 'Enter'
+    })
+    type(picker, 'tortilla')
+    fireEvent.keyDown(picker, {
+      key: 'Enter'
+    })
+    type(picker, 'gräd')
+    fireEvent.keyDown(picker, {
+      key: 'Enter'
+    })
+    // Picked sides leave the options and the input is cleared.
+    expect(picker.value).toBe('')
+    expect(sideOptions().some((name) => name?.startsWith('Coleslaw'))).toBe(
+      false
+    )
+    const chips = screen.getByRole('list', {
+      name: 'Valda tillbehör'
+    })
+    fireEvent.click(
+      within(chips).getByRole('button', {
+        name: 'Ta bort Tortillabröd'
+      })
+    )
+    save()
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      isSide: false,
+      sides: [
+        {
+          kind: 'recipe',
+          recipeId: 'rec-coleslaw'
+        },
+        {
+          kind: 'ingredient',
+          ingredientId: 'ing-gradde'
+        }
+      ]
+    })
+  })
+
+  it('takes off the last side with backspace in the empty input', () => {
+    renderForm({
+      recipe: recipe('rec-schnitzel', 'Schnitzel', {
+        sides: [
+          {
+            kind: 'ingredient',
+            ingredientId: 'ing-bacon'
+          }
+        ]
+      })
+    })
+    expect(screen.getByText('Bacon')).toBeTruthy()
+    fireEvent.keyDown(sidePicker(), {
+      key: 'Backspace'
+    })
+    expect(
+      screen.queryByRole('list', {
+        name: 'Valda tillbehör'
+      })
+    ).toBeNull()
+  })
+
+  it('saves a side without sides, hiding the side picker', async () => {
+    const { onSubmit } = renderForm({
+      recipe: recipe('rec-schnitzel', 'Schnitzel', {
+        sides: [
+          {
+            kind: 'recipe',
+            recipeId: 'rec-coleslaw'
+          }
+        ]
+      })
+    })
+    const kind = (name: string) =>
+      screen.getByRole('radio', {
+        name: new RegExp(`^${name}`)
+      }) as HTMLInputElement
+    expect(kind('Huvudrätt').checked).toBe(true)
+    fireEvent.click(kind('Tillbehör'))
+    expect(
+      screen.queryByRole('combobox', {
+        name: 'Tillbehör'
+      })
+    ).toBeNull()
+    save()
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      isSide: true,
+      sides: []
+    })
+  })
+
+  it('offers to add an unknown side as a new ingredient', () => {
+    renderForm()
+    const picker = sidePicker()
+    fireEvent.focus(picker)
+    type(picker, 'Ris')
+    expect(sideOptions()).toContain('Lägg till ”Ris” som ny ingrediens')
   })
 })

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider
+} from '@tanstack/react-router'
+import {
   cleanup,
   fireEvent,
   render,
@@ -47,13 +53,22 @@ function renderPage(recipeId: string) {
       }
     }
   })
+  // A router, for the links to side recipes.
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <RecipePane
+          recipeId={recipeId}
+          editing={false}
+          {...callbacks}
+        />
+      )
+    }),
+    history: createMemoryHistory()
+  })
   render(
     <QueryClientProvider client={queryClient}>
-      <RecipePane
-        recipeId={recipeId}
-        editing={false}
-        {...callbacks}
-      />
+      <RouterProvider router={router} />
     </QueryClientProvider>
   )
   return callbacks
@@ -90,6 +105,27 @@ describe('RecipePane', () => {
       })
     )
     expect(screen.getByText('600 g')).toBeTruthy()
+  })
+
+  it('lists the sides, linking a side recipe to its recipe', async () => {
+    mockBackend()
+    renderPage('rec-flaskfile')
+    const side = await screen.findByRole('link', {
+      name: /^Ugnsrostad broccoli/
+    })
+    expect(side.getAttribute('href')).toBe('/recipes/rec-rostad-broccoli')
+  })
+
+  it('shows the side tag on a side recipe', async () => {
+    mockBackend()
+    renderPage('rec-rostad-broccoli')
+    expect(await screen.findByTitle('Tillbehör')).toBeTruthy()
+    // It has no sides of its own.
+    expect(
+      screen.queryByRole('heading', {
+        name: 'Tillbehör'
+      })
+    ).toBeNull()
   })
 
   it('rounds pieces to halves', async () => {

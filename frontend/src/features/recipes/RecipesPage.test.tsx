@@ -80,13 +80,22 @@ describe('RecipesPage', () => {
   it('lists recipes A–Ö with time and servings', async () => {
     renderPage()
     await screen.findByText('Baconwraps')
-    const names = screen
-      .getAllByRole('link')
-      .map((link) => link.querySelector('.font-medium')?.textContent)
-    expect(names).toEqual([
+    const names = (section: string) =>
+      within(
+        screen.getByRole('region', {
+          name: section
+        })
+      )
+        .getAllByRole('link')
+        .map((link) => link.querySelector('.font-medium')?.textContent)
+    expect(names('Huvudrätter')).toEqual([
       'Baconwraps',
       'Fläskfilé med gräddsås',
       'Köttfärssås'
+    ])
+    // Sides get a section of their own, under the mains.
+    expect(names('Tillbehör')).toEqual([
+      'Ugnsrostad broccoli'
     ])
     const wraps = await row('Baconwraps')
     expect(within(wraps).getByText('20 minuter')).toBeTruthy()
