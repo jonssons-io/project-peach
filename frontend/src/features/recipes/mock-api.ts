@@ -4,7 +4,10 @@
 // lives for the page's lifetime and resets on reload. The seed recipes use
 // the ingredient mock's seed ids. The sides (#53) are PROVISIONAL until
 // #52 publishes their contract.
+import type { Ingredient } from '@/features/ingredients/api'
+import { isSingleEmoji } from '@/features/ingredients/ProteinFamilyField'
 import { type Recipe, type RecipeInput, sideKey } from './api'
+import { proteinIngredients, sameTag } from './protein'
 
 export function seedRecipes(): Recipe[] {
   return [
@@ -38,7 +41,10 @@ export function seedRecipes(): Recipe[] {
           kind: 'recipe',
           recipeId: 'rec-rostad-broccoli'
         }
-      ]
+      ],
+      specialTags: [],
+      mainProteinIngredientId: 'ing-flaskfile',
+      emoji: null
     },
     {
       id: 'rec-wraps',
@@ -60,7 +66,12 @@ export function seedRecipes(): Recipe[] {
       leftoverFriendly: false,
       freezable: false,
       isSide: false,
-      sides: []
+      sides: [],
+      specialTags: [
+        'Fest'
+      ],
+      mainProteinIngredientId: 'ing-bacon',
+      emoji: '🌯'
     },
     {
       id: 'rec-kottfarssas',
@@ -91,7 +102,11 @@ export function seedRecipes(): Recipe[] {
           kind: 'ingredient',
           ingredientId: 'ing-broccoli'
         }
-      ]
+      ],
+      specialTags: [],
+      // Bacon is only for flavour here: the mince is what's spaced.
+      mainProteinIngredientId: 'ing-notfars',
+      emoji: '🍝'
     },
     {
       id: 'rec-rostad-broccoli',
@@ -110,7 +125,10 @@ export function seedRecipes(): Recipe[] {
       leftoverFriendly: false,
       freezable: false,
       isSide: true,
-      sides: []
+      sides: [],
+      specialTags: [],
+      mainProteinIngredientId: null,
+      emoji: null
     }
   ]
 }
@@ -131,9 +149,12 @@ function problem(status: number, title: string, detail: string) {
   )
 }
 
+const MAX_TAG_LENGTH = 30
+
 function invalid(
   body: RecipeInput,
   recipes: Recipe[],
+  ingredients: Ingredient[] | undefined,
   id?: string
 ): string | undefined {
   if (!body.name?.trim()) return 'name is required'
@@ -165,6 +186,34 @@ function invalid(
   if (!Array.isArray(body.lines) || body.lines.some((l) => !(l.amount > 0))) {
     return 'every line needs an amount above 0'
   }
+  if (
+    !Array.isArray(body.specialTags) ||
+    body.specialTags.some(
+      (tag, i) =>
+        typeof tag !== 'string' ||
+        !tag.trim() ||
+        tag.trim().length > MAX_TAG_LENGTH ||
+        body.specialTags.findIndex((other) => sameTag(other, tag)) !== i
+    )
+  ) {
+    return `specialTags must be distinct, non-empty and at most ${MAX_TAG_LENGTH} characters`
+  }
+  if (body.emoji !== null && !isSingleEmoji(body.emoji ?? '')) {
+    return 'emoji must be one emoji, or null'
+  }
+  // Without the ingredient list (in tests), the main protein isn't checked.
+  if (!ingredients) return undefined
+  const proteins = proteinIngredients(
+    body.lines.map((line) => line.ingredientId),
+    ingredients
+  )
+  const main = body.mainProteinIngredientId ?? null
+  if (proteins.length === 0 && main !== null) {
+    return 'mainProteinIngredientId must be null when no ingredient is a protein'
+  }
+  if (proteins.length > 0 && !proteins.some((p) => p.id === main)) {
+    return 'mainProteinIngredientId must be one of the protein ingredients'
+  }
   return undefined
 }
 
@@ -184,7 +233,11 @@ function removeAsSide(recipes: Recipe[], id: string) {
  * Answers the recipe requests from memory. Returns undefined for any other
  * request, so the caller can pass it on.
  */
-export function createRecipeMockHandler(recipes: Recipe[] = seedRecipes()) {
+export function createRecipeMockHandler(
+  recipes: Recipe[] = seedRecipes(),
+  /** The ingredients' current list, to check the main protein against. */
+  getIngredients?: () => Ingredient[]
+) {
   let nextId = 1
 
   return async (request: Request): Promise<Response | undefined> => {
@@ -195,7 +248,7 @@ export function createRecipeMockHandler(recipes: Recipe[] = seedRecipes()) {
       if (method === 'GET') return Response.json(recipes)
       if (method === 'POST') {
         const body = (await request.json()) as RecipeInput
-        const error = invalid(body, recipes)
+        const error = invalid(body, recipes, getIngredients?.())
         if (error) return problem(422, 'Unprocessable Entity', error)
         const recipe = {
           ...body,
@@ -224,7 +277,7 @@ export function createRecipeMockHandler(recipes: Recipe[] = seedRecipes()) {
     }
     if (method === 'PUT') {
       const body = (await request.json()) as RecipeInput
-      const error = invalid(body, recipes, id)
+      const error = invalid(body, recipes, getIngredients?.(), id)
       if (error) return problem(422, 'Unprocessable Entity', error)
       const recipe = {
         ...body,

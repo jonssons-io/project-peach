@@ -102,21 +102,24 @@ describe('RecipesPage', () => {
     expect(within(wraps).getByText('2 portioner')).toBeTruthy()
   })
 
-  it('shows the main family emoji, the tags, and several families by name', async () => {
+  it('shows the emoji, the tags and the main protein', async () => {
     renderPage()
     const sauce = await row('Köttfärssås')
-    // Nötfärs comes before bacon, so Nöt is the emoji; both are named.
-    expect(await within(sauce).findByText('🐮')).toBeTruthy()
-    expect(within(sauce).getByText('Nöt, Fläsk')).toBeTruthy()
+    // Its own emoji, and the main protein (nötfärs, not the bacon).
+    expect(within(sauce).getByText('🍝')).toBeTruthy()
+    expect(await within(sauce).findByText('Nötfärs')).toBeTruthy()
+    expect(within(sauce).queryByText('Bacon')).toBeNull()
     expect(within(sauce).getByText('Restvänlig')).toBeTruthy()
     expect(within(sauce).getByText('Går att frysa')).toBeTruthy()
 
+    const pork = await row('Fläskfilé med gräddsås')
+    // No emoji of its own: the main protein family's.
+    expect(await within(pork).findByText('🐷')).toBeTruthy()
+    expect(within(pork).queryByText('Går att frysa')).toBeNull()
+
     const wraps = await row('Baconwraps')
-    // One family: just its emoji, no names line.
-    expect(await within(wraps).findByText('🐷')).toBeTruthy()
-    expect(within(wraps).queryByText('Fläsk')).toBeNull()
+    expect(within(wraps).getByText('Fest')).toBeTruthy()
     expect(within(wraps).queryByText('Restvänlig')).toBeNull()
-    expect(within(wraps).queryByText('Går att frysa')).toBeNull()
   })
 
   it('filters by name', async () => {

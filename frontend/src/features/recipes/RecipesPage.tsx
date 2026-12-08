@@ -26,7 +26,8 @@ import {
 import { FrozenIcon } from '@/features/ingredients/icons'
 import { cn } from '@/lib/utils'
 import { type Recipe, recipesQueryOptions, useDeleteRecipe } from './api'
-import { LeftoverIcon, RecipeEmoji, recipeFamilies } from './RecipeDetails'
+import { recipeEmoji, recipeProtein } from './protein'
+import { LeftoverIcon, RecipeEmoji, SpecialTagChips } from './RecipeDetails'
 import { NewRecipePane, RecipePane } from './RecipePane'
 
 const collator = new Intl.Collator('sv')
@@ -299,9 +300,9 @@ function RecipeSections({ recipes, ...props }: RecipeListProps) {
 
 /**
  * The recipes as light rows, in two columns from `sm` up (one when
- * `compact`). Each row: the main family's emoji, the name, and one line of
- * facts under it (time, servings, the leftover and freezer tags, and the
- * families when there are several). Every item in the facts line is as tall
+ * `compact`). Each row: the recipe's emoji, the name, and one line of
+ * facts under it (time, servings, the main protein, then the leftover and
+ * freezer icons, so rows line up). Every item in the facts line is as tall
  * as the line, with its icon centred.
  */
 function RecipeList({
@@ -320,7 +321,7 @@ function RecipeList({
       className={cn('grid gap-x-6 sm:grid-cols-2', compact && 'lg:grid-cols-1')}
     >
       {recipes.map((recipe) => {
-        const recipeFamilyList = recipeFamilies(
+        const protein = recipeProtein(
           recipe,
           ingredients.data ?? [],
           families.data ?? []
@@ -342,9 +343,12 @@ function RecipeList({
               aria-current={active ? 'true' : undefined}
               className="flex min-w-0 flex-1 items-stretch gap-3 rounded-md py-3 pr-2 pl-1 outline-none hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
-              <RecipeEmoji families={recipeFamilyList} />
+              <RecipeEmoji emoji={recipeEmoji(recipe.emoji, protein)} />
               <span className="grid min-w-0 flex-1 content-center gap-0.5">
-                <span className="truncate font-medium">{recipe.name}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate font-medium">{recipe.name}</span>
+                  <SpecialTagChips tags={recipe.specialTags} />
+                </span>
                 <span className="flex min-w-0 items-stretch gap-3 text-muted-foreground text-sm">
                   <Fact
                     icon={<ClockIcon />}
@@ -358,6 +362,14 @@ function RecipeList({
                   >
                     {recipe.servings}
                   </Fact>
+                  {protein ? (
+                    <span className="flex min-w-0 items-center">
+                      <span className="truncate">
+                        <span className="sr-only">Protein: </span>
+                        {protein.ingredient.name}
+                      </span>
+                    </span>
+                  ) : null}
                   {recipe.leftoverFriendly ? (
                     <Fact
                       icon={<LeftoverIcon />}
@@ -369,14 +381,6 @@ function RecipeList({
                       icon={<FrozenIcon />}
                       label="Går att frysa"
                     />
-                  ) : null}
-                  {recipeFamilyList.length > 1 ? (
-                    <span className="flex min-w-0 items-center">
-                      <span className="truncate">
-                        <span className="sr-only">Protein: </span>
-                        {recipeFamilyList.map((f) => f.name).join(', ')}
-                      </span>
-                    </span>
                   ) : null}
                 </span>
               </span>

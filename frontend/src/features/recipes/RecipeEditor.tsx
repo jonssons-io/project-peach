@@ -1,12 +1,16 @@
 import { useOrganization } from '@clerk/react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { ingredientsQueryOptions } from '@/features/ingredients/api'
+import {
+  ingredientsQueryOptions,
+  proteinFamiliesQueryOptions
+} from '@/features/ingredients/api'
 import {
   DEFAULT_SETTINGS,
   settingsQueryOptions
 } from '@/features/settings/settings'
 import { type Recipe, recipesQueryOptions, useSaveRecipe } from './api'
+import { allSpecialTags } from './protein'
 import { RecipeForm } from './RecipeForm'
 
 type RecipeEditorProps = {
@@ -26,6 +30,8 @@ type RecipeEditorProps = {
  */
 export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
   const ingredients = useQuery(ingredientsQueryOptions())
+  // Optional extras: the form works without them.
+  const families = useQuery(proteinFamiliesQueryOptions())
   // For the side picker: without it, only the sides can't be picked.
   const recipes = useQuery(recipesQueryOptions())
   const { organization } = useOrganization()
@@ -66,6 +72,8 @@ export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
       recipe={recipe}
       ingredients={ingredients.data}
       recipes={recipes.data ?? []}
+      families={families.data ?? []}
+      knownTags={allSpecialTags(recipes.data ?? [])}
       defaultServings={
         settings.data?.defaultServings ?? DEFAULT_SETTINGS.defaultServings
       }

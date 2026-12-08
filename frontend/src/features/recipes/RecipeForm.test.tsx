@@ -57,6 +57,9 @@ const recipe = (
   freezable: false,
   isSide: false,
   sides: [],
+  specialTags: [],
+  mainProteinIngredientId: null,
+  emoji: null,
   ...extra
 })
 
@@ -184,7 +187,10 @@ describe('RecipeForm', () => {
       leftoverFriendly: true,
       freezable: false,
       isSide: false,
-      sides: []
+      sides: [],
+      specialTags: [],
+      mainProteinIngredientId: null,
+      emoji: null
     })
   })
 
@@ -219,7 +225,10 @@ describe('RecipeForm', () => {
         leftoverFriendly: false,
         freezable: false,
         isSide: false,
-        sides: []
+        sides: [],
+        specialTags: [],
+        mainProteinIngredientId: null,
+        emoji: null
       }
     })
     fireEvent.click(
@@ -254,7 +263,10 @@ describe('RecipeForm', () => {
       leftoverFriendly: false,
       freezable: true,
       isSide: false,
-      sides: []
+      sides: [],
+      specialTags: [],
+      mainProteinIngredientId: null,
+      emoji: null
     }
     const { onSubmit } = renderForm({
       recipe: editing
@@ -388,5 +400,176 @@ describe('RecipeForm', () => {
     fireEvent.focus(picker)
     type(picker, 'Ris')
     expect(sideOptions()).toContain('Lägg till ”Ris” som ny ingrediens')
+  })
+
+  describe('tags, protein and emoji', () => {
+    const protein = (
+      id: string,
+      name: string,
+      proteinFamilyId: string
+    ): Ingredient => ({
+      ...ingredient(id, name, 'g'),
+      isProtein: true,
+      proteinFamilyId
+    })
+    const families = [
+      {
+        id: 'fam-flask',
+        name: 'Fläsk',
+        emoji: '🐷'
+      },
+      {
+        id: 'fam-not',
+        name: 'Nöt',
+        emoji: '🐮'
+      }
+    ]
+    const proteinIngredients = [
+      protein('ing-bacon', 'Bacon', 'fam-flask'),
+      protein('ing-notfars', 'Nötfärs', 'fam-not'),
+      ingredient('ing-gradde', 'Grädde', 'ml')
+    ]
+    const sauce: Recipe = {
+      id: 'rec',
+      name: 'Köttfärssås',
+      servings: 4,
+      cookingMinutes: 30,
+      lines: [
+        {
+          ingredientId: 'ing-notfars',
+          amount: 500
+        },
+        {
+          ingredientId: 'ing-gradde',
+          amount: 100
+        }
+      ],
+      instructions: null,
+      sourceUrl: null,
+      leftoverFriendly: false,
+      freezable: false,
+      isSide: false,
+      sides: [],
+      specialTags: [],
+      mainProteinIngredientId: 'ing-notfars',
+      emoji: null
+    }
+
+    it('shows the family on the protein line, and saves it as the main one', async () => {
+      const { onSubmit } = renderForm({
+        recipe: sauce,
+        ingredients: proteinIngredients,
+        families
+      })
+      expect(screen.getByText('Protein · 🐮 Nöt')).toBeTruthy()
+      expect(
+        screen.queryByRole('radio', {
+          name: /Huvudprotein/
+        })
+      ).toBeNull()
+      save()
+      await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+      expect(onSubmit.mock.calls[0][0].mainProteinIngredientId).toBe(
+        'ing-notfars'
+      )
+    })
+
+    it('asks for the main protein when there are several', async () => {
+      const { onSubmit } = renderForm({
+        recipe: {
+          ...sauce,
+          lines: [
+            ...sauce.lines,
+            {
+              ingredientId: 'ing-bacon',
+              amount: 140
+            }
+          ],
+          mainProteinIngredientId: null
+        },
+        ingredients: proteinIngredients,
+        families
+      })
+      expect(
+        screen.getAllByRole('radio', {
+          name: /^Huvudprotein/
+        })
+      ).toHaveLength(2)
+      save()
+      expect(
+        await screen.findByText(
+          'Markera vilket protein receptet planeras efter.'
+        )
+      ).toBeTruthy()
+      expect(onSubmit).not.toHaveBeenCalled()
+
+      fireEvent.click(
+        screen.getByRole('radio', {
+          name: /Nötfärs/
+        })
+      )
+      save()
+      await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+      expect(onSubmit.mock.calls[0][0].mainProteinIngredientId).toBe(
+        'ing-notfars'
+      )
+    })
+
+    it('adds special tags by typing or tapping a used one, and an emoji', async () => {
+      const { onSubmit } = renderForm({
+        recipe: sauce,
+        ingredients: proteinIngredients,
+        families,
+        knownTags: [
+          'Fest',
+          'Kräftskiva'
+        ]
+      })
+      const tagBox = control('Specialtaggar')
+      type(tagBox, ' Midsommar ')
+      fireEvent.keyDown(tagBox, {
+        key: 'Enter'
+      })
+      // A known tag typed in another case keeps the household's spelling.
+      type(tagBox, 'fest')
+      fireEvent.keyDown(tagBox, {
+        key: 'Enter'
+      })
+      expect(
+        screen.queryByRole('button', {
+          name: 'Lägg till taggen Fest'
+        })
+      ).toBeNull()
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Lägg till taggen Kräftskiva'
+        })
+      )
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Ta bort taggen Midsommar'
+        })
+      )
+      // The default emoji is the main protein family's.
+      expect(
+        screen.getByRole('button', {
+          name: 'Standard: Nöt'
+        })
+      ).toHaveProperty('ariaPressed', 'true')
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Pasta'
+        })
+      )
+      save()
+      await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+      expect(onSubmit.mock.calls[0][0]).toMatchObject({
+        specialTags: [
+          'Fest',
+          'Kräftskiva'
+        ],
+        emoji: '🍝'
+      })
+    })
   })
 })

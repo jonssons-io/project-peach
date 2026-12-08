@@ -28,7 +28,8 @@ export async function enableApiMocks(): Promise<void> {
     createMockHandler(ingredientData),
     // The freezer checks packs against the ingredients' current list.
     createFreezerMockHandler(() => ingredientData.ingredients),
-    createRecipeMockHandler(recipes),
+    // Recipes check their main protein against the ingredients' list.
+    createRecipeMockHandler(recipes, () => ingredientData.ingredients),
     // Ready-made meals check against the recipes' current list.
     createFreezerMealMockHandler(() => recipes)
   ]
