@@ -16,7 +16,10 @@ class Settings(BaseSettings):
     instead of failing later on a request.
     """
 
-    model_config = SettingsConfigDict(env_file=".env.local", env_file_encoding="utf-8", extra="ignore")
+    # hide_input_in_errors: a startup error would otherwise print the settings it got, secrets included.
+    model_config = SettingsConfigDict(
+        env_file=".env.local", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
+    )
 
     # Database
     database_url: str = Field(min_length=1)

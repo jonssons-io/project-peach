@@ -87,6 +87,17 @@ def test_vapid_private_key_that_is_not_a_key_is_refused_without_echoing_it():
     assert "not-a-key" not in str(exc_info.value)
 
 
+def test_startup_errors_never_print_the_settings():
+    # Without hide_input_in_errors, pydantic adds a truncated repr of every setting it got, secrets included.
+    _, other_public_key = generate_key_pair()
+
+    with pytest.raises(ValidationError) as exc_info:
+        _settings(vapid_public_key=other_public_key)
+
+    assert "input_value" not in str(exc_info.value)
+    assert "postgresql" not in str(exc_info.value)
+
+
 def test_vapid_private_key_is_hidden_in_repr():
     assert VAPID_PRIVATE_KEY not in repr(_settings())
 
