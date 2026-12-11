@@ -24,7 +24,8 @@ info:
     ## Errors
     Every error response is Problem JSON (RFC 9457) with media type `application/problem+json`, using the
     `ProblemDetails` schema: `status` (the HTTP status code), `title` (its standard phrase) and `detail`
-    (a human-readable explanation). Validation errors are `422`.
+    (a human-readable explanation). Validation errors are `422`. Properties a request body doesn't define are
+    ignored, not rejected.
 
     ## Naming
     - Paths are lowercase and kebab-case; collections are plural nouns (`/api/v1/recipes/{recipeId}`).
@@ -212,6 +213,18 @@ components:
       minimum: 0
       maximum: 365
 
+    Percent:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 100
+
+    Servings:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 20
+
     EventColorId:
       type: string
       enum: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']
@@ -220,37 +233,9 @@ components:
         dinner calendar.
       examples: ['6']
 
-    DinnerCalendar:
+    DinnerCalendarInput:
       type: object
-      description: The Google calendar the household's dinners are written to.
-      properties:
-        calendarId:
-          type: string
-          minLength: 1
-          maxLength: 1024
-          description: Google's calendar id.
-          examples: [abc123@group.calendar.google.com]
-        calendarName:
-          type: string
-          readOnly: true
-          description: The calendar's name in Google, filled in by the backend.
-          examples: [Familjen]
-        colorId:
-          $ref: '#/components/schemas/EventColorId'
-        connectedByUserId:
-          type: string
-          readOnly: true
-          description: >-
-            The Clerk user id of the member whose Google account writes the entries: whoever last saved a new
-            `calendarId`. Set by the backend.
-          examples: [user_2abc]
-      required: [calendarId, calendarName, colorId, connectedByUserId]
-
-    DinnerCalendarChoice:
-      type: object
-      description: >-
-        The dinner calendar to save. A `DinnerCalendar` read from `GET /api/v1/settings` can be sent back as it is:
-        its read-only `calendarName` and `connectedByUserId` are ignored.
+      description: The dinner calendar to save, in the body of `updateSettings`.
       properties:
         calendarId:
           type: string
@@ -262,11 +247,31 @@ components:
           $ref: '#/components/schemas/EventColorId'
       required: [calendarId, colorId]
 
-    HouseholdSettings:
+    DinnerCalendar:
+      description: The Google calendar the household's dinners are written to.
+      allOf:
+        - $ref: '#/components/schemas/DinnerCalendarInput'
+        - type: object
+          properties:
+            calendarName:
+              type: string
+              description: The calendar's name in Google. Set by the backend.
+              examples: [Familjen]
+            connectedByUserId:
+              type: string
+              description: >-
+                The Clerk user id of the member whose Google account writes the entries: whoever last saved a new
+                `calendarId`. Set by the backend.
+              examples: [user_2abc]
+          required: [calendarName, connectedByUserId]
+
+    HouseholdSettingsInput:
       type: object
       description: >-
-        The household's global settings. A household that has never saved its settings gets the defaults shown
-        on each field.
+        The body of `updateSettings`: the household's whole settings, replacing what is saved. Every field is
+        required. The default on each field is what `getSettings` returns for a household that has never saved its
+        settings. A `HouseholdSettings` can be changed and sent back as it is: its dinner calendar's `calendarName`
+        and `connectedByUserId` are ignored, as is any property a request body doesn't define.
       properties:
         maxCookingMinutes:
           $ref: '#/components/schemas/MaxCookingMinutes'
@@ -289,24 +294,15 @@ components:
           type: boolean
           description: Cook a leftover-friendly recipe bigger and plan the next day as leftovers. Default false.
         packTolerancePercent:
-          type: integer
-          format: int32
-          minimum: 0
-          maximum: 100
-          description: >-
-            How far a whole pack may differ from the need, in percent, before the servings change. Default 20.
-          examples: [20]
+          $ref: '#/components/schemas/Percent'
+          description: How far a whole pack may differ from the need, in percent, before the servings change. Default 20.
         defaultServings:
-          type: integer
-          format: int32
-          minimum: 1
-          maximum: 20
+          $ref: '#/components/schemas/Servings'
           description: Servings for a normal dinner. Default 4.
-          examples: [4]
         dinnerCalendar:
-          description: The Google calendar dinners are written to, or null for no sync. Default null.
+          description: The Google calendar dinners are written to, or null to turn the sync off.
           oneOf:
-            - $ref: '#/components/schemas/DinnerCalendar'
+            - $ref: '#/components/schemas/DinnerCalendarInput'
             - type: 'null'
       required:
         - maxCookingMinutes
@@ -320,53 +316,18 @@ components:
         - defaultServings
         - dinnerCalendar
 
-    HouseholdSettingsUpdate:
-      type: object
-      description: >-
-        The household's whole settings, replacing what is saved. Every field is required and has the same rules as
-        in `HouseholdSettings`. A `HouseholdSettings` read from `GET /api/v1/settings` can be changed and sent back as
-        it is.
-      properties:
-        maxCookingMinutes:
-          $ref: '#/components/schemas/MaxCookingMinutes'
-        proteinGapDays:
-          $ref: '#/components/schemas/GapDays'
-        proteinFamilyGapDays:
-          $ref: '#/components/schemas/GapDays'
-        recipeGapDays:
-          $ref: '#/components/schemas/GapDays'
-        bigShoppingDay:
-          $ref: '#/components/schemas/Weekday'
-        weeklyShoppingDay:
-          $ref: '#/components/schemas/Weekday'
-        alwaysMakeLeftovers:
-          type: boolean
-        packTolerancePercent:
-          type: integer
-          format: int32
-          minimum: 0
-          maximum: 100
-        defaultServings:
-          type: integer
-          format: int32
-          minimum: 1
-          maximum: 20
-        dinnerCalendar:
-          description: The Google calendar dinners are written to, or null to turn the sync off.
-          oneOf:
-            - $ref: '#/components/schemas/DinnerCalendarChoice'
-            - type: 'null'
-      required:
-        - maxCookingMinutes
-        - proteinGapDays
-        - proteinFamilyGapDays
-        - recipeGapDays
-        - bigShoppingDay
-        - weeklyShoppingDay
-        - alwaysMakeLeftovers
-        - packTolerancePercent
-        - defaultServings
-        - dinnerCalendar
+    HouseholdSettings:
+      description: The household's settings, with the dinner calendar as saved.
+      allOf:
+        - $ref: '#/components/schemas/HouseholdSettingsInput'
+        - type: object
+          properties:
+            dinnerCalendar:
+              description: The Google calendar dinners are written to, or null for no sync. Default null.
+              oneOf:
+                - $ref: '#/components/schemas/DinnerCalendar'
+                - type: 'null'
+          required: [dinnerCalendar]
 
   # ───────── Reusable Responses ─────────
   responses:
@@ -527,16 +488,18 @@ paths:
         The dinner calendar: keeping the same `calendarId` keeps its writer (`connectedByUserId`) and only changes
         the colour. A new `calendarId` makes the caller the writer. The backend then checks with Google, using the
         caller's Google token from Clerk, that the caller can add events to that calendar, and fills in
-        `calendarName`. The answer is `422`, with a `detail` saying which, if the caller hasn't granted the calendar
-        scopes or can't add events to that calendar. It is not `403`, which on every `/api/v1` operation means no
-        active household. Sending null turns the sync off.
+        `calendarName`. The answer is `422` if the caller hasn't granted the calendar scopes or can't add events
+        to that calendar. It is not `403`, which on every `/api/v1` operation means no active household. How a
+        client tells those two `422`s apart without reading `detail` is decided in #82. If Google can't be reached
+        during the check, the answer is `500`, the only server error this operation lists. Sending null turns the
+        sync off.
       tags: [Settings]
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/HouseholdSettingsUpdate'
+              $ref: '#/components/schemas/HouseholdSettingsInput'
       responses:
         '200':
           description: The settings as saved
