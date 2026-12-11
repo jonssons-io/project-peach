@@ -1,0 +1,233 @@
+"""
+Store categories and ingredients end to end, against the database of the local compose stack. Every response is
+checked against openapi/peach.yaml. Every test uses its own household.
+"""
+
+import asyncio
+import os
+import uuid
+
+import asyncpg
+import httpx
+import pytest
+
+from tests.conftest import mint_local_token
+from tests.integration.live_api_utils import base_url, request
+
+
+@pytest.fixture
+def client():
+    with httpx.Client(base_url=base_url(), timeout=30.0) as http_client:
+        yield http_client
+
+
+def _household(secret: str) -> tuple[str, dict[str, str]]:
+    org_id = f"org_it_{uuid.uuid4().hex}"
+    return org_id, {"Authorization": f"Bearer {mint_local_token(secret, 'user_it_ingredients', org_id)}"}
+
+
+@pytest.fixture
+def household(local_jwt_secret) -> tuple[str, dict[str, str]]:
+    """A new household, and the auth header of a member."""
+    return _household(local_jwt_secret)
+
+
+@pytest.fixture
+def headers(household) -> dict[str, str]:
+    return household[1]
+
+
+def _fetch(query: str, *args):
+    async def run():
+        connection = await asyncpg.connect(os.environ["LIVE_DATABASE_URL"])
+        try:
+            return await connection.fetch(query, *args)
+        finally:
+            await connection.close()
+
+    return asyncio.run(run())
+
+
+def _category(client, headers, name: str) -> dict:
+    resp = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": name})
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def _body(category_id: str, **changes) -> dict:
+    body = {
+        "name": "Fläskfilé",
+        "storeCategoryId": category_id,
+        "baseUnit": "g",
+        "fresh": True,
+        "canBeFrozen": True,
+        "freezerMode": "wholePack",
+        "thawDaysAhead": 1,
+    }
+    body.update(changes)
+    return body
+
+
+def test_store_categories_are_created_renamed_and_listed_a_to_o(client, household):
+    org_id, headers = household
+    assert request(client, "GET", "/api/v1/store-categories", headers=headers).json() == []
+
+    ost = _category(client, headers, "Öl och vin")
+    chark = _category(client, headers, "  Chark ")
+    _category(client, headers, "Ägg")
+    assert chark["name"] == "Chark"
+
+    resp = request(
+        client, "PUT", f"/api/v1/store-categories/{ost['id']}", headers=headers, json={"name": "Åtta-hyllan"}
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"id": ost["id"], "name": "Åtta-hyllan"}
+
+    listed = request(client, "GET", "/api/v1/store-categories", headers=headers).json()
+    assert [c["name"] for c in listed] == ["Chark", "Åtta-hyllan", "Ägg"]
+    rows = _fetch("SELECT name FROM store_categories WHERE household_id = $1 ORDER BY name", org_id)
+    assert sorted(r["name"] for r in rows) == ["Chark", "Ägg", "Åtta-hyllan"]
+
+
+def test_store_category_names_are_unique_ignoring_case_but_not_swedish_letters(client, headers):
+    _category(client, headers, "Mejeri")
+    _category(client, headers, "Ost")
+
+    resp = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": "MEJERI"})
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "A store category named MEJERI already exists."
+
+    # Ö is a letter of its own in Swedish, not an O with dots.
+    _category(client, headers, "Öst")
+
+    # Renaming to another category's name is a conflict, but changing only the case of its own name is not.
+    ost = next(
+        c for c in request(client, "GET", "/api/v1/store-categories", headers=headers).json() if c["name"] == "Ost"
+    )
+    clash = request(client, "PUT", f"/api/v1/store-categories/{ost['id']}", headers=headers, json={"name": "mejeri"})
+    assert clash.status_code == 409
+    recase = request(client, "PUT", f"/api/v1/store-categories/{ost['id']}", headers=headers, json={"name": "OST"})
+    assert recase.status_code == 200
+
+
+def test_unknown_store_category_is_404(client, headers):
+    resp = request(client, "PUT", f"/api/v1/store-categories/{uuid.uuid4()}", headers=headers, json={"name": "X"})
+    assert resp.status_code == 404
+
+
+def test_ingredients_are_created_updated_listed_and_deleted(client, household):
+    org_id, headers = household
+    chark = _category(client, headers, "Chark")
+    frys = _category(client, headers, "Frys")
+
+    created = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"]))
+    assert created.status_code == 201
+    ingredient = created.json()
+    assert ingredient == {"id": ingredient["id"], **_body(chark["id"])}
+
+    peas = request(
+        client,
+        "POST",
+        "/api/v1/ingredients",
+        headers=headers,
+        json=_body(frys["id"], name="Ärtor", fresh=False, freezerMode="loose", thawDaysAhead=None),
+    )
+    assert peas.status_code == 201
+    broccoli = request(
+        client,
+        "POST",
+        "/api/v1/ingredients",
+        headers=headers,
+        json=_body(chark["id"], name="broccoli", canBeFrozen=False, freezerMode=None, thawDaysAhead=None),
+    )
+    assert broccoli.status_code == 201
+
+    # Moving it to another store category sends the whole ingredient.
+    moved = _body(frys["id"], thawDaysAhead=0)
+    resp = request(client, "PUT", f"/api/v1/ingredients/{ingredient['id']}", headers=headers, json=moved)
+    assert resp.status_code == 200
+    assert resp.json() == {"id": ingredient["id"], **moved}
+
+    listed = request(client, "GET", "/api/v1/ingredients", headers=headers).json()
+    assert [i["name"] for i in listed] == ["broccoli", "Fläskfilé", "Ärtor"]
+    [row] = _fetch(
+        "SELECT store_category_id::text, freezer_mode, thaw_days_ahead FROM ingredients WHERE id = $1::uuid",
+        ingredient["id"],
+    )
+    assert tuple(row) == (frys["id"], "wholePack", 0)
+
+    deleted = request(client, "DELETE", f"/api/v1/ingredients/{ingredient['id']}", headers=headers)
+    assert deleted.status_code == 204
+    again = request(client, "DELETE", f"/api/v1/ingredients/{ingredient['id']}", headers=headers)
+    assert again.status_code == 404
+    rows = _fetch("SELECT name FROM ingredients WHERE household_id = $1", org_id)
+    assert sorted(r["name"] for r in rows) == ["broccoli", "Ärtor"]
+
+
+def test_ingredient_names_are_unique_ignoring_case(client, headers):
+    chark = _category(client, headers, "Chark")
+    request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"], name="Bacon"))
+    other = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"], name="Skinka"))
+
+    dup = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"], name=" bACON "))
+    assert dup.status_code == 409
+    assert dup.json()["detail"] == "An ingredient named bACON already exists."
+
+    rename = request(
+        client,
+        "PUT",
+        f"/api/v1/ingredients/{other.json()['id']}",
+        headers=headers,
+        json=_body(chark["id"], name="BACON"),
+    )
+    assert rename.status_code == 409
+
+
+def test_frontend_protein_fields_are_ignored(client, headers):
+    chark = _category(client, headers, "Chark")
+
+    resp = request(
+        client,
+        "POST",
+        "/api/v1/ingredients",
+        headers=headers,
+        json=_body(chark["id"], isProtein=True, proteinFamilyId="fam-flask"),
+    )
+
+    assert resp.status_code == 201
+    assert "isProtein" not in resp.json()
+
+
+def test_freezer_rules_are_checked(client, headers):
+    chark = _category(client, headers, "Chark")
+
+    for changes in ({"freezerMode": None}, {"canBeFrozen": False}, {"thawDaysAhead": 8}):
+        resp = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"], **changes))
+        assert resp.status_code == 422, changes
+
+
+def test_households_never_see_each_others_data(client, household, local_jwt_secret):
+    _, headers = household
+    _, other_headers = _household(local_jwt_secret)
+    chark = _category(client, headers, "Chark")
+    ingredient = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"])).json()
+
+    assert request(client, "GET", "/api/v1/store-categories", headers=other_headers).json() == []
+    assert request(client, "GET", "/api/v1/ingredients", headers=other_headers).json() == []
+
+    # The same names are free in another household.
+    other_chark = _category(client, other_headers, "Chark")
+    same = request(client, "POST", "/api/v1/ingredients", headers=other_headers, json=_body(other_chark["id"]))
+    assert same.status_code == 201
+
+    # Another household's ids are unknown: its store category is 422, its ingredient 404.
+    foreign_category = request(client, "POST", "/api/v1/ingredients", headers=other_headers, json=_body(chark["id"]))
+    assert foreign_category.status_code == 422
+    path = f"/api/v1/ingredients/{ingredient['id']}"
+    assert request(client, "PUT", path, headers=other_headers, json=_body(other_chark["id"])).status_code == 404
+    assert request(client, "DELETE", path, headers=other_headers).status_code == 404
+    rename = request(
+        client, "PUT", f"/api/v1/store-categories/{chark['id']}", headers=other_headers, json={"name": "Mine"}
+    )
+    assert rename.status_code == 404
+    assert request(client, "GET", "/api/v1/ingredients", headers=headers).json() == [ingredient]

@@ -13,4 +13,5 @@
     <include file="changelog/002-households.xml" relativeToChangelogFile="true"/>
     <include file="changelog/003-push-subscriptions.xml" relativeToChangelogFile="true"/>
     <include file="changelog/004-global-settings.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/005-ingredients.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

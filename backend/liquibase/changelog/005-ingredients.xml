@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="005-ingredients" author="project-peach">
+        <comment>
+            Issue #44: the household's store categories and ingredients.
+
+            Names are unique within the household, ignoring case, with Swedish rules (a, å, ä and o, ö are different
+            letters): the unique indexes use swedish_ci, an ICU collation at strength 2 (accents count, case doesn't).
+            It is nondeterministic, so it is used only in the indexes and in duplicate checks, never as a column's
+            collation (LIKE doesn't work with nondeterministic collations before Postgres 18).
+
+            An ingredient's store category must belong to the same household: the foreign key is on
+            (store_category_id, household_id). base_unit and freezer_mode hold the API's enum values.
+        </comment>
+        <sql>
+            CREATE COLLATION swedish_ci (provider = icu, locale = 'sv-u-ks-level2', deterministic = false);
+
+            CREATE TABLE store_categories (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                household_id TEXT NOT NULL REFERENCES households (id),
+                name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                UNIQUE (id, household_id)
+            );
+            CREATE UNIQUE INDEX store_categories_household_name_key
+                ON store_categories (household_id, name COLLATE swedish_ci);
+
+            CREATE TABLE ingredients (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                household_id TEXT NOT NULL REFERENCES households (id),
+                name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
+                store_category_id UUID NOT NULL,
+                base_unit TEXT NOT NULL CHECK (base_unit IN ('g', 'ml', 'pieces')),
+                fresh BOOLEAN NOT NULL,
+                can_be_frozen BOOLEAN NOT NULL,
+                freezer_mode TEXT CHECK (freezer_mode IN ('wholePack', 'loose')),
+                thaw_days_ahead SMALLINT CHECK (thaw_days_ahead BETWEEN 0 AND 7),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                FOREIGN KEY (store_category_id, household_id) REFERENCES store_categories (id, household_id),
+                CONSTRAINT ingredients_freezer_settings_check CHECK (
+                    (can_be_frozen AND freezer_mode IS NOT NULL)
+                    OR (NOT can_be_frozen AND freezer_mode IS NULL AND thaw_days_ahead IS NULL)
+                )
+            );
+            CREATE UNIQUE INDEX ingredients_household_name_key
+                ON ingredients (household_id, name COLLATE swedish_ci);
+            CREATE INDEX ingredients_store_category_id_idx ON ingredients (store_category_id, household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>
