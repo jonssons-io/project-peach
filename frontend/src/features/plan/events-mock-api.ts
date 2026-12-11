@@ -1,0 +1,268 @@
+// PROVISIONAL (#61): an in-memory stand-in for the event endpoints until the
+// backend (#60) serves them. TODO(#60): delete with the provisional
+// events-api.ts. It is loaded only when VITE_MOCK_API=true (see
+// src/api/mocks.ts). Events live for the page's lifetime and reset on reload.
+import type { FreezerMeal } from '@/features/freezer/meals-api'
+import type { Recipe } from '@/features/recipes/api'
+import { sameTag } from '@/features/recipes/protein'
+import { isDay, today } from './dates'
+import { kindBlockedOn, sourceBlockedBy } from './events'
+import {
+  EVENT_KINDS,
+  MAX_NOTE_LENGTH,
+  type PlanEvent,
+  type PlanEventInput
+} from './events-api'
+
+function problem(status: number, title: string, detail: string) {
+  return Response.json(
+    {
+      status,
+      title,
+      detail
+    },
+    {
+      status,
+      headers: {
+        'Content-Type': 'application/problem+json'
+      }
+    }
+  )
+}
+
+const positiveInt = (value: unknown, max: number) =>
+  Number.isInteger(value) && (value as number) >= 1 && (value as number) <= max
+
+/** What's wrong with the body, or undefined when it's valid. */
+export function invalidEvent(
+  body: PlanEventInput,
+  todayDay: string,
+  recipes: Recipe[],
+  meals: FreezerMeal[] = []
+): string | undefined {
+  if (!isDay(body.date ?? '')) return 'date must be a date as YYYY-MM-DD'
+  if (body.date < todayDay) return 'date is before today'
+  if (!EVENT_KINDS.includes(body.kind)) return 'kind is not a known kind'
+  if (
+    body.note != null &&
+    (typeof body.note !== 'string' || body.note.trim().length > MAX_NOTE_LENGTH)
+  ) {
+    return `note must be null or at most ${MAX_NOTE_LENGTH} characters`
+  }
+  if (body.kind === 'moreServings' && !positiveInt(body.servings, 50)) {
+    return 'servings must be a whole number from 1 to 50'
+  }
+  if (body.kind === 'limitedTime' && !positiveInt(body.maxMinutes, 600)) {
+    return 'maxMinutes must be a whole number from 1 to 600'
+  }
+  if (
+    body.kind === 'special' &&
+    !recipes.some((recipe) =>
+      recipe.specialTags.some((tag) => sameTag(tag, body.tag ?? ''))
+    )
+  ) {
+    return 'tag must be a special tag used on a recipe'
+  }
+  if (body.kind === 'needLeftovers') {
+    const source = body.source
+    if (source?.from === 'day') {
+      if (!isDay(source.date ?? '')) return 'source.date must be a date'
+      if (source.date < todayDay) return 'source.date is before today'
+      if (source.date >= body.date) return 'source.date must be before date'
+    } else if (source?.from === 'freezer') {
+      const ids = source.mealIds
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return 'source.mealIds must name at least one meal'
+      }
+      if (new Set(ids).size !== ids.length) {
+        return 'source.mealIds has a meal twice'
+      }
+      if (!ids.every((id) => meals.some((meal) => meal.id === id))) {
+        return 'source.mealIds has a meal that is not in the freezer'
+      }
+    } else {
+      return "source.from must be 'day' or 'freezer'"
+    }
+  }
+  return undefined
+}
+
+type EventMockOptions = {
+  recipes: () => Recipe[]
+  /** The freezer's ready-made meals, for leftovers from it. */
+  meals?: () => FreezerMeal[]
+  /** Called with the dates an event change touches, to re-propose them. */
+  onChange?: (dates: string[]) => void
+  /** Events to start with, e.g. in tests. */
+  events?: PlanEvent[]
+}
+
+/**
+ * Answers the event requests from memory. Returns undefined for any other
+ * request, so the caller can pass it on.
+ */
+export function createEventMockHandler({
+  recipes,
+  meals = () => [],
+  onChange = () => {},
+  events: initial = []
+}: EventMockOptions) {
+  const events = [
+    ...initial
+  ]
+  let nextId = 1
+
+  const conflict = (input: PlanEventInput, exceptId?: string) =>
+    kindBlockedOn(input.kind, input.date, events, exceptId) ??
+    (input.kind === 'needLeftovers'
+      ? sourceBlockedBy(input.source, input.date, events, exceptId)
+      : undefined)
+
+  /** The body with only the fields its kind holds. */
+  const clean = (body: PlanEventInput): PlanEventInput => {
+    const base = {
+      date: body.date,
+      note: body.note?.trim() || null
+    }
+    switch (body.kind) {
+      case 'moreServings':
+        return {
+          ...base,
+          kind: body.kind,
+          servings: body.servings
+        }
+      case 'limitedTime':
+        return {
+          ...base,
+          kind: body.kind,
+          maxMinutes: body.maxMinutes
+        }
+      case 'special':
+        return {
+          ...base,
+          kind: body.kind,
+          tag: body.tag.trim()
+        }
+      case 'needLeftovers':
+        return {
+          ...base,
+          kind: body.kind,
+          source:
+            body.source.from === 'day'
+              ? {
+                  from: 'day',
+                  date: body.source.date
+                }
+              : {
+                  from: 'freezer',
+                  mealIds: body.source.mealIds
+                }
+        }
+      default:
+        return {
+          ...base,
+          kind: body.kind
+        }
+    }
+  }
+
+  const handle = async (request: Request): Promise<Response | undefined> => {
+    const url = new URL(request.url)
+    const method = request.method.toUpperCase()
+
+    if (url.pathname === '/api/v1/events') {
+      if (method === 'GET') {
+        const from = url.searchParams.get('from') ?? ''
+        const to = url.searchParams.get('to') ?? ''
+        if (!isDay(from) || !isDay(to)) {
+          return problem(422, 'Unprocessable Entity', 'from and to are dates')
+        }
+        return Response.json(
+          events
+            .filter((e) => e.date >= from && e.date <= to)
+            .sort((a, b) => a.date.localeCompare(b.date))
+        )
+      }
+      if (method === 'POST') {
+        const body = (await request.json()) as PlanEventInput
+        const error = invalidEvent(body, today(), recipes(), meals())
+        if (error) return problem(422, 'Unprocessable Entity', error)
+        const blocked = conflict(body)
+        if (blocked) return problem(409, 'Conflict', blocked)
+        const event = {
+          ...clean(body),
+          id: `event-mock-${nextId++}`
+        } as PlanEvent
+        events.push(event)
+        onChange([
+          event.date
+        ])
+        return Response.json(event, {
+          status: 201
+        })
+      }
+      return undefined
+    }
+
+    const match = url.pathname.match(/^\/api\/v1\/events\/([^/]+)$/)
+    if (!match) return undefined
+    const index = events.findIndex((e) => e.id === decodeURIComponent(match[1]))
+    if (index < 0) {
+      return method === 'PUT' || method === 'DELETE'
+        ? problem(404, 'Not Found', 'No event with that id.')
+        : undefined
+    }
+    const current = events[index]
+
+    if (method === 'PUT') {
+      const body = (await request.json()) as PlanEventInput
+      // A past event can't be changed, nor moved into the past.
+      const error =
+        current.date < today()
+          ? 'the event is in the past'
+          : invalidEvent(body, today(), recipes(), meals())
+      if (error) return problem(422, 'Unprocessable Entity', error)
+      const blocked = conflict(body, current.id)
+      if (blocked) return problem(409, 'Conflict', blocked)
+      const event = {
+        ...clean(body),
+        id: current.id
+      } as PlanEvent
+      events[index] = event
+      onChange([
+        ...new Set([
+          current.date,
+          event.date
+        ])
+      ])
+      return Response.json(event)
+    }
+
+    if (method === 'DELETE') {
+      if (current.date < today()) {
+        return problem(422, 'Unprocessable Entity', 'the event is in the past')
+      }
+      events.splice(index, 1)
+      onChange([
+        current.date
+      ])
+      return new Response(null, {
+        status: 204
+      })
+    }
+    return undefined
+  }
+
+  return Object.assign(handle, {
+    /** The events as they are now, for the plan generator. */
+    events: () => events,
+    /** The day an event reserved the freezer meal for, or null. */
+    plannedFor: (mealId: string): string | null =>
+      events.find(
+        (e) =>
+          e.kind === 'needLeftovers' &&
+          e.source.from === 'freezer' &&
+          e.source.mealIds.includes(mealId)
+      )?.date ?? null
+  })
+}

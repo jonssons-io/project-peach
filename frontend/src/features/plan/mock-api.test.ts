@@ -26,11 +26,20 @@ describe('generateDays', () => {
       }
     )
     expect(days).toHaveLength(9)
-    expect(days.every((d) => d.dinner?.servings === 3)).toBe(true)
-    // Three recipes and a two-day gap: each comes back on the third day.
-    for (let i = 3; i < days.length; i++) {
-      expect(days[i].dinner?.recipeId).toBe(days[i - 3].dinner?.recipeId)
-    }
+    // Two ordinary mains (Baconwraps is tagged Fest) and a two-day gap: two
+    // days filled, then one empty, and again.
+    expect(days.map((d) => d.dinner?.servings ?? null)).toEqual([
+      3,
+      3,
+      null,
+      3,
+      3,
+      null,
+      3,
+      3,
+      null
+    ])
+    expect(days[3].dinner?.recipeId).toBe(days[0].dinner?.recipeId)
   })
 
   it('never plans a side recipe as a dinner', () => {
@@ -76,7 +85,7 @@ describe('generateDays', () => {
     expect(days.map((d) => d.dinner === null)).toEqual([
       false,
       false,
-      false,
+      true,
       true
     ])
   })

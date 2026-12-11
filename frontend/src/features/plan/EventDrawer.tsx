@@ -1,0 +1,162 @@
+import { useOrganization } from '@clerk/react'
+import { useQuery } from '@tanstack/react-query'
+import { DrawerShell } from '@/components/drawer/DrawerShell'
+import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
+import type { Recipe } from '@/features/recipes/api'
+import { allSpecialTags } from '@/features/recipes/protein'
+import {
+  DEFAULT_SETTINGS,
+  settingsQueryOptions
+} from '@/features/settings/settings'
+import type { PlanDay } from './api'
+import { formatDay, today, weekdayShort } from './dates'
+import { EventForm } from './EventForm'
+import { type PlanEvent, useDeleteEvent, useSaveEvent } from './events-api'
+
+/** Which day, and which event on it; kept while the drawer animates closed. */
+export type EventTarget = {
+  /** YYYY-MM-DD */
+  date: string
+  /** The event to change. Leave out to add one. */
+  event?: PlanEvent
+}
+
+type EventDrawerProps = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  target?: EventTarget
+  /** The household's events on the plan's days. */
+  events: PlanEvent[]
+  /** The plan's days, for leftovers from an earlier one. */
+  days: PlanDay[]
+  recipes: Recipe[]
+}
+
+/** Adds, changes or removes an event on a plan day. */
+export function EventDrawer({
+  open,
+  onOpenChange,
+  target,
+  events,
+  days,
+  recipes
+}: EventDrawerProps) {
+  const save = useSaveEvent()
+  const remove = useDeleteEvent()
+  const { organization } = useOrganization()
+  const settings = useQuery({
+    ...settingsQueryOptions(organization?.id ?? ''),
+    enabled: organization != null
+  })
+  const meals = useQuery({
+    ...freezerMealsQueryOptions(),
+    enabled: open
+  })
+  const setOpen = (next: boolean) => {
+    // A failed attempt isn't shown the next time the drawer opens.
+    if (!next) {
+      save.reset()
+      remove.reset()
+    }
+    onOpenChange(next)
+  }
+  const event = target?.event
+  const day = target
+    ? `${weekdayShort(target.date)} ${formatDay(target.date)}`
+    : ''
+  const recipeName = (id: string) =>
+    recipes.find((recipe) => recipe.id === id)?.name ?? 'Borttaget recept'
+  const leftovers = event?.kind === 'needLeftovers' ? event.source : undefined
+
+  // Leftovers can come from a day from today on that cooks, or the day
+  // the event already has.
+  const sourceDays = target
+    ? days
+        .filter(
+          (d) =>
+            (d.date >= today() &&
+              d.date < target.date &&
+              !events.some(
+                (e) =>
+                  e.date === d.date &&
+                  (e.kind === 'noDinner' || e.kind === 'needLeftovers')
+              )) ||
+            (leftovers?.from === 'day' && leftovers.date === d.date)
+        )
+        .map((d) => ({
+          date: d.date,
+          label: `${weekdayShort(d.date)} ${formatDay(d.date)} · ${
+            d.dinner ? recipeName(d.dinner.recipeId) : 'inget förslag'
+          }`
+        }))
+    : []
+
+  // Free meals, and the ones this event already has.
+  const freezerMeals = (meals.data ?? [])
+    .flatMap((group) => group.meals)
+    .filter(
+      (meal) =>
+        meal.plannedFor === null ||
+        (leftovers?.from === 'freezer' && leftovers.mealIds.includes(meal.id))
+    )
+    .map((meal) => ({
+      id: meal.id,
+      label: `${recipeName(meal.recipeId)} · ${meal.servings} port.`,
+      description: `Inlagd ${formatDay(meal.addedOn)}`
+    }))
+
+  return (
+    <DrawerShell
+      open={open}
+      onOpenChange={setOpen}
+      title={event ? 'Ändra händelse' : 'Ny händelse'}
+      description={
+        target ? `${day}. Dagen föreslås om när ni sparar.` : undefined
+      }
+    >
+      {open && target ? (
+        <EventForm
+          key={`${target.date}-${event?.id ?? 'new'}`}
+          date={target.date}
+          event={event}
+          events={events}
+          sourceDays={sourceDays}
+          freezerMeals={freezerMeals}
+          tags={allSpecialTags(recipes)}
+          defaultServings={
+            settings.data?.defaultServings ?? DEFAULT_SETTINGS.defaultServings
+          }
+          error={
+            save.isError
+              ? 'Det gick inte att spara händelsen. Försök igen.'
+              : remove.isError
+                ? 'Det gick inte att ta bort händelsen. Försök igen.'
+                : undefined
+          }
+          deleting={remove.isPending}
+          onCancel={() => setOpen(false)}
+          onDelete={
+            event
+              ? () =>
+                  remove.mutate(event, {
+                    onSuccess: () => setOpen(false)
+                  })
+              : undefined
+          }
+          onSubmit={async (input) => {
+            remove.reset()
+            try {
+              await save.mutateAsync({
+                id: event?.id,
+                input
+              })
+              setOpen(false)
+            } catch {
+              // Shown through save.isError.
+            }
+          }}
+        />
+      ) : null}
+    </DrawerShell>
+  )
+}

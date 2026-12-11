@@ -1,0 +1,508 @@
+import { describe, expect, it } from 'vitest'
+import { seedRecipes } from '@/features/recipes/mock-api'
+import { DEFAULT_SETTINGS } from '@/features/settings/settings'
+import { addDays, today } from './dates'
+import {
+  canCombine,
+  kindBlockedBy,
+  kindBlockedOn,
+  sourceBlockedBy
+} from './events'
+import type { PlanEvent, PlanEventDetails } from './events-api'
+import { createEventMockHandler, invalidEvent } from './events-mock-api'
+import { createPlanMockHandler, generateDays } from './mock-api'
+
+const settings = {
+  ...DEFAULT_SETTINGS,
+  recipeGapDays: 0,
+  defaultServings: 4
+}
+
+const period = {
+  firstDay: '2026-12-14',
+  lastDay: '2026-12-17'
+}
+
+function event(date: string, details: PlanEventDetails): PlanEvent {
+  return {
+    id: `e-${date}-${details.kind}`,
+    date,
+    note: null,
+    ...details
+  } as PlanEvent
+}
+
+const meals = [
+  {
+    id: 'm1',
+    recipeId: 'rec-kottfarssas',
+    servings: 2,
+    addedOn: '2026-11-01',
+    plannedFor: null
+  },
+  {
+    id: 'm2',
+    recipeId: 'rec-kottfarssas',
+    servings: 3,
+    addedOn: '2026-11-02',
+    plannedFor: null
+  }
+]
+
+function generate(events: PlanEvent[]) {
+  return generateDays(period, {
+    recipes: seedRecipes(),
+    settings,
+    earlier: [],
+    events,
+    meals,
+    random: () => 0
+  })
+}
+
+const fromDay = (date: string) =>
+  ({
+    kind: 'needLeftovers',
+    source: {
+      from: 'day',
+      date
+    }
+  }) as const
+
+describe('event combinations', () => {
+  it('allows one of each kind, with no dinner alone', () => {
+    expect(canCombine('moreServings', 'limitedTime')).toBe(true)
+    expect(canCombine('needLeftovers', 'moreServings')).toBe(true)
+    expect(canCombine('needLeftovers', 'special')).toBe(false)
+    expect(canCombine('noDinner', 'moreServings')).toBe(false)
+    expect(
+      kindBlockedBy('special', [
+        'special'
+      ])
+    ).toMatch('Finns redan')
+    expect(
+      kindBlockedBy('limitedTime', [
+        'noDinner'
+      ])
+    ).toMatch('ingen middag')
+    expect(
+      kindBlockedBy('special', [
+        'moreServings'
+      ])
+    ).toBeUndefined()
+  })
+})
+
+describe('generateDays with events', () => {
+  it('never plans a special-tagged recipe on an ordinary day', () => {
+    const days = generateDays(
+      {
+        firstDay: '2026-12-14',
+        lastDay: '2027-01-10'
+      },
+      {
+        recipes: seedRecipes(),
+        settings,
+        earlier: [],
+        random: Math.random
+      }
+    )
+    expect(days.some((d) => d.dinner?.recipeId === 'rec-wraps')).toBe(false)
+  })
+
+  it('fills a special day only with recipes that have its tag', () => {
+    const days = generate([
+      event('2026-12-15', {
+        kind: 'special',
+        tag: 'fest'
+      }),
+      event('2026-12-16', {
+        kind: 'special',
+        tag: 'Kräftskiva'
+      })
+    ])
+    expect(days[1].dinner?.recipeId).toBe('rec-wraps')
+    expect(days[2].dinner).toBeNull()
+  })
+
+  it('keeps to the time limit and scales the servings', () => {
+    const days = generate([
+      event('2026-12-14', {
+        kind: 'limitedTime',
+        maxMinutes: 40
+      }),
+      event('2026-12-14', {
+        kind: 'moreServings',
+        servings: 8
+      }),
+      event('2026-12-15', {
+        kind: 'limitedTime',
+        maxMinutes: 10
+      })
+    ])
+    expect(days[0].dinner).toEqual({
+      recipeId: 'rec-flaskfile',
+      servings: 8,
+      leftoversOf: null,
+      fromFreezer: []
+    })
+    expect(days[1].dinner).toBeNull()
+  })
+
+  it('skips a no-dinner day', () => {
+    const days = generate([
+      event('2026-12-15', {
+        kind: 'noDinner'
+      })
+    ])
+    expect(days[1].dinner).toBeNull()
+    expect(days[2].dinner).not.toBeNull()
+  })
+
+  it('eats an earlier day’s dinner on a leftovers day, cooked bigger', () => {
+    const days = generate([
+      event('2026-12-15', fromDay('2026-12-14')),
+      event('2026-12-16', fromDay('2026-12-14')),
+      event('2026-12-16', {
+        kind: 'moreServings',
+        servings: 2
+      })
+    ])
+    const cooked = days[0].dinner
+    expect(cooked?.servings).toBe(4 + 4 + 2)
+    expect(days[1].dinner).toEqual({
+      recipeId: cooked?.recipeId,
+      servings: 4,
+      leftoversOf: '2026-12-14',
+      fromFreezer: []
+    })
+    expect(days[2].dinner).toEqual({
+      recipeId: cooked?.recipeId,
+      servings: 2,
+      leftoversOf: '2026-12-14',
+      fromFreezer: []
+    })
+  })
+
+  it('has no leftovers from outside the plan or a day without dinner', () => {
+    const days = generate([
+      event('2026-12-14', fromDay('2026-12-13')),
+      event('2026-12-16', {
+        kind: 'noDinner'
+      }),
+      event('2026-12-17', fromDay('2026-12-16'))
+    ])
+    expect(days[0].dinner).toBeNull()
+    expect(days[3].dinner).toBeNull()
+  })
+
+  it('eats boxes from the freezer, skipping ones no longer there', () => {
+    const days = generate([
+      event('2026-12-15', {
+        kind: 'needLeftovers',
+        source: {
+          from: 'freezer',
+          mealIds: [
+            'm1',
+            'm2',
+            'gone'
+          ]
+        }
+      })
+    ])
+    expect(days[1].dinner).toEqual({
+      recipeId: 'rec-kottfarssas',
+      servings: 5,
+      leftoversOf: null,
+      fromFreezer: [
+        {
+          mealId: 'm1',
+          recipeId: 'rec-kottfarssas',
+          servings: 2
+        },
+        {
+          mealId: 'm2',
+          recipeId: 'rec-kottfarssas',
+          servings: 3
+        }
+      ]
+    })
+    expect(days[0].dinner?.servings).toBe(4)
+  })
+
+  it('keeps the days it is told to keep', () => {
+    const days = generateDays(period, {
+      recipes: seedRecipes(),
+      settings,
+      earlier: [],
+      keep: new Map([
+        [
+          '2026-12-14',
+          'rec-kottfarssas'
+        ],
+        [
+          '2026-12-15',
+          null
+        ]
+      ]),
+      random: () => 0
+    })
+    expect(days[0].dinner?.recipeId).toBe('rec-kottfarssas')
+    expect(days[1].dinner).toBeNull()
+  })
+})
+
+describe('invalidEvent', () => {
+  const t = '2026-12-08'
+  it('checks the date, values and tag', () => {
+    const recipes = seedRecipes()
+    expect(
+      invalidEvent(
+        {
+          date: t,
+          kind: 'noDinner',
+          note: 'Bio'
+        },
+        t,
+        recipes
+      )
+    ).toBeUndefined()
+    expect(
+      invalidEvent(
+        {
+          date: addDays(t, -1),
+          kind: 'noDinner',
+          note: null
+        },
+        t,
+        recipes
+      )
+    ).toMatch('before today')
+    expect(
+      invalidEvent(
+        {
+          date: t,
+          kind: 'moreServings',
+          servings: 0,
+          note: null
+        },
+        t,
+        recipes
+      )
+    ).toMatch('servings')
+    expect(
+      invalidEvent(
+        {
+          date: t,
+          kind: 'special',
+          tag: 'Kräftskiva',
+          note: null
+        },
+        t,
+        recipes
+      )
+    ).toMatch('tag')
+  })
+
+  it('checks where leftovers come from', () => {
+    const recipes = seedRecipes()
+    const leftovers = (source: unknown) =>
+      invalidEvent(
+        {
+          date: addDays(t, 2),
+          kind: 'needLeftovers',
+          source,
+          note: null
+        } as PlanEvent,
+        t,
+        recipes,
+        meals
+      )
+    expect(
+      leftovers({
+        from: 'day',
+        date: t
+      })
+    ).toBeUndefined()
+    expect(
+      leftovers({
+        from: 'day',
+        date: addDays(t, -1)
+      })
+    ).toMatch('before today')
+    expect(
+      leftovers({
+        from: 'day',
+        date: addDays(t, 2)
+      })
+    ).toMatch('before date')
+    expect(
+      leftovers({
+        from: 'freezer',
+        mealIds: [
+          'm1'
+        ]
+      })
+    ).toBeUndefined()
+    expect(
+      leftovers({
+        from: 'freezer',
+        mealIds: []
+      })
+    ).toMatch('at least one')
+    expect(
+      leftovers({
+        from: 'freezer',
+        mealIds: [
+          'x'
+        ]
+      })
+    ).toMatch('not in the freezer')
+  })
+})
+
+describe('leftovers rules', () => {
+  const events = [
+    event('2026-12-16', fromDay('2026-12-14')),
+    event('2026-12-17', {
+      kind: 'needLeftovers',
+      source: {
+        from: 'freezer',
+        mealIds: [
+          'm1'
+        ]
+      }
+    })
+  ]
+  it('keeps a source day cooking', () => {
+    expect(kindBlockedOn('noDinner', '2026-12-14', events)).toMatch(
+      'Rester tas härifrån ons 16 dec'
+    )
+    expect(kindBlockedOn('limitedTime', '2026-12-14', events)).toBeUndefined()
+  })
+  it('lets freezer boxes set the servings', () => {
+    expect(kindBlockedOn('moreServings', '2026-12-17', events)).toMatch(
+      'matlådorna'
+    )
+    expect(kindBlockedOn('moreServings', '2026-12-16', events)).toBeUndefined()
+  })
+  it('refuses a source without dinner, or a box already planned', () => {
+    expect(
+      sourceBlockedBy(
+        {
+          from: 'day',
+          date: '2026-12-16'
+        },
+        '2026-12-17',
+        events
+      )
+    ).toMatch('rester')
+    expect(
+      sourceBlockedBy(
+        {
+          from: 'freezer',
+          mealIds: [
+            'm1'
+          ]
+        },
+        '2026-12-15',
+        events
+      )
+    ).toMatch('redan planerad tor 17 dec')
+    expect(
+      sourceBlockedBy(
+        {
+          from: 'freezer',
+          mealIds: [
+            'm1'
+          ]
+        },
+        '2026-12-17',
+        events,
+        events[1].id
+      )
+    ).toBeUndefined()
+  })
+})
+
+describe('event and plan mocks', () => {
+  const base = 'http://api.test/api/v1'
+  const json = (method: string, body?: unknown) => ({
+    method,
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  })
+
+  it('re-proposes the day when an event changes', async () => {
+    const recipes = seedRecipes()
+    const plans = createPlanMockHandler({
+      recipes: () => recipes,
+      settings: () => settings,
+      events: () => events.events()
+    })
+    const events = createEventMockHandler({
+      recipes: () => recipes,
+      onChange: (dates) => plans.reproposeDays(dates)
+    })
+    const firstDay = addDays(today(), 1)
+    await plans(
+      new Request(
+        `${base}/plans`,
+        json('POST', {
+          firstDay,
+          lastDay: addDays(firstDay, 2)
+        })
+      )
+    )
+
+    const created = await events(
+      new Request(
+        `${base}/events`,
+        json('POST', {
+          date: firstDay,
+          kind: 'noDinner',
+          note: '  '
+        })
+      )
+    )
+    expect(created?.status).toBe(201)
+    const saved = (await created?.json()) as PlanEvent
+    expect(saved.note).toBeNull()
+
+    const current = async () =>
+      (await (await plans(new Request(`${base}/plans/current`)))?.json()) as {
+        draft: {
+          days: {
+            dinner: unknown
+          }[]
+        }
+      }
+    expect((await current()).draft.days[0].dinner).toBeNull()
+
+    const conflict = await events(
+      new Request(
+        `${base}/events`,
+        json('POST', {
+          date: firstDay,
+          kind: 'moreServings',
+          servings: 6,
+          note: null
+        })
+      )
+    )
+    expect(conflict?.status).toBe(409)
+
+    const removed = await events(
+      new Request(`${base}/events/${saved.id}`, json('DELETE'))
+    )
+    expect(removed?.status).toBe(204)
+    expect((await current()).draft.days[0].dinner).not.toBeNull()
+
+    const listed = await events(
+      new Request(`${base}/events?from=${firstDay}&to=${addDays(firstDay, 2)}`)
+    )
+    expect(await listed?.json()).toEqual([])
+  })
+})

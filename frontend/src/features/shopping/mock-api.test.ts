@@ -67,7 +67,9 @@ function plan(firstDay = '2026-12-20', lastDay = '2027-01-01'): Plan {
       date,
       dinner: {
         recipeId: i % 2 === 0 ? 'tacos' : 'soup',
-        servings: i === 0 ? 8 : 4
+        servings: i === 0 ? 8 : 4,
+        leftoversOf: null,
+        fromFreezer: []
       }
     }))
   }

@@ -97,6 +97,9 @@ export function buildShoppingLists({
     const amounts = new Map<string, number>()
     for (const day of plan.days) {
       if (day.date < firstDay || day.date > lastDay || !day.dinner) continue
+      // Leftovers are bought on their cooking day, and freezer meals not at
+      // all (#61).
+      if (day.dinner.leftoversOf || day.dinner.fromFreezer.length > 0) continue
       const recipe = recipeById.get(day.dinner.recipeId)
       if (!recipe) continue
       const scale = day.dinner.servings / recipe.servings

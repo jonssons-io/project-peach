@@ -29,6 +29,26 @@ export const MAX_PLAN_DAYS = 42
 export type PlanDinner = {
   recipeId: string
   servings: number
+  /**
+   * YYYY-MM-DD of the day the dinner is cooked, when this day eats its
+   * leftovers (a "need leftovers" event); null for a dinner cooked that
+   * day. The cooking day's servings include the leftovers' servings.
+   * PROVISIONAL (#61): assumed, see the comment on #58 and #60.
+   */
+  leftoversOf: string | null
+  /**
+   * The ready-made meals a "need leftovers" day eats from the freezer,
+   * empty otherwise. `recipeId` is then the first meal's and `servings`
+   * their total. PROVISIONAL (#61): assumed, see #58 and #60.
+   */
+  fromFreezer: FreezerPortion[]
+}
+
+/** A ready-made meal planned for a day, as it was when planned. */
+export type FreezerPortion = {
+  mealId: string
+  recipeId: string
+  servings: number
 }
 
 export type PlanDay = {

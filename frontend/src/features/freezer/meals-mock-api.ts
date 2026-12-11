@@ -17,19 +17,22 @@ export function seedMeals(today = new Date()): FreezerMeal[] {
       id: 'meal-kottfarssas-1',
       recipeId: 'rec-kottfarssas',
       servings: 2,
-      addedOn: daysAgoIso(21, today)
+      addedOn: daysAgoIso(21, today),
+      plannedFor: null
     },
     {
       id: 'meal-kottfarssas-2',
       recipeId: 'rec-kottfarssas',
       servings: 2,
-      addedOn: daysAgoIso(21, today)
+      addedOn: daysAgoIso(21, today),
+      plannedFor: null
     },
     {
       id: 'meal-kottfarssas-3',
       recipeId: 'rec-kottfarssas',
       servings: 4,
-      addedOn: daysAgoIso(5, today)
+      addedOn: daysAgoIso(5, today),
+      plannedFor: null
     }
   ]
 }
@@ -89,6 +92,16 @@ function group(meals: FreezerMeal[]): FreezerMealGroup[] {
   }))
 }
 
+type MealMockOptions = {
+  /**
+   * The day an event reserved the meal for, or null (#61). Defaults to
+   * none reserved.
+   */
+  plannedFor?: (mealId: string) => string | null
+  /** Called with a changed or removed meal's id, to re-propose its day. */
+  onChange?: (mealId: string) => void
+}
+
 /**
  * Answers the ready-made meal requests from memory. `recipes` reads the
  * recipe mock's current list, to refuse recipes that aren't freezable.
@@ -96,16 +109,21 @@ function group(meals: FreezerMeal[]): FreezerMealGroup[] {
  */
 export function createFreezerMealMockHandler(
   recipes: () => Recipe[],
-  meals: FreezerMeal[] = seedMeals()
+  meals: FreezerMeal[] = seedMeals(),
+  { plannedFor = () => null, onChange = () => {} }: MealMockOptions = {}
 ) {
   let nextId = 1
+  const withPlan = (meal: FreezerMeal): FreezerMeal => ({
+    ...meal,
+    plannedFor: plannedFor(meal.id)
+  })
 
-  return async (request: Request): Promise<Response | undefined> => {
+  const handle = async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
     const method = request.method.toUpperCase()
 
     if (pathname === '/api/v1/freezer-meals') {
-      if (method === 'GET') return Response.json(group(meals))
+      if (method === 'GET') return Response.json(group(meals.map(withPlan)))
       if (method === 'POST') {
         const body = (await request.json()) as FreezerMealInput
         const error = invalid(body, recipes())
@@ -114,7 +132,8 @@ export function createFreezerMealMockHandler(
           recipeId: body.recipeId,
           servings: body.servings,
           id: `meal-mock-${nextId++}`,
-          addedOn: todayIso()
+          addedOn: todayIso(),
+          plannedFor: null
         }
         meals.push(meal)
         return Response.json(meal, {
@@ -130,6 +149,7 @@ export function createFreezerMealMockHandler(
       if (index === -1) return problem(404, 'Not Found', `No meal ${id}`)
       if (method === 'DELETE') {
         meals.splice(index, 1)
+        onChange(id)
         return new Response(null, {
           status: 204
         })
@@ -155,10 +175,16 @@ export function createFreezerMealMockHandler(
           servings: body.servings
         }
         meals[index] = meal
-        return Response.json(meal)
+        onChange(id)
+        return Response.json(withPlan(meal))
       }
     }
 
     return undefined
   }
+
+  return Object.assign(handle, {
+    /** The meals as they are now, for the planner and the events. */
+    meals: () => meals
+  })
 }
