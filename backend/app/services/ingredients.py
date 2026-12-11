@@ -82,7 +82,8 @@ class IngredientService:
         return _model(stored)
 
     async def delete(self, household: Household, ingredient_id: UUID) -> None:
-        # Nothing refers to ingredients yet. When recipes and the freezer stash do, an ingredient they use is 409.
+        # Nothing refers to ingredients yet. Once recipes, the freezer stash, plans or shopping lists do, an ingredient
+        # that something in the household still uses is 409.
         if not await self._ingredients.delete(household.id, ingredient_id):
             raise _not_found()
 

@@ -231,3 +231,11 @@ def test_households_never_see_each_others_data(client, household, local_jwt_secr
     )
     assert rename.status_code == 404
     assert request(client, "GET", "/api/v1/ingredients", headers=headers).json() == [ingredient]
+
+
+def test_ingredient_names_with_different_accents_are_different(client, headers):
+    chark = _category(client, headers, "Chark")
+
+    for name, status in (("Fläskfile", 201), ("Fläskfilé", 201), ("fläskfilÉ", 409)):
+        resp = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"], name=name))
+        assert resp.status_code == status, name
