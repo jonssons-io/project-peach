@@ -56,7 +56,8 @@ def _endpoint(kind: str) -> str:
 
 
 def _subscribe(client, headers, endpoint, keys=None) -> httpx.Response:
-    return request(client, "POST", "/api/v1/push/subscriptions", headers=headers, json=subscription_body(endpoint, keys))
+    body = subscription_body(endpoint, keys)
+    return request(client, "POST", "/api/v1/push/subscriptions", headers=headers, json=body)
 
 
 def test_subscribing_stores_the_subscription_for_the_household(client, household):
