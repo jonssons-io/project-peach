@@ -7,6 +7,10 @@ const NAV_LINKS = [
     label: 'Planering'
   },
   {
+    to: '/shopping',
+    label: 'Handla'
+  },
+  {
     to: '/recipes',
     label: 'Recept'
   },
@@ -33,7 +37,7 @@ export function TopBar() {
         </Link>
         <nav
           aria-label="Huvudmeny"
-          className="flex flex-1 items-center gap-4 text-sm"
+          className="flex min-w-0 flex-1 items-center gap-4 overflow-x-auto whitespace-nowrap text-sm"
         >
           {NAV_LINKS.map((link) => (
             <Link

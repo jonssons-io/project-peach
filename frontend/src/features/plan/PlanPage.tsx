@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   CalendarDaysIcon,
   CalendarRangeIcon,
   CheckIcon,
   PlusIcon,
+  ShoppingCartIcon,
   Trash2Icon
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
@@ -190,7 +192,15 @@ function PlanView({
               {confirm.isPending ? 'Bekräftar…' : 'Bekräfta plan'}
             </Button>
           </div>
-        ) : null}
+        ) : (
+          <Link
+            to="/shopping"
+            className="inline-flex h-9 items-center gap-2 rounded-md border bg-background px-4 font-medium text-sm transition-colors hover:bg-accent [&_svg]:size-4"
+          >
+            <ShoppingCartIcon />
+            Inköpslistor
+          </Link>
+        )}
       </div>
 
       {confirm.isError ? (

@@ -16,6 +16,7 @@ import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedFreezerRouteImport } from './routes/_authenticated/freezer'
 import { Route as AuthenticatedIngredientsRouteImport } from './routes/_authenticated/ingredients'
 import { Route as AuthenticatedRecipesRouteImport } from './routes/_authenticated/recipes'
+import { Route as AuthenticatedShoppingRouteImport } from './routes/_authenticated/shopping'
 import { Route as AuthenticatedStatusRouteImport } from './routes/_authenticated/status'
 import { Route as AuthenticatedRecipesIndexRouteImport } from './routes/_authenticated/recipes/index'
 import { Route as AuthenticatedRecipesRecipeIdRouteImport } from './routes/_authenticated/recipes/$recipeId'
@@ -56,6 +57,11 @@ const AuthenticatedRecipesRoute = AuthenticatedRecipesRouteImport.update({
   path: '/recipes',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedShoppingRoute = AuthenticatedShoppingRouteImport.update({
+  id: '/shopping',
+  path: '/shopping',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedStatusRoute = AuthenticatedStatusRouteImport.update({
   id: '/status',
   path: '/status',
@@ -86,6 +92,7 @@ export interface FileRoutesByFullPath {
   '/freezer': typeof AuthenticatedFreezerRoute
   '/ingredients': typeof AuthenticatedIngredientsRoute
   '/recipes': typeof AuthenticatedRecipesRouteWithChildren
+  '/shopping': typeof AuthenticatedShoppingRoute
   '/status': typeof AuthenticatedStatusRoute
   '/recipes/$recipeId': typeof AuthenticatedRecipesRecipeIdRoute
   '/recipes/new': typeof AuthenticatedRecipesNewRoute
@@ -96,6 +103,7 @@ export interface FileRoutesByTo {
   '/sign-up': typeof SignUpRoute
   '/freezer': typeof AuthenticatedFreezerRoute
   '/ingredients': typeof AuthenticatedIngredientsRoute
+  '/shopping': typeof AuthenticatedShoppingRoute
   '/status': typeof AuthenticatedStatusRoute
   '/': typeof AuthenticatedIndexRoute
   '/recipes/$recipeId': typeof AuthenticatedRecipesRecipeIdRoute
@@ -110,6 +118,7 @@ export interface FileRoutesById {
   '/_authenticated/freezer': typeof AuthenticatedFreezerRoute
   '/_authenticated/ingredients': typeof AuthenticatedIngredientsRoute
   '/_authenticated/recipes': typeof AuthenticatedRecipesRouteWithChildren
+  '/_authenticated/shopping': typeof AuthenticatedShoppingRoute
   '/_authenticated/status': typeof AuthenticatedStatusRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/recipes/$recipeId': typeof AuthenticatedRecipesRecipeIdRoute
@@ -125,6 +134,7 @@ export interface FileRouteTypes {
     | '/freezer'
     | '/ingredients'
     | '/recipes'
+    | '/shopping'
     | '/status'
     | '/recipes/$recipeId'
     | '/recipes/new'
@@ -135,6 +145,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/freezer'
     | '/ingredients'
+    | '/shopping'
     | '/status'
     | '/'
     | '/recipes/$recipeId'
@@ -148,6 +159,7 @@ export interface FileRouteTypes {
     | '/_authenticated/freezer'
     | '/_authenticated/ingredients'
     | '/_authenticated/recipes'
+    | '/_authenticated/shopping'
     | '/_authenticated/status'
     | '/_authenticated/'
     | '/_authenticated/recipes/$recipeId'
@@ -212,6 +224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRecipesRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/shopping': {
+      id: '/_authenticated/shopping'
+      path: '/shopping'
+      fullPath: '/shopping'
+      preLoaderRoute: typeof AuthenticatedShoppingRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/status': {
       id: '/_authenticated/status'
       path: '/status'
@@ -262,6 +281,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedFreezerRoute: typeof AuthenticatedFreezerRoute
   AuthenticatedIngredientsRoute: typeof AuthenticatedIngredientsRoute
   AuthenticatedRecipesRoute: typeof AuthenticatedRecipesRouteWithChildren
+  AuthenticatedShoppingRoute: typeof AuthenticatedShoppingRoute
   AuthenticatedStatusRoute: typeof AuthenticatedStatusRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
 }
@@ -270,6 +290,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedFreezerRoute: AuthenticatedFreezerRoute,
   AuthenticatedIngredientsRoute: AuthenticatedIngredientsRoute,
   AuthenticatedRecipesRoute: AuthenticatedRecipesRouteWithChildren,
+  AuthenticatedShoppingRoute: AuthenticatedShoppingRoute,
   AuthenticatedStatusRoute: AuthenticatedStatusRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
 }

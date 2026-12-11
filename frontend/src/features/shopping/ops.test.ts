@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest'
+import type { ItemStatus, ShoppingItem, ShoppingList } from './api'
+import { amountToBuy, applyOp, applyOps } from './ops'
+
+function item(
+  id: string,
+  status: ItemStatus = 'toBuy',
+  amount: number | null = 100,
+  atHomeAmount: number | null = null
+): ShoppingItem {
+  return {
+    id,
+    ingredientId: `ing-${id}`,
+    name: id,
+    amount,
+    unit: 'g',
+    storeCategoryId: null,
+    status,
+    atHomeAmount
+  }
+}
+
+function list(id: string, items: ShoppingItem[]): ShoppingList {
+  return {
+    id,
+    planId: 'p',
+    kind: id === 'big' ? 'big' : 'perishables',
+    shoppingDay: '2026-12-19',
+    firstDay: '2026-12-20',
+    lastDay: '2026-12-25',
+    items,
+    finished: false
+  }
+}
+
+const statuses = (lists: ShoppingList[]) =>
+  Object.fromEntries(
+    lists.map((l) => [
+      l.id,
+      l.items.map((i) => `${i.id}:${i.status}`)
+    ])
+  )
+
+describe('applyOp', () => {
+  const lists = [
+    list('big', [
+      item('bacon'),
+      item('milk', 'inBasket'),
+      item('salt', 'haveAtHome'),
+      item('cream', 'nextTime'),
+      item('pasta', 'toBuy', 1000, 800)
+    ]),
+    list('week2', [
+      item('broccoli'),
+      item('bacon', 'inBasket', 50),
+      item('rice', 'haveAtHome')
+    ])
+  ]
+
+  it('sets a status, the last change winning', () => {
+    const after = applyOps(lists, [
+      {
+        type: 'status',
+        listId: 'big',
+        itemId: 'bacon',
+        status: 'inBasket'
+      },
+      {
+        type: 'status',
+        listId: 'big',
+        itemId: 'bacon',
+        status: 'nextTime'
+      }
+    ])
+    expect(after[0].items[0].status).toBe('nextTime')
+  })
+
+  it('confirming the inventory removes what is at home on every list, and takes partial amounts off', () => {
+    const after = applyOp(lists, {
+      type: 'confirmInventory'
+    })
+    expect(statuses(after)).toEqual({
+      big: [
+        'bacon:toBuy',
+        'milk:inBasket',
+        'cream:nextTime',
+        'pasta:toBuy'
+      ],
+      week2: [
+        'broccoli:toBuy',
+        'bacon:inBasket'
+      ]
+    })
+    expect(after[0].items[3]).toEqual(item('pasta', 'toBuy', 200))
+  })
+
+  it('finishing removes the basket and puts next time back, leaving home', () => {
+    expect(
+      statuses(
+        applyOp(lists, {
+          type: 'finish',
+          listId: 'big'
+        })
+      ).big
+    ).toEqual([
+      'bacon:toBuy',
+      'salt:haveAtHome',
+      'cream:toBuy',
+      'pasta:toBuy'
+    ])
+  })
+
+  it('keeps an emptied list, marked finished', () => {
+    const [done] = applyOp(
+      [
+        list('big', [
+          item('milk', 'inBasket')
+        ])
+      ],
+      {
+        type: 'finish',
+        listId: 'big'
+      }
+    )
+    expect(done.items).toEqual([])
+    expect(done.finished).toBe(true)
+  })
+
+  it('sets the amount found at home, and what is left to buy follows', () => {
+    const [big] = applyOp(lists, {
+      type: 'atHome',
+      listId: 'big',
+      itemId: 'bacon',
+      amount: 30
+    })
+    expect(amountToBuy(big.items[0])).toBe(70)
+  })
+
+  it('moves an item, merging it with the same ingredient to buy', () => {
+    const after = applyOp(lists, {
+      type: 'move',
+      listId: 'big',
+      itemId: 'bacon',
+      toListId: 'week2'
+    })
+    expect(after[0].items.map((i) => i.id)).not.toContain('bacon')
+    expect(after[1].items[1]).toEqual(item('bacon', 'toBuy', 150))
+  })
+
+  it('adds a moved item as its own row, to buy, when it is new there', () => {
+    const after = applyOp(lists, {
+      type: 'move',
+      listId: 'big',
+      itemId: 'cream',
+      toListId: 'week2'
+    })
+    expect(after[1].items.at(-1)).toEqual(item('cream'))
+  })
+
+  it('ignores changes to lists or items that are gone', () => {
+    expect(
+      applyOp(lists, {
+        type: 'move',
+        listId: 'big',
+        itemId: 'bacon',
+        toListId: 'gone'
+      })
+    ).toBe(lists)
+    expect(
+      applyOp(lists, {
+        type: 'finish',
+        listId: 'gone'
+      })
+    ).toBe(lists)
+  })
+})
