@@ -125,6 +125,32 @@ function applyToList(list: ShoppingList, op: ShoppingOp): ShoppingList {
             item.status === 'nextTime' ? withStatus(item, 'toBuy') : item
           )
       )
+    case 'add':
+      // The same id again (a change sent twice) changes nothing.
+      return list.items.some((item) => item.id === op.item.id)
+        ? list
+        : {
+            ...list,
+            finished: false,
+            items: [
+              ...list.items,
+              {
+                ...op.item,
+                ingredientId: null,
+                status: 'toBuy',
+                atHomeAmount: null
+              }
+            ]
+          }
+    case 'remove':
+      // Only free-text items can be removed. A list emptied this way isn't
+      // finished: nothing was bought.
+      return {
+        ...list,
+        items: list.items.filter(
+          (item) => item.id !== op.itemId || item.ingredientId !== null
+        )
+      }
     case 'move':
       return {
         ...list,

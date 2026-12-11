@@ -157,6 +157,102 @@ describe('applyOp', () => {
     expect(after[1].items.at(-1)).toEqual(item('cream'))
   })
 
+  const extra = {
+    id: 'x1',
+    name: 'Tandkräm',
+    amount: null,
+    unit: null,
+    storeCategoryId: 'cat-hygiene'
+  }
+
+  it('adds an extra item to buy, once even when sent twice', () => {
+    const add = {
+      type: 'add',
+      listId: 'week2',
+      item: extra
+    } as const
+    const after = applyOps(lists, [
+      add,
+      add
+    ])
+    expect(after[1].items.filter((i) => i.id === 'x1')).toEqual([
+      {
+        ...extra,
+        ingredientId: null,
+        status: 'toBuy',
+        atHomeAmount: null
+      }
+    ])
+  })
+
+  it('adding to a finished list opens it again', () => {
+    const [opened] = applyOp(
+      [
+        {
+          ...list('big', []),
+          finished: true
+        }
+      ],
+      {
+        type: 'add',
+        listId: 'big',
+        item: extra
+      }
+    )
+    expect(opened.finished).toBe(false)
+  })
+
+  it('removes an extra item, even one added offline, but never a recipe item', () => {
+    const after = applyOps(lists, [
+      {
+        type: 'add',
+        listId: 'big',
+        item: extra
+      },
+      {
+        type: 'remove',
+        listId: 'big',
+        itemId: 'x1'
+      },
+      {
+        type: 'remove',
+        listId: 'big',
+        itemId: 'bacon'
+      }
+    ])
+    expect(after[0].items.map((i) => i.id)).toEqual(
+      lists[0].items.map((i) => i.id)
+    )
+  })
+
+  it('moves an extra item as its own row, never merged', () => {
+    const after = applyOps(lists, [
+      {
+        type: 'add',
+        listId: 'big',
+        item: extra
+      },
+      {
+        type: 'add',
+        listId: 'week2',
+        item: {
+          ...extra,
+          id: 'x2'
+        }
+      },
+      {
+        type: 'move',
+        listId: 'big',
+        itemId: 'x1',
+        toListId: 'week2'
+      }
+    ])
+    expect(after[1].items.map((i) => i.id).slice(-2)).toEqual([
+      'x2',
+      'x1'
+    ])
+  })
+
   it('ignores changes to lists or items that are gone', () => {
     expect(
       applyOp(lists, {

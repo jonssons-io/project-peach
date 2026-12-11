@@ -12,7 +12,7 @@
 // - Each weekly shopping day after that, within the plan, gets a list of the
 //   fresh goods for the dinners up to the next one.
 // - The same ingredient is added up, scaled to each dinner's servings.
-// Changes follow the rules in ops.ts, and a list with nothing left is gone.
+// Changes follow the rules in ops.ts. Lists are never removed.
 // The mock doesn't take the freezer stash or sides into account.
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Plan } from '@/features/plan/api'
@@ -25,6 +25,7 @@ import {
   type Weekday
 } from '@/features/settings/settings'
 import type {
+  ExtraItemInput,
   ItemStatus,
   ShoppingItem,
   ShoppingList,
@@ -186,21 +187,28 @@ type ShoppingMockOptions = {
   settings?: () => HouseholdSettings
 }
 
-function notFound(detail: string) {
+function problem(status: number, title: string, detail: string) {
   return Response.json(
     {
-      status: 404,
-      title: 'Not Found',
+      status,
+      title,
       detail
     },
     {
-      status: 404,
+      status,
       headers: {
         'Content-Type': 'application/problem+json'
       }
     }
   )
 }
+
+function notFound(detail: string) {
+  return problem(404, 'Not Found', detail)
+}
+
+const ITEMS = /^\/api\/v1\/shopping-lists\/([^/]+)\/items$/
+const ITEM = /^\/api\/v1\/shopping-lists\/([^/]+)\/items\/([^/]+)$/
 
 /**
  * Answers the shopping list requests from memory. Returns undefined for any
@@ -281,6 +289,54 @@ export function createShoppingMockHandler({
       })
       if (current) current.lists = updated
       return Response.json(updated)
+    }
+
+    // Extra items (#79): add one, or remove it.
+    const addTo = method === 'POST' ? pathname.match(ITEMS) : null
+    const removeFrom = method === 'DELETE' ? pathname.match(ITEM) : null
+    if (addTo || removeFrom) {
+      const [, listId, itemId] = (addTo ?? removeFrom ?? []).map((part) =>
+        decodeURIComponent(part)
+      )
+      const before = await lists()
+      const list = before.find((candidate) => candidate.id === listId)
+      if (!list) return notFound('No shopping list with that id.')
+      if (addTo) {
+        const input = (await request.json()) as ExtraItemInput
+        if (!input.id || !input.name?.trim()) {
+          return problem(400, 'Bad Request', 'An item needs an id and a name.')
+        }
+        const existing = list.items.find((item) => item.id === input.id)
+        if (existing) return Response.json(existing)
+        const updated = applyOp(before, {
+          type: 'add',
+          listId,
+          item: input
+        })
+        if (current) current.lists = updated
+        return Response.json(
+          updated
+            .find((candidate) => candidate.id === listId)
+            ?.items.find((item) => item.id === input.id),
+          {
+            status: 201
+          }
+        )
+      }
+      const item = list.items.find((candidate) => candidate.id === itemId)
+      if (!item) return notFound('No shopping list item with that id.')
+      if (item.ingredientId !== null) {
+        return problem(409, 'Conflict', 'Only free-text items can be removed.')
+      }
+      const updated = applyOp(before, {
+        type: 'remove',
+        listId,
+        itemId
+      })
+      if (current) current.lists = updated
+      return new Response(null, {
+        status: 204
+      })
     }
 
     const route = ROUTES.find(

@@ -9,7 +9,10 @@ import {
   CloudOffIcon,
   HouseIcon,
   PackageOpenIcon,
-  ShoppingCartIcon
+  PlusIcon,
+  ReceiptTextIcon,
+  ShoppingCartIcon,
+  Trash2Icon
 } from 'lucide-react'
 import { type ReactNode, useState, useSyncExternalStore } from 'react'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
@@ -30,6 +33,7 @@ import { formatPeriod, today } from '@/features/plan/dates'
 import { cn } from '@/lib/utils'
 import {
   type ItemStatus,
+  isExtraItem,
   OFFLINE_MAX_AGE_MS,
   type ShoppingItem,
   type ShoppingList,
@@ -38,6 +42,7 @@ import {
   useShoppingOp,
   withPendingOps
 } from './api'
+import { ExtraItemDrawer } from './ExtraItemDrawer'
 import {
   defaultList,
   formatAmount,
@@ -97,11 +102,9 @@ export function ShoppingPage({ listId, onSelectList }: ShoppingPageProps) {
   const [mode, setMode] = useState<Mode>('shop')
 
   const shown = lists.data ? withPendingOps(lists.data, pending) : []
-  const requested = shown.find((list) => list.id === listId)
+  // Any day can be opened, empty ones too, to add extra items to it.
   const selected =
-    requested && requested.items.length > 0
-      ? requested
-      : defaultList(shown, today())
+    shown.find((list) => list.id === listId) ?? defaultList(shown, today())
 
   return (
     <section className="grid gap-6">
@@ -173,25 +176,22 @@ export function ShoppingPage({ listId, onSelectList }: ShoppingPageProps) {
             selectedId={selected.id}
             onSelect={onSelectList}
           />
-          {selected.items.length > 0 ? (
-            <ListView
-              key={selected.id}
-              list={selected}
-              otherLists={shown.filter((list) => list.id !== selected.id)}
-              categories={categories.data ?? []}
-            />
-          ) : (
-            <p className="text-muted-foreground">
-              Inget kvar att handla på någon av listorna.
-            </p>
-          )}
+          <ListView
+            key={selected.id}
+            list={selected}
+            otherLists={shown.filter((list) => list.id !== selected.id)}
+            categories={categories.data ?? []}
+          />
         </>
       )}
     </section>
   )
 }
 
-/** One card per shopping day of the plan; a day with nothing to buy is off. */
+/**
+ * One card per shopping day of the plan. A day with nothing to buy is
+ * dashed and muted, but opens too, so extra items can be added to it.
+ */
 function DayCards({
   lists,
   selectedId,
@@ -213,14 +213,15 @@ function DayCards({
           <button
             key={list.id}
             type="button"
-            disabled={empty}
             aria-current={active ? 'true' : undefined}
             onClick={() => onSelect(list.id)}
             className={cn(
-              'grid shrink-0 cursor-pointer gap-0.5 rounded-lg border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground',
+              'grid shrink-0 cursor-pointer gap-0.5 rounded-lg border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
               active
                 ? 'border-primary bg-primary text-primary-foreground'
-                : 'bg-background hover:bg-accent'
+                : empty
+                  ? 'border-dashed bg-transparent text-muted-foreground hover:bg-accent'
+                  : 'bg-background hover:bg-accent'
             )}
           >
             <span className="font-medium">
@@ -252,6 +253,7 @@ function ListView({
 }) {
   const change = useShoppingOp()
   const [finishing, setFinishing] = useState(false)
+  const [adding, setAdding] = useState(false)
   const grouped = groupItems(list.items, categories)
 
   const setStatus = (item: ShoppingItem, status: ItemStatus) =>
@@ -279,6 +281,7 @@ function ListView({
     <ItemRow
       key={item.id}
       name={item.name}
+      extra={isExtraItem(item)}
       amount={formatAmount(amountToBuy(item), item.unit)}
       status={item.status}
       onToggle={onToggle}
@@ -291,19 +294,35 @@ function ListView({
 
   return (
     <div className="grid gap-6">
-      <div className="grid gap-1">
-        <h2 className="font-medium text-lg">
-          {listTitle(list)}, {formatShoppingDay(list.shoppingDay)}
-        </h2>
-        <p className="text-muted-foreground text-sm">
-          {list.kind === 'big'
-            ? `Middagarna ${formatPeriod(list.firstDay, list.lastDay)}: färskvaror för första veckan och allt torrt och fryst.`
-            : `Färskvaror för middagarna ${formatPeriod(list.firstDay, list.lastDay)}.`}{' '}
-          Bocka av det ni lägger i korgen.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <h2 className="font-medium text-lg">
+            {listTitle(list)}, {formatShoppingDay(list.shoppingDay)}
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            {list.kind === 'big'
+              ? `Middagarna ${formatPeriod(list.firstDay, list.lastDay)}: färskvaror för första veckan och allt torrt och fryst.`
+              : `Färskvaror för middagarna ${formatPeriod(list.firstDay, list.lastDay)}.`}{' '}
+            Bocka av det ni lägger i korgen.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          onClick={() => setAdding(true)}
+        >
+          <PlusIcon />
+          Lägg till vara
+        </Button>
       </div>
 
-      {grouped.toBuy.length === 0 ? (
+      {list.items.length === 0 ? (
+        <p className="text-muted-foreground">
+          {list.finished
+            ? 'Allt på den här listan är handlat.'
+            : 'Inget att handla den här dagen.'}{' '}
+          Lägg till en vara om ni behöver något mer.
+        </p>
+      ) : grouped.toBuy.length === 0 ? (
         <p className="font-medium">Inget kvar att köpa på den här listan.</p>
       ) : (
         <div className="gap-x-6 sm:columns-2">
@@ -381,6 +400,20 @@ function ListView({
           setFinishing(false)
         }}
       />
+
+      <ExtraItemDrawer
+        open={adding}
+        onOpenChange={setAdding}
+        list={list}
+        categories={categories}
+        onAdd={(item) =>
+          change.mutate({
+            type: 'add',
+            listId: list.id,
+            item
+          })
+        }
+      />
     </div>
   )
 }
@@ -424,6 +457,7 @@ function InventoryView({
   const change = useShoppingOp()
   const [confirming, setConfirming] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<InventoryRow | null>(null)
   const { toBuy, haveAtHome } = inventoryRows(lists, categories)
   const partial = toBuy.flatMap((group) =>
     group.rows.filter((row) => row.atHomeAmount !== null)
@@ -482,6 +516,7 @@ function InventoryView({
                     setAtHome(row, amount)
                     setEditing(null)
                   }}
+                  onRemove={() => setRemoving(row)}
                 />
               ))}
             </CategorySection>
@@ -495,6 +530,7 @@ function InventoryView({
             <ItemRow
               key={row.key}
               name={row.name}
+              extra={row.entries.every(({ item }) => isExtraItem(item))}
               amount={formatAmount(row.amount, row.unit)}
               status="haveAtHome"
               tags={row.entries.map(({ list }) => list)}
@@ -536,6 +572,31 @@ function InventoryView({
           onDone()
         }}
       />
+
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoving(null)
+        }}
+        title={`Ta bort ${removing?.name ?? 'varan'}?`}
+        description={
+          (removing?.entries.length ?? 0) > 1
+            ? 'Varan tas bort från alla listor den står på.'
+            : 'Varan tas bort från listan.'
+        }
+        confirmLabel="Ta bort"
+        destructive
+        onConfirm={() => {
+          for (const { list, item } of removing?.entries ?? []) {
+            change.mutate({
+              type: 'remove',
+              listId: list.id,
+              itemId: item.id
+            })
+          }
+          setRemoving(null)
+        }}
+      />
     </div>
   )
 }
@@ -545,14 +606,18 @@ function InventoryItem({
   editing,
   onEdit,
   onAllAtHome,
-  onPartAtHome
+  onPartAtHome,
+  onRemove
 }: {
   row: InventoryRow
   editing: boolean
   onEdit: (open: boolean) => void
   onAllAtHome: () => void
   onPartAtHome: (amount: number | null) => void
+  /** Removes a free-text row from every list it's on. */
+  onRemove: () => void
 }) {
+  const extra = row.entries.every(({ item }) => isExtraItem(item))
   const left =
     row.amount === null
       ? null
@@ -561,6 +626,7 @@ function InventoryItem({
   return (
     <ItemRow
       name={row.name}
+      extra={extra}
       amount={formatAmount(left, unit)}
       note={
         row.atHomeAmount !== null
@@ -589,6 +655,18 @@ function InventoryItem({
           icon={<PackageOpenIcon />}
           onClick={() => onEdit(true)}
         />
+      ) : null}
+      {extra && !editing ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 text-muted-foreground"
+          aria-label={`Ta bort ${row.name}`}
+          title={`Ta bort ${row.name}`}
+          onClick={onRemove}
+        >
+          <Trash2Icon />
+        </Button>
       ) : null}
     </ItemRow>
   )
@@ -775,6 +853,7 @@ const STATUS_ICONS: Record<Exclude<ItemStatus, 'toBuy'>, typeof CheckIcon> = {
  */
 function ItemRow({
   name,
+  extra = false,
   amount,
   note,
   status,
@@ -784,6 +863,8 @@ function ItemRow({
   below
 }: {
   name: string
+  /** A free-text item, added by hand: a small receipt before the name. */
+  extra?: boolean
   amount: string
   /** Muted, after the amount, e.g. "800 g hemma". */
   note?: string
@@ -818,7 +899,15 @@ function ItemRow({
             {Icon ? <Icon className="size-3.5" /> : null}
           </span>
           <span className="grid min-w-0 gap-1">
-            <span className="flex min-w-0 items-baseline gap-2">
+            <span className="flex min-w-0 items-center gap-2">
+              {extra ? (
+                <ReceiptTextIcon
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground"
+                >
+                  <title>Extra vara</title>
+                </ReceiptTextIcon>
+              ) : null}
               <span
                 className={cn(
                   'min-w-0 truncate',
@@ -827,6 +916,7 @@ function ItemRow({
               >
                 {name}
               </span>
+              {extra ? <span className="sr-only">(extra vara)</span> : null}
               {amount ? (
                 <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
                   {amount}

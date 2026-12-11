@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The app font, bundled so it works offline. */
+@import "@fontsource-variable/nunito-sans";
 
 /* Dark mode follows the `dark` class on <html>, set by the theme switcher. */
 @custom-variant dark (&:where(.dark, .dark *));
@@ -45,6 +47,9 @@
 }
 
 @theme inline {
+  --font-sans:
+    "Nunito Sans Variable", ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

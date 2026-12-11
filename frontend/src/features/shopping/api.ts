@@ -20,6 +20,14 @@
 //        -> ShoppingList (the shop)
 //   POST /api/v1/shopping-lists/confirm-inventory
 //        -> ShoppingList[] (the inventory, for every list at once)
+//   POST /api/v1/shopping-lists/{listId}/items          (#79, extra items)
+//        { id, name, amount, unit, storeCategoryId } -> 201 ShoppingItem
+//        The id is made on the phone, so an item added offline can be
+//        checked off or removed before it's sent. Sending the same id again
+//        changes nothing and answers 200 with the item.
+//   DELETE /api/v1/shopping-lists/{listId}/items/{itemId}  (#79)
+//        -> 204. Only free-text items can be removed (409 for others). An
+//        item already gone is 404.
 // What each one does is in ops.ts. Setting a status or an amount sets it
 // rather than toggling, so a change made offline can be sent again later
 // without undoing itself. The last write wins. An unknown list or item is
@@ -94,6 +102,23 @@ export type ShoppingList = {
   finished: boolean
 }
 
+/**
+ * A free-text item to add, "Tandkräm" or "Kaffe 2 paket". The id is made on
+ * the phone (a UUID), so the item can be changed before it's been sent.
+ */
+export type ExtraItemInput = {
+  id: string
+  name: string
+  amount: number | null
+  unit: BaseUnit | null
+  storeCategoryId: string | null
+}
+
+/** A free-text item: added by hand, not from a recipe. */
+export function isExtraItem(item: ShoppingItem): boolean {
+  return item.ingredientId === null
+}
+
 /** A change to the lists, as the UI makes it and queues it offline. */
 export type ShoppingOp =
   | {
@@ -122,6 +147,18 @@ export type ShoppingOp =
        * amounts found at home off the others.
        */
       type: 'confirmInventory'
+    }
+  | {
+      /** Adds a free-text item to a list, to buy (#79). */
+      type: 'add'
+      listId: string
+      item: ExtraItemInput
+    }
+  | {
+      /** Removes a free-text item from its list (#79). */
+      type: 'remove'
+      listId: string
+      itemId: string
     }
   | {
       /**
@@ -191,9 +228,44 @@ export async function sendShoppingOp(op: ShoppingOp): Promise<void> {
     })
     return
   }
+  if (op.type === 'add') {
+    await client.post<
+      {
+        200: ShoppingItem
+        201: ShoppingItem
+      },
+      unknown,
+      true
+    >({
+      security: bearer,
+      url: '/api/v1/shopping-lists/{listId}/items',
+      path: {
+        listId: op.listId
+      },
+      body: op.item,
+      headers: jsonHeaders,
+      throwOnError: true
+    })
+    return
+  }
   const path = {
     listId: op.listId,
     itemId: op.itemId
+  }
+  if (op.type === 'remove') {
+    await client.delete<
+      {
+        204: undefined
+      },
+      unknown,
+      true
+    >({
+      security: bearer,
+      url: '/api/v1/shopping-lists/{listId}/items/{itemId}',
+      path,
+      throwOnError: true
+    })
+    return
   }
   if (op.type === 'move') {
     await client.post<
