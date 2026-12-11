@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   BoxIcon,
+  CalendarCheckIcon,
   ChevronDownIcon,
   PencilIcon,
   PlusIcon,
@@ -17,6 +18,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { ingredientsQueryOptions } from '@/features/ingredients/api'
 import { FrozenIcon } from '@/features/ingredients/icons'
+import { formatDay, weekdayShort } from '@/features/plan/dates'
 import { recipesQueryOptions } from '@/features/recipes/api'
 import {
   type FreezerPack,
@@ -493,14 +495,23 @@ function MealRow({
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {group.meals.map((meal) => {
-          const label = `Låda med ${formatServings(meal.servings)} ${lowerName}`
+          // A box a leftovers day reserved (#61) stays here until eaten.
+          const planned = meal.plannedFor
+            ? `planerad ${weekdayShort(meal.plannedFor).toLowerCase()} ${formatDay(meal.plannedFor)}`
+            : undefined
+          const label = `Låda med ${formatServings(meal.servings)} ${lowerName}${planned ? `, ${planned}` : ''}`
           return (
             <DropdownMenu key={meal.id}>
               <DropdownMenuTrigger
                 className={CHIP}
                 aria-label={label}
+                title={planned ? `Låda ${planned}` : undefined}
               >
-                <BoxIcon className="text-muted-foreground" />
+                {planned ? (
+                  <CalendarCheckIcon className="text-primary" />
+                ) : (
+                  <BoxIcon className="text-muted-foreground" />
+                )}
                 <span className="tabular-nums">{meal.servings}</span>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">

@@ -17,6 +17,7 @@ export async function enableApiMocks(): Promise<void> {
     { createFreezerMealMockHandler, seedMeals },
     { createRecipeMockHandler, seedRecipes },
     { createPlanMockHandler },
+    { createEventMockHandler },
     { createShoppingMockHandler },
     demo
   ] = await Promise.all([
@@ -25,6 +26,7 @@ export async function enableApiMocks(): Promise<void> {
     import('@/features/freezer/meals-mock-api'),
     import('@/features/recipes/mock-api'),
     import('@/features/plan/mock-api'),
+    import('@/features/plan/events-mock-api'),
     import('@/features/shopping/mock-api'),
     import('./demo-data')
   ])
@@ -37,9 +39,36 @@ export async function enableApiMocks(): Promise<void> {
     ...seedRecipes(),
     ...demo.demoRecipes
   ]
+  // The planner reads the events and the freezer's meals, and a change to
+  // either re-proposes the days it touches. Events reserve freezer meals.
   const planHandler = createPlanMockHandler({
-    recipes: () => recipes
+    recipes: () => recipes,
+    events: () => events.events(),
+    meals: () => meals.meals()
   })
+  const events = createEventMockHandler({
+    recipes: () => recipes,
+    meals: () => meals.meals(),
+    onChange: (dates) => planHandler.reproposeDays(dates)
+  })
+  // Ready-made meals check against the recipes' current list.
+  const meals = createFreezerMealMockHandler(
+    () => recipes,
+    [
+      ...seedMeals(),
+      ...demo.demoMeals()
+    ],
+    {
+      plannedFor: (mealId) => events.plannedFor(mealId),
+      onChange: (mealId) => {
+        const date = events.plannedFor(mealId)
+        if (date)
+          planHandler.reproposeDays([
+            date
+          ])
+      }
+    }
+  )
   const handlers = [
     createMockHandler(ingredientData),
     // The freezer checks packs against the ingredients' current list.
@@ -52,16 +81,10 @@ export async function enableApiMocks(): Promise<void> {
     ),
     // Recipes check their main protein against the ingredients' list.
     createRecipeMockHandler(recipes, () => ingredientData.ingredients),
-    // Ready-made meals check against the recipes' current list.
-    createFreezerMealMockHandler(
-      () => recipes,
-      [
-        ...seedMeals(),
-        ...demo.demoMeals()
-      ]
-    ),
+    meals,
     // The planner picks from the recipe bank as it is now.
     planHandler,
+    events,
     // The shopping lists are built from the active plan when first asked for.
     createShoppingMockHandler({
       activePlan: async () => {

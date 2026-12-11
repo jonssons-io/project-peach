@@ -11,7 +11,7 @@ import {
 import { type ReactNode, useState } from 'react'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
-import { recipesQueryOptions } from '@/features/recipes/api'
+import { type Recipe, recipesQueryOptions } from '@/features/recipes/api'
 import {
   currentPlansQueryOptions,
   type Plan,
@@ -20,6 +20,8 @@ import {
   useDiscardPlan
 } from './api'
 import { formatPeriod, today } from './dates'
+import { EventDrawer, type EventTarget } from './EventDrawer'
+import { eventsQueryOptions } from './events-api'
 import { PlanWeeks } from './PlanWeeks'
 import { StartPlanDrawer } from './StartPlanDrawer'
 
@@ -82,10 +84,9 @@ export function PlanPage() {
             })
           }
         >
-          <PlanWeeks
+          <PlanDays
             plan={plan}
             recipes={recipes.data}
-            today={today()}
           />
         </PlanView>
       ) : (
@@ -126,6 +127,77 @@ export function PlanPage() {
         }
       />
     </section>
+  )
+}
+
+/** The plan's days with their events, which can be added and changed. */
+function PlanDays({ plan, recipes }: { plan: Plan; recipes: Recipe[] }) {
+  const events = useQuery(eventsQueryOptions(plan.firstDay, plan.lastDay))
+  const [drawer, setDrawer] = useState<{
+    open: boolean
+    target?: EventTarget
+  }>({
+    open: false
+  })
+  const openDrawer = (target: EventTarget) =>
+    setDrawer({
+      open: true,
+      target
+    })
+
+  return (
+    <>
+      {events.isError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 text-sm"
+        >
+          <p>Det gick inte att hämta händelserna.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void events.refetch()}
+          >
+            Försök igen
+          </Button>
+        </div>
+      ) : null}
+      <PlanWeeks
+        plan={plan}
+        recipes={recipes}
+        today={today()}
+        events={events.data}
+        // Events can be added once they are loaded, so a day's other events
+        // are known.
+        onAddEvent={
+          events.isSuccess
+            ? (date) =>
+                openDrawer({
+                  date
+                })
+            : undefined
+        }
+        onEditEvent={(event) =>
+          openDrawer({
+            date: event.date,
+            event
+          })
+        }
+      />
+      <EventDrawer
+        open={drawer.open}
+        target={drawer.target}
+        events={events.data ?? []}
+        days={plan.days}
+        recipes={recipes}
+        onOpenChange={(open) =>
+          setDrawer((current) => ({
+            ...current,
+            open
+          }))
+        }
+      />
+    </>
   )
 }
 

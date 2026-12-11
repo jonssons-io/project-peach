@@ -17,6 +17,8 @@ type RadioGroupFieldProps = {
     label: string
     /** A short line under the option's label. */
     description?: string
+    /** Can't be picked; the description should say why. */
+    disabled?: boolean
   }[]
   /** Lays the options out in this many columns. Default: one per row. */
   columns?: 1 | 2 | 3
@@ -71,18 +73,22 @@ export function RadioGroupField({
         {options.map((option) => (
           <label
             key={option.value}
-            className="flex cursor-pointer items-start gap-2 rounded-md border bg-background px-3 py-2 text-sm has-checked:border-primary has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 dark:bg-input/30"
+            className={cn(
+              'flex cursor-pointer items-start gap-2 rounded-md border bg-background px-3 py-2 text-sm has-checked:border-primary has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 dark:bg-input/30',
+              option.disabled && 'cursor-not-allowed opacity-60'
+            )}
           >
             <input
               type="radio"
               name={field.name}
               value={option.value}
               required={required}
+              disabled={option.disabled}
               aria-invalid={error ? true : undefined}
               checked={field.state.value === option.value}
               onBlur={field.handleBlur}
               onChange={() => field.handleChange(option.value)}
-              className="mt-0.5 cursor-pointer accent-primary outline-none"
+              className="mt-0.5 cursor-pointer accent-primary outline-none disabled:cursor-not-allowed"
             />
             <span className="grid gap-0.5">
               <span className="font-medium">{option.label}</span>

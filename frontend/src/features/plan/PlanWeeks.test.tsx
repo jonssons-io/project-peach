@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { seedRecipes } from '@/features/recipes/mock-api'
@@ -30,7 +36,9 @@ const plan: Plan = {
       date: '2026-12-19',
       dinner: {
         recipeId: 'rec-wraps',
-        servings: 4
+        servings: 4,
+        leftoversOf: null,
+        fromFreezer: []
       }
     },
     {
@@ -41,18 +49,174 @@ const plan: Plan = {
       date: '2026-12-21',
       dinner: {
         recipeId: 'rec-gone',
-        servings: 4
+        servings: 4,
+        leftoversOf: null,
+        fromFreezer: []
       }
     },
     {
       date: '2026-12-22',
       dinner: {
         recipeId: 'rec-kottfarssas',
-        servings: 6
+        servings: 6,
+        leftoversOf: null,
+        fromFreezer: []
       }
     }
   ]
 }
+
+describe('PlanWeeks with events', () => {
+  it('shows events, and lets only today and later change', () => {
+    const onAddEvent = vi.fn()
+    const onEditEvent = vi.fn()
+    const leftovers: Plan = {
+      ...plan,
+      days: plan.days.map((day) =>
+        day.date === '2026-12-21'
+          ? {
+              date: day.date,
+              dinner: {
+                recipeId: 'rec-wraps',
+                servings: 4,
+                leftoversOf: '2026-12-19',
+                fromFreezer: []
+              }
+            }
+          : day
+      )
+    }
+    render(
+      <PlanWeeks
+        plan={leftovers}
+        recipes={seedRecipes()}
+        today="2026-12-20"
+        events={[
+          {
+            id: 'e1',
+            date: '2026-12-19',
+            kind: 'moreServings',
+            servings: 8,
+            note: null
+          },
+          {
+            id: 'e2',
+            date: '2026-12-20',
+            kind: 'noDinner',
+            note: 'Bio'
+          },
+          {
+            id: 'e3',
+            date: '2026-12-21',
+            kind: 'needLeftovers',
+            source: {
+              from: 'day',
+              date: '2026-12-19'
+            },
+            note: null
+          }
+        ]}
+        onAddEvent={onAddEvent}
+        onEditEvent={onEditEvent}
+      />
+    )
+    // A past day's event is shown but can't be changed.
+    expect(screen.getByText('8 port.')).toBeTruthy()
+    expect(
+      screen.queryByRole('button', {
+        name: /Fler portioner/
+      })
+    ).toBeNull()
+    expect(
+      screen.queryByRole('button', {
+        name: 'Lägg till händelse Lör 19 dec'
+      })
+    ).toBeNull()
+
+    expect(
+      screen.getByText('Ingen middag', {
+        selector: 'p'
+      })
+    ).toBeTruthy()
+    expect(screen.getByText('Bio')).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Ändra händelse: Ingen middag: Ingen middag, Bio'
+      })
+    )
+    expect(onEditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'e2'
+      })
+    )
+
+    expect(screen.getByText('Rester från lör 19 dec · 4 port')).toBeTruthy()
+    expect(screen.getByText('Från lör')).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Lägg till händelse Mån 21 dec'
+      })
+    )
+    expect(onAddEvent).toHaveBeenCalledWith('2026-12-21')
+  })
+})
+
+describe('PlanWeeks with freezer leftovers', () => {
+  it('shows the meals from the freezer and their servings', () => {
+    render(
+      <PlanWeeks
+        plan={{
+          ...plan,
+          days: [
+            {
+              date: '2026-12-21',
+              dinner: {
+                recipeId: 'rec-kottfarssas',
+                servings: 6,
+                leftoversOf: null,
+                fromFreezer: [
+                  {
+                    mealId: 'm1',
+                    recipeId: 'rec-kottfarssas',
+                    servings: 2
+                  },
+                  {
+                    mealId: 'm2',
+                    recipeId: 'rec-kottfarssas',
+                    servings: 4
+                  }
+                ]
+              }
+            }
+          ]
+        }}
+        recipes={seedRecipes()}
+        today="2026-12-20"
+        events={[
+          {
+            id: 'e1',
+            date: '2026-12-21',
+            kind: 'needLeftovers',
+            source: {
+              from: 'freezer',
+              mealIds: [
+                'm1',
+                'm2'
+              ]
+            },
+            note: null
+          }
+        ]}
+      />
+    )
+    expect(
+      screen.getAllByRole('link', {
+        name: 'Köttfärssås'
+      })
+    ).toHaveLength(1)
+    expect(screen.getByText('Från frysen · 6 port')).toBeTruthy()
+  })
+})
 
 describe('PlanWeeks', () => {
   it('shows each plan day in its week', () => {
