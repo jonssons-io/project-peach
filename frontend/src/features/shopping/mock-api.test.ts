@@ -216,6 +216,57 @@ describe('createShoppingMockHandler', () => {
     expect(confirmed.items).toHaveLength(big.items.length - 1)
   })
 
+  it('adds extra items, and removes them but not recipe items', async () => {
+    const handle = createShoppingMockHandler({
+      activePlan: async () => plan(),
+      recipes: () => recipes,
+      ingredients: () => ingredients,
+      settings: () => DEFAULT_SETTINGS
+    })
+    const [big] = await answer(
+      handle,
+      new Request('https://api.test/api/v1/shopping-lists')
+    )
+    const url = `https://api.test/api/v1/shopping-lists/${big.id}/items`
+    const add = () =>
+      handle(
+        new Request(url, {
+          method: 'POST',
+          body: JSON.stringify({
+            id: 'x1',
+            name: 'Kaffe',
+            amount: 2,
+            unit: 'pieces',
+            storeCategoryId: null
+          })
+        })
+      )
+    const created = await add()
+    expect(created?.status).toBe(201)
+    expect(await created?.json()).toMatchObject({
+      id: 'x1',
+      ingredientId: null,
+      name: 'Kaffe',
+      status: 'toBuy'
+    })
+    // The same id again changes nothing.
+    expect((await add())?.status).toBe(200)
+    const remove = (itemId: string) =>
+      handle(
+        new Request(`${url}/${itemId}`, {
+          method: 'DELETE'
+        })
+      )
+    expect((await remove(big.items[0].id))?.status).toBe(409)
+    expect((await remove('x1'))?.status).toBe(204)
+    expect((await remove('x1'))?.status).toBe(404)
+    const [after] = await answer(
+      handle,
+      new Request('https://api.test/api/v1/shopping-lists')
+    )
+    expect(after.items).toHaveLength(big.items.length)
+  })
+
   it('has no lists without an active plan', async () => {
     const handle = createShoppingMockHandler({
       activePlan: async () => null,
