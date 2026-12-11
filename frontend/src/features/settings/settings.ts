@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
+import type { DinnerCalendar } from '@/features/calendar/api'
 
 /*
  * TODO(#42): provisional. The settings endpoints aren't in
@@ -10,6 +11,10 @@ import { queryOptions } from '@tanstack/react-query'
  * The shape assumed here (camelCase, as the contract's naming rules say):
  *   GET /api/v1/settings  -> HouseholdSettings
  *   PUT /api/v1/settings  HouseholdSettings -> HouseholdSettings (422 on invalid)
+ *
+ * `dinnerCalendar` is assumed from #83 (see features/calendar/api.ts): its
+ * `calendarName` and `connectedByUserId` are read-only, filled in by the
+ * backend (TODO(#82)).
  */
 
 export const WEEKDAYS = [
@@ -53,6 +58,8 @@ export type HouseholdSettings = {
   packTolerancePercent: number
   /** Servings for a normal dinner. */
   defaultServings: number
+  /** The Google calendar dinners are written to; `null` means no sync. */
+  dinnerCalendar: DinnerCalendar | null
 }
 
 export const DEFAULT_SETTINGS: HouseholdSettings = {
@@ -72,7 +79,8 @@ export const DEFAULT_SETTINGS: HouseholdSettings = {
   weeklyShoppingDay: 'saturday',
   alwaysMakeLeftovers: false,
   packTolerancePercent: 20,
-  defaultServings: 4
+  defaultServings: 4,
+  dinnerCalendar: null
 }
 
 /** Allowed ranges, checked by the form (and, later, by the backend). */

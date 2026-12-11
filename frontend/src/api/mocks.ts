@@ -19,7 +19,8 @@ export async function enableApiMocks(): Promise<void> {
     { createPlanMockHandler },
     { createEventMockHandler },
     { createShoppingMockHandler },
-    demo
+    demo,
+    { createCalendarMockHandler }
   ] = await Promise.all([
     import('@/features/ingredients/mock-api'),
     import('@/features/freezer/mock-api'),
@@ -28,7 +29,8 @@ export async function enableApiMocks(): Promise<void> {
     import('@/features/plan/mock-api'),
     import('@/features/plan/events-mock-api'),
     import('@/features/shopping/mock-api'),
-    import('./demo-data')
+    import('./demo-data'),
+    import('@/features/calendar/mock-api')
   ])
   // Each feature's small seed, plus the demo data so a plan fills up.
   const ingredientData = seedData()
@@ -95,7 +97,8 @@ export async function enableApiMocks(): Promise<void> {
       },
       recipes: () => recipes,
       ingredients: () => ingredientData.ingredients
-    })
+    }),
+    createCalendarMockHandler()
   ]
   client.setConfig({
     fetch: async (input, init) => {
