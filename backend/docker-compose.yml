@@ -2,7 +2,10 @@
 #   docker compose --env-file .env.local up --build
 # Each service gets only the variables in its own `environment:` block. `${VAR:?}` stops compose
 # when a variable is missing from the env file, instead of starting with a hidden default.
-name: peach
+# The project name comes from COMPOSE_PROJECT_NAME in .env.local and must differ in every checkout and git worktree:
+# containers, the network and the postgres_data volume are all named after it, so two checkouts with the same name
+# share (and recreate) one stack. Without it, every checkout would fall back to the directory name, `backend`.
+name: ${COMPOSE_PROJECT_NAME:?Set COMPOSE_PROJECT_NAME in .env.local to a name no other checkout uses (README, Run locally)}
 
 services:
   db:
@@ -63,12 +66,34 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:?}
       DEBUG: ${DEBUG:?}
       PORT: ${PORT:?}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:?}
+      # Local only (refused unless APP_ENV=local): subscriptions may also point at the fake push service below.
+      LOCAL_PUSH_SERVICE_ORIGINS: http://fake-push:8080
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck.py"]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  # Local only: stands in for the push services (Apple, Google, …), so test pushes can be sent without the internet.
+  # The integration tests subscribe to it. See tests/integration/fake_push_service.py for what it answers.
+  fake-push:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    volumes:
+      - ./tests/integration/fake_push_service.py:/fake_push_service.py:ro
+    environment:
+      FAKE_PUSH_ORIGIN: http://fake-push:8080
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?}
+    command: ["python", "/fake_push_service.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
 volumes:
   postgres_data:

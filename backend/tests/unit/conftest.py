@@ -1,4 +1,4 @@
-"""Unit-test fixtures: the app with its repositories replaced by mocks."""
+"""Unit-test fixtures: the app with its repositories and the push sender replaced by mocks."""
 
 from collections.abc import Iterator
 from unittest.mock import AsyncMock, MagicMock
@@ -7,7 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.repositories.deps import get_status_repository
+from app.repositories.deps import get_household_repository, get_push_subscription_repository, get_status_repository
+from app.services.deps import get_push_sender
 
 
 @pytest.fixture
@@ -19,11 +20,49 @@ def mock_status_repository() -> MagicMock:
 
 
 @pytest.fixture
-def client(mock_status_repository: MagicMock) -> Iterator[TestClient]:
+def mock_household_repository() -> MagicMock:
+    """A mock that implements HouseholdRepositoryProtocol."""
+    repo = MagicMock()
+    repo.ensure = AsyncMock(return_value=None)
+    return repo
+
+
+@pytest.fixture
+def mock_push_subscription_repository() -> MagicMock:
+    """A mock that implements PushSubscriptionRepositoryProtocol, with no subscriptions stored."""
+    repo = MagicMock()
+    repo.upsert = AsyncMock(return_value=None)
+    repo.list_for_household = AsyncMock(return_value=[])
+    repo.delete = AsyncMock(return_value=None)
+    return repo
+
+
+@pytest.fixture
+def mock_push_sender() -> MagicMock:
+    """A mock that implements PushSenderProtocol. Nothing reaches a push service in unit tests."""
+    sender = MagicMock()
+    sender.send_many = AsyncMock(return_value=[])
+    return sender
+
+
+@pytest.fixture
+def client(
+    mock_status_repository: MagicMock,
+    mock_household_repository: MagicMock,
+    mock_push_subscription_repository: MagicMock,
+    mock_push_sender: MagicMock,
+) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
-    app.dependency_overrides[get_status_repository] = lambda: mock_status_repository
+    overrides = {
+        get_status_repository: lambda: mock_status_repository,
+        get_household_repository: lambda: mock_household_repository,
+        get_push_subscription_repository: lambda: mock_push_subscription_repository,
+        get_push_sender: lambda: mock_push_sender,
+    }
+    app.dependency_overrides.update(overrides)
     try:
         with TestClient(app, raise_server_exceptions=False) as test_client:
             yield test_client
     finally:
-        app.dependency_overrides.pop(get_status_repository, None)
+        for dependency in overrides:
+            app.dependency_overrides.pop(dependency, None)

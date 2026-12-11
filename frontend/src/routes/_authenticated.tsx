@@ -9,8 +9,22 @@ import { TopBar } from '@/components/layout/TopBar'
 import { Button } from '@/components/ui/button'
 import { useEnsureHousehold } from '@/features/household/useEnsureHousehold'
 
+type AuthenticatedSearch = {
+  /**
+   * `open` opens the settings drawer, e.g. when Google sends a member back
+   * after granting calendar access (#83).
+   */
+  settings?: 'open'
+}
+
 /** Every route under this one needs a signed-in user with a household. */
 export const Route = createFileRoute('/_authenticated')({
+  validateSearch: (search: Record<string, unknown>): AuthenticatedSearch =>
+    search.settings === 'open'
+      ? {
+          settings: 'open'
+        }
+      : {},
   beforeLoad: ({ context }) => {
     if (!context.clerk.isSignedIn) {
       throw redirect({

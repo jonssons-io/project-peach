@@ -6,6 +6,8 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
+from app.repositories.household import HouseholdRepository
+from app.repositories.push_subscriptions import PushSubscriptionRepository
 from app.repositories.status import StatusRepository
 
 
@@ -14,3 +16,17 @@ def get_status_repository(
 ) -> StatusRepository:
     """Return a StatusRepository using the request's database session."""
     return StatusRepository(session)
+
+
+def get_household_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> HouseholdRepository:
+    """Return a HouseholdRepository using the request's database session."""
+    return HouseholdRepository(session)
+
+
+def get_push_subscription_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> PushSubscriptionRepository:
+    """Return a PushSubscriptionRepository using the request's database session."""
+    return PushSubscriptionRepository(session)

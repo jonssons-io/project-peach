@@ -14,12 +14,14 @@
 //   DELETE /api/v1/freezer-meals/{mealId}   -> 204
 // A recipe that isn't tagged freezable is refused with 422. The server sets
 // `addedOn` when a meal is created; the request bodies don't carry it.
+// PROVISIONAL (#61): `plannedFor` is assumed too, see the comment on #56.
 import {
   queryOptions,
   useMutation,
   useQueryClient
 } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
+import { currentPlansQueryOptions } from '@/features/plan/api'
 
 /**
  * A cooked recipe in the freezer: one box or bag of `servings` portions.
@@ -35,9 +37,14 @@ export type FreezerMeal = {
    * the planner can use older meals first. Editing a meal keeps it.
    */
   addedOn: string
+  /**
+   * The day a "need leftovers" event (#61) reserved it for, as YYYY-MM-DD,
+   * or null when it's free. Set by the server; another day can't take it.
+   */
+  plannedFor: string | null
 }
 
-/** The body of create and update. `addedOn` is set by the server. */
+/** The body of create and update. The server sets the other fields. */
 export type FreezerMealInput = Pick<FreezerMeal, 'recipeId' | 'servings'>
 
 /** A recipe's meals, oldest first, as the endpoint groups them. */
@@ -175,11 +182,17 @@ export function useSaveFreezerMeal() {
         )
       )
     },
-    // Refetch even when only some of several meals were added.
+    // Refetch even when only some of several meals were added. A planned
+    // meal's servings are its leftovers day's, so the plan is refetched too.
     onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey: freezerMealsQueryOptions().queryKey
-      })
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: freezerMealsQueryOptions().queryKey
+        }),
+        queryClient.invalidateQueries({
+          queryKey: currentPlansQueryOptions().queryKey
+        })
+      ])
   })
 }
 
@@ -188,8 +201,13 @@ export function useDeleteFreezerMeal() {
   return useMutation({
     mutationFn: (meal: FreezerMeal) => deleteFreezerMeal(meal.id),
     onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: freezerMealsQueryOptions().queryKey
-      })
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: freezerMealsQueryOptions().queryKey
+        }),
+        queryClient.invalidateQueries({
+          queryKey: currentPlansQueryOptions().queryKey
+        })
+      ])
   })
 }

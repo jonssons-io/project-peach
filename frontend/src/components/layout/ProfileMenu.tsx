@@ -1,6 +1,6 @@
 import { useClerk, useUser } from '@clerk/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import {
   ActivityIcon,
   LogOutIcon,
@@ -8,7 +8,7 @@ import {
   SunMoonIcon,
   UsersIcon
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Avatar } from '@/components/ui/avatar'
 import {
   DropdownMenu,
@@ -58,6 +58,27 @@ export function ProfileMenu() {
   const { theme, setTheme } = useTheme()
   const [membersOpen, setMembersOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const { settings: settingsParam } = useSearch({
+    from: '/_authenticated'
+  })
+
+  // ?settings=open (Google's way back after granting calendar access) opens
+  // the settings, then leaves the address as it was.
+  useEffect(() => {
+    if (settingsParam !== 'open') return
+    setSettingsOpen(true)
+    void navigate({
+      to: '.',
+      search: (prev) => ({
+        ...prev,
+        settings: undefined
+      }),
+      replace: true
+    })
+  }, [
+    settingsParam,
+    navigate
+  ])
 
   if (!user) return null
 

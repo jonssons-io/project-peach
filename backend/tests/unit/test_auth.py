@@ -15,7 +15,14 @@ from app.main import API_PREFIX, app
 
 def _claims(**overrides) -> dict:
     now = int(time.time())
-    return {"sub": "user_clerk_1", "iat": now, "exp": now + 600, "iss": settings.clerk_issuer} | overrides
+    return {
+        "sub": "user_clerk_1",
+        "iat": now,
+        "exp": now + 600,
+        "iss": settings.clerk_issuer,
+        "v": 2,
+        "o": {"id": "org_clerk_1", "rol": "admin", "slg": "household", "per": "", "fpm": ""},
+    } | overrides
 
 
 @pytest.fixture
@@ -150,3 +157,83 @@ def test_every_api_v1_route_requires_sign_in(client):
         for method in operations:
             resp = client.request(method.upper(), path)
             assert resp.status_code == 401, f"{method.upper()} {path} answered {resp.status_code} without a token"
+
+
+def test_every_api_v1_route_requires_an_active_household(client, local_auth_header_without_org):
+    paths = {path: ops for path, ops in app.openapi()["paths"].items() if path.startswith(API_PREFIX)}
+    assert paths, "expected at least one /api/v1 route"
+
+    for path, operations in paths.items():
+        for method in operations:
+            resp = client.request(method.upper(), path, headers=local_auth_header_without_org)
+            assert resp.status_code == 403, f"{method.upper()} {path} answered {resp.status_code} without a household"
+
+
+# ── The active organization (household) ─────────────────
+
+
+def test_clerk_v2_organization_claims_are_read(clerk_jwks, rsa_key):
+    payload = auth.decode_bearer_token_payload(_clerk_token(rsa_key))
+
+    assert auth._active_organization_claims(payload) == ("org_clerk_1", "admin")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"o": None},
+        {"o": "org_clerk_1"},
+        {"o": {}},
+        {"o": {"id": ""}},
+        {"o": {"id": 123}},
+        # Deprecated v1 claims are not read.
+        {"org_id": "org_clerk_1", "org_role": "org:admin"},
+    ],
+)
+def test_missing_or_malformed_organization_claims_mean_no_household(payload):
+    assert auth._active_organization_claims(payload) == (None, None)
+
+
+def test_organization_without_role_is_still_active():
+    assert auth._active_organization_claims({"o": {"id": "org_clerk_1"}}) == ("org_clerk_1", None)
+
+
+def test_clerk_token_without_active_organization_is_403_problem_json(
+    client, clerk_jwks, rsa_key, mock_household_repository
+):
+    claims = _claims()
+    del claims["o"]
+    token = jwt.encode(claims, rsa_key, algorithm="RS256", headers={"kid": "test-kid"})
+
+    resp = client.get("/api/v1/status", headers={"Authorization": f"Bearer {token}"})
+
+    assert resp.status_code == 403
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json() == {
+        "status": 403,
+        "title": "Forbidden",
+        "detail": "No active household. Select or create a household first.",
+    }
+    mock_household_repository.ensure.assert_not_called()
+
+
+def test_local_token_without_active_organization_is_403(client, local_auth_header_without_org, mock_status_repository):
+    resp = client.get("/api/v1/status", headers=local_auth_header_without_org)
+
+    assert resp.status_code == 403
+    mock_status_repository.get_value.assert_not_called()
+
+
+def test_household_row_is_ensured_for_the_active_organization(client, clerk_jwks, rsa_key, mock_household_repository):
+    resp = client.get("/api/v1/status", headers={"Authorization": f"Bearer {_clerk_token(rsa_key)}"})
+
+    assert resp.status_code == 200
+    mock_household_repository.ensure.assert_awaited_once_with("org_clerk_1")
+
+
+def test_any_organization_role_has_access(client, clerk_jwks, rsa_key):
+    # Both members are admins, but the API does not check the role: every member has equal rights.
+    token = _clerk_token(rsa_key, o={"id": "org_clerk_1", "rol": "member"})
+
+    assert client.get("/api/v1/status", headers={"Authorization": f"Bearer {token}"}).status_code == 200

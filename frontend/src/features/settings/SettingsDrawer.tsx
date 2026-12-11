@@ -1,12 +1,26 @@
-import { useOrganization } from '@clerk/react'
+import { useOrganization, useUser } from '@clerk/react'
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CalendarPlusIcon } from 'lucide-react'
 import { type ReactNode, useId } from 'react'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { CheckboxField } from '@/components/form/CheckboxField'
 import { NumberField } from '@/components/form/NumberField'
 import { SelectField } from '@/components/form/SelectField'
+import { SwatchField } from '@/components/form/SwatchField'
 import { Button } from '@/components/ui/button'
+import {
+  type CalendarAccess,
+  useCalendarAccess
+} from '@/features/calendar/access'
+import {
+  calendarsQueryOptions,
+  DEFAULT_EVENT_COLOR,
+  type DinnerCalendar,
+  EVENT_COLORS,
+  type GoogleCalendar,
+  isEventColorId
+} from '@/features/calendar/api'
 import {
   type HouseholdSettings,
   LIMITS,
@@ -17,6 +31,12 @@ import {
   WEEKDAYS,
   type Weekday
 } from './settings'
+
+const COLOR_OPTIONS = EVENT_COLORS.map((color) => ({
+  value: color.id,
+  label: color.name,
+  color: color.hex
+}))
 
 const WEEKDAY_OPTIONS = WEEKDAYS.map((day) => ({
   value: day,
@@ -69,6 +89,7 @@ function LoadedSettings({
 }) {
   const queryClient = useQueryClient()
   const settings = useQuery(settingsQueryOptions(householdId))
+  const calendar = useCalendarContext()
   const save = useMutation({
     mutationFn: (values: HouseholdSettings) =>
       saveSettings(householdId, values),
@@ -103,8 +124,60 @@ function LoadedSettings({
       onSubmit={(values) => save.mutateAsync(values).then(() => undefined)}
       onCancel={onDone}
       saveFailed={save.isError}
+      calendar={calendar}
     />
   )
+}
+
+/** What the calendar section needs beyond the form's own values. */
+export type CalendarContext = {
+  access: CalendarAccess
+  /** The member's writable calendars; `undefined` until loaded or granted. */
+  calendars: GoogleCalendar[] | undefined
+  calendarsFailed: boolean
+  currentUserId: string
+  /** A member's display name, from the household's members. */
+  memberName: (userId: string) => string | undefined
+}
+
+function useCalendarContext(): CalendarContext {
+  const queryClient = useQueryClient()
+  const { user } = useUser()
+  const { memberships } = useOrganization({
+    memberships: {
+      pageSize: 50
+    }
+  })
+  const access = useCalendarAccess(() => {
+    void queryClient.invalidateQueries({
+      queryKey: calendarsQueryOptions().queryKey
+    })
+  })
+  const calendars = useQuery({
+    ...calendarsQueryOptions(),
+    enabled: access.granted
+  })
+
+  return {
+    access,
+    calendars: calendars.data,
+    calendarsFailed: calendars.isError,
+    currentUserId: user?.id ?? '',
+    memberName: (userId) => {
+      const person = memberships?.data?.find(
+        (membership) => membership.publicUserData?.userId === userId
+      )?.publicUserData
+      if (!person) return undefined
+      return (
+        [
+          person.firstName,
+          person.lastName
+        ]
+          .filter(Boolean)
+          .join(' ') || person.identifier
+      )
+    }
+  }
 }
 
 // --- The form ---------------------------------------------------------------
@@ -112,6 +185,7 @@ function LoadedSettings({
 /** Numbers are edited as text so an empty field is possible. */
 type SettingsFormValues = Omit<
   HouseholdSettings,
+  | 'dinnerCalendar'
   | 'maxCookingMinutes'
   | 'proteinGapDays'
   | 'proteinFamilyGapDays'
@@ -125,11 +199,19 @@ type SettingsFormValues = Omit<
   recipeGapDays: string
   packTolerancePercent: string
   defaultServings: string
+  /** `''` means no sync. */
+  calendarId: string
+  calendarColorId: string
 }
 
-function toFormValues(settings: HouseholdSettings): SettingsFormValues {
+function toFormValues({
+  dinnerCalendar,
+  ...settings
+}: HouseholdSettings): SettingsFormValues {
   return {
     ...settings,
+    calendarId: dinnerCalendar?.calendarId ?? '',
+    calendarColorId: dinnerCalendar?.colorId ?? DEFAULT_EVENT_COLOR,
     maxCookingMinutes: Object.fromEntries(
       WEEKDAYS.map((day) => [
         day,
@@ -144,9 +226,42 @@ function toFormValues(settings: HouseholdSettings): SettingsFormValues {
   }
 }
 
-function fromFormValues(values: SettingsFormValues): HouseholdSettings {
+/**
+ * The dinner calendar to save. Keeping the same calendar keeps who connected
+ * it; a new one is written with the saving member's Google account.
+ */
+function toDinnerCalendar(
+  { calendarId, calendarColorId }: SettingsFormValues,
+  initial: DinnerCalendar | null,
+  calendar: CalendarContext | undefined
+): DinnerCalendar | null {
+  if (calendarId === '') return null
+  const colorId = isEventColorId(calendarColorId)
+    ? calendarColorId
+    : DEFAULT_EVENT_COLOR
+  if (initial && calendarId === initial.calendarId) {
+    return {
+      ...initial,
+      colorId
+    }
+  }
+  return {
+    calendarId,
+    calendarName:
+      calendar?.calendars?.find((option) => option.id === calendarId)?.name ??
+      calendarId,
+    colorId,
+    connectedByUserId: calendar?.currentUserId ?? ''
+  }
+}
+
+function fromFormValues(
+  { calendarId: _id, calendarColorId: _color, ...values }: SettingsFormValues,
+  dinnerCalendar: DinnerCalendar | null
+): HouseholdSettings {
   return {
     ...values,
+    dinnerCalendar,
     maxCookingMinutes: Object.fromEntries(
       WEEKDAYS.map((day) => {
         const text = values.maxCookingMinutes[day].trim()
@@ -190,18 +305,26 @@ type SettingsFormProps = {
   onSubmit: (values: HouseholdSettings) => Promise<void>
   onCancel: () => void
   saveFailed?: boolean
+  /** Shows the Google Calendar section. */
+  calendar?: CalendarContext
 }
 
 export function SettingsForm({
   initial,
   onSubmit,
   onCancel,
-  saveFailed = false
+  saveFailed = false,
+  calendar
 }: SettingsFormProps) {
   const form = useForm({
     defaultValues: toFormValues(initial),
     onSubmit: async ({ value }) => {
-      await onSubmit(fromFormValues(value))
+      await onSubmit(
+        fromFormValues(
+          value,
+          toDinnerCalendar(value, initial.dinnerCalendar, calendar)
+        )
+      )
     }
   })
 
@@ -217,6 +340,62 @@ export function SettingsForm({
       }}
     >
       <div className="grid flex-1 content-start gap-8 overflow-y-auto p-4">
+        {calendar ? (
+          <Section
+            title="Google Kalender"
+            hint="Bekräftade middagar läggs in som heldagshändelser med emoji, recept och tillbehör. Foodie skriver bara till kalendern och läser aldrig från den."
+          >
+            {!calendar.access.granted && !initial.dinnerCalendar ? (
+              <ConnectCalendar
+                access={calendar.access}
+                text="Koppla ditt Google-konto för att välja kalender. Google frågar om lov att se dina kalendrar och lägga in händelser."
+              />
+            ) : (
+              <>
+                <form.Field name="calendarId">
+                  {(field) => (
+                    <SelectField
+                      field={field}
+                      label="Kalender"
+                      options={calendarOptions(
+                        calendar,
+                        initial.dinnerCalendar
+                      )}
+                      info="Middagarna skrivs med Google-kontot hos den som valde kalendern."
+                      assistiveText={calendarAssistiveText(
+                        calendar,
+                        initial.dinnerCalendar
+                      )}
+                    />
+                  )}
+                </form.Field>
+                {!calendar.access.granted ? (
+                  <ConnectCalendar
+                    access={calendar.access}
+                    text="Vill du byta kalender? Koppla ditt eget Google-konto först."
+                  />
+                ) : null}
+                <form.Subscribe selector={(state) => state.values.calendarId}>
+                  {(calendarId) =>
+                    calendarId ? (
+                      <form.Field name="calendarColorId">
+                        {(field) => (
+                          <SwatchField
+                            field={field}
+                            label="Färg"
+                            options={COLOR_OPTIONS}
+                            assistiveText="För middagarna i kalendern"
+                          />
+                        )}
+                      </form.Field>
+                    ) : null
+                  }
+                </form.Subscribe>
+              </>
+            )}
+          </Section>
+        ) : null}
+
         <Section
           title="Matlagningstid"
           hint="Längsta tid att laga mat per veckodag. Lämna tomt för ingen gräns."
@@ -408,6 +587,83 @@ export function SettingsForm({
         </form.Subscribe>
       </div>
     </form>
+  )
+}
+
+function calendarOptions(
+  calendar: CalendarContext,
+  current: DinnerCalendar | null
+) {
+  const options = [
+    {
+      value: '',
+      label: 'Ingen synk'
+    }
+  ]
+  const listed = calendar.access.granted ? (calendar.calendars ?? []) : []
+  if (current && !listed.some((option) => option.id === current.calendarId)) {
+    options.push({
+      value: current.calendarId,
+      label: current.calendarName
+    })
+  }
+  for (const option of listed) {
+    options.push({
+      value: option.id,
+      label: option.primary ? `${option.name} (din huvudkalender)` : option.name
+    })
+  }
+  return options
+}
+
+function calendarAssistiveText(
+  calendar: CalendarContext,
+  current: DinnerCalendar | null
+): string {
+  if (calendar.access.granted && calendar.calendarsFailed) {
+    return 'Det gick inte att hämta dina kalendrar. Stäng och öppna inställningarna igen.'
+  }
+  if (calendar.access.granted && !calendar.calendars) {
+    return 'Hämtar dina kalendrar…'
+  }
+  if (current && current.connectedByUserId !== calendar.currentUserId) {
+    const name =
+      calendar.memberName(current.connectedByUserId) ?? 'en annan medlem'
+    return calendar.access.granted
+      ? `Kopplad av ${name}. Byter du kalender skrivs middagarna med ditt konto.`
+      : `Kopplad av ${name}.`
+  }
+  return 'En befintlig kalender, t.ex. familjens'
+}
+
+function ConnectCalendar({
+  access,
+  text
+}: {
+  access: CalendarAccess
+  text: string
+}) {
+  return (
+    <div className="grid justify-items-start gap-2">
+      <p className="text-muted-foreground text-sm">{text}</p>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={access.connecting}
+        onClick={() => void access.connect()}
+      >
+        <CalendarPlusIcon />
+        {access.connecting ? 'Öppnar Google…' : 'Koppla Google Kalender'}
+      </Button>
+      {access.failed ? (
+        <p
+          role="alert"
+          className="text-destructive text-sm"
+        >
+          Det gick inte att öppna Google. Försök igen.
+        </p>
+      ) : null}
+    </div>
   )
 }
 

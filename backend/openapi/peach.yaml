@@ -11,6 +11,11 @@ info:
     The signed-in user and their household are derived from the token; they are **never passed in the request**.
     The only open endpoint is `/health`, outside the versioned API, which sets `security: []`.
 
+    A household is a Clerk Organization, and every endpoint under `/api/v1` also requires the token to carry an
+    **active organization**. All data is scoped to that household. A missing, invalid or expired token is `401`;
+    a valid token with no active organization is `403` (`NoActiveHousehold`). Both members have the same
+    organization role, so no endpoint distinguishes between them.
+
     ## Paths
     API endpoints live under `/api/v1`, and the paths below include that prefix. `/health` sits at the root,
     outside the versioned API, because it is used by the container health check and by Uptime Kuma.
@@ -45,6 +50,8 @@ tags:
     description: Liveness check for monitoring. No sign-in needed.
   - name: Status
     description: Walking-skeleton status, read from the database.
+  - name: Push
+    description: Web push. Devices register their push subscription, and the backend sends notifications to them.
 
 components:
   securitySchemes:
@@ -52,7 +59,9 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Clerk session token. Locally, a token minted with `LOCAL_JWT_SECRET`.
+      description: >-
+        Clerk session token with an active organization (the household). Locally, a token minted with
+        `LOCAL_JWT_SECRET` by `scripts/mint_local_jwt.sh`.
 
   schemas:
     # ───────── Errors ─────────
@@ -94,6 +103,74 @@ components:
           examples: [Hello from Peach]
       required: [value]
 
+    # ───────── Push ─────────
+    PushSubscription:
+      type: object
+      description: >-
+        A device's web push subscription, exactly as the browser's `PushSubscription.toJSON()` returns it.
+        Push services only hand out `https` endpoints, and the backend accepts only `https` endpoints on known
+        push services (Apple, Google, Mozilla, Microsoft), and keys of the right length; anything else is `422`.
+      properties:
+        endpoint:
+          type: string
+          maxLength: 2048
+          description: >-
+            The push service URL for this device. It identifies the subscription. It must be an `https` URL on a
+            known push service.
+          examples: [https://web.push.apple.com/QGuQyavXutnMH0Wp9u3Gp2Q5...]
+        expirationTime:
+          type: [number, 'null']
+          description: >-
+            When the subscription expires, in milliseconds since the epoch, or null. Browsers almost always
+            send null. Accepted but not stored.
+        keys:
+          $ref: '#/components/schemas/PushSubscriptionKeys'
+      required: [endpoint, keys]
+
+    PushSubscriptionKeys:
+      type: object
+      description: The keys the backend encrypts each push with, base64url-encoded as the browser gives them.
+      properties:
+        p256dh:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The device's P-256 public key.
+        auth:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The device's authentication secret.
+      required: [p256dh, auth]
+
+    TestPushResult:
+      type: object
+      description: >-
+        The outcome of a test push. The push is sent before the response, so the counts are final;
+        `sent + removed + failed` is the number of subscriptions it was sent to.
+      properties:
+        sent:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Subscriptions the push service accepted the push for.
+          examples: [2]
+        removed:
+          type: integer
+          format: int32
+          minimum: 0
+          description: >-
+            Subscriptions the push service said no longer exist (404 or 410). They have been deleted, and
+            that device has to turn notifications on again.
+          examples: [0]
+        failed:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Subscriptions the push could not be delivered to for another reason. They are kept.
+          examples: [0]
+      required: [sent, removed, failed]
+
   # ───────── Reusable Responses ─────────
   responses:
     Unauthorized:
@@ -102,6 +179,24 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
+    UnprocessableContent:
+      description: The request body or parameters failed validation
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    NoActiveHousehold:
+      description: Valid Bearer token, but it has no active organization (household). Make one active and retry.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            noActiveHousehold:
+              value:
+                status: 403
+                title: Forbidden
+                detail: No active household. Select or create a household first.
     InternalServerError:
       description: Unexpected server or database error
       content:
@@ -147,5 +242,59 @@ paths:
                 $ref: '#/components/schemas/Status'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # PUSH
+  # ─────────────────────────
+  /api/v1/push/subscriptions:
+    post:
+      operationId: createPushSubscription
+      summary: Store this device's push subscription for the signed-in user.
+      description: >-
+        Idempotent on `endpoint`: sending a subscription whose endpoint is already stored replaces its keys
+        and owner instead of adding a second row, so a device can send its subscription every time
+        notifications are turned on.
+      tags: [Push]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushSubscription'
+      responses:
+        '204':
+          description: Stored
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/push/test:
+    post:
+      operationId: sendTestPush
+      summary: Send a test notification to every subscribed device in the household, and report the outcome.
+      description: >-
+        Sends synchronously, so the response reports what each push service answered. Subscriptions the push
+        service reports as gone (404 or 410) are deleted.
+      tags: [Push]
+      responses:
+        '200':
+          description: The test push was sent. The counts say to how many devices.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestPushResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
         '500':
           $ref: '#/components/responses/InternalServerError'
