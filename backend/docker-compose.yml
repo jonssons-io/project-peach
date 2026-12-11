@@ -2,7 +2,10 @@
 #   docker compose --env-file .env.local up --build
 # Each service gets only the variables in its own `environment:` block. `${VAR:?}` stops compose
 # when a variable is missing from the env file, instead of starting with a hidden default.
-name: peach
+# The project name comes from COMPOSE_PROJECT_NAME in .env.local and must differ in every checkout and git worktree:
+# containers, the network and the postgres_data volume are all named after it, so two checkouts with the same name
+# share (and recreate) one stack. Without it, every checkout would fall back to the directory name, `backend`.
+name: ${COMPOSE_PROJECT_NAME:?Set COMPOSE_PROJECT_NAME in .env.local to a name no other checkout uses (README, Run locally)}
 
 services:
   db:

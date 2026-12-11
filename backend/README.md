@@ -23,9 +23,14 @@ Router → Service → Repository, and Liquibase migrations.
 Needs Docker and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-cp .env.local.example .env.local
+cp .env.local.example .env.local   # then set COMPOSE_PROJECT_NAME in it
 docker compose --env-file .env.local up --build
 ```
+
+`COMPOSE_PROJECT_NAME` names this checkout's stack: its containers, network, database volume and api image. Every
+checkout and git worktree needs its own, or compose treats their stacks as one, and running compose or a script in one
+changes the other's database. Use `peach` in the main checkout (the name it always had, so it keeps its database) and
+`peach-<worktree>` in a worktree. Compose stops if it isn't set; without it every checkout would be named `backend`.
 
 This starts `db` (Postgres), `liquibase` (applies the changelog once, then exits) and `api` on
 `http://localhost:8000`. Compose doesn't read `.env.local` by itself, so always pass `--env-file .env.local`.
@@ -47,7 +52,32 @@ docker compose --env-file .env.local up -d db liquibase
 uv run uvicorn app.main:app --reload
 ```
 
-The app reads `.env.local` itself here, and `DATABASE_URL` in it points at `localhost`.
+The app reads `.env.local` itself here, and `DATABASE_URL` in it points at `localhost` on `DB_PORT`.
+
+### Two stacks at once
+
+Stacks with different `COMPOSE_PROJECT_NAME`s never share containers or data, but they can't both publish the same
+host ports. To run a second one (another worktree, or next to luigi, which uses 5432 and 8000), give its `.env.local`
+and `.env.test` free ports:
+
+| File | Variable | Example |
+|---|---|---|
+| `.env.local` | `COMPOSE_PROJECT_NAME` | `peach-<worktree>` |
+| `.env.local` | `DB_PORT` | `5442` |
+| `.env.local` | `DATABASE_URL` (uvicorn on your machine only) | `postgresql+asyncpg://peach:peach@localhost:5442/peach` |
+| `.env.local` | `PORT` | `8010` |
+| `.env.test` | `LIVE_API_BASE_URL` | `http://localhost:8010` |
+
+`docker ps` shows the ports already taken. If the frontend dev server of that worktree runs on another port than
+5173, add its origin to `CORS_ALLOW_ORIGINS`, and point its `VITE_API_BASE_URL` at the new `PORT`.
+
+`scripts/run_integration_tests.sh` and `scripts/check_migrations_image.sh` only use the stack of the checkout they are
+in. They stop without changing anything if the running stack was started from another directory (two checkouts with
+the same `COMPOSE_PROJECT_NAME`), and the integration tests also stop if `LIVE_API_BASE_URL` isn't this stack's port.
+
+A stack is removed with `docker compose --env-file .env.local down` (add `-v` to delete its database too) in the
+checkout it belongs to. Do that before deleting a worktree, since compose can't find the stack once its directory and
+`.env.local` are gone; `docker compose ls` lists them all.
 
 ## Local sign-in tokens
 
@@ -116,6 +146,7 @@ request that sets both lines to the new tag and digests.
 | Variable | Used by | Notes |
 |---|---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `db`, `liquibase`; compose builds the api's `DATABASE_URL` from them | The password must avoid `@ : / ? # % & $` |
+| `COMPOSE_PROJECT_NAME` | compose | Names this checkout's stack. Different in every checkout and worktree |
 | `DB_PORT` | compose port mapping | Host port for Postgres |
 | `DATABASE_URL` | api | `postgresql+asyncpg://…` |
 | `APP_ENV` | api | `local` or `prod` |
@@ -123,6 +154,6 @@ request that sets both lines to the new tag and digests.
 | `LOCAL_JWT_SECRET` | api | Local only |
 | `CORS_ALLOW_ORIGINS` | api | Comma-separated or a JSON array |
 | `LOG_LEVEL`, `DEBUG` | api | `DEBUG=true` logs SQL |
-| `PORT` | api | Uvicorn's port inside the container, 8000 by default |
+| `PORT` | api, compose port mapping | Uvicorn's port inside the container and on the host, 8000 by default |
 
 The container's health check is `python /app/scripts/healthcheck.py`, which calls `GET /health` on `PORT`.

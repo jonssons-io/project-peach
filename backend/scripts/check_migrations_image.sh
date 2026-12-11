@@ -8,6 +8,7 @@
 #    the image runs nothing. So the image records the same changeset paths as the mount does.
 # 2. On a new, empty database, the image's first run applies every changeset, recorded exactly as
 #    on the stack's database, and a second run applies nothing.
+# It only uses this checkout's stack, and stops if the running db was started from another checkout.
 # CI runs this on every change to backend/.
 set -euo pipefail
 
@@ -25,16 +26,15 @@ set +a
 
 cd "$PROJECT_ROOT"
 
-compose() { docker compose --env-file "$ENV_FILE" "$@"; }
+STACK_ENV_FILE="$ENV_FILE"
+# shellcheck source=local_stack.sh
+source "$SCRIPT_DIR/local_stack.sh"
+
 psql_in() { compose exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" -qtAc "$2"; }
 # Every recorded changeset, one line each: id, author, the path Liquibase recorded and the checksum
 recorded() { psql_in "$1" "SELECT id || ' ' || author || ' ' || filename || ' ' || md5sum FROM databasechangelog ORDER BY orderexecuted"; }
 
-db_container="$(compose ps -q db)"
-if [[ -z "$db_container" ]]; then
-  echo "The stack's db isn't running. Start it with: docker compose --env-file $ENV_FILE up -d" >&2
-  exit 1
-fi
+db_container="$(own_container db)"
 network="$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$db_container")"
 
 run_image() {
