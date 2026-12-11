@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import {
   CalendarDaysIcon,
   CalendarRangeIcon,
@@ -19,7 +19,7 @@ import {
   useConfirmPlan,
   useDiscardPlan
 } from './api'
-import { formatPeriod, today } from './dates'
+import { formatDay, formatPeriod, today } from './dates'
 import { EventDrawer, type EventTarget } from './EventDrawer'
 import { eventsQueryOptions } from './events-api'
 import { PlanWeeks } from './PlanWeeks'
@@ -42,7 +42,18 @@ export function PlanPage() {
     open: false
   })
 
-  const plan = plans.data ? (plans.data.draft ?? plans.data.active) : null
+  // A calendar entry links to its day (#83): show the plan covering it.
+  const { day } = useSearch({
+    from: '/_authenticated/'
+  })
+  const dayPlan = day
+    ? [
+        plans.data?.active,
+        plans.data?.draft
+      ].find((p) => p && p.firstDay <= day && day <= p.lastDay)
+    : undefined
+  const plan =
+    dayPlan ?? (plans.data ? (plans.data.draft ?? plans.data.active) : null)
 
   return (
     <section className="grid gap-6">
@@ -52,6 +63,16 @@ export function PlanPage() {
           Planering
         </h1>
       </div>
+
+      {day && plans.data && !dayPlan ? (
+        <p
+          role="status"
+          className="rounded-lg border bg-muted p-3 text-sm"
+        >
+          {formatDay(day)} finns inte i någon aktuell plan. Planen kan vara
+          avslutad eller borttagen.
+        </p>
+      ) : null}
 
       {plans.isPending || recipes.isPending ? (
         <p className="text-muted-foreground">Laddar planen…</p>
@@ -87,6 +108,7 @@ export function PlanPage() {
           <PlanDays
             plan={plan}
             recipes={recipes.data}
+            highlightDay={dayPlan ? day : undefined}
           />
         </PlanView>
       ) : (
@@ -131,7 +153,16 @@ export function PlanPage() {
 }
 
 /** The plan's days with their events, which can be added and changed. */
-function PlanDays({ plan, recipes }: { plan: Plan; recipes: Recipe[] }) {
+function PlanDays({
+  plan,
+  recipes,
+  highlightDay
+}: {
+  plan: Plan
+  recipes: Recipe[]
+  /** YYYY-MM-DD: a day to mark, from a calendar link (#83). */
+  highlightDay?: string
+}) {
   const events = useQuery(eventsQueryOptions(plan.firstDay, plan.lastDay))
   const [drawer, setDrawer] = useState<{
     open: boolean
@@ -166,6 +197,7 @@ function PlanDays({ plan, recipes }: { plan: Plan; recipes: Recipe[] }) {
         plan={plan}
         recipes={recipes}
         today={today()}
+        highlightDay={highlightDay}
         events={events.data}
         // Events can be added once they are loaded, so a day's other events
         // are known.

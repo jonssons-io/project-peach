@@ -7,7 +7,7 @@ import {
   UsersIcon,
   UtensilsCrossedIcon
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import type { Recipe } from '@/features/recipes/api'
 import { cn } from '@/lib/utils'
 import type { Plan, PlanDay } from './api'
@@ -32,6 +32,8 @@ type PlanWeeksProps = {
   onAddEvent?: (date: string) => void
   /** Opens the drawer to change or remove the event. */
   onEditEvent?: (event: PlanEvent) => void
+  /** YYYY-MM-DD: a day to mark and scroll to, e.g. from a calendar link. */
+  highlightDay?: string
 }
 
 /**
@@ -44,7 +46,8 @@ export function PlanWeeks({
   today,
   events = [],
   onAddEvent,
-  onEditEvent
+  onEditEvent,
+  highlightDay
 }: PlanWeeksProps) {
   const byDate = new Map(
     plan.days.map((day) => [
@@ -89,6 +92,7 @@ export function PlanWeeks({
                       : undefined
                   }
                   onEditEvent={date >= today ? onEditEvent : undefined}
+                  highlighted={date === highlightDay}
                 />
               ) : (
                 <li
@@ -166,7 +170,8 @@ function DayCell({
   isToday,
   events,
   onAddEvent,
-  onEditEvent
+  onEditEvent,
+  highlighted = false
 }: {
   day: PlanDay
   recipes: Recipe[]
@@ -174,7 +179,19 @@ function DayCell({
   events: PlanEvent[]
   onAddEvent?: () => void
   onEditEvent?: (event: PlanEvent) => void
+  highlighted?: boolean
 }) {
+  const ref = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (highlighted) {
+      ref.current?.scrollIntoView?.({
+        block: 'center'
+      })
+    }
+  }, [
+    highlighted
+  ])
+
   const recipe = day.dinner
     ? recipes.find((r) => r.id === day.dinner?.recipeId)
     : undefined
@@ -195,10 +212,13 @@ function DayCell({
 
   return (
     <li
+      ref={ref}
+      aria-current={highlighted ? 'date' : undefined}
       className={cn(
         'flex min-h-24 gap-3 rounded-lg border bg-card p-2 md:flex-col md:gap-1',
         isToday && 'border-primary ring-1 ring-primary',
-        noDinner && 'bg-muted/50'
+        noDinner && 'bg-muted/50',
+        highlighted && 'border-primary bg-primary/10 ring-2 ring-primary'
       )}
     >
       <div className="flex w-16 shrink-0 flex-col text-xs md:w-auto md:flex-row md:items-center md:justify-between">
