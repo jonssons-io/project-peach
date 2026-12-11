@@ -11,4 +11,5 @@
     -->
     <include file="changelog/001-app-status.xml" relativeToChangelogFile="true"/>
     <include file="changelog/002-households.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/003-push-subscriptions.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

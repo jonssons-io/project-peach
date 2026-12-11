@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="003-push-subscriptions" author="project-peach">
+        <comment>
+            Issue #38: one row per device that turned on web push. The endpoint identifies the subscription, so a
+            device that subscribes again updates its row (upsert on endpoint). user_id is the Clerk user id of whoever
+            subscribed it last. Rows are deleted when the push service answers 404 or 410.
+        </comment>
+        <sql>
+            CREATE TABLE push_subscriptions (
+                id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                household_id TEXT NOT NULL REFERENCES households (id),
+                user_id TEXT NOT NULL,
+                endpoint TEXT NOT NULL UNIQUE,
+                p256dh TEXT NOT NULL,
+                auth TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+            CREATE INDEX push_subscriptions_household_id_idx ON push_subscriptions (household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

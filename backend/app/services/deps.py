@@ -1,13 +1,21 @@
 """FastAPI dependencies that provide service instances."""
 
+from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends
 
-from app.repositories.deps import get_household_repository, get_status_repository
-from app.repositories.protocols import HouseholdRepositoryProtocol, StatusRepositoryProtocol
+from app.config import settings
+from app.repositories.deps import get_household_repository, get_push_subscription_repository, get_status_repository
+from app.repositories.protocols import (
+    HouseholdRepositoryProtocol,
+    PushSubscriptionRepositoryProtocol,
+    StatusRepositoryProtocol,
+)
 from app.services.household import HouseholdService
+from app.services.push import PushService
 from app.services.status import StatusService
+from app.services.web_push import PushSenderProtocol, WebPushSender
 
 
 def get_status_service(
@@ -22,3 +30,17 @@ def get_household_service(
 ) -> HouseholdService:
     """Return HouseholdService with its repository bound to the request session."""
     return HouseholdService(household_repo)
+
+
+@lru_cache(maxsize=1)
+def get_push_sender() -> PushSenderProtocol:
+    """The web push sender, signing with VAPID_PRIVATE_KEY. One for the whole app."""
+    return WebPushSender(private_key=settings.vapid_private_key.get_secret_value(), subject=settings.vapid_subject)
+
+
+def get_push_service(
+    push_repo: Annotated[PushSubscriptionRepositoryProtocol, Depends(get_push_subscription_repository)],
+    sender: Annotated[PushSenderProtocol, Depends(get_push_sender)],
+) -> PushService:
+    """Return PushService with its repository bound to the request session."""
+    return PushService(push_repo, sender, extra_origins=settings.local_push_service_origins_list)
