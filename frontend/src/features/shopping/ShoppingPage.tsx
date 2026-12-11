@@ -1,0 +1,949 @@
+import { useForm } from '@tanstack/react-form'
+import { onlineManager, useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  ClipboardCheckIcon,
+  ClockIcon,
+  CloudOffIcon,
+  HouseIcon,
+  PackageOpenIcon,
+  ShoppingCartIcon
+} from 'lucide-react'
+import { type ReactNode, useState, useSyncExternalStore } from 'react'
+import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
+import { NumberField } from '@/components/form/NumberField'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
+import {
+  type StoreCategory,
+  storeCategoriesQueryOptions
+} from '@/features/ingredients/api'
+import { unitShort } from '@/features/ingredients/labels'
+import { formatPeriod, today } from '@/features/plan/dates'
+import { cn } from '@/lib/utils'
+import {
+  type ItemStatus,
+  OFFLINE_MAX_AGE_MS,
+  type ShoppingItem,
+  type ShoppingList,
+  shoppingListsQueryOptions,
+  usePendingOps,
+  useShoppingOp,
+  withPendingOps
+} from './api'
+import {
+  defaultList,
+  formatAmount,
+  formatShoppingDay,
+  groupItems,
+  type InventoryRow,
+  inventoryRows,
+  listState,
+  listTitle,
+  shareAtHome
+} from './labels'
+import { amountToBuy } from './ops'
+
+function useOnline() {
+  return useSyncExternalStore(
+    (onChange) => onlineManager.subscribe(onChange),
+    () => onlineManager.isOnline()
+  )
+}
+
+function changes(n: number) {
+  return n === 1 ? 'En ändring sparas' : `${n} ändringar sparas`
+}
+
+function count(n: number) {
+  return n === 1 ? 'En vara' : `${n} varor`
+}
+
+/**
+ * Shopping: one list at a time, a check puts an item in the basket.
+ * Inventory: every list at once, a check marks it at home.
+ */
+type Mode = 'shop' | 'inventory'
+
+type ShoppingPageProps = {
+  /** The list picked in the URL, if any. */
+  listId?: string
+  onSelectList: (listId: string) => void
+}
+
+/**
+ * The active plan's shopping lists, one per shopping day. Before leaving,
+ * take inventory of every list at once: mark what's at home, all of it or
+ * a part, and confirm. In the store, check items into the basket, leave
+ * some for next time, and finish the shop. Works offline: the lists and
+ * unsent changes are kept on the phone.
+ */
+export function ShoppingPage({ listId, onSelectList }: ShoppingPageProps) {
+  const lists = useQuery(shoppingListsQueryOptions())
+  const categories = useQuery({
+    ...storeCategoriesQueryOptions(),
+    // Kept with the lists for offline use.
+    gcTime: OFFLINE_MAX_AGE_MS
+  })
+  const pending = usePendingOps()
+  const online = useOnline()
+  const [mode, setMode] = useState<Mode>('shop')
+
+  const shown = lists.data ? withPendingOps(lists.data, pending) : []
+  const requested = shown.find((list) => list.id === listId)
+  const selected =
+    requested && requested.items.length > 0
+      ? requested
+      : defaultList(shown, today())
+
+  return (
+    <section className="grid gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2 font-semibold text-2xl">
+          <ShoppingCartIcon className="size-6" />
+          Handla
+        </h1>
+        {shown.length > 0 ? (
+          <ModeSwitch
+            mode={mode}
+            onChange={setMode}
+          />
+        ) : null}
+      </div>
+
+      {!online ? (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm"
+        >
+          <CloudOffIcon className="mt-0.5 size-4 shrink-0" />
+          {pending.length > 0
+            ? `Ingen uppkoppling. ${changes(pending.length)} på telefonen och skickas när ni är online igen.`
+            : 'Ingen uppkoppling. Ni kan bocka av ändå: det sparas på telefonen och skickas när ni är online igen.'}
+        </p>
+      ) : null}
+
+      {lists.isPending ? (
+        <p className="text-muted-foreground">Laddar inköpslistorna…</p>
+      ) : lists.isError && !lists.data ? (
+        <div
+          role="alert"
+          className="grid justify-items-start gap-3"
+        >
+          <p>Det gick inte att hämta inköpslistorna.</p>
+          <Button
+            variant="outline"
+            onClick={() => void lists.refetch()}
+          >
+            Försök igen
+          </Button>
+        </div>
+      ) : !selected ? (
+        <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
+          <p className="font-medium">Inga inköpslistor just nu</p>
+          <p className="text-muted-foreground text-sm">
+            Listorna skapas när ni bekräftar en plan: en storhandling för första
+            veckan och allt torrt och fryst, och en lista med färskvaror för
+            varje handlingsdag efter det.
+          </p>
+          <Link
+            to="/"
+            className="font-medium text-sm underline underline-offset-4"
+          >
+            Till planeringen
+          </Link>
+        </div>
+      ) : mode === 'inventory' ? (
+        <InventoryView
+          lists={shown}
+          categories={categories.data ?? []}
+          onDone={() => setMode('shop')}
+        />
+      ) : (
+        <>
+          <DayCards
+            lists={shown}
+            selectedId={selected.id}
+            onSelect={onSelectList}
+          />
+          {selected.items.length > 0 ? (
+            <ListView
+              key={selected.id}
+              list={selected}
+              otherLists={shown.filter((list) => list.id !== selected.id)}
+              categories={categories.data ?? []}
+            />
+          ) : (
+            <p className="text-muted-foreground">
+              Inget kvar att handla på någon av listorna.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+/** One card per shopping day of the plan; a day with nothing to buy is off. */
+function DayCards({
+  lists,
+  selectedId,
+  onSelect
+}: {
+  lists: ShoppingList[]
+  selectedId: string
+  onSelect: (listId: string) => void
+}) {
+  return (
+    <nav
+      aria-label="Handlingsdagar"
+      className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1"
+    >
+      {lists.map((list) => {
+        const active = list.id === selectedId
+        const empty = list.items.length === 0
+        return (
+          <button
+            key={list.id}
+            type="button"
+            disabled={empty}
+            aria-current={active ? 'true' : undefined}
+            onClick={() => onSelect(list.id)}
+            className={cn(
+              'grid shrink-0 cursor-pointer gap-0.5 rounded-lg border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground',
+              active
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'bg-background hover:bg-accent'
+            )}
+          >
+            <span className="font-medium">
+              {formatShoppingDay(list.shoppingDay)}
+            </span>
+            <span
+              className={cn(
+                'text-xs',
+                active ? 'text-primary-foreground/80' : 'text-muted-foreground'
+              )}
+            >
+              {listTitle(list)} · {listState(list)}
+            </span>
+          </button>
+        )
+      })}
+    </nav>
+  )
+}
+
+function ListView({
+  list,
+  otherLists,
+  categories
+}: {
+  list: ShoppingList
+  otherLists: ShoppingList[]
+  categories: StoreCategory[]
+}) {
+  const change = useShoppingOp()
+  const [finishing, setFinishing] = useState(false)
+  const grouped = groupItems(list.items, categories)
+
+  const setStatus = (item: ShoppingItem, status: ItemStatus) =>
+    change.mutate({
+      type: 'status',
+      listId: list.id,
+      itemId: item.id,
+      status
+    })
+  const move = (item: ShoppingItem) => (
+    <MoveButton
+      name={item.name}
+      otherLists={otherLists}
+      onMove={(toListId) =>
+        change.mutate({
+          type: 'move',
+          listId: list.id,
+          itemId: item.id,
+          toListId
+        })
+      }
+    />
+  )
+  const row = (item: ShoppingItem, onToggle: () => void, extra?: ReactNode) => (
+    <ItemRow
+      key={item.id}
+      name={item.name}
+      amount={formatAmount(amountToBuy(item), item.unit)}
+      status={item.status}
+      onToggle={onToggle}
+    >
+      {extra}
+    </ItemRow>
+  )
+  const atHomeWaiting = grouped.haveAtHome.length
+  const canFinish = grouped.inBasket.length + grouped.nextTime.length > 0
+
+  return (
+    <div className="grid gap-6">
+      <div className="grid gap-1">
+        <h2 className="font-medium text-lg">
+          {listTitle(list)}, {formatShoppingDay(list.shoppingDay)}
+        </h2>
+        <p className="text-muted-foreground text-sm">
+          {list.kind === 'big'
+            ? `Middagarna ${formatPeriod(list.firstDay, list.lastDay)}: färskvaror för första veckan och allt torrt och fryst.`
+            : `Färskvaror för middagarna ${formatPeriod(list.firstDay, list.lastDay)}.`}{' '}
+          Bocka av det ni lägger i korgen.
+        </p>
+      </div>
+
+      {grouped.toBuy.length === 0 ? (
+        <p className="font-medium">Inget kvar att köpa på den här listan.</p>
+      ) : (
+        <div className="gap-x-6 sm:columns-2">
+          {grouped.toBuy.map((group) => (
+            <CategorySection
+              key={group.categoryId ?? 'none'}
+              title={group.category}
+            >
+              {group.items.map((item) =>
+                row(
+                  item,
+                  () => setStatus(item, 'inBasket'),
+                  <>
+                    <QuickButton
+                      label="Nästa gång"
+                      ariaLabel={`Köp ${item.name} nästa gång`}
+                      icon={<ClockIcon />}
+                      onClick={() => setStatus(item, 'nextTime')}
+                    />
+                    {move(item)}
+                  </>
+                )
+              )}
+            </CategorySection>
+          ))}
+        </div>
+      )}
+
+      {atHomeWaiting > 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {count(atHomeWaiting)} har markerats som hemma och väntar på att
+          inventeringen bekräftas.
+        </p>
+      ) : null}
+
+      {grouped.nextTime.length > 0 ? (
+        <StatusSection
+          title={`Köp nästa gång (${grouped.nextTime.length})`}
+          description="Kommer tillbaka på listan när ni handlat klart. Bocka ur för att handla det nu ändå."
+        >
+          {grouped.nextTime.map((item) =>
+            row(item, () => setStatus(item, 'toBuy'), move(item))
+          )}
+        </StatusSection>
+      ) : null}
+
+      {grouped.inBasket.length > 0 ? (
+        <StatusSection title={`I korgen (${grouped.inBasket.length})`}>
+          {grouped.inBasket.map((item) =>
+            row(item, () => setStatus(item, 'toBuy'))
+          )}
+        </StatusSection>
+      ) : null}
+
+      {canFinish ? (
+        <div className="flex justify-end">
+          <Button onClick={() => setFinishing(true)}>
+            <CheckIcon />
+            Handla klart
+          </Button>
+        </div>
+      ) : null}
+
+      <ConfirmDialog
+        open={finishing}
+        onOpenChange={setFinishing}
+        title="Handla klart?"
+        description={finishDescription(grouped)}
+        confirmLabel="Handla klart"
+        onConfirm={() => {
+          change.mutate({
+            type: 'finish',
+            listId: list.id
+          })
+          setFinishing(false)
+        }}
+      />
+    </div>
+  )
+}
+
+function finishDescription({
+  inBasket,
+  nextTime,
+  haveAtHome,
+  toBuy
+}: ReturnType<typeof groupItems>): string {
+  const parts: string[] = []
+  if (inBasket.length > 0) {
+    parts.push(`${count(inBasket.length)} i korgen tas bort från listan.`)
+  }
+  if (nextTime.length > 0) {
+    parts.push(
+      `${count(nextTime.length)} som ni köper nästa gång läggs tillbaka på listan.`
+    )
+  }
+  const left =
+    toBuy.reduce((sum, group) => sum + group.items.length, 0) +
+    haveAtHome.length
+  if (left === 0 && nextTime.length === 0) {
+    parts.push('Sedan finns inget mer att handla på den här listan.')
+  } else if (left > 0) {
+    parts.push(`${count(left)} som inte är avbockade står kvar.`)
+  }
+  return parts.join(' ')
+}
+
+/** Every list at once, one row per ingredient with the total amount. */
+function InventoryView({
+  lists,
+  categories,
+  onDone
+}: {
+  lists: ShoppingList[]
+  categories: StoreCategory[]
+  onDone: () => void
+}) {
+  const change = useShoppingOp()
+  const [confirming, setConfirming] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
+  const { toBuy, haveAtHome } = inventoryRows(lists, categories)
+  const partial = toBuy.flatMap((group) =>
+    group.rows.filter((row) => row.atHomeAmount !== null)
+  )
+
+  const setStatus = (row: InventoryRow, status: ItemStatus) => {
+    for (const { list, item } of row.entries) {
+      change.mutate({
+        type: 'status',
+        listId: list.id,
+        itemId: item.id,
+        status
+      })
+    }
+  }
+  const setAtHome = (row: InventoryRow, amount: number | null) => {
+    for (const { entry, amount: share } of shareAtHome(row, amount)) {
+      change.mutate({
+        type: 'atHome',
+        listId: entry.list.id,
+        itemId: entry.item.id,
+        amount: share
+      })
+    }
+  }
+  const toConfirm = haveAtHome.length + partial.length
+
+  return (
+    <div className="grid gap-6">
+      <div className="grid gap-1">
+        <h2 className="font-medium text-lg">Inventering av alla listor</h2>
+        <p className="text-muted-foreground text-sm">
+          Bocka av det ni redan har hemma, eller ange hur mycket ni har om det
+          bara räcker en bit. Bekräfta inventeringen när ni är klara, så tas det
+          bort från listorna.
+        </p>
+      </div>
+
+      {toBuy.length === 0 ? (
+        <p className="font-medium">Inget kvar att inventera.</p>
+      ) : (
+        <div className="gap-x-6 sm:columns-2">
+          {toBuy.map((group) => (
+            <CategorySection
+              key={group.categoryId ?? 'none'}
+              title={group.category}
+            >
+              {group.rows.map((row) => (
+                <InventoryItem
+                  key={row.key}
+                  row={row}
+                  editing={editing === row.key}
+                  onEdit={(open) => setEditing(open ? row.key : null)}
+                  onAllAtHome={() => setStatus(row, 'haveAtHome')}
+                  onPartAtHome={(amount) => {
+                    setAtHome(row, amount)
+                    setEditing(null)
+                  }}
+                />
+              ))}
+            </CategorySection>
+          ))}
+        </div>
+      )}
+
+      {haveAtHome.length > 0 ? (
+        <StatusSection title={`Har hemma (${haveAtHome.length})`}>
+          {haveAtHome.map((row) => (
+            <ItemRow
+              key={row.key}
+              name={row.name}
+              amount={formatAmount(row.amount, row.unit)}
+              status="haveAtHome"
+              tags={row.entries.map(({ list }) => list)}
+              onToggle={() => setStatus(row, 'toBuy')}
+            />
+          ))}
+        </StatusSection>
+      ) : null}
+
+      {toConfirm > 0 ? (
+        <div className="flex justify-end">
+          <Button onClick={() => setConfirming(true)}>
+            <ClipboardCheckIcon />
+            Bekräfta inventeringen
+          </Button>
+        </div>
+      ) : null}
+
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Bekräfta inventeringen?"
+        description={[
+          haveAtHome.length > 0
+            ? `${count(haveAtHome.length)} som ni har hemma tas bort från listorna.`
+            : '',
+          partial.length > 0
+            ? `${count(partial.length)} som ni har en del av minskas till det som fattas.`
+            : ''
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        confirmLabel="Bekräfta"
+        onConfirm={() => {
+          change.mutate({
+            type: 'confirmInventory'
+          })
+          setConfirming(false)
+          onDone()
+        }}
+      />
+    </div>
+  )
+}
+
+function InventoryItem({
+  row,
+  editing,
+  onEdit,
+  onAllAtHome,
+  onPartAtHome
+}: {
+  row: InventoryRow
+  editing: boolean
+  onEdit: (open: boolean) => void
+  onAllAtHome: () => void
+  onPartAtHome: (amount: number | null) => void
+}) {
+  const left =
+    row.amount === null
+      ? null
+      : Math.max(row.amount - (row.atHomeAmount ?? 0), 0)
+  const { unit } = row
+  return (
+    <ItemRow
+      name={row.name}
+      amount={formatAmount(left, unit)}
+      note={
+        row.atHomeAmount !== null
+          ? `${formatAmount(row.atHomeAmount, unit)} hemma`
+          : undefined
+      }
+      status="toBuy"
+      tags={row.entries.map(({ list }) => list)}
+      onToggle={onAllAtHome}
+      below={
+        editing && row.amount !== null && unit !== null ? (
+          <PartForm
+            unit={unitShort(unit)}
+            max={row.amount}
+            initial={row.atHomeAmount}
+            onSave={onPartAtHome}
+            onCancel={() => onEdit(false)}
+          />
+        ) : null
+      }
+    >
+      {row.amount !== null && unit !== null && !editing ? (
+        <QuickButton
+          label="Har en del"
+          ariaLabel={`Har en del av ${row.name} hemma`}
+          icon={<PackageOpenIcon />}
+          onClick={() => onEdit(true)}
+        />
+      ) : null}
+    </ItemRow>
+  )
+}
+
+/** How much is at home, edited right in the row. */
+function PartForm({
+  unit,
+  max,
+  initial,
+  onSave,
+  onCancel
+}: {
+  unit: string
+  max: number
+  initial: number | null
+  onSave: (amount: number | null) => void
+  onCancel: () => void
+}) {
+  const form = useForm({
+    defaultValues: {
+      amount: initial === null ? '' : String(initial)
+    },
+    onSubmit: ({ value }) => {
+      const amount = Number(value.amount.replace(',', '.'))
+      onSave(value.amount.trim() === '' || amount === 0 ? null : amount)
+    }
+  })
+  return (
+    <form
+      className="flex flex-wrap items-start gap-2 px-4 pb-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void form.handleSubmit()
+      }}
+    >
+      <form.Field
+        name="amount"
+        validators={{
+          onSubmit: ({ value }) => {
+            if (value.trim() === '') return undefined
+            const amount = Number(value.replace(',', '.'))
+            if (!Number.isFinite(amount) || amount < 0) {
+              return 'Ange ett tal, t.ex. 800.'
+            }
+            if (amount >= max) {
+              return 'Det räcker till allt: bocka av raden i stället.'
+            }
+            return undefined
+          }
+        }}
+      >
+        {(field) => (
+          <NumberField
+            field={field}
+            label="Har hemma"
+            unit={unit}
+            inputMode="decimal"
+            assistiveText="Tomt eller 0 tar bort det"
+            className="w-44"
+          />
+        )}
+      </form.Field>
+      <div className="flex gap-2 pt-6">
+        <Button
+          type="submit"
+          size="sm"
+        >
+          Spara
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onCancel}
+        >
+          Avbryt
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+function ModeSwitch({
+  mode,
+  onChange
+}: {
+  mode: Mode
+  onChange: (mode: Mode) => void
+}) {
+  const options: {
+    value: Mode
+    label: string
+  }[] = [
+    {
+      value: 'shop',
+      label: 'Handla'
+    },
+    {
+      value: 'inventory',
+      label: 'Inventera'
+    }
+  ]
+  return (
+    <fieldset className="inline-flex rounded-lg border p-0.5">
+      <legend className="sr-only">Läge</legend>
+      {options.map((option) => (
+        <label
+          key={option.value}
+          className={cn(
+            'cursor-pointer rounded-md px-3 py-1 font-medium text-sm transition-colors has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50',
+            mode === option.value
+              ? 'bg-primary text-primary-foreground'
+              : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          <input
+            type="radio"
+            name="shopping-mode"
+            className="sr-only"
+            checked={mode === option.value}
+            onChange={() => onChange(option.value)}
+          />
+          {option.label}
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+function CategorySection({
+  title,
+  children
+}: {
+  title: string
+  children: ReactNode
+}) {
+  return (
+    <section
+      aria-label={title}
+      className="mb-6 grid break-inside-avoid gap-2"
+    >
+      <h3 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">
+        {title}
+      </h3>
+      <ul className="divide-y rounded-lg border">{children}</ul>
+    </section>
+  )
+}
+
+function StatusSection({
+  title,
+  description,
+  children
+}: {
+  title: string
+  description?: string
+  children: ReactNode
+}) {
+  return (
+    <section
+      aria-label={title}
+      className="grid gap-2 sm:max-w-[calc(50%-0.75rem)]"
+    >
+      <h3 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">
+        {title}
+      </h3>
+      {description ? (
+        <p className="text-muted-foreground text-sm">{description}</p>
+      ) : null}
+      <ul className="divide-y rounded-lg border">{children}</ul>
+    </section>
+  )
+}
+
+const STATUS_ICONS: Record<Exclude<ItemStatus, 'toBuy'>, typeof CheckIcon> = {
+  inBasket: CheckIcon,
+  haveAtHome: HouseIcon,
+  nextTime: ClockIcon
+}
+
+/**
+ * A row: the check (the whole name is the tap target), the amount, which
+ * lists it's on, then quick buttons, and anything edited in the row below.
+ */
+function ItemRow({
+  name,
+  amount,
+  note,
+  status,
+  tags,
+  onToggle,
+  children,
+  below
+}: {
+  name: string
+  amount: string
+  /** Muted, after the amount, e.g. "800 g hemma". */
+  note?: string
+  status: ItemStatus
+  /** The lists an inventory row adds up. */
+  tags?: ShoppingList[]
+  onToggle: () => void
+  children?: ReactNode
+  below?: ReactNode
+}) {
+  const done = status !== 'toBuy'
+  const Icon = status === 'toBuy' ? null : STATUS_ICONS[status]
+  return (
+    <li>
+      <div className="flex items-center gap-1 pr-1.5">
+        <label className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 py-2 pl-4 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50">
+          <input
+            type="checkbox"
+            className="sr-only"
+            checked={done}
+            onChange={onToggle}
+          />
+          <span
+            aria-hidden
+            className={cn(
+              'flex size-5 shrink-0 items-center justify-center rounded border',
+              done
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-input'
+            )}
+          >
+            {Icon ? <Icon className="size-3.5" /> : null}
+          </span>
+          <span className="grid min-w-0 gap-1">
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span
+                className={cn(
+                  'min-w-0 truncate',
+                  done && 'text-muted-foreground line-through'
+                )}
+              >
+                {name}
+              </span>
+              {amount ? (
+                <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
+                  {amount}
+                </span>
+              ) : null}
+              {note ? (
+                <span className="shrink-0 text-muted-foreground text-xs">
+                  ({note})
+                </span>
+              ) : null}
+            </span>
+            {tags && tags.length > 0 ? (
+              <span className="flex flex-wrap gap-1">
+                {tags.map((list) => (
+                  <span
+                    key={list.id}
+                    className="rounded-full bg-muted px-1.5 py-0.5 text-muted-foreground text-xs"
+                  >
+                    {shortTitle(list)}
+                  </span>
+                ))}
+              </span>
+            ) : null}
+          </span>
+        </label>
+        {children}
+      </div>
+      {below}
+    </li>
+  )
+}
+
+function QuickButton({
+  label,
+  ariaLabel,
+  icon,
+  onClick
+}: {
+  label: string
+  ariaLabel: string
+  icon: ReactNode
+  onClick?: () => void
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="px-2 text-muted-foreground"
+      aria-label={ariaLabel}
+      title={ariaLabel}
+      onClick={onClick}
+    >
+      {icon}
+      <span className="hidden sm:inline">{label}</span>
+    </Button>
+  )
+}
+
+/**
+ * Moves an item to another of the plan's lists at once: straight there
+ * when there's only one, otherwise from a menu of them.
+ */
+function MoveButton({
+  name,
+  otherLists,
+  onMove
+}: {
+  name: string
+  otherLists: ShoppingList[]
+  onMove: (toListId: string) => void
+}) {
+  if (otherLists.length === 0) return null
+  if (otherLists.length === 1) {
+    const [other] = otherLists
+    return (
+      <QuickButton
+        label={shortTitle(other)}
+        ariaLabel={`Flytta ${name} till ${listTitle(other)}`}
+        icon={<ArrowRightIcon />}
+        onClick={() => onMove(other.id)}
+      />
+    )
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="px-2 text-muted-foreground"
+          aria-label={`Flytta ${name} till en annan lista`}
+          title={`Flytta ${name} till en annan lista`}
+        >
+          <ArrowRightIcon />
+          <span className="hidden sm:inline">Flytta</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {otherLists.map((other) => (
+          <DropdownMenuItem
+            key={other.id}
+            onSelect={() => onMove(other.id)}
+          >
+            {listTitle(other)}
+            <span className="ml-auto pl-4 text-muted-foreground text-xs">
+              {formatShoppingDay(other.shoppingDay)}
+            </span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** "Storhandling" or "v. 51", short enough for a button or a tag. */
+function shortTitle(list: ShoppingList) {
+  return list.kind === 'big'
+    ? 'Storhandling'
+    : listTitle(list).replace('Färskvaror ', '')
+}

@@ -1,13 +1,15 @@
 import { svSE } from '@clerk/localizations'
 import { ClerkLoaded, ClerkProvider, useClerk } from '@clerk/react'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { configureApiClient } from './api/client-config'
 import { enableApiMocks } from './api/mocks'
 import { registerServiceWorker } from './features/push/push'
+import { registerShoppingMutations } from './features/shopping/api'
 import { ThemeProvider } from './features/theme/theme'
+import { persistOptions } from './integrations/tanstack-query/persist'
 import { getRouter } from './router'
 import './styles.css'
 
@@ -16,6 +18,8 @@ registerServiceWorker()
 
 const router = getRouter()
 const { queryClient } = router.options.context
+// Before the cache is restored, so check-offs saved offline can be sent.
+registerShoppingMutations(queryClient)
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 
@@ -71,11 +75,15 @@ createRoot(rootElement).render(
             })
           }
         >
-          <QueryClientProvider client={queryClient}>
+          <PersistQueryClientProvider
+            client={queryClient}
+            persistOptions={persistOptions}
+            onSuccess={() => queryClient.resumePausedMutations()}
+          >
             <ClerkLoaded>
               <App />
             </ClerkLoaded>
-          </QueryClientProvider>
+          </PersistQueryClientProvider>
         </ClerkProvider>
       ) : (
         <MissingClerkKey />

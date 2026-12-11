@@ -1,0 +1,331 @@
+// PROVISIONAL (#77): an in-memory stand-in for the shopping list endpoints
+// until the backend (#76) serves them. TODO(#76): delete with the provisional
+// parts of api.ts. It is loaded only when VITE_MOCK_API=true (see
+// src/api/mocks.ts). Lists live for the page's lifetime and reset on reload.
+//
+// The lists are built the first time they're asked for after a plan is
+// confirmed, by a simple stand-in for the backend's rules (#25):
+// - The big list is on the last big shopping day on or before the plan's
+//   first day, or today if that has passed. It has the fresh goods for the
+//   dinners up to the first weekly shopping day after it, and every dry and
+//   frozen good (not `fresh`) for the whole plan.
+// - Each weekly shopping day after that, within the plan, gets a list of the
+//   fresh goods for the dinners up to the next one.
+// - The same ingredient is added up, scaled to each dinner's servings.
+// Changes follow the rules in ops.ts, and a list with nothing left is gone.
+// The mock doesn't take the freezer stash or sides into account.
+import type { Ingredient } from '@/features/ingredients/api'
+import type { Plan } from '@/features/plan/api'
+import { addDays, today, weekdayIndex } from '@/features/plan/dates'
+import { readMockSettings } from '@/features/plan/mock-api'
+import type { Recipe } from '@/features/recipes/api'
+import {
+  type HouseholdSettings,
+  WEEKDAYS,
+  type Weekday
+} from '@/features/settings/settings'
+import type {
+  ItemStatus,
+  ShoppingItem,
+  ShoppingList,
+  ShoppingListKind,
+  ShoppingOp
+} from './api'
+import { applyOp } from './ops'
+
+/** The last `weekday` on or before `day`. */
+export function lastWeekdayOnOrBefore(day: string, weekday: Weekday): string {
+  const back = (weekdayIndex(day) - WEEKDAYS.indexOf(weekday) + 7) % 7
+  return addDays(day, -back)
+}
+
+/** The first `weekday` after `day`. */
+export function nextWeekdayAfter(day: string, weekday: Weekday): string {
+  const ahead = (WEEKDAYS.indexOf(weekday) - weekdayIndex(day) + 7) % 7 || 7
+  return addDays(day, ahead)
+}
+
+type BuildOptions = {
+  plan: Plan
+  recipes: Recipe[]
+  ingredients: Ingredient[]
+  settings: HouseholdSettings
+  today: string
+}
+
+/**
+ * The plan's shopping lists, one per shopping day in order, everything to
+ * buy. A day with nothing to buy gets an empty list.
+ */
+export function buildShoppingLists({
+  plan,
+  recipes,
+  ingredients,
+  settings,
+  today: todayDay
+}: BuildOptions): ShoppingList[] {
+  const plannedBig = lastWeekdayOnOrBefore(
+    plan.firstDay,
+    settings.bigShoppingDay
+  )
+  const bigDay = plannedBig < todayDay ? todayDay : plannedBig
+
+  const weeklyDays: string[] = []
+  for (
+    let day = nextWeekdayAfter(bigDay, settings.weeklyShoppingDay);
+    day <= plan.lastDay;
+    day = addDays(day, 7)
+  ) {
+    if (day > plan.firstDay) weeklyDays.push(day)
+  }
+
+  const recipeById = new Map(
+    recipes.map((recipe) => [
+      recipe.id,
+      recipe
+    ])
+  )
+  const ingredientById = new Map(
+    ingredients.map((ingredient) => [
+      ingredient.id,
+      ingredient
+    ])
+  )
+
+  /** Each ingredient's amount for the dinners in the period. */
+  function needs(firstDay: string, lastDay: string) {
+    const amounts = new Map<string, number>()
+    for (const day of plan.days) {
+      if (day.date < firstDay || day.date > lastDay || !day.dinner) continue
+      const recipe = recipeById.get(day.dinner.recipeId)
+      if (!recipe) continue
+      const scale = day.dinner.servings / recipe.servings
+      for (const line of recipe.lines) {
+        amounts.set(
+          line.ingredientId,
+          (amounts.get(line.ingredientId) ?? 0) + line.amount * scale
+        )
+      }
+    }
+    return amounts
+  }
+
+  function list(
+    kind: ShoppingListKind,
+    index: number,
+    shoppingDay: string,
+    firstDay: string,
+    lastDay: string,
+    amounts: Map<string, number>
+  ): ShoppingList {
+    const id = `${plan.id}-list-${index}`
+    const items: ShoppingItem[] = []
+    for (const [ingredientId, amount] of amounts) {
+      const ingredient = ingredientById.get(ingredientId)
+      items.push({
+        id: `${id}-${ingredientId}`,
+        ingredientId,
+        name: ingredient?.name ?? 'Okänd ingrediens',
+        amount,
+        unit: ingredient?.baseUnit ?? null,
+        storeCategoryId: ingredient?.storeCategoryId ?? null,
+        status: 'toBuy',
+        atHomeAmount: null
+      })
+    }
+    return {
+      id,
+      planId: plan.id,
+      kind,
+      shoppingDay,
+      firstDay,
+      lastDay,
+      items,
+      finished: false
+    }
+  }
+
+  const isFresh = (ingredientId: string) =>
+    ingredientById.get(ingredientId)?.fresh ?? true
+  const only = (amounts: Map<string, number>, fresh: boolean) =>
+    new Map(
+      [
+        ...amounts
+      ].filter(([ingredientId]) => isFresh(ingredientId) === fresh)
+    )
+
+  const weekOneLast = weeklyDays[0] ? addDays(weeklyDays[0], -1) : plan.lastDay
+  const big = new Map([
+    ...only(needs(plan.firstDay, weekOneLast), true),
+    ...only(needs(plan.firstDay, plan.lastDay), false)
+  ])
+  const lists = [
+    list('big', 0, bigDay, plan.firstDay, plan.lastDay, big)
+  ]
+  weeklyDays.forEach((day, i) => {
+    const last = weeklyDays[i + 1]
+      ? addDays(weeklyDays[i + 1], -1)
+      : plan.lastDay
+    lists.push(
+      list('perishables', i + 1, day, day, last, only(needs(day, last), true))
+    )
+  })
+  // A week with no fresh goods still gets its (empty) list, so every
+  // shopping day of the plan shows.
+  return lists
+}
+
+type ShoppingMockOptions = {
+  /** The household's active plan, as the plan mock has it now. */
+  activePlan: () => Promise<Plan | null>
+  recipes: () => Recipe[]
+  ingredients: () => Ingredient[]
+  settings?: () => HouseholdSettings
+}
+
+function notFound(detail: string) {
+  return Response.json(
+    {
+      status: 404,
+      title: 'Not Found',
+      detail
+    },
+    {
+      status: 404,
+      headers: {
+        'Content-Type': 'application/problem+json'
+      }
+    }
+  )
+}
+
+/**
+ * Answers the shopping list requests from memory. Returns undefined for any
+ * other request, so the caller can pass it on.
+ */
+export function createShoppingMockHandler({
+  activePlan,
+  recipes,
+  ingredients,
+  settings = readMockSettings
+}: ShoppingMockOptions) {
+  let current: {
+    planId: string
+    lists: ShoppingList[]
+  } | null = null
+
+  async function lists(): Promise<ShoppingList[]> {
+    const plan = await activePlan()
+    if (!plan) {
+      current = null
+      return []
+    }
+    if (current?.planId !== plan.id) {
+      current = {
+        planId: plan.id,
+        lists: buildShoppingLists({
+          plan,
+          recipes: recipes(),
+          ingredients: ingredients(),
+          settings: settings(),
+          today: today()
+        })
+      }
+    }
+    return current.lists
+  }
+
+  const ROUTES: [
+    RegExp,
+    string,
+    ShoppingOp['type']
+  ][] = [
+    [
+      /^\/api\/v1\/shopping-lists\/([^/]+)\/items\/([^/]+)\/status$/,
+      'PUT',
+      'status'
+    ],
+    [
+      /^\/api\/v1\/shopping-lists\/([^/]+)\/items\/([^/]+)\/move$/,
+      'POST',
+      'move'
+    ],
+    [
+      /^\/api\/v1\/shopping-lists\/([^/]+)\/items\/([^/]+)\/at-home$/,
+      'PUT',
+      'atHome'
+    ],
+    [
+      /^\/api\/v1\/shopping-lists\/([^/]+)\/finish$/,
+      'POST',
+      'finish'
+    ]
+  ]
+
+  return async (request: Request): Promise<Response | undefined> => {
+    const { pathname } = new URL(request.url)
+    const method = request.method.toUpperCase()
+
+    if (pathname === '/api/v1/shopping-lists' && method === 'GET') {
+      return Response.json(await lists())
+    }
+    if (
+      pathname === '/api/v1/shopping-lists/confirm-inventory' &&
+      method === 'POST'
+    ) {
+      const updated = applyOp(await lists(), {
+        type: 'confirmInventory'
+      })
+      if (current) current.lists = updated
+      return Response.json(updated)
+    }
+
+    const route = ROUTES.find(
+      ([pattern, routeMethod]) =>
+        routeMethod === method && pattern.test(pathname)
+    )
+    if (!route) return undefined
+    const [pattern, , type] = route
+    const [, listId, itemId] = (pathname.match(pattern) ?? []).map((part) =>
+      decodeURIComponent(part)
+    )
+    const before = await lists()
+    const list = before.find((candidate) => candidate.id === listId)
+    if (!list) return notFound('No shopping list with that id.')
+    if (itemId && !list.items.some((item) => item.id === itemId)) {
+      return notFound('No shopping list item with that id.')
+    }
+    const body =
+      type === 'finish'
+        ? {}
+        : ((await request.json()) as {
+            status?: ItemStatus
+            toListId?: string
+            amount?: number | null
+          })
+    if (type === 'move' && !before.some((c) => c.id === body.toListId)) {
+      return notFound('No shopping list to move to with that id.')
+    }
+    const op = {
+      type,
+      listId,
+      itemId,
+      status: body.status,
+      toListId: body.toListId,
+      amount: body.amount ?? null
+    } as ShoppingOp
+    const updated = applyOp(before, op)
+    if (current) current.lists = updated
+
+    const after = updated.find((candidate) => candidate.id === listId)
+    if (type === 'status' || type === 'atHome') {
+      return Response.json(after?.items.find((item) => item.id === itemId))
+    }
+    if (type === 'move') {
+      return Response.json(
+        updated.find((candidate) => candidate.id === body.toListId)
+      )
+    }
+    return Response.json(after)
+  }
+}
