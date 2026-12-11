@@ -11,6 +11,11 @@ info:
     The signed-in user and their household are derived from the token; they are **never passed in the request**.
     The only open endpoint is `/health`, outside the versioned API, which sets `security: []`.
 
+    A household is a Clerk Organization, and every endpoint under `/api/v1` also requires the token to carry an
+    **active organization**. All data is scoped to that household. A missing, invalid or expired token is `401`;
+    a valid token with no active organization is `403` (`NoActiveHousehold`). Both members have the same
+    organization role, so no endpoint distinguishes between them.
+
     ## Paths
     API endpoints live under `/api/v1`, and the paths below include that prefix. `/health` sits at the root,
     outside the versioned API, because it is used by the container health check and by Uptime Kuma.
@@ -52,7 +57,9 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Clerk session token. Locally, a token minted with `LOCAL_JWT_SECRET`.
+      description: >-
+        Clerk session token with an active organization (the household). Locally, a token minted with
+        `LOCAL_JWT_SECRET` by `scripts/mint_local_jwt.sh`.
 
   schemas:
     # ───────── Errors ─────────
@@ -102,6 +109,18 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
+    NoActiveHousehold:
+      description: Valid Bearer token, but it has no active organization (household). Make one active and retry.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            noActiveHousehold:
+              value:
+                status: 403
+                title: Forbidden
+                detail: No active household. Select or create a household first.
     InternalServerError:
       description: Unexpected server or database error
       content:
@@ -147,5 +166,7 @@ paths:
                 $ref: '#/components/schemas/Status'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
         '500':
           $ref: '#/components/responses/InternalServerError'
