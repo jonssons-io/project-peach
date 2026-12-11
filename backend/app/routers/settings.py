@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from app.generated.models import HouseholdSettings, HouseholdSettingsUpdate
+from app.generated.models import HouseholdSettings, HouseholdSettingsInput
 from app.household import CurrentHousehold
 from app.services.deps import get_settings_service
 from app.services.settings import SettingsService
@@ -25,7 +25,7 @@ async def get_settings(
 
 @router.put("", operation_id="updateSettings", response_model=HouseholdSettings)
 async def update_settings(
-    update: HouseholdSettingsUpdate,
+    update: HouseholdSettingsInput,
     household: CurrentHousehold,
     service: Annotated[SettingsService, Depends(get_settings_service)],
 ) -> HouseholdSettings:

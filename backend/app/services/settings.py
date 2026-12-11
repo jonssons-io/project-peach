@@ -6,7 +6,7 @@ import logging
 
 from fastapi import HTTPException, status
 
-from app.generated.models import DinnerCalendarChoice, HouseholdSettings, HouseholdSettingsUpdate
+from app.generated.models import DinnerCalendarInput, HouseholdSettings, HouseholdSettingsInput
 from app.repositories.protocols import WEEKDAYS, SettingsRepositoryProtocol, StoredDinnerCalendar, StoredSettings
 from app.services.household import Household
 
@@ -62,7 +62,7 @@ class SettingsService:
         stored = await self._settings_repo.get(household.id)
         return to_model(stored or DEFAULT_SETTINGS)
 
-    async def update(self, household: Household, update: HouseholdSettingsUpdate) -> HouseholdSettings:
+    async def update(self, household: Household, update: HouseholdSettingsInput) -> HouseholdSettings:
         """Replace the household's settings, and return them as saved."""
         current = await self._settings_repo.get(household.id)
         current_calendar = current.dinner_calendar if current else None
@@ -85,7 +85,7 @@ class SettingsService:
     def _dinner_calendar(
         self,
         household: Household,
-        choice: DinnerCalendarChoice | None,
+        choice: DinnerCalendarInput | None,
         current: StoredDinnerCalendar | None,
     ) -> StoredDinnerCalendar | None:
         if choice is None:
