@@ -9,8 +9,8 @@ import {
   CloudOffIcon,
   HouseIcon,
   PackageOpenIcon,
-  PenLineIcon,
   PlusIcon,
+  ReceiptTextIcon,
   ShoppingCartIcon,
   Trash2Icon
 } from 'lucide-react'
@@ -254,7 +254,6 @@ function ListView({
   const change = useShoppingOp()
   const [finishing, setFinishing] = useState(false)
   const [adding, setAdding] = useState(false)
-  const [removing, setRemoving] = useState<ShoppingItem | null>(null)
   const grouped = groupItems(list.items, categories)
 
   const setStatus = (item: ShoppingItem, status: ItemStatus) =>
@@ -278,15 +277,6 @@ function ListView({
       }
     />
   )
-  const remove = (item: ShoppingItem) =>
-    isExtraItem(item) ? (
-      <QuickButton
-        label="Ta bort"
-        ariaLabel={`Ta bort ${item.name}`}
-        icon={<Trash2Icon />}
-        onClick={() => setRemoving(item)}
-      />
-    ) : null
   const row = (item: ShoppingItem, onToggle: () => void, extra?: ReactNode) => (
     <ItemRow
       key={item.id}
@@ -353,7 +343,6 @@ function ListView({
                       onClick={() => setStatus(item, 'nextTime')}
                     />
                     {move(item)}
-                    {remove(item)}
                   </>
                 )
               )}
@@ -375,14 +364,7 @@ function ListView({
           description="Kommer tillbaka på listan när ni handlat klart. Bocka ur för att handla det nu ändå."
         >
           {grouped.nextTime.map((item) =>
-            row(
-              item,
-              () => setStatus(item, 'toBuy'),
-              <>
-                {move(item)}
-                {remove(item)}
-              </>
-            )
+            row(item, () => setStatus(item, 'toBuy'), move(item))
           )}
         </StatusSection>
       ) : null}
@@ -416,27 +398,6 @@ function ListView({
             listId: list.id
           })
           setFinishing(false)
-        }}
-      />
-
-      <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(open) => {
-          if (!open) setRemoving(null)
-        }}
-        title={`Ta bort ${removing?.name ?? 'varan'}?`}
-        description="Varan tas bort från listan."
-        confirmLabel="Ta bort"
-        destructive
-        onConfirm={() => {
-          if (removing) {
-            change.mutate({
-              type: 'remove',
-              listId: list.id,
-              itemId: removing.id
-            })
-          }
-          setRemoving(null)
         }}
       />
 
@@ -496,6 +457,7 @@ function InventoryView({
   const change = useShoppingOp()
   const [confirming, setConfirming] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<InventoryRow | null>(null)
   const { toBuy, haveAtHome } = inventoryRows(lists, categories)
   const partial = toBuy.flatMap((group) =>
     group.rows.filter((row) => row.atHomeAmount !== null)
@@ -554,6 +516,7 @@ function InventoryView({
                     setAtHome(row, amount)
                     setEditing(null)
                   }}
+                  onRemove={() => setRemoving(row)}
                 />
               ))}
             </CategorySection>
@@ -609,6 +572,31 @@ function InventoryView({
           onDone()
         }}
       />
+
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoving(null)
+        }}
+        title={`Ta bort ${removing?.name ?? 'varan'}?`}
+        description={
+          (removing?.entries.length ?? 0) > 1
+            ? 'Varan tas bort från alla listor den står på.'
+            : 'Varan tas bort från listan.'
+        }
+        confirmLabel="Ta bort"
+        destructive
+        onConfirm={() => {
+          for (const { list, item } of removing?.entries ?? []) {
+            change.mutate({
+              type: 'remove',
+              listId: list.id,
+              itemId: item.id
+            })
+          }
+          setRemoving(null)
+        }}
+      />
     </div>
   )
 }
@@ -618,14 +606,18 @@ function InventoryItem({
   editing,
   onEdit,
   onAllAtHome,
-  onPartAtHome
+  onPartAtHome,
+  onRemove
 }: {
   row: InventoryRow
   editing: boolean
   onEdit: (open: boolean) => void
   onAllAtHome: () => void
   onPartAtHome: (amount: number | null) => void
+  /** Removes a free-text row from every list it's on. */
+  onRemove: () => void
 }) {
+  const extra = row.entries.every(({ item }) => isExtraItem(item))
   const left =
     row.amount === null
       ? null
@@ -634,7 +626,7 @@ function InventoryItem({
   return (
     <ItemRow
       name={row.name}
-      extra={row.entries.every(({ item }) => isExtraItem(item))}
+      extra={extra}
       amount={formatAmount(left, unit)}
       note={
         row.atHomeAmount !== null
@@ -663,6 +655,18 @@ function InventoryItem({
           icon={<PackageOpenIcon />}
           onClick={() => onEdit(true)}
         />
+      ) : null}
+      {extra && !editing ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 text-muted-foreground"
+          aria-label={`Ta bort ${row.name}`}
+          title={`Ta bort ${row.name}`}
+          onClick={onRemove}
+        >
+          <Trash2Icon />
+        </Button>
       ) : null}
     </ItemRow>
   )
@@ -859,7 +863,7 @@ function ItemRow({
   below
 }: {
   name: string
-  /** A free-text item, added by hand: marked with a small pen. */
+  /** A free-text item, added by hand: a small receipt before the name. */
   extra?: boolean
   amount: string
   /** Muted, after the amount, e.g. "800 g hemma". */
@@ -895,7 +899,15 @@ function ItemRow({
             {Icon ? <Icon className="size-3.5" /> : null}
           </span>
           <span className="grid min-w-0 gap-1">
-            <span className="flex min-w-0 items-baseline gap-2">
+            <span className="flex min-w-0 items-center gap-2">
+              {extra ? (
+                <ReceiptTextIcon
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground"
+                >
+                  <title>Extra vara</title>
+                </ReceiptTextIcon>
+              ) : null}
               <span
                 className={cn(
                   'min-w-0 truncate',
@@ -904,18 +916,7 @@ function ItemRow({
               >
                 {name}
               </span>
-              {extra ? (
-                <span
-                  title="Extra vara"
-                  className="shrink-0 self-center text-muted-foreground"
-                >
-                  <PenLineIcon
-                    aria-hidden
-                    className="size-3.5"
-                  />
-                  <span className="sr-only">(extra vara)</span>
-                </span>
-              ) : null}
+              {extra ? <span className="sr-only">(extra vara)</span> : null}
               {amount ? (
                 <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
                   {amount}

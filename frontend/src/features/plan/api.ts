@@ -21,6 +21,7 @@ import {
   useQueryClient
 } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
+import { shoppingListsQueryOptions } from '@/features/shopping/api'
 
 /** The longest plan, in days. */
 export const MAX_PLAN_DAYS = 42
@@ -151,12 +152,21 @@ export const currentPlansQueryOptions = () =>
     queryFn: getCurrentPlans
   })
 
+/**
+ * Re-reads the plans, and the shopping lists made from the active plan: a
+ * plan that's started, confirmed or discarded can change them.
+ */
 function useRefreshPlans() {
   const queryClient = useQueryClient()
   return () =>
-    queryClient.invalidateQueries({
-      queryKey: currentPlansQueryOptions().queryKey
-    })
+    Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: currentPlansQueryOptions().queryKey
+      }),
+      queryClient.invalidateQueries({
+        queryKey: shoppingListsQueryOptions().queryKey
+      })
+    ])
 }
 
 /** Asks the app for a proposal for the period, replacing any draft. */
