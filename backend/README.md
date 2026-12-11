@@ -32,8 +32,9 @@ checkout and git worktree needs its own, or compose treats their stacks as one, 
 changes the other's database. Use `peach` in the main checkout (the name it always had, so it keeps its database) and
 `peach-<worktree>` in a worktree. Compose stops if it isn't set; without it every checkout would be named `backend`.
 
-This starts `db` (Postgres), `liquibase` (applies the changelog once, then exits) and `api` on
-`http://localhost:8000`. Compose doesn't read `.env.local` by itself, so always pass `--env-file .env.local`.
+This starts `db` (Postgres), `liquibase` (applies the changelog once, then exits), `api` on
+`http://localhost:8000`, and `fake-push`, a fake push service for the integration tests. Compose doesn't read
+`.env.local` by itself, so always pass `--env-file .env.local`.
 Each container gets only the variables in its own `environment:` block, and compose stops if one is missing.
 
 ```bash
@@ -120,6 +121,42 @@ docker build -f migrations.Dockerfile -t peach-migrations .
 This checks the migrations image against the running stack: it must run nothing on the stack's database, and on a new
 database its first run must record the same changesets and its second run nothing.
 
+## Web push
+
+Devices store their push subscription with `POST /api/v1/push/subscriptions`, and `POST /api/v1/push/test` sends a
+test notification to every device in the household. The backend encrypts each push for the device and signs it with
+its VAPID key (pywebpush). Subscriptions the push service answers 404 or 410 for are deleted.
+
+- Only `https` endpoints on the real push services are accepted (Apple, Google's FCM, Mozilla and Microsoft;
+  `KNOWN_PUSH_SERVICE_HOSTS` in `app/services/push.py`), so a user can't make the server call other addresses.
+- Local compose runs `fake-push` (`tests/integration/fake_push_service.py`), a fake push service the integration
+  tests subscribe to. `LOCAL_PUSH_SERVICE_ORIGINS` lets the API send to it, and only with `APP_ENV=local`.
+
+### VAPID keys
+
+Every environment has its own key pair, and the frontend must use the same public key (`VITE_VAPID_PUBLIC_KEY`),
+because a subscription is tied to the public key it was made with. Make a pair with:
+
+```bash
+uv run python -m app.vapid
+```
+
+It prints `VAPID_PRIVATE_KEY=…` and `VAPID_PUBLIC_KEY=…`, base64url without padding, the same format as
+`npx web-push generate-vapid-keys`. The private key is a secret.
+
+- **Locally**, `.env.local.example` has an example pair so the stack and CI start. It is public, so make your own
+  before subscribing a real browser to your local API, and put its public key in `frontend/.env.local` too.
+- **In production**, the private key is the Komodo secret `PEACH_VAPID_PRIVATE_KEY`, and the public key and subject
+  are literals in homelab's `peach/compose.yaml`. The public key is also `VITE_VAPID_PUBLIC_KEY` in Vercel.
+
+Changing the pair later breaks every stored subscription: the devices must turn notifications on again.
+
+To send a test push by hand against the local stack:
+
+```bash
+curl -X POST -H "Authorization: Bearer $(./scripts/mint_local_jwt.sh)" http://localhost:8000/api/v1/push/test
+```
+
 ## Database changes
 
 Add a new file under `liquibase/changelog/`, named `NNN-short-description.xml` with a changeset `id` of the same name
@@ -155,5 +192,9 @@ request that sets both lines to the new tag and digests.
 | `CORS_ALLOW_ORIGINS` | api | Comma-separated or a JSON array |
 | `LOG_LEVEL`, `DEBUG` | api | `DEBUG=true` logs SQL |
 | `PORT` | api, compose port mapping | Uvicorn's port inside the container and on the host, 8000 by default |
+| `VAPID_PRIVATE_KEY` | api | Secret. Web push signing key, base64url (see "Web push") |
+| `VAPID_PUBLIC_KEY` | api, `fake-push` | Its public key. The API refuses to start if it isn't from the same pair |
+| `VAPID_SUBJECT` | api | `https://…` or `mailto:…`; production uses `https://peach.jonssons.io` |
+| `LOCAL_PUSH_SERVICE_ORIGINS` | api | Local only. Set by compose to the fake push service |
 
 The container's health check is `python /app/scripts/healthcheck.py`, which calls `GET /health` on `PORT`.

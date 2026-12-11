@@ -14,7 +14,7 @@ from app.config import settings
 from app.db import engine
 from app.household import get_current_household
 from app.problems import problem_response, validation_detail
-from app.routers import health, status
+from app.routers import health, push, status
 
 LOG_FORMAT = "%(asctime)s.%(msecs)03d | %(levelname)-8s | %(name)s | %(message)s"
 LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -111,5 +111,6 @@ app.include_router(health.router)
 # household's row on its first request. Routes take `CurrentHousehold` (app/household.py) to scope their data.
 api_v1 = APIRouter(prefix=API_PREFIX, dependencies=[Depends(get_current_household)])
 api_v1.include_router(status.router)
+api_v1.include_router(push.router)
 
 app.include_router(api_v1)

@@ -4,6 +4,9 @@ import pytest
 from pydantic import ValidationError
 
 from app.config import Settings
+from app.vapid import generate_key_pair
+
+VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY = generate_key_pair()
 
 REQUIRED = {
     "database_url": "postgresql+asyncpg://u:p@db:5432/peach",
@@ -11,11 +14,15 @@ REQUIRED = {
     "clerk_secret_key": "sk_live_x",
     "clerk_issuer": "https://clerk.example.com/",
     "cors_allow_origins": "https://peach.example.com",
+    "vapid_private_key": VAPID_PRIVATE_KEY,
+    "vapid_public_key": VAPID_PUBLIC_KEY,
+    "vapid_subject": "https://peach.example.com",
 }
 
 
 def _settings(**overrides) -> Settings:
-    return Settings(_env_file=None, **(REQUIRED | {"local_jwt_secret": ""} | overrides))
+    local_only = {"local_jwt_secret": "", "local_push_service_origins": ""}
+    return Settings(_env_file=None, **(REQUIRED | local_only | overrides))
 
 
 def test_local_jwt_secret_is_refused_outside_local():
@@ -23,7 +30,18 @@ def test_local_jwt_secret_is_refused_outside_local():
         _settings(local_jwt_secret="secret")
 
 
-@pytest.mark.parametrize("missing", ["database_url", "app_env", "clerk_secret_key", "clerk_issuer"])
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "database_url",
+        "app_env",
+        "clerk_secret_key",
+        "clerk_issuer",
+        "vapid_private_key",
+        "vapid_public_key",
+        "vapid_subject",
+    ],
+)
 def test_required_settings_have_no_default(monkeypatch, missing):
     monkeypatch.delenv(missing.upper(), raising=False)
     values = {k: v for k, v in REQUIRED.items() if k != missing} | {"local_jwt_secret": ""}
@@ -50,3 +68,46 @@ def test_issuer_trailing_slash_is_removed():
 )
 def test_cors_origins_accept_csv_or_json(raw, expected):
     assert _settings(cors_allow_origins=raw).cors_allow_origins_list == expected
+
+
+# ── Web push (VAPID) ────────────────────────────────────
+
+
+def test_vapid_public_key_from_another_pair_is_refused():
+    _, other_public_key = generate_key_pair()
+
+    with pytest.raises(ValidationError, match="VAPID_PUBLIC_KEY is not the public key of VAPID_PRIVATE_KEY"):
+        _settings(vapid_public_key=other_public_key)
+
+
+def test_vapid_private_key_that_is_not_a_key_is_refused_without_echoing_it():
+    with pytest.raises(ValidationError, match="VAPID_PRIVATE_KEY is not a base64url P-256 private key") as exc_info:
+        _settings(vapid_private_key="not-a-key")
+
+    assert "not-a-key" not in str(exc_info.value)
+
+
+def test_vapid_private_key_is_hidden_in_repr():
+    assert VAPID_PRIVATE_KEY not in repr(_settings())
+
+
+@pytest.mark.parametrize("subject", ["https://peach.jonssons.io", "mailto:push@example.com"])
+def test_vapid_subject_accepts_https_or_mailto(subject):
+    assert _settings(vapid_subject=subject).vapid_subject == subject
+
+
+@pytest.mark.parametrize("subject", ["peach.jonssons.io", "http://peach.jonssons.io", "push@example.com"])
+def test_vapid_subject_must_be_https_or_mailto(subject):
+    with pytest.raises(ValidationError, match="VAPID_SUBJECT must be an https:// URL or a mailto: address"):
+        _settings(vapid_subject=subject)
+
+
+def test_local_push_service_origins_are_refused_outside_local():
+    with pytest.raises(ValidationError, match="LOCAL_PUSH_SERVICE_ORIGINS is only allowed when APP_ENV=local"):
+        _settings(local_push_service_origins="http://fake-push:8080")
+
+
+def test_local_push_service_origins_are_a_list_locally():
+    settings = _settings(app_env="local", local_push_service_origins="http://fake-push:8080/, http://other:1")
+
+    assert settings.local_push_service_origins_list == ["http://fake-push:8080", "http://other:1"]

@@ -34,6 +34,10 @@ for _key, _value in {
     "CLERK_ISSUER": "https://unit-tests.clerk.accounts.dev",
     "LOCAL_JWT_SECRET": "unit-test-local-jwt-secret-at-least-32-bytes",
     "CORS_ALLOW_ORIGINS": "http://localhost:5173",
+    # A key pair for the unit tests only (made with `python -m app.vapid`).
+    "VAPID_PRIVATE_KEY": "gTyp5_d2RjiUKObX8NuBMy024-JG1ZqTn2xdd0lXQdU",
+    "VAPID_PUBLIC_KEY": "BJAyMKHxwEQILy_EiyERd-wxOTcThiLbAKAspOTcfEpmXol2DTXzy2_f8N3vMm-q9G4ouVJIDcppDcU-OgBeNP4",
+    "VAPID_SUBJECT": "https://peach.example.com",
 }.items():
     os.environ.setdefault(_key, _value)
 
