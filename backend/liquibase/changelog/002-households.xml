@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="002-households" author="project-peach">
+        <comment>
+            Issue #40: one row per household. A household is a Clerk Organization, so the key is the Clerk
+            organization id (org_...). The API creates the row on the household's first request. Every later
+            household-owned table has household_id TEXT NOT NULL REFERENCES households (id).
+        </comment>
+        <sql>
+            CREATE TABLE households (
+                id TEXT PRIMARY KEY,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+        </sql>
+    </changeSet>
+</databaseChangeLog>

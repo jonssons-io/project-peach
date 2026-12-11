@@ -1,6 +1,8 @@
 """SQLAlchemy ORM models. The schema itself is owned by Liquibase (liquibase/changelog/)."""
 
-from sqlalchemy import SmallInteger, Text
+from datetime import datetime
+
+from sqlalchemy import DateTime, SmallInteger, Text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -15,3 +17,12 @@ class AppStatus(Base):
 
     id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     value: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class Household(Base):
+    """A household, keyed by its Clerk organization id. Created by the API on its first request (002-households)."""
+
+    __tablename__ = "households"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
