@@ -47,3 +47,44 @@ class PushSubscriptionRepositoryProtocol(Protocol):
     async def delete(self, ids: Sequence[int]) -> None:
         """Delete these subscriptions. Ids that no longer exist are ignored."""
         ...
+
+
+WEEKDAYS: tuple[str, ...] = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+@dataclass(frozen=True)
+class StoredDinnerCalendar:
+    """The Google calendar a household's dinners are written to."""
+
+    calendar_id: str
+    calendar_name: str
+    color_id: str
+    connected_by_user_id: str
+
+
+@dataclass(frozen=True)
+class StoredSettings:
+    """A household's global settings as stored. `max_cooking_minutes` has every weekday in WEEKDAYS."""
+
+    max_cooking_minutes: dict[str, int | None]
+    protein_gap_days: int
+    protein_family_gap_days: int
+    recipe_gap_days: int
+    big_shopping_day: str
+    weekly_shopping_day: str
+    always_make_leftovers: bool
+    pack_tolerance_percent: int
+    default_servings: int
+    dinner_calendar: StoredDinnerCalendar | None
+
+
+class SettingsRepositoryProtocol(Protocol):
+    """Protocol for household settings data access — implement or mock in tests."""
+
+    async def get(self, household_id: str) -> StoredSettings | None:
+        """The household's saved settings, or None if it has never saved any."""
+        ...
+
+    async def save(self, household_id: str, settings: StoredSettings) -> None:
+        """Store the household's settings, replacing any saved before."""
+        ...
