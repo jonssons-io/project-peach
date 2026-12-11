@@ -10,8 +10,12 @@ Router → Service → Repository, and Liquibase migrations.
 - `app/routers` → `app/services` → `app/repositories`, wired through `deps.py` in services and repositories.
   Routers stay thin, services hold the rules, repositories hold the SQL.
 - `app/auth.py`: Clerk session tokens checked against Clerk's JWKS, plus local tokens when `APP_ENV=local`.
-- `app/main.py`: Problem JSON errors, CORS, and the routes. Everything included in the `api_v1` router requires sign-in.
-  `/health` is the only open endpoint.
+- `app/main.py`: Problem JSON errors, CORS, and the routes. Everything included in the `api_v1` router requires sign-in
+  with an active household. `/health` is the only open endpoint.
+- `app/household.py`: the current household. A household is a Clerk Organization, read from the session token's
+  `o.id` claim, and its `households` row (keyed by that id) is created on its first request. Without an active
+  organization the API answers 403. Routes take `CurrentHousehold` and pass `household.id` to their services, and
+  every household-owned table has `household_id TEXT NOT NULL REFERENCES households (id)`.
 - `liquibase/db.changelog-master.xml` with forward-only changesets in `liquibase/changelog/`.
 
 ## Run locally
@@ -51,8 +55,13 @@ The app reads `.env.local` itself here, and `DATABASE_URL` in it points at `loca
 `.env.local`). The API accepts these only when `APP_ENV=local`, and refuses to start with `LOCAL_JWT_SECRET` set
 in any other environment.
 
+Every `/api/v1` endpoint needs an active household, so the token is shaped like a version 2 Clerk session token,
+with the household's Clerk organization id in `o.id` (default `org_local_123`). Two users with the same
+`--org-id` share a household. `--no-org` mints a valid token without one, which the API answers with 403.
+
 ```bash
-./scripts/mint_local_jwt.sh --user-id user_local_123 --ttl 3600
+./scripts/mint_local_jwt.sh --user-id user_local_123 --org-id org_local_123 --ttl 3600
+./scripts/mint_local_jwt.sh --no-org
 ```
 
 Real Clerk tokens from the frontend work too, once `CLERK_ISSUER` is your Clerk development instance's Frontend API URL.
@@ -66,7 +75,7 @@ Real Clerk tokens from the frontend work too, once `CLERK_ISSUER` is your Clerk 
 Unit tests need no database: repositories are replaced by mocks and Clerk's JWKS by a test key.
 
 ```bash
-cp .env.test.example .env.test   # LOCAL_JWT_SECRET must match .env.local
+cp .env.test.example .env.test   # LOCAL_JWT_SECRET must match .env.local, LIVE_DATABASE_URL its DB_PORT
 docker compose --env-file .env.local up -d --build
 ./scripts/run_integration_tests.sh
 ```

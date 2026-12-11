@@ -50,12 +50,35 @@ def local_user_id() -> str:
 
 
 @pytest.fixture
-def local_jwt_token(local_jwt_secret: str, local_user_id: str) -> str:
-    """An HS256 token shaped like a Clerk session token's `sub`, `iat` and `exp`."""
+def local_org_id() -> str:
+    return "org_test_123"
+
+
+def mint_local_token(secret: str, user_id: str, org_id: str | None, org_role: str = "admin") -> str:
+    """
+    An HS256 token shaped like a version 2 Clerk session token: `sub`, `iat`, `exp`, `v`, and the active
+    organization in `o` (`id`, and `rol` without the `org:` prefix). `org_id=None` leaves `o` out, as Clerk does
+    when no organization is active. scripts/mint_local_jwt.sh mints the same shape.
+    """
     now = int(time.time())
-    return jwt.encode({"sub": local_user_id, "iat": now, "exp": now + 3600}, local_jwt_secret, algorithm="HS256")
+    claims: dict = {"sub": user_id, "iat": now, "exp": now + 3600, "v": 2}
+    if org_id is not None:
+        claims["o"] = {"id": org_id, "rol": org_role}
+    return jwt.encode(claims, secret, algorithm="HS256")
+
+
+@pytest.fixture
+def local_jwt_token(local_jwt_secret: str, local_user_id: str, local_org_id: str) -> str:
+    """A local token for a user with an active household."""
+    return mint_local_token(local_jwt_secret, local_user_id, local_org_id)
 
 
 @pytest.fixture
 def local_auth_header(local_jwt_token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {local_jwt_token}"}
+
+
+@pytest.fixture
+def local_auth_header_without_org(local_jwt_secret: str, local_user_id: str) -> dict[str, str]:
+    """A valid local token with no active organization."""
+    return {"Authorization": f"Bearer {mint_local_token(local_jwt_secret, local_user_id, None)}"}

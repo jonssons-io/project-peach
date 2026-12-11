@@ -10,9 +10,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
-from app.auth import get_current_user
 from app.config import settings
 from app.db import engine
+from app.household import get_current_household
 from app.problems import problem_response, validation_detail
 from app.routers import health, status
 
@@ -106,8 +106,10 @@ app.add_middleware(
 # Open: /health only, outside the versioned API.
 app.include_router(health.router)
 
-# Everything under /api/v1 requires sign-in, enforced here once for every router included below.
-api_v1 = APIRouter(prefix=API_PREFIX, dependencies=[Depends(get_current_user)])
+# Everything under /api/v1 requires sign-in with an active household (401 without a valid token, 403 without
+# an active Clerk organization), enforced here once for every router included below. It also creates the
+# household's row on its first request. Routes take `CurrentHousehold` (app/household.py) to scope their data.
+api_v1 = APIRouter(prefix=API_PREFIX, dependencies=[Depends(get_current_household)])
 api_v1.include_router(status.router)
 
 app.include_router(api_v1)

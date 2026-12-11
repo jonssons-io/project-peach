@@ -26,9 +26,25 @@ _jwks_client: jwt.PyJWKClient | None = None
 
 @dataclass(frozen=True)
 class AuthContext:
-    """Verified JWT principal. `user_id` is the Clerk user id (`sub`)."""
+    """
+    Verified JWT principal.
+
+    `user_id` is the Clerk user id (`sub`). `org_id` and `org_role` are the session's active Clerk
+    organization (the household) and the user's role in it, or None when no organization is active.
+    """
 
     user_id: str
+    org_id: str | None = None
+    org_role: str | None = None
+
+
+@dataclass(frozen=True)
+class ActiveOrganization:
+    """The active Clerk organization (the household) of a verified session token."""
+
+    org_id: str
+    user_id: str
+    role: str | None
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -37,6 +53,30 @@ def _unauthorized(detail: str) -> HTTPException:
         detail=detail,
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def _forbidden(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
+def _active_organization_claims(payload: dict) -> tuple[str | None, str | None]:
+    """
+    The active organization's id and role from a version 2 Clerk session token.
+
+    Version 2 tokens (`"v": 2`) carry the active organization in the `o` claim: `o.id` is the organization id
+    and `o.rol` the user's role without the `org:` prefix (`admin`). `o` is absent when no organization is
+    active. Version 1's top-level `org_id` is not read: Clerk deprecated it, and the peach instances issue v2.
+    """
+    org = payload.get("o")
+    if not isinstance(org, dict):
+        if "org_id" in payload:
+            logger.warning("Session token has v1 organization claims; switch the Clerk instance to v2 tokens.")
+        return None, None
+    org_id = org.get("id")
+    role = org.get("rol")
+    if not isinstance(org_id, str) or not org_id:
+        return None, None
+    return org_id, role if isinstance(role, str) and role else None
 
 
 def _get_jwks_client() -> jwt.PyJWKClient:
@@ -99,8 +139,9 @@ async def get_auth_context(
     user_id = payload.get("sub")
     if not isinstance(user_id, str) or not user_id:
         raise _unauthorized("Invalid authentication token.")
-    logger.debug("Authenticated user: %s", user_id)
-    return AuthContext(user_id=user_id)
+    org_id, org_role = _active_organization_claims(payload)
+    logger.debug("Authenticated user: %s (organization %s)", user_id, org_id)
+    return AuthContext(user_id=user_id, org_id=org_id, org_role=org_role)
 
 
 async def get_current_user(ctx: Annotated[AuthContext, Depends(get_auth_context)]) -> str:
@@ -110,3 +151,15 @@ async def get_current_user(ctx: Annotated[AuthContext, Depends(get_auth_context)
     Raises HTTPException(401) if the token is missing, invalid, or expired.
     """
     return ctx.user_id
+
+
+async def get_active_organization(ctx: Annotated[AuthContext, Depends(get_auth_context)]) -> ActiveOrganization:
+    """
+    FastAPI dependency: the signed-in user's active organization (the household).
+
+    Raises HTTPException(401) for a missing or invalid token, and HTTPException(403) when the token is valid
+    but no organization is active.
+    """
+    if ctx.org_id is None:
+        raise _forbidden("No active household. Select or create a household first.")
+    return ActiveOrganization(org_id=ctx.org_id, user_id=ctx.user_id, role=ctx.org_role)
