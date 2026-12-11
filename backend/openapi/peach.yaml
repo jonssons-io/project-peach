@@ -52,6 +52,8 @@ tags:
     description: Walking-skeleton status, read from the database.
   - name: Push
     description: Web push. Devices register their push subscription, and the backend sends notifications to them.
+  - name: Settings
+    description: The household's global settings, which the planner uses.
 
 components:
   securitySchemes:
@@ -170,6 +172,201 @@ components:
           description: Subscriptions the push could not be delivered to for another reason. They are kept.
           examples: [0]
       required: [sent, removed, failed]
+
+    # ───────── Settings ─────────
+    Weekday:
+      type: string
+      enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+
+    CookingMinutes:
+      type: [integer, 'null']
+      format: int32
+      minimum: 1
+      maximum: 600
+      description: The longest cooking time that day, in minutes, or null for no limit.
+      examples: [30]
+
+    MaxCookingMinutes:
+      type: object
+      description: The longest cooking time per weekday. Every weekday is present; null means no limit.
+      properties:
+        monday:
+          $ref: '#/components/schemas/CookingMinutes'
+        tuesday:
+          $ref: '#/components/schemas/CookingMinutes'
+        wednesday:
+          $ref: '#/components/schemas/CookingMinutes'
+        thursday:
+          $ref: '#/components/schemas/CookingMinutes'
+        friday:
+          $ref: '#/components/schemas/CookingMinutes'
+        saturday:
+          $ref: '#/components/schemas/CookingMinutes'
+        sunday:
+          $ref: '#/components/schemas/CookingMinutes'
+      required: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+
+    GapDays:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 365
+
+    EventColorId:
+      type: string
+      enum: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']
+      description: >-
+        One of Google Calendar's 11 event colours, by Google's `colorId`. `6` is Mandarin, the default for a new
+        dinner calendar.
+      examples: ['6']
+
+    DinnerCalendar:
+      type: object
+      description: The Google calendar the household's dinners are written to.
+      properties:
+        calendarId:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: Google's calendar id.
+          examples: [abc123@group.calendar.google.com]
+        calendarName:
+          type: string
+          readOnly: true
+          description: The calendar's name in Google, filled in by the backend.
+          examples: [Familjen]
+        colorId:
+          $ref: '#/components/schemas/EventColorId'
+        connectedByUserId:
+          type: string
+          readOnly: true
+          description: >-
+            The Clerk user id of the member whose Google account writes the entries: whoever last saved a new
+            `calendarId`. Set by the backend.
+          examples: [user_2abc]
+      required: [calendarId, calendarName, colorId, connectedByUserId]
+
+    DinnerCalendarChoice:
+      type: object
+      description: >-
+        The dinner calendar to save. A `DinnerCalendar` read from `GET /api/v1/settings` can be sent back as it is:
+        its read-only `calendarName` and `connectedByUserId` are ignored.
+      properties:
+        calendarId:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: Google's calendar id.
+          examples: [abc123@group.calendar.google.com]
+        colorId:
+          $ref: '#/components/schemas/EventColorId'
+      required: [calendarId, colorId]
+
+    HouseholdSettings:
+      type: object
+      description: >-
+        The household's global settings. A household that has never saved its settings gets the defaults shown
+        on each field.
+      properties:
+        maxCookingMinutes:
+          $ref: '#/components/schemas/MaxCookingMinutes'
+        proteinGapDays:
+          $ref: '#/components/schemas/GapDays'
+          description: Days before the same exact protein (bacon) may come back. Default 7.
+        proteinFamilyGapDays:
+          $ref: '#/components/schemas/GapDays'
+          description: Days before the same protein family (pork) may come back. Default 2.
+        recipeGapDays:
+          $ref: '#/components/schemas/GapDays'
+          description: Days before the same recipe may come back. Default 14.
+        bigShoppingDay:
+          $ref: '#/components/schemas/Weekday'
+          description: The big shop for the whole plan, on the last of this weekday before the plan starts. Default saturday.
+        weeklyShoppingDay:
+          $ref: '#/components/schemas/Weekday'
+          description: The weekly shop for perishables. Default saturday.
+        alwaysMakeLeftovers:
+          type: boolean
+          description: Cook a leftover-friendly recipe bigger and plan the next day as leftovers. Default false.
+        packTolerancePercent:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 100
+          description: >-
+            How far a whole pack may differ from the need, in percent, before the servings change. Default 20.
+          examples: [20]
+        defaultServings:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 20
+          description: Servings for a normal dinner. Default 4.
+          examples: [4]
+        dinnerCalendar:
+          description: The Google calendar dinners are written to, or null for no sync. Default null.
+          oneOf:
+            - $ref: '#/components/schemas/DinnerCalendar'
+            - type: 'null'
+      required:
+        - maxCookingMinutes
+        - proteinGapDays
+        - proteinFamilyGapDays
+        - recipeGapDays
+        - bigShoppingDay
+        - weeklyShoppingDay
+        - alwaysMakeLeftovers
+        - packTolerancePercent
+        - defaultServings
+        - dinnerCalendar
+
+    HouseholdSettingsUpdate:
+      type: object
+      description: >-
+        The household's whole settings, replacing what is saved. Every field is required and has the same rules as
+        in `HouseholdSettings`. A `HouseholdSettings` read from `GET /api/v1/settings` can be changed and sent back as
+        it is.
+      properties:
+        maxCookingMinutes:
+          $ref: '#/components/schemas/MaxCookingMinutes'
+        proteinGapDays:
+          $ref: '#/components/schemas/GapDays'
+        proteinFamilyGapDays:
+          $ref: '#/components/schemas/GapDays'
+        recipeGapDays:
+          $ref: '#/components/schemas/GapDays'
+        bigShoppingDay:
+          $ref: '#/components/schemas/Weekday'
+        weeklyShoppingDay:
+          $ref: '#/components/schemas/Weekday'
+        alwaysMakeLeftovers:
+          type: boolean
+        packTolerancePercent:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 100
+        defaultServings:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 20
+        dinnerCalendar:
+          description: The Google calendar dinners are written to, or null to turn the sync off.
+          oneOf:
+            - $ref: '#/components/schemas/DinnerCalendarChoice'
+            - type: 'null'
+      required:
+        - maxCookingMinutes
+        - proteinGapDays
+        - proteinFamilyGapDays
+        - recipeGapDays
+        - bigShoppingDay
+        - weeklyShoppingDay
+        - alwaysMakeLeftovers
+        - packTolerancePercent
+        - defaultServings
+        - dinnerCalendar
 
   # ───────── Reusable Responses ─────────
   responses:
@@ -296,5 +493,62 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # SETTINGS
+  # ─────────────────────────
+  /api/v1/settings:
+    get:
+      operationId: getSettings
+      summary: Get the household's settings, or the defaults if it has never saved any.
+      tags: [Settings]
+      responses:
+        '200':
+          description: The household's settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      operationId: updateSettings
+      summary: Save the household's settings, replacing what was saved before.
+      description: >-
+        Every member of the household can change every setting. The response is the settings as saved.
+
+
+        The dinner calendar: keeping the same `calendarId` keeps its writer (`connectedByUserId`) and only changes
+        the colour. A new `calendarId` makes the caller the writer. The backend then checks with Google, using the
+        caller's Google token from Clerk, that the caller can add events to that calendar, and fills in
+        `calendarName`. The answer is `422`, with a `detail` saying which, if the caller hasn't granted the calendar
+        scopes or can't add events to that calendar. It is not `403`, which on every `/api/v1` operation means no
+        active household. Sending null turns the sync off.
+      tags: [Settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdSettingsUpdate'
+      responses:
+        '200':
+          description: The settings as saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
