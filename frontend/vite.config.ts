@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import viteReact from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { serviceWorker } from './src/service-worker/vite-plugin.ts'
 
 export default defineConfig({
   resolve: {
@@ -17,6 +18,7 @@ export default defineConfig({
       autoCodeSplitting: true
     }),
     viteReact(),
-    tailwindcss()
+    tailwindcss(),
+    serviceWorker()
   ]
 })

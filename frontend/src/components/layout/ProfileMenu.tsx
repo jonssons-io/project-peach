@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { MembersDrawer } from '@/features/household/MembersDrawer'
+import { clearOfflineData } from '@/features/offline/offline-session'
 import { SettingsDrawer } from '@/features/settings/SettingsDrawer'
 import { type ThemePreference, useTheme } from '@/features/theme/theme'
 
@@ -89,7 +90,8 @@ export function ProfileMenu() {
     await signOut({
       redirectUrl: '/sign-in'
     })
-    queryClient.clear()
+    // Nothing household-specific stays on the phone (#106).
+    clearOfflineData(queryClient)
   }
 
   return (
