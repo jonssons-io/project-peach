@@ -143,6 +143,10 @@ def _fill(client, headers) -> None:
         },
     )
     assert recipe.status_code == 201, recipe.text
+    meal = request(
+        client, "POST", "/api/v1/freezer-meals", headers=headers, json={"recipeId": recipe.json()["id"], "servings": 2}
+    )
+    assert meal.status_code == 201, meal.text
 
 
 def test_every_household_table_is_deleted_with_its_household():

@@ -225,6 +225,14 @@ class StoredRecipe(RecipeFields):
     id: UUID
 
 
+@dataclass(frozen=True)
+class RecipeSummary:
+    """What a use of a recipe needs to know about it, without its lines."""
+
+    id: UUID
+    name: str
+
+
 class RecipeRepositoryProtocol(Protocol):
     """Protocol for recipe data access — implement or mock in tests. Every call is scoped to one household."""
 
@@ -251,8 +259,17 @@ class RecipeRepositoryProtocol(Protocol):
         """
         ...
 
+    async def get_locked(self, household_id: str, recipe_id: UUID) -> RecipeSummary | None:
+        """The recipe's name, with its row locked FOR SHARE until the transaction ends, or None if the household has
+        none. Taken before saving something that uses the recipe, so it can't be deleted under the save.
+        """
+        ...
+
     async def delete(self, household_id: str, recipe_id: UUID) -> bool:
-        """Delete a recipe and its lines. False if the household has none with this id."""
+        """Delete a recipe and its lines. False if the household has none with this id.
+
+        Raises InUseError if anything of the household's still refers to it, such as a ready-made meal.
+        """
         ...
 
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
@@ -340,4 +357,46 @@ class FreezerPackRepositoryProtocol(Protocol):
 
     async def delete(self, household_id: str, pack_id: UUID) -> bool:
         """Delete a pack. False if the household has none with this id."""
+        ...
+
+
+@dataclass(frozen=True)
+class FreezerMealFields:
+    """What the household sets on a ready-made meal. The day it was added is set by the database."""
+
+    recipe_id: UUID
+    servings: int
+
+
+@dataclass(frozen=True)
+class StoredFreezerMeal(FreezerMealFields):
+    id: UUID
+    added_on: date
+
+
+class FreezerMealRepositoryProtocol(Protocol):
+    """Protocol for ready-made meal data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def list_for_household(self, household_id: str) -> list[StoredFreezerMeal]:
+        """Every meal in the household, by recipe name A–Ö, then oldest first (added_on, then when created)."""
+        ...
+
+    async def get_locked(self, household_id: str, meal_id: UUID) -> StoredFreezerMeal | None:
+        """The meal, with its row locked FOR UPDATE until the transaction ends, or None if the household has none."""
+        ...
+
+    async def count_for_recipe(self, household_id: str, recipe_id: UUID) -> int:
+        """How many meals of this recipe the household has."""
+        ...
+
+    async def create(self, household_id: str, fields: FreezerMealFields) -> StoredFreezerMeal:
+        """Add a meal, dated today in Europe/Stockholm."""
+        ...
+
+    async def update(self, household_id: str, meal_id: UUID, fields: FreezerMealFields) -> StoredFreezerMeal | None:
+        """Replace a meal's recipe and servings, keeping its date, or return None if the household has none."""
+        ...
+
+    async def delete(self, household_id: str, meal_id: UUID) -> bool:
+        """Delete a meal. False if the household has none with this id."""
         ...

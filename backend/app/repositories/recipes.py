@@ -12,10 +12,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Recipe, RecipeLine
 from app.repositories.names import FOREIGN_KEY_VIOLATION, SORT_COLLATION, execute_unique, is_violation
-from app.repositories.protocols import RecipeFields, RecipeLineFields, StoredRecipe, UnknownIngredientError
+from app.repositories.protocols import (
+    InUseError,
+    RecipeFields,
+    RecipeLineFields,
+    RecipeSummary,
+    StoredRecipe,
+    UnknownIngredientError,
+)
 
 NAME_INDEX = "recipes_household_name_key"
 LINE_INGREDIENT_KEY = "recipe_lines_ingredient_fkey"
+# The foreign keys of the household's rows that use a recipe, which break when it is deleted. The recipe's own lines
+# go with it (ON DELETE CASCADE), so they aren't here.
+USED_BY_KEYS = ("freezer_meals_recipe_fkey",)
 
 _COLUMNS = (
     Recipe.id,
@@ -94,12 +104,28 @@ class RecipeRepository:
         await self._insert_lines(household_id, recipe_id, fields.lines)
         return _stored(row, fields.lines)
 
-    async def delete(self, household_id: str, recipe_id: UUID) -> bool:
-        # The recipe's lines go with it (ON DELETE CASCADE).
+    async def get_locked(self, household_id: str, recipe_id: UUID) -> RecipeSummary | None:
         result = await self._session.execute(
-            delete(Recipe).where(Recipe.id == recipe_id, Recipe.household_id == household_id).returning(Recipe.id)
+            select(Recipe.id, Recipe.name)
+            .where(Recipe.id == recipe_id, Recipe.household_id == household_id)
+            .with_for_update(read=True)
         )
-        return result.one_or_none() is not None
+        row = result.one_or_none()
+        return None if row is None else RecipeSummary(id=row.id, name=row.name)
+
+    async def delete(self, household_id: str, recipe_id: UUID) -> bool:
+        # The recipe's lines go with it (ON DELETE CASCADE). The foreign keys decide whether something else uses it, so
+        # a ready-made meal saved at the same moment still gives InUseError rather than a 500. The savepoint keeps the
+        # request's transaction usable for the 409's detail.
+        stmt = delete(Recipe).where(Recipe.id == recipe_id, Recipe.household_id == household_id).returning(Recipe.id)
+        try:
+            async with self._session.begin_nested():
+                row = (await self._session.execute(stmt)).one_or_none()
+        except IntegrityError as exc:
+            if any(is_violation(exc, FOREIGN_KEY_VIOLATION, key) for key in USED_BY_KEYS):
+                raise InUseError from exc
+            raise
+        return row is not None
 
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
         result = await self._session.execute(
