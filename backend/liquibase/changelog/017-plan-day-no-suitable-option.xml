@@ -5,7 +5,7 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
-    <changeSet id="016-plan-day-no-suitable-option" author="project-peach">
+    <changeSet id="017-plan-day-no-suitable-option" author="project-peach">
         <comment>
             Issue #62: the No suitable option flag on a plan day.
 

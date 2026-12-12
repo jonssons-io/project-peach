@@ -353,5 +353,5 @@ class PlanDay(Base):
     recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     recipe_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # The planner's No suitable option flag (016): the API's SlotRule objects, or null when the day isn't flagged.
+    # The planner's No suitable option flag (017): the API's SlotRule objects, or null when the day isn't flagged.
     no_suitable_reasons: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)

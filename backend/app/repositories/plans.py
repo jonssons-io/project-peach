@@ -32,7 +32,7 @@ _PLAN_COLUMNS = (Plan.id, Plan.status, Plan.first_day, Plan.last_day)
 
 
 def _reason_json(reason: SlotReason) -> dict[str, Any]:
-    """A reason as stored in plan_days.no_suitable_reasons: the API's SlotRule (016)."""
+    """A reason as stored in plan_days.no_suitable_reasons: the API's SlotRule (017)."""
     match reason:
         case LimitedTimeReason(max_minutes=minutes):
             return {"rule": "limitedTime", "maxMinutes": minutes}
