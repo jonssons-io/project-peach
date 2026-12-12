@@ -18,6 +18,12 @@
 // the recipes between two cooking days, or moves a dinner to an empty day;
 // events stay on their dates. 422 for a past or locked day (no dinner,
 // leftovers), 409 for a re-roll when no other recipe passes the day's rules.
+// PROVISIONAL (#73): sides in the plan, until #72 publishes them:
+//   PUT    /api/v1/plans/{planId}/days/{date}/side  PlanDaySide -> Plan
+// Each cooking day's dinner gets one of its recipe's preferred sides, or
+// none when it has none. The day's side can be changed to another of them
+// or removed, from today on, on days that cook their own recipe; 422 for a
+// past or locked day, or a side that isn't one of the recipe's.
 // Starting a plan replaces the household's draft, if it has one. It's refused
 // with 422 when the period is invalid: the first day before today, the last
 // day before the first, or more than 42 days.
@@ -38,6 +44,7 @@ import {
 import { client } from '@/api/generated/client.gen'
 import { freezerStashQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
+import type { PreferredSide } from '@/features/recipes/api'
 import { shoppingListsQueryOptions } from '@/features/shopping/api'
 import type { CandidateRule } from './slot-picker-api'
 
@@ -61,6 +68,15 @@ export type PlanDinner = {
    * their total. PROVISIONAL (#61): assumed, see #58 and #60.
    */
   fromFreezer: FreezerPortion[]
+  /**
+   * The side served with the dinner: one of the recipe's preferred sides,
+   * picked by the planner (preferring one that reuses an ingredient already
+   * needed in the plan) or by hand. Null when the recipe has no sides, the
+   * side was removed, or the day eats from the freezer. A leftovers day has
+   * its cooking day's side. PROVISIONAL (#73): assumed, see the comment on
+   * #72.
+   */
+  side: PreferredSide | null
 }
 
 /** A ready-made meal planned for a day, as it was when planned. */
@@ -173,6 +189,11 @@ export type StartPlanBody = PlanPeriod & {
 export type PlanSwap = {
   from: string
   to: string
+}
+
+/** A day's new side: one of its recipe's preferred sides, or none (#73). */
+export type PlanDaySide = {
+  side: PreferredSide | null
 }
 
 /**
@@ -308,6 +329,33 @@ export async function rerollPlanDay(
   return data
 }
 
+export async function setPlanDaySide(
+  planId: string,
+  date: string,
+  body: PlanDaySide
+): Promise<Plan> {
+  const { data } = await client.put<
+    {
+      200: Plan
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/{planId}/days/{date}/side',
+    path: {
+      planId,
+      date
+    },
+    body,
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    throwOnError: true
+  })
+  return data
+}
+
 export const currentPlansQueryOptions = () =>
   queryOptions({
     queryKey: [
@@ -380,6 +428,25 @@ export function useRerollPlanDay() {
   return useMutation({
     mutationFn: ({ plan, date }: { plan: Plan; date: string }) =>
       rerollPlanDay(plan.id, date),
+    onSuccess: edited
+  })
+}
+
+/** Changes or removes a day's side (#73). */
+export function useSetPlanDaySide() {
+  const edited = useEditedPlan()
+  return useMutation({
+    mutationFn: ({
+      plan,
+      date,
+      side
+    }: PlanDaySide & {
+      plan: Plan
+      date: string
+    }) =>
+      setPlanDaySide(plan.id, date, {
+        side
+      }),
     onSuccess: edited
   })
 }

@@ -30,7 +30,8 @@ export function RecipeDrawer({
   target?: RecipeDrawerTarget
   onOpenChange: (open: boolean) => void
 }) {
-  // A side recipe replaces the target until the drawer opens again.
+  // A side recipe, or a side's main, replaces the target until the drawer
+  // opens again.
   const [side, setSide] = useState<string>()
   const recipeId = side ?? target?.recipeId
   const recipe = useQuery({
@@ -50,7 +51,14 @@ export function RecipeDrawer({
       open={open}
       onOpenChange={setOpen}
       title={recipe.data?.name ?? 'Recept'}
-      description={side ? 'Tillbehör' : target?.description}
+      // A recipe opened from the target: a side, or a side's main (#73).
+      description={
+        side
+          ? recipe.data?.isSide
+            ? 'Tillbehör'
+            : undefined
+          : target?.description
+      }
     >
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {recipe.isPending || ingredients.isPending ? (

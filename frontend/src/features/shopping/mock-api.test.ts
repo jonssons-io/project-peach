@@ -70,7 +70,8 @@ function plan(firstDay = '2026-12-20', lastDay = '2027-01-01'): Plan {
         recipeId: i % 2 === 0 ? 'tacos' : 'soup',
         servings: i === 0 ? 8 : 4,
         leftoversOf: null,
-        fromFreezer: []
+        fromFreezer: [],
+        side: null
       },
       noSuitableOption: null,
       brokenRules: []
@@ -166,6 +167,45 @@ describe('buildShoppingLists', () => {
       [ING_GRADDE]: 3 * 300
     })
     expect(big.items.every((item) => item.status === 'toBuy')).toBe(true)
+  })
+
+  it('adds a side recipe’s ingredients for its dinner, not an ingredient side’s (#73)', () => {
+    const salad = {
+      ...recipe('salad', [
+        {
+          ingredientId: ING_GRADDE,
+          amount: 100
+        }
+      ]),
+      isSide: true
+    }
+    const withSides = plan('2026-12-20', '2026-12-21')
+    const [first, second] = withSides.days
+    if (!first.dinner || !second.dinner) throw new Error('no dinner')
+    first.dinner.side = {
+      kind: 'recipe',
+      recipeId: 'salad'
+    }
+    second.dinner.side = {
+      kind: 'ingredient',
+      ingredientId: ING_TORTILLA
+    }
+    const [big] = buildShoppingLists({
+      plan: withSides,
+      recipes: [
+        ...recipes,
+        salad
+      ],
+      ingredients,
+      settings: DEFAULT_SETTINGS,
+      today: '2026-12-16'
+    })
+    // Tacos for 8 with salad for 8, then soup for 4.
+    expect(amounts(big)).toEqual({
+      [ING_BROCCOLI]: 400 + 400,
+      [ING_GRADDE]: 200 + 300,
+      [ING_TORTILLA]: 16
+    })
   })
 })
 
