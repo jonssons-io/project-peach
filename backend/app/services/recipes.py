@@ -55,6 +55,10 @@ def _model(stored: StoredRecipe) -> Recipe:
             "specialTags": list(stored.special_tags),
             "mainProteinIngredientId": main_protein(stored.main_protein_ingredient_id, stored.protein_ingredient_ids),
             "emoji": stored.emoji,
+            # TODO(#52): isSide and sides are in the contract, but not stored until #52's implementation. Until then
+            # they are accepted and ignored, and every recipe answers as a main with no sides.
+            "isSide": False,
+            "sides": [],
         }
     )
 
