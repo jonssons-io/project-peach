@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="017-events" author="project-peach">
+        <comment>
+            Issue #60: events on days, which the planner follows.
+
+            An event belongs to the household and a day, not to a plan. kind is the API's value, and only the column
+            of its kind is set: servings (moreServings), max_minutes (limitedTime), tag (special), and source_day for
+            leftovers from an earlier day (needLeftovers). A needLeftovers event without source_day eats ready-made
+            meals from the freezer, listed in event_freezer_meals. A day has at most one event of each kind
+            (events_day_kind_key). Which kinds can share a day, and that a source day must cook, span rows, so the
+            service holds them with the household's row locked, as plan changes do.
+
+            event_freezer_meals reserves meals for a needLeftovers event, in the order given (position). A meal is
+            reserved by at most one event (event_freezer_meals_meal_key). Deleting the event frees its meals, and
+            deleting a meal takes it off the event (both ON DELETE CASCADE), so a reserved meal stays editable and
+            removable. freezer_meals gets UNIQUE (id, household_id) for the composite foreign key.
+
+            plan_days: a leftovers day from an earlier day stores its own servings with no recipe, because the day
+            it eats from is cooked bigger by them. So servings may now be set without a recipe; a recipe still needs
+            servings.
+        </comment>
+        <sql>
+            CREATE TABLE events (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                kind TEXT NOT NULL
+                    CHECK (kind IN ('moreServings', 'limitedTime', 'needLeftovers', 'special', 'noDinner')),
+                note TEXT CHECK (char_length(note) BETWEEN 1 AND 60),
+                servings INTEGER CHECK (servings BETWEEN 1 AND 50),
+                max_minutes INTEGER CHECK (max_minutes BETWEEN 1 AND 600),
+                tag TEXT CHECK (char_length(tag) BETWEEN 1 AND 30),
+                source_day DATE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                CONSTRAINT events_fields_check CHECK (
+                    (servings IS NOT NULL) = (kind = 'moreServings')
+                    AND (max_minutes IS NOT NULL) = (kind = 'limitedTime')
+                    AND (tag IS NOT NULL) = (kind = 'special')
+                    AND (source_day IS NULL OR (kind = 'needLeftovers' AND source_day &lt; day))
+                ),
+                UNIQUE (id, household_id)
+            );
+            CREATE UNIQUE INDEX events_day_kind_key ON events (household_id, day, kind);
+            CREATE INDEX events_household_source_day_idx ON events (household_id, source_day)
+                WHERE source_day IS NOT NULL;
+
+            CREATE UNIQUE INDEX IF NOT EXISTS freezer_meals_id_household_id_key ON freezer_meals (id, household_id);
+
+            CREATE TABLE event_freezer_meals (
+                event_id UUID NOT NULL,
+                freezer_meal_id UUID NOT NULL,
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                position INTEGER NOT NULL CHECK (position >= 0),
+                PRIMARY KEY (event_id, position),
+                CONSTRAINT event_freezer_meals_meal_key UNIQUE (freezer_meal_id),
+                CONSTRAINT event_freezer_meals_event_fkey FOREIGN KEY (event_id, household_id)
+                    REFERENCES events (id, household_id) ON DELETE CASCADE,
+                CONSTRAINT event_freezer_meals_meal_fkey FOREIGN KEY (freezer_meal_id, household_id)
+                    REFERENCES freezer_meals (id, household_id) ON DELETE CASCADE
+            );
+            CREATE INDEX event_freezer_meals_household_id_idx ON event_freezer_meals (household_id);
+
+            ALTER TABLE plan_days DROP CONSTRAINT plan_days_dinner_check;
+            ALTER TABLE plan_days ADD CONSTRAINT plan_days_dinner_check
+                CHECK ((recipe_name IS NULL OR servings IS NOT NULL) AND (recipe_id IS NULL OR recipe_name IS NOT NULL));
+        </sql>
+    </changeSet>
+</databaseChangeLog>

@@ -1,4 +1,4 @@
-"""Plan repository — concrete implementation (014-plans)."""
+"""Plan repository — concrete implementation (014-plans, 017-events)."""
 
 from __future__ import annotations
 
@@ -78,20 +78,7 @@ class PlanRepository:
             .values(household_id=household_id, status=DRAFT, first_day=first_day, last_day=last_day)
             .returning(Plan.id)
         )
-        await self._session.execute(
-            insert(PlanDay),
-            [
-                {
-                    "plan_id": plan_id,
-                    "household_id": household_id,
-                    "day": day.day,
-                    "recipe_id": day.dinner.recipe_id if day.dinner else None,
-                    "recipe_name": day.dinner.recipe_name if day.dinner else None,
-                    "servings": day.dinner.servings if day.dinner else None,
-                }
-                for day in days
-            ],
-        )
+        await self._session.execute(insert(PlanDay), [_row(plan_id, household_id, day) for day in days])
         return StoredPlan(id=plan_id, status=DRAFT, first_day=first_day, last_day=last_day, days=tuple(days))
 
     async def activate(self, household_id: str, plan_id: UUID) -> StoredPlan:
@@ -124,6 +111,18 @@ class PlanRepository:
         )
         await self._session.execute(update(PlanDay).where(in_household).values(recipe_name=current_name))
 
+    async def save_days(self, household_id: str, plan_id: UUID, days: Sequence[PlanDayFields]) -> None:
+        if not days:
+            return
+        await self._session.execute(
+            delete(PlanDay).where(
+                PlanDay.household_id == household_id,
+                PlanDay.plan_id == plan_id,
+                PlanDay.day.in_([day.day for day in days]),
+            )
+        )
+        await self._session.execute(insert(PlanDay), [_row(plan_id, household_id, day) for day in days])
+
     async def _with_days(self, household_id: str, rows: Sequence) -> list[StoredPlan]:
         if not rows:
             return []
@@ -141,15 +140,26 @@ class PlanRepository:
         )
         days: dict[UUID, list[PlanDayFields]] = defaultdict(list)
         for row in result:
-            dinner = (
-                None
-                if row.recipe_name is None
-                else PlanDinnerFields(recipe_id=row.recipe_id, recipe_name=row.recipe_name, servings=row.servings)
-            )
-            days[row.plan_id].append(PlanDayFields(day=row.day, dinner=dinner))
+            if row.recipe_name is None:
+                days[row.plan_id].append(PlanDayFields(day=row.day, dinner=None, leftovers_servings=row.servings))
+            else:
+                dinner = PlanDinnerFields(recipe_id=row.recipe_id, recipe_name=row.recipe_name, servings=row.servings)
+                days[row.plan_id].append(PlanDayFields(day=row.day, dinner=dinner))
         return [
             StoredPlan(
                 id=row.id, status=row.status, first_day=row.first_day, last_day=row.last_day, days=tuple(days[row.id])
             )
             for row in rows
         ]
+
+
+def _row(plan_id: UUID, household_id: str, day: PlanDayFields) -> dict:
+    """A plan_days row. A leftovers day from an earlier day stores only its own servings."""
+    return {
+        "plan_id": plan_id,
+        "household_id": household_id,
+        "day": day.day,
+        "recipe_id": day.dinner.recipe_id if day.dinner else None,
+        "recipe_name": day.dinner.recipe_name if day.dinner else None,
+        "servings": day.dinner.servings if day.dinner else day.leftovers_servings,
+    }

@@ -23,4 +23,5 @@
     <include file="changelog/012-freezer-meals.xml" relativeToChangelogFile="true"/>
     <include file="changelog/013-join-links.xml" relativeToChangelogFile="true"/>
     <include file="changelog/014-plans.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/017-events.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>
