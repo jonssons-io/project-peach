@@ -39,6 +39,10 @@ export async function enableApiMocks(): Promise<void> {
   // Each feature's small seed, plus the demo data so a plan fills up.
   const ingredientData = seedData()
   ingredientData.storeCategories.push(...demo.demoStoreCategories)
+  // The store order starts A–Ö, as the backend's does (#169).
+  ingredientData.storeCategories.sort((a, b) =>
+    a.name.localeCompare(b.name, 'sv')
+  )
   ingredientData.proteinFamilies.push(...demo.demoProteinFamilies)
   ingredientData.ingredients.push(...demo.demoIngredients)
   const recipes = [
