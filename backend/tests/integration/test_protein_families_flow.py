@@ -114,6 +114,7 @@ def test_protein_family_names_are_unique_ignoring_case_but_not_swedish_letters(c
     assert same.status_code == 200
     taken = request(client, "PUT", f"{FAMILIES}/{flask['id']}", headers=headers, json={"name": "flask", "emoji": "🐖"})
     assert taken.status_code == 409
+    assert taken.json()["code"] == "duplicateName"
 
 
 @pytest.mark.parametrize(
@@ -164,6 +165,7 @@ def test_a_family_that_ingredients_are_in_cannot_be_deleted(client, headers):
 
     in_use = request(client, "DELETE", f"{FAMILIES}/{flask['id']}", headers=headers)
     assert in_use.status_code == 409
+    assert in_use.json()["code"] == "inUse"
     assert in_use.headers["content-type"] == "application/problem+json"
     assert request(client, "GET", FAMILIES, headers=headers).json() == [flask]
 

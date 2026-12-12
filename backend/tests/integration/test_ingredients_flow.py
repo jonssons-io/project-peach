@@ -98,6 +98,7 @@ def test_store_category_names_are_unique_ignoring_case_but_not_swedish_letters(c
 
     resp = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": "MEJERI"})
     assert resp.status_code == 409
+    assert resp.json()["code"] == "duplicateName"
     assert resp.json()["detail"] == "A store category named MEJERI already exists."
 
     # Ö is a letter of its own in Swedish, not an O with dots.
@@ -109,6 +110,7 @@ def test_store_category_names_are_unique_ignoring_case_but_not_swedish_letters(c
     )
     clash = request(client, "PUT", f"/api/v1/store-categories/{ost['id']}", headers=headers, json={"name": "mejeri"})
     assert clash.status_code == 409
+    assert clash.json()["code"] == "duplicateName"
     recase = request(client, "PUT", f"/api/v1/store-categories/{ost['id']}", headers=headers, json={"name": "OST"})
     assert recase.status_code == 200
 
@@ -174,6 +176,7 @@ def test_ingredient_names_are_unique_ignoring_case(client, headers):
 
     dup = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"], name=" bACON "))
     assert dup.status_code == 409
+    assert dup.json()["code"] == "duplicateName"
     assert dup.json()["detail"] == "An ingredient named bACON already exists."
 
     rename = request(
@@ -184,6 +187,7 @@ def test_ingredient_names_are_unique_ignoring_case(client, headers):
         json=_body(chark["id"], name="BACON"),
     )
     assert rename.status_code == 409
+    assert rename.json()["code"] == "duplicateName"
 
 
 def test_freezer_rules_are_checked(client, headers):

@@ -7,29 +7,36 @@ from typing import TypeVar
 
 from fastapi import HTTPException, status
 
+from app.generated.models import ProblemCode
+from app.problems import ProblemError
 from app.repositories.protocols import DuplicateNameError
 
 T = TypeVar("T")
 
 
-def unprocessable(detail: str) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+def unprocessable(detail: str, *, code: ProblemCode | None = None) -> HTTPException:
+    """422. Give a code only where the contract's operation names one."""
+    if code is None:
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    return ProblemError(status.HTTP_422_UNPROCESSABLE_CONTENT, detail, code)
 
 
 def not_found(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
 
 
-def conflict(detail: str) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+def conflict(detail: str, *, code: ProblemCode) -> HTTPException:
+    """409. The contract gives every 409 a code, so one is required."""
+    return ProblemError(status.HTTP_409_CONFLICT, detail, code)
 
 
 async def save_named(save: Awaitable[T | None], *, duplicate: str, missing: str | None = None) -> T:
-    """Await a save that can clash on a household-unique name: 409 with `duplicate`, or 404 with `missing` if None."""
+    """Await a save that can clash on a household-unique name: 409 duplicateName with `duplicate`, or 404 with
+    `missing` if None."""
     try:
         saved = await save
     except DuplicateNameError:
-        raise conflict(duplicate) from None
+        raise conflict(duplicate, code=ProblemCode.DUPLICATE_NAME) from None
     if saved is None:
         if missing is None:
             raise AssertionError("A save without a 404 returned nothing.")

@@ -6,7 +6,7 @@ from uuid import UUID
 
 import regex
 
-from app.generated.models import ProteinFamily, ProteinFamilyInput
+from app.generated.models import ProblemCode, ProteinFamily, ProteinFamilyInput
 from app.repositories.protocols import (
     InUseError,
     ProteinFamilyFields,
@@ -72,6 +72,6 @@ class ProteinFamilyService:
         try:
             deleted = await self._repo.delete(household.id, protein_family_id)
         except InUseError:
-            raise conflict(IN_USE) from None
+            raise conflict(IN_USE, code=ProblemCode.IN_USE) from None
         if not deleted:
             raise not_found(NOT_FOUND)
