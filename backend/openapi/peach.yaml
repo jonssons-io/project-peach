@@ -90,6 +90,10 @@ tags:
     description: >-
       The household's recipes, typed in by hand. Each recipe has its base servings, its cooking time and the total
       amount of each ingredient for those servings.
+  - name: FreezerMeals
+    description: >-
+      Ready-made meals in the household's freezer: a cooked recipe in a box or bag of a number of servings. Several
+      boxes of one recipe can differ in size.
 
 components:
   securitySchemes:
@@ -720,6 +724,86 @@ components:
               examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
           required: [id]
         - $ref: '#/components/schemas/RecipeInput'
+
+    # ───────── Freezer meals ─────────
+    MealServings:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 50
+      description: >-
+        How many servings a ready-made meal holds, as a whole number. The same range as the servings of a day with
+        more servings, because a day can eat its dinner from meals in the freezer.
+      examples: [4]
+
+    FreezerMealInput:
+      type: object
+      description: >-
+        The body of create and update. The recipe must be one of the household's recipes, otherwise the answer is
+        `422`. It must also be tagged freezable (the recipe's `freezable` tag), except on an update that keeps the
+        meal's recipe: a meal stays editable after its recipe loses the tag. The day the meal was added
+        (`addedOn`) and its reservation (`plannedFor`) are set by the backend, so they aren't part of the body and
+        are ignored if sent, like any property the body doesn't define.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: >-
+            The cooked recipe in the box. It must be one of the household's recipes and, unless an update keeps
+            the meal's recipe, tagged freezable.
+        servings:
+          $ref: '#/components/schemas/MealServings'
+      required: [recipeId, servings]
+
+    FreezerMeal:
+      description: One ready-made meal (one box or bag) in the household's freezer.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Assigned by the backend.
+              examples: [7b2e4c1a-9d3f-4e8b-a6c5-2f1d0e9b8a73]
+          required: [id]
+        - $ref: '#/components/schemas/FreezerMealInput'
+        - type: object
+          properties:
+            addedOn:
+              type: string
+              format: date
+              description: >-
+                The day the meal was added in the app, as `YYYY-MM-DD` in Swedish time (Europe/Stockholm). Set by
+                the backend when the meal is created, and kept when it is updated, so the planner can use older
+                meals first.
+              examples: ['2026-12-12']
+            plannedFor:
+              type: [string, 'null']
+              format: date
+              description: >-
+                The day of the "need leftovers" event that reserved this meal, as `YYYY-MM-DD`, or null when the
+                meal is free. Set by the backend; another day can't take a reserved meal. A reserved meal can
+                still be edited and removed. Always null until events can reserve meals.
+              examples: [null]
+          required: [addedOn, plannedFor]
+
+    FreezerMealGroup:
+      type: object
+      description: One recipe's ready-made meals in the freezer.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: The recipe all of these meals are.
+        meals:
+          type: array
+          minItems: 1
+          description: >-
+            The recipe's meals, oldest first: by `addedOn`, and meals added the same day in the order they were
+            added.
+          items:
+            $ref: '#/components/schemas/FreezerMeal'
+      required: [recipeId, meals]
 
   # ───────── Reusable Responses ─────────
   responses:
@@ -1545,8 +1629,8 @@ paths:
       summary: Remove a recipe from the household.
       description: >-
         A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`.
-        Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never
-        block it: a recipe can always be removed even when plan days have it.
+        For now that means a ready-made meal of the recipe in the freezer: remove those meals first. Planned dinners
+        never block it: a recipe can always be removed even when plan days have it.
       tags: [Recipes]
       responses:
         '204':
@@ -1559,6 +1643,119 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # FREEZER MEALS
+  # ─────────────────────────
+  /api/v1/freezer-meals:
+    get:
+      operationId: listFreezerMeals
+      summary: List the ready-made meals in the household's freezer, grouped per recipe.
+      description: >-
+        One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are
+        oldest first.
+      tags: [FreezerMeals]
+      responses:
+        '200':
+          description: Every ready-made meal in the household's freezer, grouped per recipe. Empty when there are none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FreezerMealGroup'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createFreezerMeal
+      summary: Add one ready-made meal to the household's freezer, dated today.
+      description: >-
+        Adds a single meal (one box). Several boxes are several calls. The recipe must be tagged freezable,
+        otherwise the answer is `422`. A new meal is never reserved.
+      tags: [FreezerMeals]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezerMealInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreezerMeal'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/freezer-meals/{freezerMealId}:
+    parameters:
+      - name: freezerMealId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateFreezerMeal
+      summary: Change a meal's servings or recipe. The day it was added stays.
+      description: >-
+        Both fields are replaced. A new recipe must be tagged freezable, otherwise the answer is `422`; keeping
+        the meal's recipe is allowed even if the recipe has lost the tag since. A reserved meal can be changed
+        too.
+      tags: [FreezerMeals]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezerMealInput'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreezerMeal'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteFreezerMeal
+      summary: Remove a ready-made meal from the household's freezer.
+      description: A reserved meal can be removed too.
+      tags: [FreezerMeals]
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
