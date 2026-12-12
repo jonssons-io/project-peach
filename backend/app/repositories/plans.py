@@ -1,4 +1,4 @@
-"""Plan repository — concrete implementation (010-plans)."""
+"""Plan repository — concrete implementation (014-plans)."""
 
 from __future__ import annotations
 

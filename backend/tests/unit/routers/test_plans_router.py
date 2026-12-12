@@ -32,6 +32,14 @@ def recipe(recipe_id: uuid.UUID, name: str) -> StoredRecipe:
         lines=(RecipeLineFields(ingredient_id=uuid.uuid4(), amount=Decimal("1")),),
         instructions=None,
         source_url=None,
+        leftover_friendly=False,
+        freezable=False,
+        special_tags=(),
+        main_protein_ingredient_id=None,
+        emoji=None,
+        is_side=False,
+        sides=(),
+        protein_ingredient_ids=(),
     )
 
 

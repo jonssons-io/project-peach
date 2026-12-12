@@ -50,9 +50,10 @@ def today() -> date:
     return _query("SELECT (now() AT TIME ZONE 'Europe/Stockholm')::date")[0][0]
 
 
-def _recipes(client, headers, *names: str) -> dict[str, str]:
-    """Recipes with these names, by name. They share one ingredient."""
-    category = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": "Skafferi"})
+def _recipes(client, headers, *names: str, **changes) -> dict[str, str]:
+    """Main recipes with these names, by name, with `changes` to every body. They share one ingredient."""
+    suffix = uuid.uuid4().hex[:8]
+    category = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": f"Skafferi {suffix}"})
     assert category.status_code == 201, category.text
     ingredient = request(
         client,
@@ -60,7 +61,7 @@ def _recipes(client, headers, *names: str) -> dict[str, str]:
         "/api/v1/ingredients",
         headers=headers,
         json={
-            "name": "Salt",
+            "name": f"Salt {suffix}",
             "storeCategoryId": category.json()["id"],
             "baseUnit": "g",
             "fresh": False,
@@ -81,7 +82,14 @@ def _recipes(client, headers, *names: str) -> dict[str, str]:
             "lines": [{"ingredientId": ingredient.json()["id"], "amount": 5}],
             "instructions": None,
             "sourceUrl": None,
-        }
+            "leftoverFriendly": False,
+            "freezable": False,
+            "specialTags": [],
+            "mainProteinIngredientId": None,
+            "emoji": None,
+            "isSide": False,
+            "sides": [],
+        } | changes
         resp = request(client, "POST", "/api/v1/recipes", headers=headers, json=body)
         assert resp.status_code == 201, resp.text
         ids[name] = resp.json()["id"]
@@ -376,3 +384,39 @@ def test_a_day_can_have_more_servings_than_a_recipe(client, household, today):
 
     assert resp.status_code == 200
     assert _dinners(resp.json()["active"]) == [{"recipeId": recipe_id, "recipeName": "Gryta", "servings": 64}]
+
+
+def test_the_planner_never_picks_a_side_as_a_dinner(client, household, today):
+    _, headers = household
+    mains = _recipes(client, headers, "Fläskfilé")
+    _recipes(client, headers, "Coleslaw", "Grönsallad", "Ris", isSide=True)
+
+    resp = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(today, today + timedelta(days=13)))
+
+    assert resp.status_code == 201, resp.text
+    # One main and the 14-day gap: it is planned once, and no side fills the other days.
+    dinners = _dinners(resp.json())
+    assert [dinner for dinner in dinners if dinner] == [
+        {"recipeId": mains["Fläskfilé"], "recipeName": "Fläskfilé", "servings": 4}
+    ]
+    assert dinners.count(None) == 13
+
+
+def test_a_recipe_with_ready_made_meals_is_not_deleted_and_its_plan_days_are_left(client, household, today):
+    org_id, headers = household
+    recipe_id = _recipes(client, headers, "Gryta", freezable=True)["Gryta"]
+    body = {"recipeId": recipe_id, "servings": 2}
+    meal = request(client, "POST", "/api/v1/freezer-meals", headers=headers, json=body)
+    assert meal.status_code == 201, meal.text
+    plan_id = _active_plan(org_id, {today: recipe_id, today + timedelta(days=1): recipe_id})
+
+    resp = request(client, "DELETE", f"/api/v1/recipes/{recipe_id}", headers=headers)
+
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "inUse"
+    rows = _query("SELECT recipe_id, servings FROM plan_days WHERE plan_id = $1 ORDER BY day", plan_id)
+    assert [tuple(row) for row in rows] == [(uuid.UUID(recipe_id), 4)] * 2
+    assert (
+        _dinners(request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"])
+        == [{"recipeId": recipe_id, "recipeName": "Gryta", "servings": 4}] * 2
+    )

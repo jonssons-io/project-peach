@@ -614,8 +614,7 @@ def test_update_recipe_with_a_repeated_ingredient_is_422(client, mock_recipe_rep
     mock_recipe_repository.update.assert_not_awaited()
 
 
-def test_delete_recipe_is_204(client, mock_recipe_repository, mock_plan_repository, local_auth_header, local_org_id):
-    mock_recipe_repository.lock_for_delete.return_value = True
+def test_delete_recipe_is_204(client, mock_recipe_repository, local_auth_header, local_org_id):
     mock_recipe_repository.delete.return_value = True
 
     resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
@@ -625,34 +624,36 @@ def test_delete_recipe_is_204(client, mock_recipe_repository, mock_plan_reposito
     mock_recipe_repository.delete.assert_awaited_once_with(local_org_id, RECIPE_ID)
 
 
-def test_delete_recipe_releases_its_plan_days_from_today_after_locking_it(
-    client, mock_recipe_repository, mock_plan_repository, local_auth_header, local_org_id
+def test_delete_recipe_locks_it_checks_its_meals_then_releases_its_plan_days_from_today(
+    client, mock_recipe_repository, mock_freezer_meal_repository, mock_plan_repository, local_auth_header, local_org_id
 ):
     calls = MagicMock()
-    calls.attach_mock(mock_recipe_repository.lock_for_delete, "lock_for_delete")
+    calls.attach_mock(mock_recipe_repository.get_locked, "get_locked")
+    calls.attach_mock(mock_freezer_meal_repository.count_for_recipe, "count_for_recipe")
     calls.attach_mock(mock_plan_repository.release_recipe, "release_recipe")
     calls.attach_mock(mock_recipe_repository.delete, "delete")
-    mock_recipe_repository.lock_for_delete.return_value = True
     mock_recipe_repository.delete.return_value = True
 
     resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
 
     assert resp.status_code == 204
     assert calls.mock_calls == [
-        call.lock_for_delete(local_org_id, RECIPE_ID),
+        call.get_locked(local_org_id, RECIPE_ID, for_change=True),
+        call.count_for_recipe(local_org_id, RECIPE_ID),
         call.release_recipe(local_org_id, RECIPE_ID, date(2026, 12, 14)),
         call.delete(local_org_id, RECIPE_ID),
     ]
 
 
 def test_delete_unknown_recipe_is_404(client, mock_recipe_repository, mock_plan_repository, local_auth_header):
-    resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
+    no_recipe_exists(mock_recipe_repository)
 
-    mock_plan_repository.release_recipe.assert_not_awaited()
-    mock_recipe_repository.delete.assert_not_awaited()
+    resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
 
     assert resp.status_code == 404
     assert resp.headers["content-type"] == "application/problem+json"
+    mock_plan_repository.release_recipe.assert_not_awaited()
+    mock_recipe_repository.delete.assert_not_awaited()
 
 
 def test_create_main_with_sides_locks_each_side_and_stores_them_in_order(
@@ -778,10 +779,9 @@ def test_update_recipe_whose_side_is_gone_meanwhile_is_422(client, mock_recipe_r
     assert resp.json()["detail"] == "A side is no longer one of the household's ingredients or side recipes."
 
 
-def test_delete_recipe_with_ready_made_meals_is_409_naming_them(
-    client, mock_recipe_repository, mock_freezer_meal_repository, local_auth_header, local_org_id
+def test_delete_recipe_with_ready_made_meals_is_409_naming_them_and_leaves_the_plan_days(
+    client, mock_recipe_repository, mock_freezer_meal_repository, mock_plan_repository, local_auth_header, local_org_id
 ):
-    mock_recipe_repository.delete.side_effect = InUseError
     mock_freezer_meal_repository.count_for_recipe.return_value = 3
 
     resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
@@ -790,11 +790,14 @@ def test_delete_recipe_with_ready_made_meals_is_409_naming_them(
     assert resp.headers["content-type"] == "application/problem+json"
     assert resp.json()["detail"] == "Recipe is still used by ready-made meals in the freezer: 3."
     assert resp.json()["code"] == "inUse"
-    mock_freezer_meal_repository.count_for_recipe.assert_awaited_once_with(local_org_id, RECIPE_ID)
+    mock_freezer_meal_repository.count_for_recipe.assert_awaited_with(local_org_id, RECIPE_ID)
+    mock_plan_repository.release_recipe.assert_not_awaited()
+    mock_recipe_repository.delete.assert_not_awaited()
 
 
 def test_delete_recipe_in_use_by_something_else_is_still_409(client, mock_recipe_repository, local_auth_header):
-    # The foreign key decides it. If the meals are gone by the time they are counted, the answer stays 409.
+    # The foreign key decides it. If the meals are gone by the time they are counted, the answer stays 409, and the
+    # request's transaction is rolled back, plan days included.
     mock_recipe_repository.delete.side_effect = InUseError
 
     resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)

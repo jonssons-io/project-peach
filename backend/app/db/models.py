@@ -312,7 +312,7 @@ class JoinLink(Base):
 
 
 class Plan(Base):
-    """A household's dinner plan for a period, a draft or active (010-plans). At most one draft per household."""
+    """A household's dinner plan for a period, a draft or active (014-plans). At most one draft per household."""
 
     __tablename__ = "plans"
 
@@ -327,7 +327,7 @@ class Plan(Base):
 
 class PlanDay(Base):
     """
-    One day of a plan (010-plans). Its dinner is recipe_id, recipe_name and servings, or all null for no dinner.
+    One day of a plan (014-plans). Its dinner is recipe_id, recipe_name and servings, or all null for no dinner.
     recipe_id alone is null on a past day whose recipe was deleted (ON DELETE SET NULL (recipe_id)).
     """
 

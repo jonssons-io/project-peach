@@ -200,9 +200,9 @@ class RecipeRepository:
     async def delete(self, household_id: str, recipe_id: UUID) -> bool:
         # The recipe's lines, tags and sides go with it, and so does every main's side that is this recipe (ON DELETE
         # CASCADE). Plan days keep their dinner's name, with recipe_id set to null (ON DELETE SET NULL (recipe_id),
-        # 014-plans): RecipeService has emptied the days from today on first. The foreign keys decide whether something else uses it, so a ready-made meal saved at the same
-        # moment still gives InUseError rather than a 500. The savepoint keeps the request's transaction usable for the
-        # 409's detail.
+        # 014-plans): RecipeService has emptied the days from today on first. The foreign keys decide whether something
+        # else uses it, so a ready-made meal saved at the same moment still gives InUseError rather than a 500. The
+        # savepoint keeps the request's transaction usable for the 409's detail.
         stmt = delete(Recipe).where(Recipe.id == recipe_id, Recipe.household_id == household_id).returning(Recipe.id)
         try:
             async with self._session.begin_nested():
