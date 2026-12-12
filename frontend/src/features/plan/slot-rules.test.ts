@@ -8,7 +8,11 @@ import {
 import type { PlanDay, SlotRule } from './api'
 import type { PlanEvent } from './events-api'
 import { generateDays } from './mock-api'
-import { noSuitableOptionLines, slotRuleLabel } from './slot-rules'
+import {
+  candidateRuleLabel,
+  noSuitableOptionLines,
+  slotRuleLabel
+} from './slot-rules'
 
 const families: ProteinFamily[] = [
   {
@@ -409,5 +413,43 @@ describe('slotRuleLabel', () => {
     ).toEqual([
       'Receptbanken har inga huvudrätter'
     ])
+  })
+})
+
+describe('candidateRuleLabel (#65)', () => {
+  it('names the special-tag rules a recipe breaks', () => {
+    expect(
+      candidateRuleLabel(
+        {
+          rule: 'missingTag',
+          tag: 'Kräftor'
+        },
+        '2026-12-15'
+      )
+    ).toBe('Saknar taggen Kräftor')
+    expect(
+      candidateRuleLabel(
+        {
+          rule: 'specialRecipe',
+          tags: [
+            'Fest',
+            'Jul'
+          ]
+        },
+        '2026-12-15'
+      )
+    ).toBe('Specialrecept (Fest och Jul)')
+  })
+
+  it('labels the other rules like the flag', () => {
+    expect(
+      candidateRuleLabel(
+        {
+          rule: 'weekdayTime',
+          maxMinutes: 30
+        },
+        '2026-12-15'
+      )
+    ).toBe('Max 30 min på tisdagar')
   })
 })

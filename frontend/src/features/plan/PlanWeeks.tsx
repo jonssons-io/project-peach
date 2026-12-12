@@ -4,17 +4,11 @@ import {
   PlusIcon,
   RepeatIcon,
   SparklesIcon,
-  TriangleAlertIcon,
   UsersIcon,
   UtensilsCrossedIcon
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef } from 'react'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger
-} from '@/components/ui/popover'
-import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
+import { Button } from '@/components/ui/button'
 import type { Recipe } from '@/features/recipes/api'
 import { cn } from '@/lib/utils'
 import type { Plan, PlanDay } from './api'
@@ -27,7 +21,6 @@ import {
 } from './dates'
 import { dayName, EVENT_KIND_LABELS, eventSummary, sortEvents } from './events'
 import type { PlanEvent, PlanEventKind } from './events-api'
-import { noSuitableOptionLines } from './slot-rules'
 
 type PlanWeeksProps = {
   plan: Plan
@@ -40,11 +33,10 @@ type PlanWeeksProps = {
   onAddEvent?: (date: string) => void
   /** Opens the drawer to change or remove the event. */
   onEditEvent?: (event: PlanEvent) => void
+  /** Opens the empty-slot picker for an empty day (#65). */
+  onPickRecipe?: (date: string) => void
   /** YYYY-MM-DD: a day to mark and scroll to, e.g. from a calendar link. */
   highlightDay?: string
-  /** For naming the proteins that left a day empty (#63). */
-  ingredients?: Ingredient[]
-  proteinFamilies?: ProteinFamily[]
 }
 
 /**
@@ -58,9 +50,8 @@ export function PlanWeeks({
   events = [],
   onAddEvent,
   onEditEvent,
-  highlightDay,
-  ingredients,
-  proteinFamilies
+  onPickRecipe,
+  highlightDay
 }: PlanWeeksProps) {
   const byDate = new Map(
     plan.days.map((day) => [
@@ -105,11 +96,12 @@ export function PlanWeeks({
                       : undefined
                   }
                   onEditEvent={date >= today ? onEditEvent : undefined}
+                  onPickRecipe={
+                    onPickRecipe && date >= today
+                      ? () => onPickRecipe(date)
+                      : undefined
+                  }
                   highlighted={date === highlightDay}
-                  names={{
-                    ingredients,
-                    proteinFamilies
-                  }}
                 />
               ) : (
                 <li
@@ -160,7 +152,7 @@ function EventChip({
   return onEdit ? (
     <button
       type="button"
-      aria-label={`Ändra händelse: ${label}`}
+      aria-label={`Ändra villkor: ${label}`}
       title={label}
       onClick={() => onEdit(event)}
       className={cn(
@@ -188,8 +180,8 @@ function DayCell({
   events,
   onAddEvent,
   onEditEvent,
-  highlighted = false,
-  names
+  onPickRecipe,
+  highlighted = false
 }: {
   day: PlanDay
   recipes: Recipe[]
@@ -197,8 +189,8 @@ function DayCell({
   events: PlanEvent[]
   onAddEvent?: () => void
   onEditEvent?: (event: PlanEvent) => void
+  onPickRecipe?: () => void
   highlighted?: boolean
-  names?: Parameters<typeof noSuitableOptionLines>[2]
 }) {
   const ref = useRef<HTMLLIElement>(null)
   useEffect(() => {
@@ -221,6 +213,9 @@ function DayCell({
   const freezerRecipes = [
     ...new Set(fromFreezer.map((portion) => portion.recipeId))
   ]
+  // The planner found no recipe for the day (#63).
+  const flagged = !noDinner && day.dinner === null && !!day.noSuitableOption
+  const dayLabel = `${weekdayShort(day.date)} ${formatDay(day.date)}`
   const notes = events.flatMap((e) =>
     e.note
       ? [
@@ -237,6 +232,7 @@ function DayCell({
         'flex min-h-24 gap-3 rounded-lg border bg-card p-2 md:flex-col md:gap-1',
         isToday && 'border-primary ring-1 ring-primary',
         noDinner && 'bg-muted/50',
+        flagged && 'border-amber-500/60 border-dashed bg-amber-500/10',
         highlighted && 'border-primary bg-primary/10 ring-2 ring-primary'
       )}
     >
@@ -255,8 +251,8 @@ function DayCell({
           <span className="font-medium text-primary">Idag</span>
         ) : null}
       </div>
-      <div className="grid min-w-0 flex-1 content-start gap-1">
-        {events.length > 0 || onAddEvent ? (
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        {events.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1">
             {events.map((event) => (
               <EventChip
@@ -265,45 +261,14 @@ function DayCell({
                 onEdit={onEditEvent}
               />
             ))}
-            {onAddEvent && !noDinner ? (
-              <button
-                type="button"
-                aria-label={`Lägg till händelse ${weekdayShort(day.date)} ${formatDay(day.date)}`}
-                title="Lägg till händelse"
-                onClick={onAddEvent}
-                className="inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-3.5"
-              >
-                <PlusIcon />
-              </button>
-            ) : null}
           </div>
         ) : null}
         {noDinner ? (
           <p className="text-muted-foreground text-sm">Ingen middag</p>
-        ) : day.dinner === null && day.noSuitableOption ? (
-          <Popover>
-            <PopoverTrigger className="inline-flex w-fit max-w-full cursor-pointer items-start gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-left font-medium text-amber-900 text-sm outline-none hover:bg-amber-500/20 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:text-amber-200 [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0">
-              <TriangleAlertIcon aria-hidden="true" />
-              <span className="text-left">Inget passande recept</span>
-            </PopoverTrigger>
-            <PopoverContent className="grid gap-2">
-              <p className="font-medium">Därför blev dagen tom</p>
-              <ul className="grid list-disc gap-1 pl-5 text-sm">
-                {noSuitableOptionLines(
-                  day.noSuitableOption,
-                  day.date,
-                  names
-                ).map((line) => (
-                  <li
-                    key={line}
-                    className="break-words"
-                  >
-                    {line}
-                  </li>
-                ))}
-              </ul>
-            </PopoverContent>
-          </Popover>
+        ) : flagged ? (
+          <p className="font-medium text-amber-900 text-sm dark:text-amber-200">
+            Inget passande recept
+          </p>
         ) : day.dinner === null ? (
           <p className="text-muted-foreground text-sm italic">
             {leftovers?.kind !== 'needLeftovers'
@@ -374,6 +339,40 @@ function DayCell({
             {note}
           </p>
         ))}
+        {(onPickRecipe && day.dinner === null && !noDinner && !leftovers) ||
+        (onAddEvent && !noDinner) ? (
+          <div className="mt-auto grid gap-1 pt-1">
+            {onPickRecipe && day.dinner === null && !noDinner && !leftovers ? (
+              <Button
+                size="sm"
+                className="w-full"
+                aria-label={`Välj recept ${dayLabel}`}
+                onClick={onPickRecipe}
+              >
+                <PlusIcon />
+                Välj recept
+              </Button>
+            ) : null}
+            {onAddEvent && !noDinner ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className={cn(
+                  'w-full',
+                  // Muted grey looks faded on the amber day.
+                  flagged
+                    ? 'text-amber-900 hover:bg-amber-500/20 hover:text-amber-950 dark:text-amber-200 dark:hover:bg-amber-500/20 dark:hover:text-amber-100'
+                    : 'text-muted-foreground'
+                )}
+                aria-label={`Lägg till villkor ${dayLabel}`}
+                onClick={onAddEvent}
+              >
+                <PlusIcon />
+                Villkor
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </li>
   )

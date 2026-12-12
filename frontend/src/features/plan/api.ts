@@ -226,7 +226,7 @@ export const currentPlansQueryOptions = () =>
  * Re-reads the plans, and the shopping lists made from the active plan: a
  * plan that's started, confirmed or discarded can change them.
  */
-function useRefreshPlans() {
+export function useRefreshPlans() {
   const queryClient = useQueryClient()
   return () =>
     Promise.all([

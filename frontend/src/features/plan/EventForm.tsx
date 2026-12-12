@@ -254,7 +254,7 @@ export function EventForm({
           {(field) => (
             <RadioGroupField
               field={field}
-              label="Händelse"
+              label="Villkor"
               required
               options={options}
             />

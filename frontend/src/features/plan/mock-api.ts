@@ -40,6 +40,11 @@ import {
   weekdayIndex
 } from './dates'
 import type { PlanEvent, PlanEventKind } from './events-api'
+import type {
+  CandidateRule,
+  PlaceDinner,
+  SlotCandidate
+} from './slot-picker-api'
 
 /**
  * The settings mock (#43) keeps each household's settings in localStorage.
@@ -113,63 +118,34 @@ type GenerateOptions = {
   random?: () => number
 }
 
-/**
- * Fills each day with a main recipe that passes the day's events and the
- * recipe gap, or leaves it empty. Side recipes are never planned as a
- * dinner by themselves, and a recipe with a special tag only on a special
- * day with that tag. A "need leftovers" day eats an earlier day's dinner,
- * which is cooked bigger to cover it, or ready-made meals from the freezer.
- */
-export function generateDays(
-  period: PlanPeriod,
-  {
-    recipes,
-    settings,
-    earlier,
-    events = [],
-    meals = [],
-    ingredients = [],
-    keep = new Map(),
-    random = Math.random
-  }: GenerateOptions
-): PlanDay[] {
-  const mains = recipes.filter((recipe) => !recipe.isSide)
-  const dates = daysOf(period.firstDay, period.lastDay)
-  const eventsOn = (date: string) => events.filter((e) => e.date === date)
-  const has = (date: string, kind: PlanEventKind) =>
-    eventsOn(date).some((e) => e.kind === kind)
+/** A dinner the gaps count: its day and recipe. */
+type Planned = {
+  date: string
+  recipeId: string
+}
 
-  // Recipes planned so far, for the gap: earlier days and the kept days.
-  const planned: {
-    date: string
-    recipeId: string
-  }[] = [
-    ...earlier.flatMap((day) =>
-      day.dinner && !day.dinner.leftoversOf
-        ? [
-            {
-              date: day.date,
-              recipeId: day.dinner.recipeId
-            }
-          ]
-        : []
-    ),
-    ...[
-      ...keep
-    ].flatMap(([date, recipeId]) =>
-      typeof recipeId === 'string' &&
-      dates.includes(date) &&
-      !has(date, 'noDinner') &&
-      !has(date, 'needLeftovers')
-        ? [
-            {
-              date,
-              recipeId
-            }
-          ]
-        : []
-    )
-  ]
+type RuleCheckerOptions = {
+  recipes: Recipe[]
+  settings: HouseholdSettings
+  events: PlanEvent[]
+  ingredients: Ingredient[]
+  /** The dinners planned so far; may grow while the checker is in use. */
+  planned: Planned[]
+}
+
+/**
+ * The slot-emptying rules (#16) for one recipe on one day: the day's time
+ * limits and the recipe, exact-protein and protein-family gaps. Shared by
+ * the generator and the empty-slot picker (#65).
+ */
+export function ruleChecker({
+  recipes,
+  settings,
+  events,
+  ingredients,
+  planned
+}: RuleCheckerOptions) {
+  const eventsOn = (date: string) => events.filter((e) => e.date === date)
 
   // Each recipe's main protein and its family, worked out once.
   const proteinOf = new Map(
@@ -243,6 +219,77 @@ export function generateDays(
       )
     }
   }
+
+  return {
+    proteinOf,
+    limitOn,
+    weekdayMaxOn,
+    broken
+  }
+}
+
+/**
+ * Fills each day with a main recipe that passes the day's events and the
+ * recipe gap, or leaves it empty. Side recipes are never planned as a
+ * dinner by themselves, and a recipe with a special tag only on a special
+ * day with that tag. A "need leftovers" day eats an earlier day's dinner,
+ * which is cooked bigger to cover it, or ready-made meals from the freezer.
+ */
+export function generateDays(
+  period: PlanPeriod,
+  {
+    recipes,
+    settings,
+    earlier,
+    events = [],
+    meals = [],
+    ingredients = [],
+    keep = new Map(),
+    random = Math.random
+  }: GenerateOptions
+): PlanDay[] {
+  const mains = recipes.filter((recipe) => !recipe.isSide)
+  const dates = daysOf(period.firstDay, period.lastDay)
+  const eventsOn = (date: string) => events.filter((e) => e.date === date)
+  const has = (date: string, kind: PlanEventKind) =>
+    eventsOn(date).some((e) => e.kind === kind)
+
+  // Recipes planned so far, for the gap: earlier days and the kept days.
+  const planned: Planned[] = [
+    ...earlier.flatMap((day) =>
+      day.dinner && !day.dinner.leftoversOf
+        ? [
+            {
+              date: day.date,
+              recipeId: day.dinner.recipeId
+            }
+          ]
+        : []
+    ),
+    ...[
+      ...keep
+    ].flatMap(([date, recipeId]) =>
+      typeof recipeId === 'string' &&
+      dates.includes(date) &&
+      !has(date, 'noDinner') &&
+      !has(date, 'needLeftovers')
+        ? [
+            {
+              date,
+              recipeId
+            }
+          ]
+        : []
+    )
+  ]
+
+  const { proteinOf, limitOn, weekdayMaxOn, broken } = ruleChecker({
+    recipes,
+    settings,
+    events,
+    ingredients,
+    planned
+  })
 
   /** Why no candidate passed on the day: each rule that ruled one out. */
   const reasonsFor = (
@@ -423,6 +470,137 @@ export function generateDays(
   return days
 }
 
+type CandidateOptions = {
+  recipes: Recipe[]
+  settings: HouseholdSettings
+  /** Days planned before the plan, for the gaps. */
+  earlier: PlanDay[]
+  events?: PlanEvent[]
+  ingredients?: Ingredient[]
+  /** A main protein ingredient's id, or `none` for recipes without one. */
+  protein?: string
+}
+
+const collator = new Intl.Collator('sv')
+
+/**
+ * Every main recipe for a day of the plan with the rules it would break
+ * there, fewest first, then A–Ö (#65). The gaps count the plan's other
+ * cooked dinners and the earlier days; leftovers days don't count.
+ */
+export function rankCandidates(
+  days: PlanDay[],
+  date: string,
+  {
+    recipes,
+    settings,
+    earlier,
+    events = [],
+    ingredients = [],
+    protein
+  }: CandidateOptions
+): SlotCandidate[] {
+  const planned: Planned[] = [
+    ...earlier,
+    ...days
+  ].flatMap((day) =>
+    day.date !== date &&
+    day.dinner &&
+    !day.dinner.leftoversOf &&
+    day.dinner.fromFreezer.length === 0
+      ? [
+          {
+            date: day.date,
+            recipeId: day.dinner.recipeId
+          }
+        ]
+      : []
+  )
+  const { proteinOf, limitOn, weekdayMaxOn, broken } = ruleChecker({
+    recipes,
+    settings,
+    events,
+    ingredients,
+    planned
+  })
+  const special = events.find((e) => e.date === date && e.kind === 'special')
+  const specialTag = special?.kind === 'special' ? special.tag : undefined
+
+  return recipes
+    .filter((recipe) => !recipe.isSide)
+    .filter((recipe) => {
+      if (protein === undefined) return true
+      const main = proteinOf.get(recipe.id)
+      return protein === 'none' ? !main : main?.ingredientId === protein
+    })
+    .map((recipe) => {
+      const breaks = broken(recipe, date)
+      const main = proteinOf.get(recipe.id)
+      const rules: CandidateRule[] = []
+      if (breaks.limitedTime) {
+        rules.push({
+          rule: 'limitedTime',
+          maxMinutes: limitOn(date) ?? 0
+        })
+      }
+      if (breaks.weekdayTime) {
+        rules.push({
+          rule: 'weekdayTime',
+          maxMinutes: weekdayMaxOn(date) ?? 0
+        })
+      }
+      if (
+        specialTag !== undefined &&
+        !recipe.specialTags.some((tag) => sameTag(tag, specialTag))
+      ) {
+        rules.push({
+          rule: 'missingTag',
+          tag: specialTag
+        })
+      }
+      if (specialTag === undefined && recipe.specialTags.length > 0) {
+        rules.push({
+          rule: 'specialRecipe',
+          tags: recipe.specialTags
+        })
+      }
+      if (breaks.proteinGap && main) {
+        rules.push({
+          rule: 'proteinGap',
+          ingredientIds: [
+            main.ingredientId
+          ]
+        })
+      }
+      if (breaks.proteinFamilyGap && main?.familyId) {
+        rules.push({
+          rule: 'proteinFamilyGap',
+          proteinFamilyIds: [
+            main.familyId
+          ]
+        })
+      }
+      if (breaks.recipeGap) {
+        rules.push({
+          rule: 'recipeGap'
+        })
+      }
+      return {
+        recipe,
+        rules
+      }
+    })
+    .sort(
+      (a, b) =>
+        a.rules.length - b.rules.length ||
+        collator.compare(a.recipe.name, b.recipe.name)
+    )
+    .map(({ recipe, rules }) => ({
+      recipeId: recipe.id,
+      brokenRules: rules
+    }))
+}
+
 type PlanMockOptions = {
   /** The recipe mock's current recipes. */
   recipes: () => Recipe[]
@@ -543,6 +721,72 @@ export function createPlanMockHandler({
       return Response.json(draft, {
         status: 201
       })
+    }
+
+    // The empty-slot picker (#65): a day's candidates, and placing one.
+    const dayMatch = pathname.match(
+      /^\/api\/v1\/plans\/([^/]+)\/days\/([^/]+)\/(candidates|dinner)$/
+    )
+    if (dayMatch) {
+      const planId = decodeURIComponent(dayMatch[1])
+      const date = decodeURIComponent(dayMatch[2])
+      const plan = [
+        draft,
+        active
+      ].find((p) => p?.id === planId)
+      if (!plan?.days.some((day) => day.date === date)) {
+        return problem(404, 'Not Found', 'No such day in a current plan.')
+      }
+      if (dayMatch[3] === 'candidates' && method === 'GET') {
+        return Response.json(
+          rankCandidates(plan.days, date, {
+            recipes: recipes(),
+            settings: settings(),
+            earlier: earlierThan(plan),
+            events: events(),
+            ingredients: ingredients(),
+            protein:
+              new URL(request.url).searchParams.get('protein') ?? undefined
+          }) satisfies SlotCandidate[]
+        )
+      }
+      if (dayMatch[3] === 'dinner' && method === 'PUT') {
+        const { recipeId } = (await request.json()) as PlaceDinner
+        const recipe = recipes().find((r) => r.id === recipeId)
+        const blocked = events().some(
+          (e) =>
+            e.date === date &&
+            (e.kind === 'noDinner' || e.kind === 'needLeftovers')
+        )
+        const error =
+          date < today()
+            ? 'The day has passed.'
+            : blocked
+              ? 'A no-dinner or leftovers day takes no recipe.'
+              : !recipe || recipe.isSide
+                ? 'recipeId must be a main recipe.'
+                : undefined
+        if (error) return problem(422, 'Unprocessable Entity', error)
+        // Every other day keeps its dinner; leftovers of this day follow.
+        const placed: Plan = {
+          ...plan,
+          days: generate(
+            plan,
+            new Map(
+              plan.days.map((day) => [
+                day.date,
+                day.date === date
+                  ? recipeId
+                  : (day.dinner?.recipeId ?? day.noSuitableOption)
+              ])
+            )
+          )
+        }
+        if (plan === draft) draft = placed
+        else active = placed
+        return Response.json(placed)
+      }
+      return undefined
     }
 
     const match = pathname.match(/^\/api\/v1\/plans\/([^/]+)(\/confirm)?$/)
