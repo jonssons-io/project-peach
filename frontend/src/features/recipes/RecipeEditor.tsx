@@ -10,6 +10,7 @@ import {
   settingsQueryOptions
 } from '@/features/settings/settings'
 import { type Recipe, recipesQueryOptions, useSaveRecipe } from './api'
+import { recipeSaveErrorMessage } from './labels'
 import { allSpecialTags } from './protein'
 import { RecipeForm } from './RecipeForm'
 
@@ -77,7 +78,11 @@ export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
       defaultServings={
         settings.data?.defaultServings ?? DEFAULT_SETTINGS.defaultServings
       }
-      saveFailed={save.isError}
+      saveError={
+        save.isError
+          ? recipeSaveErrorMessage(save.error, save.variables?.input.name ?? '')
+          : undefined
+      }
       onCancel={onCancel}
       onSubmit={async (input) => {
         try {

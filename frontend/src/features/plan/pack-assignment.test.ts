@@ -3,7 +3,10 @@ import {
   ING_BACON,
   ING_FLASKFILE,
   ING_NOTFARS,
-  ING_TORTILLA
+  ING_TORTILLA,
+  REC_FLASKFILE,
+  REC_KOTTFARSSAS,
+  REC_WRAPS
 } from '@/api/mock-ids'
 import type { FreezerPack } from '@/features/freezer/api'
 import { seedData } from '@/features/ingredients/mock-api'
@@ -73,7 +76,7 @@ describe('assignPacks (#69 mock)', () => {
     const [assigned] = assignPacks(
       [
         plan([
-          cooking('2026-12-14', 'rec-flaskfile', 4)
+          cooking('2026-12-14', REC_FLASKFILE, 4)
         ])
       ],
       stockOf([
@@ -94,7 +97,7 @@ describe('assignPacks (#69 mock)', () => {
     const [assigned] = assignPacks(
       [
         plan([
-          cooking('2026-12-14', 'rec-flaskfile', 4)
+          cooking('2026-12-14', REC_FLASKFILE, 4)
         ])
       ],
       stockOf([
@@ -117,8 +120,8 @@ describe('assignPacks (#69 mock)', () => {
     const [assigned] = assignPacks(
       [
         plan([
-          cooking('2026-12-14', 'rec-kottfarssas', 6),
-          cooking('2026-12-15', 'rec-kottfarssas', 12)
+          cooking('2026-12-14', REC_KOTTFARSSAS, 6),
+          cooking('2026-12-15', REC_KOTTFARSSAS, 12)
         ])
       ],
       stockOf([
@@ -153,8 +156,8 @@ describe('assignPacks (#69 mock)', () => {
     const [assigned] = assignPacks(
       [
         plan([
-          cooking('2026-12-14', 'rec-wraps', 2),
-          cooking('2026-12-15', 'rec-wraps', 6)
+          cooking('2026-12-14', REC_WRAPS, 2),
+          cooking('2026-12-15', REC_WRAPS, 6)
         ])
       ],
       stock,
@@ -195,7 +198,7 @@ describe('assignPacks (#69 mock)', () => {
     const [assigned] = assignPacks(
       [
         plan([
-          cooking('2026-12-14', 'rec-wraps', 2)
+          cooking('2026-12-14', REC_WRAPS, 2)
         ])
       ],
       stockOf([
@@ -221,8 +224,8 @@ describe('assignPacks (#69 mock)', () => {
     const [assigned] = assignPacks(
       [
         plan([
-          cooking('2026-12-13', 'rec-flaskfile', 4),
-          cooking('2026-12-14', 'rec-flaskfile', 4)
+          cooking('2026-12-13', REC_FLASKFILE, 4),
+          cooking('2026-12-14', REC_FLASKFILE, 4)
         ])
       ],
       stockOf([
@@ -242,7 +245,7 @@ describe('assignPacks (#69 mock)', () => {
 
 describe('coverageOf (#69 mock)', () => {
   it('is full, partial or none from the remaining stock', () => {
-    const wraps = recipe('rec-wraps')
+    const wraps = recipe(REC_WRAPS)
     expect(
       coverageOf(
         wraps,
@@ -274,7 +277,7 @@ describe('coverageOf (#69 mock)', () => {
     const stock = stockOf([
       pack('a', ING_FLASKFILE, 600)
     ])
-    coverageOf(recipe('rec-flaskfile'), 4, stock, ingredients)
+    coverageOf(recipe(REC_FLASKFILE), 4, stock, ingredients)
     expect(stock[0].left).toBe(600)
   })
 })

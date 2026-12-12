@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import {
+  REC_FLASKFILE,
+  REC_KOTTFARSSAS,
+  REC_ROSTAD_BROCCOLI,
+  REC_WRAPS
+} from '@/api/mock-ids'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
 import { addDays, today } from './dates'
@@ -35,7 +41,7 @@ function event(date: string, details: PlanEventDetails): PlanEvent {
 const meals = [
   {
     id: 'm1',
-    recipeId: 'rec-kottfarssas',
+    recipeId: REC_KOTTFARSSAS,
     servings: 2,
     addedOn: '2026-11-01',
     plannedFor: null,
@@ -43,7 +49,7 @@ const meals = [
   },
   {
     id: 'm2',
-    recipeId: 'rec-kottfarssas',
+    recipeId: REC_KOTTFARSSAS,
     servings: 3,
     addedOn: '2026-11-02',
     plannedFor: null,
@@ -109,7 +115,7 @@ describe('generateDays with events', () => {
         random: Math.random
       }
     )
-    expect(days.some((d) => d.dinner?.recipeId === 'rec-wraps')).toBe(false)
+    expect(days.some((d) => d.dinner?.recipeId === REC_WRAPS)).toBe(false)
   })
 
   it('fills a special day only with recipes that have its tag', () => {
@@ -123,7 +129,7 @@ describe('generateDays with events', () => {
         tag: 'Kräftskiva'
       })
     ])
-    expect(days[1].dinner?.recipeId).toBe('rec-wraps')
+    expect(days[1].dinner?.recipeId).toBe(REC_WRAPS)
     expect(days[2].dinner).toBeNull()
   })
 
@@ -143,14 +149,14 @@ describe('generateDays with events', () => {
       })
     ])
     expect(days[0].dinner).toEqual({
-      recipeId: 'rec-flaskfile',
+      recipeId: REC_FLASKFILE,
       servings: 8,
       leftoversOf: null,
       fromFreezer: [],
       packs: [],
       side: {
         kind: 'recipe',
-        recipeId: 'rec-rostad-broccoli'
+        recipeId: REC_ROSTAD_BROCCOLI
       },
       // Leftover friendly, with "always make leftovers" off (#71).
       extra: {
@@ -231,18 +237,18 @@ describe('generateDays with events', () => {
       })
     ])
     expect(days[1].dinner).toEqual({
-      recipeId: 'rec-kottfarssas',
+      recipeId: REC_KOTTFARSSAS,
       servings: 5,
       leftoversOf: null,
       fromFreezer: [
         {
           mealId: 'm1',
-          recipeId: 'rec-kottfarssas',
+          recipeId: REC_KOTTFARSSAS,
           servings: 2
         },
         {
           mealId: 'm2',
-          recipeId: 'rec-kottfarssas',
+          recipeId: REC_KOTTFARSSAS,
           servings: 3
         }
       ],
@@ -261,7 +267,7 @@ describe('generateDays with events', () => {
       keep: new Map([
         [
           '2026-12-14',
-          'rec-kottfarssas'
+          REC_KOTTFARSSAS
         ],
         [
           '2026-12-15',
@@ -270,7 +276,7 @@ describe('generateDays with events', () => {
       ]),
       random: () => 0
     })
-    expect(days[0].dinner?.recipeId).toBe('rec-kottfarssas')
+    expect(days[0].dinner?.recipeId).toBe(REC_KOTTFARSSAS)
     expect(days[1].dinner).toBeNull()
   })
 })
@@ -404,7 +410,7 @@ describe('invalidEvent', () => {
     const planned = [
       {
         id: 'p1',
-        recipeId: 'rec-kottfarssas',
+        recipeId: REC_KOTTFARSSAS,
         servings: 4,
         addedOn: addDays(t, 1),
         plannedFor: null,

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
@@ -15,16 +16,19 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
+import { REC_FLASKFILE, REC_ROSTAD_BROCCOLI, REC_WRAPS } from '@/api/mock-ids'
 import { createMockHandler } from '@/features/ingredients/mock-api'
 import { createRecipeMockHandler } from './mock-api'
 import { RecipePane } from './RecipePane'
 
 // Tested against the provisional mock backends, which also checks that the
 // request paths in api.ts match what the mocks serve.
-function mockBackend() {
+function mockBackend(inUse?: (recipeId: string) => boolean) {
   const handlers = [
     createMockHandler(),
-    createRecipeMockHandler()
+    createRecipeMockHandler(undefined, undefined, {
+      inUse
+    })
   ]
   client.setConfig({
     baseUrl: 'https://api.test',
@@ -81,7 +85,7 @@ afterEach(() => {
 describe('RecipePane', () => {
   it('rescales every amount when the servings change', async () => {
     mockBackend()
-    renderPage('rec-flaskfile')
+    renderPage(REC_FLASKFILE)
 
     const servings = (await screen.findByLabelText(
       'portioner'
@@ -109,16 +113,16 @@ describe('RecipePane', () => {
 
   it('lists the sides, linking a side recipe to its recipe', async () => {
     mockBackend()
-    renderPage('rec-flaskfile')
+    renderPage(REC_FLASKFILE)
     const side = await screen.findByRole('link', {
       name: /^Ugnsrostad broccoli/
     })
-    expect(side.getAttribute('href')).toBe('/recipes/rec-rostad-broccoli')
+    expect(side.getAttribute('href')).toBe(`/recipes/${REC_ROSTAD_BROCCOLI}`)
   })
 
   it('shows the side tag on a side recipe', async () => {
     mockBackend()
-    renderPage('rec-rostad-broccoli')
+    renderPage(REC_ROSTAD_BROCCOLI)
     expect(await screen.findByTitle('Tillbehör')).toBeTruthy()
     // It has no sides of its own.
     expect(
@@ -130,7 +134,7 @@ describe('RecipePane', () => {
 
   it('lists the mains a side recipe is a side for, linking to them (#73)', async () => {
     mockBackend()
-    renderPage('rec-rostad-broccoli')
+    renderPage(REC_ROSTAD_BROCCOLI)
     expect(
       await screen.findByRole('heading', {
         name: 'Tillbehör till'
@@ -139,12 +143,12 @@ describe('RecipePane', () => {
     const main = screen.getByRole('link', {
       name: 'Fläskfilé med gräddsås'
     })
-    expect(main.getAttribute('href')).toBe('/recipes/rec-flaskfile')
+    expect(main.getAttribute('href')).toBe(`/recipes/${REC_FLASKFILE}`)
   })
 
   it('rounds pieces to halves', async () => {
     mockBackend()
-    renderPage('rec-wraps')
+    renderPage(REC_WRAPS)
     const servings = await screen.findByLabelText('portioner')
     expect(await screen.findByText('4 st')).toBeTruthy()
     fireEvent.change(servings, {
@@ -164,7 +168,7 @@ describe('RecipePane', () => {
 
   it('asks for edit mode from the pen button', async () => {
     mockBackend()
-    const { onEdit } = renderPage('rec-wraps')
+    const { onEdit } = renderPage(REC_WRAPS)
     fireEvent.click(
       await screen.findByRole('button', {
         name: 'Redigera receptet'
@@ -175,7 +179,7 @@ describe('RecipePane', () => {
 
   it('deletes the recipe after confirming, then closes', async () => {
     mockBackend()
-    const { onClose } = renderPage('rec-wraps')
+    const { onClose } = renderPage(REC_WRAPS)
     fireEvent.click(
       await screen.findByRole('button', {
         name: 'Ta bort receptet'
@@ -187,5 +191,25 @@ describe('RecipePane', () => {
       })
     )
     await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+  it('explains that ready-made meals in the freezer block a delete (#173)', async () => {
+    mockBackend((recipeId) => recipeId === REC_WRAPS)
+    const { onClose } = renderPage(REC_WRAPS)
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Ta bort receptet'
+      })
+    )
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Ta bort'
+      })
+    )
+    expect(
+      await screen.findByText(
+        'Det går inte att ta bort Baconwraps eftersom det finns färdiga portioner av receptet i frysen. Ta ut dem ur frysen först.'
+      )
+    ).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

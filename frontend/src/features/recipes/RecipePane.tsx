@@ -33,6 +33,7 @@ import {
   sideKey,
   useDeleteRecipe
 } from './api'
+import { recipeDeleteErrorMessage } from './labels'
 import { recipeProtein } from './protein'
 import {
   RecipeProteinInfo,
@@ -284,14 +285,14 @@ export function RecipePane({
         open={deleting}
         onOpenChange={setDeleting}
         title={`Ta bort ${recipe.data.name}?`}
-        description="Receptet tas bort för hela hushållet. Det går inte att ångra."
+        description="Receptet tas bort för hela hushållet, och planerade middagar med det från i dag tas bort ur planen. Det går inte att ångra."
         confirmLabel="Ta bort"
         pendingLabel="Tar bort…"
         destructive
         pending={remove.isPending}
         error={
           remove.isError
-            ? 'Det gick inte att ta bort receptet. Försök igen.'
+            ? recipeDeleteErrorMessage(remove.error, recipe.data.name)
             : undefined
         }
         onConfirm={() =>

@@ -41,11 +41,18 @@ uv run datamodel-codegen \
     --strict-types int float bool \
     --collapse-root-models
 
-if grep -Eq '^from datetime import (.*, )?date(,|$)' "$OUTPUT" \
-    && ! grep -Fxq 'from datetime import date' "$OUTPUT"; then
+# A schema with a property named `date` (PlanDay) makes datamodel-codegen import
+# the type under another name (`from datetime import date as date_aliased`), so
+# the swap keeps whatever name it was imported as.
+DATE_IMPORT='^from datetime import date( as [A-Za-z_]+)?$'
+if grep -Eq '^from datetime import .*\bdate\b' "$OUTPUT" \
+    && ! grep -Eq "$DATE_IMPORT" "$OUTPUT"; then
     echo "generate-models.sh: unexpected datetime import, can't swap in ApiDate" >&2
     exit 1
 fi
-sed -i 's/^from datetime import date$/from app.api_types import ApiDate as date/' "$OUTPUT"
+sed -i -E \
+    -e 's/^from datetime import date$/from app.api_types import ApiDate as date/' \
+    -e 's/^from datetime import date as ([A-Za-z_]+)$/from app.api_types import ApiDate as \1/' \
+    "$OUTPUT"
 
 echo "Generated models at $OUTPUT"

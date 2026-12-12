@@ -5,6 +5,7 @@ import { Field, fieldError } from '@/components/form/Field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { RECIPE_LIMITS } from './api'
 import { sameTag } from './protein'
 
 export const MAX_TAG_LENGTH = 30
@@ -72,7 +73,14 @@ export function SpecialTagsField({ field, knownTags }: SpecialTagsFieldProps) {
     }
     // The household's spelling, if the tag is already used elsewhere.
     const known = knownTags.find((k) => sameTag(k, tag)) ?? tag
-    if (!tags.some((t) => sameTag(t, known))) {
+    const isNew = !tags.some((t) => sameTag(t, known))
+    if (isNew && tags.length >= RECIPE_LIMITS.specialTags) {
+      setError(
+        `Ett recept kan ha högst ${RECIPE_LIMITS.specialTags} taggar. Ta bort en först.`
+      )
+      return
+    }
+    if (isNew) {
       field.handleChange([
         ...tags,
         known

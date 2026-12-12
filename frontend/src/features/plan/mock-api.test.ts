@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { ING_BROCCOLI, ING_RIS } from '@/api/mock-ids'
+import {
+  ING_BROCCOLI,
+  ING_RIS,
+  REC_A,
+  REC_B,
+  REC_FLASKFILE,
+  REC_KOTTFARSSAS,
+  REC_WRAPS
+} from '@/api/mock-ids'
 import type { PreferredSide } from '@/features/recipes/api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
@@ -127,7 +135,7 @@ describe('sides (#73)', () => {
     // whatever the random pick.
     const recipes = [
       main(
-        'rec-a',
+        REC_A,
         [
           rice,
           broccoli
@@ -162,11 +170,11 @@ describe('sides (#73)', () => {
 
   it('has no side for a recipe without sides, and keeps a side with its recipe', () => {
     const recipes = [
-      main('rec-a', [
+      main(REC_A, [
         rice,
         broccoli
       ]),
-      main('rec-b', [])
+      main(REC_B, [])
     ]
     const days = generateDays(period, {
       recipes,
@@ -175,18 +183,18 @@ describe('sides (#73)', () => {
       keep: new Map([
         [
           period.firstDay,
-          'rec-a'
+          REC_A
         ],
         [
           period.lastDay,
-          'rec-b'
+          REC_B
         ]
       ]),
       sides: new Map([
         [
           period.firstDay,
           {
-            recipeId: 'rec-a',
+            recipeId: REC_A,
             side: rice,
             extra: null
           }
@@ -203,7 +211,7 @@ describe('sides (#73)', () => {
   it('gives a leftovers day its cooking day’s side', () => {
     const days = generateDays(period, {
       recipes: [
-        main('rec-a', [
+        main(REC_A, [
           broccoli
         ])
       ],
@@ -259,25 +267,25 @@ describe('leftover days (#71)', () => {
     })
     expect(summary(days)).toEqual([
       [
-        'rec-flaskfile',
+        REC_FLASKFILE,
         6,
         null,
         'day'
       ],
       [
-        'rec-flaskfile',
+        REC_FLASKFILE,
         3,
         '2026-12-14',
         null
       ],
       [
-        'rec-flaskfile',
+        REC_FLASKFILE,
         6,
         null,
         'day'
       ],
       [
-        'rec-flaskfile',
+        REC_FLASKFILE,
         3,
         '2026-12-16',
         null
@@ -290,13 +298,13 @@ describe('leftover days (#71)', () => {
 
   it('sends a freezable dinner’s extra to the freezer', () => {
     const days = generateDays(period, {
-      recipes: seedRecipes().filter((r) => r.id === 'rec-kottfarssas'),
+      recipes: seedRecipes().filter((r) => r.id === REC_KOTTFARSSAS),
       settings: leftoverSettings,
       earlier: [],
       random: () => 0
     })
     expect(summary(days)[0]).toEqual([
-      'rec-kottfarssas',
+      REC_KOTTFARSSAS,
       6,
       null,
       'freezer'
@@ -348,7 +356,7 @@ describe('leftover days (#71)', () => {
   it('lists the boxes to freeze, and a later day can eat one', async () => {
     let events: PlanEvent[] = []
     const handle = createPlanMockHandler({
-      recipes: () => seedRecipes().filter((r) => r.id === 'rec-kottfarssas'),
+      recipes: () => seedRecipes().filter((r) => r.id === REC_KOTTFARSSAS),
       settings: () => leftoverSettings,
       events: () => events,
       meals: () => handle.plannedMeals()
@@ -372,7 +380,7 @@ describe('leftover days (#71)', () => {
     )
     expect(handle.plannedMeals()[0]).toMatchObject({
       id: plannedMealId(first),
-      recipeId: 'rec-kottfarssas',
+      recipeId: REC_KOTTFARSSAS,
       servings: 3
     })
 
@@ -397,7 +405,7 @@ describe('leftover days (#71)', () => {
     expect(read.draft?.days[3].dinner?.fromFreezer).toEqual([
       {
         mealId: plannedMealId(first),
-        recipeId: 'rec-kottfarssas',
+        recipeId: REC_KOTTFARSSAS,
         servings: 3
       }
     ])
@@ -453,7 +461,7 @@ describe('leftover days (#71)', () => {
       // The plan is made from Fläskfilé alone, so every other day eats
       // leftovers; Köttfärssås is added afterwards to pick or re-roll.
       const all = seedRecipes()
-      let recipes = all.filter((r) => r.id === 'rec-flaskfile')
+      let recipes = all.filter((r) => r.id === REC_FLASKFILE)
       const handle = createPlanMockHandler({
         recipes: () => recipes,
         settings: () => leftoverSettings,
@@ -476,7 +484,7 @@ describe('leftover days (#71)', () => {
         })
       ).json()) as Plan
       recipes = all.filter(
-        (r) => r.id === 'rec-flaskfile' || r.id === 'rec-kottfarssas'
+        (r) => r.id === REC_FLASKFILE || r.id === REC_KOTTFARSSAS
       )
       const dayCall = (
         date: string,
@@ -555,11 +563,11 @@ describe('leftover days (#71)', () => {
       const first = today()
       const plan = (await (
         await dayCall(addDays(first, 1), 'dinner', 'PUT', {
-          recipeId: 'rec-kottfarssas'
+          recipeId: REC_KOTTFARSSAS
         })
       ).json()) as Plan
       expect(dayOf(plan, addDays(first, 1))?.dinner).toMatchObject({
-        recipeId: 'rec-kottfarssas',
+        recipeId: REC_KOTTFARSSAS,
         leftoversOf: null
       })
       // The cooking day keeps no extra; the window had no other free day.
@@ -768,10 +776,10 @@ describe('createPlanMockHandler', () => {
       lastDay: addDays(today(), 3),
       status: 'draft',
       days: [
-        day(0, 'rec-flaskfile'),
-        day(1, 'rec-kottfarssas'),
+        day(0, REC_FLASKFILE),
+        day(1, REC_KOTTFARSSAS),
         day(2, null),
-        day(3, 'rec-flaskfile')
+        day(3, REC_FLASKFILE)
       ]
     }
     function editMock(gap = 2, events: PlanEvent[] = []) {
@@ -817,7 +825,7 @@ describe('createPlanMockHandler', () => {
           {
             method: 'PUT',
             body: JSON.stringify({
-              recipeId: 'rec-wraps'
+              recipeId: REC_WRAPS
             })
           }
         )
@@ -825,10 +833,10 @@ describe('createPlanMockHandler', () => {
       expect(response?.status).toBe(200)
       const plan = (await response?.json()) as Plan
       expect(recipesOf(plan)).toEqual([
-        'rec-flaskfile',
-        'rec-wraps',
+        REC_FLASKFILE,
+        REC_WRAPS,
         null,
-        'rec-flaskfile'
+        REC_FLASKFILE
       ])
     })
 
@@ -841,10 +849,10 @@ describe('createPlanMockHandler', () => {
       expect(response.status).toBe(200)
       const plan = (await response.json()) as Plan
       expect(recipesOf(plan)).toEqual([
-        'rec-flaskfile',
-        'rec-flaskfile',
+        REC_FLASKFILE,
+        REC_FLASKFILE,
         null,
-        'rec-kottfarssas'
+        REC_KOTTFARSSAS
       ])
       // Fläskfilé two days running breaks the two-day recipe gap.
       expect(plan.days.map((d) => d.brokenRules)).toEqual([
@@ -871,10 +879,10 @@ describe('createPlanMockHandler', () => {
         })
       ).json()) as Plan
       expect(recipesOf(plan)).toEqual([
-        'rec-flaskfile',
+        REC_FLASKFILE,
         null,
-        'rec-kottfarssas',
-        'rec-flaskfile'
+        REC_KOTTFARSSAS,
+        REC_FLASKFILE
       ])
       expect(plan.days[1].noSuitableOption).toBeNull()
     })
@@ -989,7 +997,7 @@ describe('createPlanMockHandler', () => {
       const response = await editMock(0)(`/days/${today()}/reroll`)
       expect(response.status).toBe(200)
       const plan = (await response.json()) as Plan
-      expect(plan.days[0].dinner?.recipeId).toBe('rec-kottfarssas')
+      expect(plan.days[0].dinner?.recipeId).toBe(REC_KOTTFARSSAS)
       expect(recipesOf(plan).slice(1)).toEqual(recipesOf(draft).slice(1))
     })
 
@@ -1006,7 +1014,7 @@ describe('createPlanMockHandler', () => {
           keep: new Map([
             [
               '2026-12-14',
-              'rec-wraps'
+              REC_WRAPS
             ]
           ])
         }

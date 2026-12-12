@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import {
   cleanup,
   fireEvent,
@@ -8,7 +9,14 @@ import {
 } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ING_BACON, ING_NOTFARS } from '@/api/mock-ids'
+import {
+  ING_BACON,
+  ING_NOTFARS,
+  REC_FLASKFILE,
+  REC_GONE,
+  REC_KOTTFARSSAS,
+  REC_WRAPS
+} from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import type { Plan } from './api'
@@ -39,7 +47,7 @@ const plan: Plan = {
       noSuitableOption: null,
       brokenRules: [],
       dinner: {
-        recipeId: 'rec-wraps',
+        recipeId: REC_WRAPS,
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
@@ -59,7 +67,7 @@ const plan: Plan = {
       noSuitableOption: null,
       brokenRules: [],
       dinner: {
-        recipeId: 'rec-gone',
+        recipeId: REC_GONE,
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
@@ -73,7 +81,7 @@ const plan: Plan = {
       noSuitableOption: null,
       brokenRules: [],
       dinner: {
-        recipeId: 'rec-kottfarssas',
+        recipeId: REC_KOTTFARSSAS,
         servings: 6,
         leftoversOf: null,
         fromFreezer: [],
@@ -98,7 +106,7 @@ describe('PlanWeeks with events', () => {
               noSuitableOption: null,
               brokenRules: [],
               dinner: {
-                recipeId: 'rec-wraps',
+                recipeId: REC_WRAPS,
                 servings: 4,
                 leftoversOf: '2026-12-19',
                 fromFreezer: [],
@@ -217,18 +225,18 @@ describe('PlanWeeks with freezer leftovers', () => {
               noSuitableOption: null,
               brokenRules: [],
               dinner: {
-                recipeId: 'rec-kottfarssas',
+                recipeId: REC_KOTTFARSSAS,
                 servings: 6,
                 leftoversOf: null,
                 fromFreezer: [
                   {
                     mealId: 'm1',
-                    recipeId: 'rec-kottfarssas',
+                    recipeId: REC_KOTTFARSSAS,
                     servings: 2
                   },
                   {
                     mealId: 'm2',
-                    recipeId: 'rec-kottfarssas',
+                    recipeId: REC_KOTTFARSSAS,
                     servings: 4
                   }
                 ],
@@ -290,7 +298,7 @@ describe('PlanWeeks', () => {
           name: 'Baconwraps'
         })
         .getAttribute('href')
-    ).toBe('/recipes/rec-wraps')
+    ).toBe(`/recipes/${REC_WRAPS}`)
     expect(within(week51).getByText('4 port · 20 min')).toBeTruthy()
     expect(within(week51).getByText('Inget förslag')).toBeTruthy()
     expect(within(week51).getByText('Idag')).toBeTruthy()
@@ -415,7 +423,7 @@ describe('PlanWeeks with freezer packs (#69)', () => {
             {
               ...plan.days[3],
               dinner: {
-                recipeId: 'rec-kottfarssas',
+                recipeId: REC_KOTTFARSSAS,
                 servings: 6,
                 leftoversOf: null,
                 fromFreezer: [],
@@ -485,7 +493,7 @@ describe('PlanWeeks with a leftovers day the planner made (#71)', () => {
         ? {
             ...day,
             dinner: {
-              recipeId: 'rec-wraps',
+              recipeId: REC_WRAPS,
               servings: 4,
               leftoversOf: '2026-12-19',
               fromFreezer: [],
@@ -510,7 +518,7 @@ describe('PlanWeeks with a leftovers day the planner made (#71)', () => {
                   ...day,
                   dinner: {
                     ...day.dinner,
-                    recipeId: 'rec-flaskfile',
+                    recipeId: REC_FLASKFILE,
                     extra: {
                       use: 'day',
                       servings: 4
@@ -617,7 +625,7 @@ describe('PlanWeeks with extra servings (#71)', () => {
         date: '2026-12-19',
         noSuitableOption: null,
         brokenRules: [],
-        dinner: dinner('rec-flaskfile', 8, {
+        dinner: dinner(REC_FLASKFILE, 8, {
           extra: {
             use: 'day',
             servings: 4
@@ -628,7 +636,7 @@ describe('PlanWeeks with extra servings (#71)', () => {
         date: '2026-12-20',
         noSuitableOption: null,
         brokenRules: [],
-        dinner: dinner('rec-flaskfile', 4, {
+        dinner: dinner(REC_FLASKFILE, 4, {
           leftoversOf: '2026-12-19'
         })
       },
@@ -636,7 +644,7 @@ describe('PlanWeeks with extra servings (#71)', () => {
         date: '2026-12-21',
         noSuitableOption: null,
         brokenRules: [],
-        dinner: dinner('rec-kottfarssas', 8, {
+        dinner: dinner(REC_KOTTFARSSAS, 8, {
           extra: {
             use: 'freezer',
             servings: 4
@@ -647,7 +655,7 @@ describe('PlanWeeks with extra servings (#71)', () => {
         date: '2026-12-22',
         noSuitableOption: null,
         brokenRules: [],
-        dinner: dinner('rec-wraps', 4)
+        dinner: dinner(REC_WRAPS, 4)
       }
     ]
   }
@@ -742,18 +750,18 @@ describe('PlanWeeks with a box a later day eats (#71)', () => {
           ...plan,
           days: [
             {
-              ...day('2026-12-19', 'rec-kottfarssas', 8),
+              ...day('2026-12-19', REC_KOTTFARSSAS, 8),
               dinner: {
-                ...day('2026-12-19', 'rec-kottfarssas', 8).dinner,
+                ...day('2026-12-19', REC_KOTTFARSSAS, 8).dinner,
                 extra: {
                   use: 'freezer',
                   servings: 4
                 }
               }
             },
-            day('2026-12-20', 'rec-wraps', 4),
-            day('2026-12-21', 'rec-wraps', 4),
-            day('2026-12-22', 'rec-wraps', 4)
+            day('2026-12-20', REC_WRAPS, 4),
+            day('2026-12-21', REC_WRAPS, 4),
+            day('2026-12-22', REC_WRAPS, 4)
           ]
         }}
         recipes={seedRecipes()}
@@ -762,7 +770,7 @@ describe('PlanWeeks with a box a later day eats (#71)', () => {
         plannedMeals={[
           {
             id: 'p1',
-            recipeId: 'rec-kottfarssas',
+            recipeId: REC_KOTTFARSSAS,
             servings: 4,
             addedOn: '2026-12-19',
             plannedFor: '2026-12-22',

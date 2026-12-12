@@ -15,7 +15,10 @@ import {
   ING_TORTILLA,
   PACK_NOTFARS_1,
   PACK_NOTFARS_2,
-  PACK_TORTILLA_1
+  PACK_TORTILLA_1,
+  REC_FLASKFILE,
+  REC_KOTTFARSSAS,
+  REC_WRAPS
 } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
@@ -34,7 +37,7 @@ vi.mock('./slot-picker-api', () => ({
     ],
     queryFn: async (): Promise<SlotCandidate[]> => [
       {
-        recipeId: 'rec-kottfarssas',
+        recipeId: REC_KOTTFARSSAS,
         coverage: 'full',
         packs: [
           {
@@ -53,7 +56,7 @@ vi.mock('./slot-picker-api', () => ({
         brokenRules: []
       },
       {
-        recipeId: 'rec-flaskfile',
+        recipeId: REC_FLASKFILE,
         coverage: 'none',
         packs: [],
         brokenRules: [
@@ -67,7 +70,7 @@ vi.mock('./slot-picker-api', () => ({
         ]
       },
       {
-        recipeId: 'rec-wraps',
+        recipeId: REC_WRAPS,
         coverage: 'partial',
         packs: [
           {
@@ -264,7 +267,7 @@ describe('SlotPickerDrawer (#65)', () => {
       {
         plan,
         date: '2026-12-15',
-        recipeId: 'rec-wraps'
+        recipeId: REC_WRAPS
       },
       expect.anything()
     )

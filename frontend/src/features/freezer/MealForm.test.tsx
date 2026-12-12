@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import {
   cleanup,
   fireEvent,
@@ -8,6 +9,7 @@ import {
 } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { REC_KOTTFARSSAS, REC_SOPPA, REC_WRAPS } from '@/api/mock-ids'
 import type { Recipe } from '@/features/recipes/api'
 import { MealForm, type MealFormProps, type MealFormValues } from './MealForm'
 import type { FreezerMeal } from './meals-api'
@@ -43,13 +45,13 @@ function recipe(
 }
 
 const recipes: Recipe[] = [
-  recipe('rec-soppa', 'Soppa', {
+  recipe(REC_SOPPA, 'Soppa', {
     servings: 2
   }),
-  recipe('rec-kottfarssas', 'Köttfärssås', {
+  recipe(REC_KOTTFARSSAS, 'Köttfärssås', {
     servings: 6
   }),
-  recipe('rec-wraps', 'Baconwraps', {
+  recipe(REC_WRAPS, 'Baconwraps', {
     freezable: false
   })
 ]
@@ -104,7 +106,7 @@ describe('MealForm', () => {
 
   it("starts from the preselected recipe's servings", () => {
     renderForm({
-      initialRecipeId: 'rec-kottfarssas'
+      initialRecipeId: REC_KOTTFARSSAS
     })
     expect(
       (screen.getByLabelText(/^Portioner/) as HTMLInputElement).value
@@ -113,17 +115,17 @@ describe('MealForm', () => {
 
   it("follows the chosen recipe's servings until they're typed", async () => {
     renderForm()
-    change(/^Recept/, 'rec-soppa')
+    change(/^Recept/, REC_SOPPA)
     const servings = screen.getByLabelText(/^Portioner/) as HTMLInputElement
     await waitFor(() => expect(servings.value).toBe('2'))
     change(/^Portioner/, '3')
-    change(/^Recept/, 'rec-kottfarssas')
+    change(/^Recept/, REC_KOTTFARSSAS)
     expect(servings.value).toBe('3')
   })
 
   it('adds several identical boxes', async () => {
     const { onSubmit } = renderForm({
-      initialRecipeId: 'rec-kottfarssas'
+      initialRecipeId: REC_KOTTFARSSAS
     })
     change(/^Portioner/, '2')
     change(/^Antal lådor/, '3')
@@ -131,7 +133,7 @@ describe('MealForm', () => {
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         input: {
-          recipeId: 'rec-kottfarssas',
+          recipeId: REC_KOTTFARSSAS,
           servings: 2
         },
         count: 3
@@ -151,7 +153,7 @@ describe('MealForm', () => {
   it('edits the servings of one meal, without a count', async () => {
     const meal: FreezerMeal = {
       id: 'm1',
-      recipeId: 'rec-kottfarssas',
+      recipeId: REC_KOTTFARSSAS,
       servings: 4,
       addedOn: '2026-11-01',
       plannedFor: null,
@@ -166,7 +168,7 @@ describe('MealForm', () => {
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         input: {
-          recipeId: 'rec-kottfarssas',
+          recipeId: REC_KOTTFARSSAS,
           servings: 1
         },
         count: 1
@@ -178,7 +180,7 @@ describe('MealForm', () => {
     renderForm({
       meal: {
         id: 'm2',
-        recipeId: 'rec-wraps',
+        recipeId: REC_WRAPS,
         servings: 2,
         addedOn: '2026-11-01',
         plannedFor: null,
@@ -186,7 +188,7 @@ describe('MealForm', () => {
       }
     })
     expect((screen.getByLabelText(/^Recept/) as HTMLSelectElement).value).toBe(
-      'rec-wraps'
+      REC_WRAPS
     )
   })
 
