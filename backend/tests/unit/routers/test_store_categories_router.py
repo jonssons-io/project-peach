@@ -113,3 +113,15 @@ def test_store_category_name_is_trimmed_before_its_length_is_checked(
         mock_store_category_repository.create.assert_awaited_once_with(local_org_id, name)
     else:
         mock_store_category_repository.rename.assert_awaited_once_with(local_org_id, CATEGORY_ID, name)
+
+
+# TODO(#169): the store order route is a stub until the implementation, which replaces this test with its own.
+def test_update_store_category_order_stub_answers_501_not_the_id_route(
+    client, mock_store_category_repository, local_auth_header
+):
+    resp = client.put("/api/v1/store-categories/order", json={"ids": []}, headers=local_auth_header)
+
+    # 501 from the stub, not 422 from /{storeCategoryId} refusing "order" as a UUID.
+    assert resp.status_code == 501
+    assert resp.headers["content-type"] == "application/problem+json"
+    mock_store_category_repository.rename.assert_not_awaited()
