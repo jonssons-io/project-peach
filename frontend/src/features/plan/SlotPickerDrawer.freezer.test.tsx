@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { REC_FLASKFILE, REC_KOTTFARSSAS, REC_WRAPS } from '@/api/mock-ids'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import type { Plan } from './api'
@@ -17,7 +19,7 @@ const box = (
   details: Partial<FreezerMeal> = {}
 ): FreezerMeal => ({
   id,
-  recipeId: 'rec-kottfarssas',
+  recipeId: REC_KOTTFARSSAS,
   servings,
   addedOn: '2026-11-01',
   plannedFor: null,
@@ -32,8 +34,8 @@ vi.mock('./slot-picker-api', () => ({
     ],
     queryFn: async (): Promise<SlotCandidate[]> =>
       [
-        'rec-kottfarssas',
-        'rec-flaskfile'
+        REC_KOTTFARSSAS,
+        REC_FLASKFILE
       ].map((recipeId) => ({
         recipeId,
         coverage: 'none',
@@ -56,7 +58,7 @@ vi.mock('@/features/freezer/meals-api', () => ({
     ],
     queryFn: async () => [
       {
-        recipeId: 'rec-kottfarssas',
+        recipeId: REC_KOTTFARSSAS,
         meals: [
           box('m-new', 2, {
             addedOn: '2026-12-01'
@@ -108,7 +110,7 @@ const plan: Plan = {
       brokenRules: [],
       noSuitableOption: null,
       dinner: {
-        recipeId: 'rec-wraps',
+        recipeId: REC_WRAPS,
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
@@ -169,7 +171,7 @@ describe('SlotPickerDrawer with ready-made boxes', () => {
       })
     )
     expect(place.mock.calls[0][0]).toMatchObject({
-      recipeId: 'rec-kottfarssas'
+      recipeId: REC_KOTTFARSSAS
     })
   })
 

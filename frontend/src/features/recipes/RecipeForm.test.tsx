@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   cleanup,
@@ -15,7 +16,11 @@ import {
   ING_BACON,
   ING_GRADDE,
   ING_NOTFARS,
-  ING_TORTILLA
+  ING_TORTILLA,
+  REC_BEARNAISE,
+  REC_COLESLAW,
+  REC_SCHNITZEL,
+  REC_WRAPS
 } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe, RecipeInput } from './api'
@@ -72,13 +77,13 @@ const recipe = (
 })
 
 const recipes = [
-  recipe('rec-coleslaw', 'Coleslaw', {
+  recipe(REC_COLESLAW, 'Coleslaw', {
     isSide: true
   }),
-  recipe('rec-bearnaise', 'Bearnaisesås', {
+  recipe(REC_BEARNAISE, 'Bearnaisesås', {
     isSide: true
   }),
-  recipe('rec-wraps', 'Baconwraps')
+  recipe(REC_WRAPS, 'Baconwraps')
 ]
 
 function renderForm(props: Partial<RecipeFormProps> = {}) {
@@ -254,6 +259,43 @@ describe('RecipeForm', () => {
     expect(names.some((name) => name?.startsWith('Grädde'))).toBe(true)
   })
 
+  it('catches a duplicate name before saving, ignoring case (#140)', async () => {
+    const { onSubmit } = renderForm()
+    type(control('Namn'), 'baconwraps ')
+    save()
+    expect(
+      await screen.findByText(
+        'Det finns redan ett recept som heter baconwraps. Välj ett annat namn.'
+      )
+    ).toBeTruthy()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('keeps instructions and the link within the contract limits (#140)', async () => {
+    const { onSubmit } = renderForm({
+      recipe: recipe('rec', 'Gräddsås')
+    })
+    type(control('Gör så här'), 'x'.repeat(10_001))
+    type(control('Källa'), `https://recept.se/${'x'.repeat(2000)}`)
+    save()
+    expect(
+      await screen.findByText('Korta texten till högst 10 000 tecken.')
+    ).toBeTruthy()
+    expect(
+      screen.getByText('Korta länken till högst 2000 tecken.')
+    ).toBeTruthy()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('shows why the last save failed', () => {
+    renderForm({
+      saveError: 'Det finns redan ett recept som heter Tacos.'
+    })
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Det finns redan ett recept som heter Tacos.'
+    )
+  })
+
   it('fills in a recipe to edit and rejects a link that is not http', async () => {
     const editing: Recipe = {
       id: 'rec',
@@ -302,7 +344,7 @@ describe('RecipeForm', () => {
 
   it('picks several sides, removes one and saves the rest', async () => {
     const { onSubmit } = renderForm({
-      recipe: recipe('rec-schnitzel', 'Schnitzel')
+      recipe: recipe(REC_SCHNITZEL, 'Schnitzel')
     })
     const picker = sidePicker()
     fireEvent.focus(picker)
@@ -339,7 +381,7 @@ describe('RecipeForm', () => {
       sides: [
         {
           kind: 'recipe',
-          recipeId: 'rec-coleslaw'
+          recipeId: REC_COLESLAW
         },
         {
           kind: 'ingredient',
@@ -351,7 +393,7 @@ describe('RecipeForm', () => {
 
   it('takes off the last side with backspace in the empty input', () => {
     renderForm({
-      recipe: recipe('rec-schnitzel', 'Schnitzel', {
+      recipe: recipe(REC_SCHNITZEL, 'Schnitzel', {
         sides: [
           {
             kind: 'ingredient',
@@ -373,11 +415,11 @@ describe('RecipeForm', () => {
 
   it('saves a side without sides, hiding the side picker', async () => {
     const { onSubmit } = renderForm({
-      recipe: recipe('rec-schnitzel', 'Schnitzel', {
+      recipe: recipe(REC_SCHNITZEL, 'Schnitzel', {
         sides: [
           {
             kind: 'recipe',
-            recipeId: 'rec-coleslaw'
+            recipeId: REC_COLESLAW
           }
         ]
       })
@@ -521,6 +563,28 @@ describe('RecipeForm', () => {
       expect(onSubmit.mock.calls[0][0].mainProteinIngredientId).toBe(
         ING_NOTFARS
       )
+    })
+
+    it('takes at most 20 special tags (#140)', () => {
+      renderForm({
+        recipe: recipe('rec', 'Gräddsås', {
+          specialTags: Array.from(
+            {
+              length: 20
+            },
+            (_, i) => `Tagg ${i + 1}`
+          )
+        })
+      })
+      const tagBox = control('Specialtaggar')
+      type(tagBox, 'Midsommar')
+      fireEvent.keyDown(tagBox, {
+        key: 'Enter'
+      })
+      expect(
+        screen.getByText('Ett recept kan ha högst 20 taggar. Ta bort en först.')
+      ).toBeTruthy()
+      expect(screen.queryByText('Midsommar')).toBeNull()
     })
 
     it('adds special tags by typing or tapping a used one, and an emoji', async () => {

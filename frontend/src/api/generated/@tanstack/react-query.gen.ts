@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { createFreezerPack, createIngredient, createProteinFamily, createPushSubscription, createRecipe, createStoreCategory, deleteFreezerPack, deleteIngredient, deleteProteinFamily, deleteRecipe, getHealth, getRecipe, getSettings, getStatus, listFreezerPacks, listIngredients, listProteinFamilies, listRecipes, listStoreCategories, type Options, receiveClerkWebhook, sendTestPush, updateFreezerPack, updateIngredient, updateProteinFamily, updateRecipe, updateSettings, updateStoreCategory } from '../sdk.gen';
-import type { CreateFreezerPackData, CreateFreezerPackError, CreateFreezerPackResponse, CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreateProteinFamilyData, CreateProteinFamilyError, CreateProteinFamilyResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateRecipeData, CreateRecipeError, CreateRecipeResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, DeleteFreezerPackData, DeleteFreezerPackError, DeleteFreezerPackResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, DeleteProteinFamilyData, DeleteProteinFamilyError, DeleteProteinFamilyResponse, DeleteRecipeData, DeleteRecipeError, DeleteRecipeResponse, GetHealthData, GetHealthResponse, GetRecipeData, GetRecipeError, GetRecipeResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, ListFreezerPacksData, ListFreezerPacksError, ListFreezerPacksResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListProteinFamiliesData, ListProteinFamiliesError, ListProteinFamiliesResponse, ListRecipesData, ListRecipesError, ListRecipesResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, ReceiveClerkWebhookData, ReceiveClerkWebhookError, ReceiveClerkWebhookResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateFreezerPackData, UpdateFreezerPackError, UpdateFreezerPackResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateProteinFamilyData, UpdateProteinFamilyError, UpdateProteinFamilyResponse, UpdateRecipeData, UpdateRecipeError, UpdateRecipeResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryResponse } from '../types.gen';
+import { acceptJoinLink, createFreezerMeal, createFreezerPack, createIngredient, createJoinLink, createProteinFamily, createPushSubscription, createRecipe, createStoreCategory, deleteFreezerMeal, deleteFreezerPack, deleteIngredient, deleteJoinLink, deleteProteinFamily, deleteRecipe, getHealth, getJoinLink, getRecipe, getSettings, getStatus, listFreezerMeals, listFreezerPacks, listIngredients, listProteinFamilies, listRecipes, listStoreCategories, type Options, previewJoinLink, receiveClerkWebhook, sendTestPush, updateFreezerMeal, updateFreezerPack, updateIngredient, updateProteinFamily, updateRecipe, updateSettings, updateStoreCategory } from '../sdk.gen';
+import type { AcceptJoinLinkData, AcceptJoinLinkError, AcceptJoinLinkResponse, CreateFreezerMealData, CreateFreezerMealError, CreateFreezerMealResponse, CreateFreezerPackData, CreateFreezerPackError, CreateFreezerPackResponse, CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreateJoinLinkData, CreateJoinLinkError, CreateJoinLinkResponse, CreateProteinFamilyData, CreateProteinFamilyError, CreateProteinFamilyResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateRecipeData, CreateRecipeError, CreateRecipeResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, DeleteFreezerMealData, DeleteFreezerMealError, DeleteFreezerMealResponse, DeleteFreezerPackData, DeleteFreezerPackError, DeleteFreezerPackResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, DeleteJoinLinkData, DeleteJoinLinkError, DeleteJoinLinkResponse, DeleteProteinFamilyData, DeleteProteinFamilyError, DeleteProteinFamilyResponse, DeleteRecipeData, DeleteRecipeError, DeleteRecipeResponse, GetHealthData, GetHealthResponse, GetJoinLinkData, GetJoinLinkError, GetJoinLinkResponse, GetRecipeData, GetRecipeError, GetRecipeResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, ListFreezerMealsData, ListFreezerMealsError, ListFreezerMealsResponse, ListFreezerPacksData, ListFreezerPacksError, ListFreezerPacksResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListProteinFamiliesData, ListProteinFamiliesError, ListProteinFamiliesResponse, ListRecipesData, ListRecipesError, ListRecipesResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, PreviewJoinLinkData, PreviewJoinLinkError, PreviewJoinLinkResponse, ReceiveClerkWebhookData, ReceiveClerkWebhookError, ReceiveClerkWebhookResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateFreezerMealData, UpdateFreezerMealError, UpdateFreezerMealResponse, UpdateFreezerPackData, UpdateFreezerPackError, UpdateFreezerPackResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateProteinFamilyData, UpdateProteinFamilyError, UpdateProteinFamilyResponse, UpdateRecipeData, UpdateRecipeError, UpdateRecipeResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -274,7 +274,7 @@ export const createIngredientMutation = (options?: Partial<Options<CreateIngredi
 /**
  * Remove an ingredient from the household's list.
  *
- * An ingredient that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a recipe line or a pack in the freezer.
+ * An ingredient that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a recipe line, a main's preferred side or a pack in the freezer.
  */
 export const deleteIngredientMutation = (options?: Partial<Options<DeleteIngredientData>>): UseMutationOptions<DeleteIngredientResponse, DeleteIngredientError, Options<DeleteIngredientData>> => {
     const mutationOptions: UseMutationOptions<DeleteIngredientResponse, DeleteIngredientError, Options<DeleteIngredientData>> = {
@@ -296,6 +296,8 @@ export const deleteIngredientMutation = (options?: Partial<Options<DeleteIngredi
  * Every field is replaced, so the whole ingredient is sent even when only one field changes.
  *
  * While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code` `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A duplicate name (`duplicateName`) is reported only when neither rule is broken.
+ *
+ * `isProtein` and `proteinFamilyId` can always change. Recipes follow the ingredient: their protein family is read from it, and a recipe whose main protein stops being a protein gets another main protein (see `mainProteinIngredientId` on `RecipeInput`).
  */
 export const updateIngredientMutation = (options?: Partial<Options<UpdateIngredientData>>): UseMutationOptions<UpdateIngredientResponse, UpdateIngredientError, Options<UpdateIngredientData>> => {
     const mutationOptions: UseMutationOptions<UpdateIngredientResponse, UpdateIngredientError, Options<UpdateIngredientData>> = {
@@ -499,7 +501,7 @@ export const createRecipeMutation = (options?: Partial<Options<CreateRecipeData>
 /**
  * Remove a recipe from the household.
  *
- * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a recipe can always be removed even when plan days have it.
+ * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a ready-made meal of the recipe in the freezer: remove those meals first. A side recipe is taken off every main's `sides` when it is removed, with no `409`. Planned dinners never block it: a recipe can always be removed even when plan days have it.
  */
 export const deleteRecipeMutation = (options?: Partial<Options<DeleteRecipeData>>): UseMutationOptions<DeleteRecipeResponse, DeleteRecipeError, Options<DeleteRecipeData>> => {
     const mutationOptions: UseMutationOptions<DeleteRecipeResponse, DeleteRecipeError, Options<DeleteRecipeData>> = {
@@ -542,6 +544,195 @@ export const updateRecipeMutation = (options?: Partial<Options<UpdateRecipeData>
     const mutationOptions: UseMutationOptions<UpdateRecipeResponse, UpdateRecipeError, Options<UpdateRecipeData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await updateRecipe({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listFreezerMealsQueryKey = (options?: Options<ListFreezerMealsData>) => createQueryKey('listFreezerMeals', options);
+
+/**
+ * List the ready-made meals in the household's freezer, grouped per recipe.
+ *
+ * One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are oldest first.
+ */
+export const listFreezerMealsOptions = (options?: Options<ListFreezerMealsData>) => queryOptions<ListFreezerMealsResponse, ListFreezerMealsError, ListFreezerMealsResponse, ReturnType<typeof listFreezerMealsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listFreezerMeals({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listFreezerMealsQueryKey(options)
+});
+
+/**
+ * Add one ready-made meal to the household's freezer, dated today.
+ *
+ * Adds a single meal (one box). Several boxes are several calls. The recipe must be tagged freezable, otherwise the answer is `422`. A new meal is never reserved.
+ */
+export const createFreezerMealMutation = (options?: Partial<Options<CreateFreezerMealData>>): UseMutationOptions<CreateFreezerMealResponse, CreateFreezerMealError, Options<CreateFreezerMealData>> => {
+    const mutationOptions: UseMutationOptions<CreateFreezerMealResponse, CreateFreezerMealError, Options<CreateFreezerMealData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createFreezerMeal({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove a ready-made meal from the household's freezer.
+ *
+ * A reserved meal can be removed too.
+ */
+export const deleteFreezerMealMutation = (options?: Partial<Options<DeleteFreezerMealData>>): UseMutationOptions<DeleteFreezerMealResponse, DeleteFreezerMealError, Options<DeleteFreezerMealData>> => {
+    const mutationOptions: UseMutationOptions<DeleteFreezerMealResponse, DeleteFreezerMealError, Options<DeleteFreezerMealData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteFreezerMeal({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Change a meal's servings or recipe. The day it was added stays.
+ *
+ * Both fields are replaced. A new recipe must be tagged freezable, otherwise the answer is `422`; keeping the meal's recipe is allowed even if the recipe has lost the tag since. A reserved meal can be changed too.
+ */
+export const updateFreezerMealMutation = (options?: Partial<Options<UpdateFreezerMealData>>): UseMutationOptions<UpdateFreezerMealResponse, UpdateFreezerMealError, Options<UpdateFreezerMealData>> => {
+    const mutationOptions: UseMutationOptions<UpdateFreezerMealResponse, UpdateFreezerMealError, Options<UpdateFreezerMealData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateFreezerMeal({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Turn off the household's join link.
+ *
+ * The link stops working at once. A household without a link also gets `204`.
+ */
+export const deleteJoinLinkMutation = (options?: Partial<Options<DeleteJoinLinkData>>): UseMutationOptions<DeleteJoinLinkResponse, DeleteJoinLinkError, Options<DeleteJoinLinkData>> => {
+    const mutationOptions: UseMutationOptions<DeleteJoinLinkResponse, DeleteJoinLinkError, Options<DeleteJoinLinkData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteJoinLink({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getJoinLinkQueryKey = (options?: Options<GetJoinLinkData>) => createQueryKey('getJoinLink', options);
+
+/**
+ * Get the household's join link, if it has one that works.
+ *
+ * The answer has no token, which is shown only when the link is made. Use it to show whether a link is out and until when, and to offer to turn it off or make a new one.
+ */
+export const getJoinLinkOptions = (options?: Options<GetJoinLinkData>) => queryOptions<GetJoinLinkResponse, GetJoinLinkError, GetJoinLinkResponse, ReturnType<typeof getJoinLinkQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getJoinLink({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getJoinLinkQueryKey(options)
+});
+
+/**
+ * Make a new join link for the household, replacing any link it had.
+ *
+ * The new link works for 7 days and only once. The household's previous link, used or not, stops working at once. The answer is the only time the token is shown.
+ */
+export const createJoinLinkMutation = (options?: Partial<Options<CreateJoinLinkData>>): UseMutationOptions<CreateJoinLinkResponse, CreateJoinLinkError, Options<CreateJoinLinkData>> => {
+    const mutationOptions: UseMutationOptions<CreateJoinLinkResponse, CreateJoinLinkError, Options<CreateJoinLinkData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createJoinLink({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * See which household a join link is for, before joining it. Needs no active organization.
+ *
+ * Needs a valid token but no active organization (see Authentication). It changes nothing: the link isn't
+ * used up. A `POST` rather than a `GET`, so the token travels in the body and never in a URL that servers log.
+ *
+ * Every token that isn't a working link's is `404`, whatever the reason.
+ *
+ */
+export const previewJoinLinkMutation = (options?: Partial<Options<PreviewJoinLinkData>>): UseMutationOptions<PreviewJoinLinkResponse, PreviewJoinLinkError, Options<PreviewJoinLinkData>> => {
+    const mutationOptions: UseMutationOptions<PreviewJoinLinkResponse, PreviewJoinLinkError, Options<PreviewJoinLinkData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await previewJoinLink({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Join the household of a join link. Needs no active organization.
+ *
+ * Needs a valid token but no active organization (see Authentication). The caller is added to the link's Clerk
+ * organization with the role `org:admin`, like every member, and the link is used up: nobody else can join
+ * with it.
+ *
+ * - A caller who is already a member of that household gets `200`, and the link isn't used up.
+ * - Every token that isn't a working link's is `404`, whatever the reason. When two people accept the same
+ * link at once, one joins and the other gets `404`. A link turned off or replaced while it is being accepted
+ * either finishes the join first or is `404`.
+ * - Joining doesn't touch the caller's other households. The frontend then makes the joined household active
+ * and deletes the caller's old household if they were its only member; Clerk's `organization.deleted`
+ * webhook deletes its data.
+ * - If Clerk can't be reached or refuses, the answer is `500`, and the link isn't used up.
+ *
+ */
+export const acceptJoinLinkMutation = (options?: Partial<Options<AcceptJoinLinkData>>): UseMutationOptions<AcceptJoinLinkResponse, AcceptJoinLinkError, Options<AcceptJoinLinkData>> => {
+    const mutationOptions: UseMutationOptions<AcceptJoinLinkResponse, AcceptJoinLinkError, Options<AcceptJoinLinkData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await acceptJoinLink({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

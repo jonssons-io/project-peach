@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, GetHealthData, GetHealthResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryResponses } from './types.gen';
+import type { AcceptJoinLinkData, AcceptJoinLinkErrors, AcceptJoinLinkResponses, CreateFreezerMealData, CreateFreezerMealErrors, CreateFreezerMealResponses, CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateJoinLinkData, CreateJoinLinkErrors, CreateJoinLinkResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteFreezerMealData, DeleteFreezerMealErrors, DeleteFreezerMealResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteJoinLinkData, DeleteJoinLinkErrors, DeleteJoinLinkResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, GetHealthData, GetHealthResponses, GetJoinLinkData, GetJoinLinkErrors, GetJoinLinkResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListFreezerMealsData, ListFreezerMealsErrors, ListFreezerMealsResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, PreviewJoinLinkData, PreviewJoinLinkErrors, PreviewJoinLinkResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UpdateFreezerMealData, UpdateFreezerMealErrors, UpdateFreezerMealResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -171,7 +171,7 @@ export const createIngredient = <ThrowOnError extends boolean = false>(options: 
 /**
  * Remove an ingredient from the household's list.
  *
- * An ingredient that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a recipe line or a pack in the freezer.
+ * An ingredient that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a recipe line, a main's preferred side or a pack in the freezer.
  */
 export const deleteIngredient = <ThrowOnError extends boolean = false>(options: Options<DeleteIngredientData, ThrowOnError>): RequestResult<DeleteIngredientResponses, DeleteIngredientErrors, ThrowOnError> => (options.client ?? client).delete<DeleteIngredientResponses, DeleteIngredientErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -185,6 +185,8 @@ export const deleteIngredient = <ThrowOnError extends boolean = false>(options: 
  * Every field is replaced, so the whole ingredient is sent even when only one field changes.
  *
  * While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code` `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A duplicate name (`duplicateName`) is reported only when neither rule is broken.
+ *
+ * `isProtein` and `proteinFamilyId` can always change. Recipes follow the ingredient: their protein family is read from it, and a recipe whose main protein stops being a protein gets another main protein (see `mainProteinIngredientId` on `RecipeInput`).
  */
 export const updateIngredient = <ThrowOnError extends boolean = false>(options: Options<UpdateIngredientData, ThrowOnError>): RequestResult<UpdateIngredientResponses, UpdateIngredientErrors, ThrowOnError> => (options.client ?? client).put<UpdateIngredientResponses, UpdateIngredientErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -321,7 +323,7 @@ export const createRecipe = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Remove a recipe from the household.
  *
- * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a recipe can always be removed even when plan days have it.
+ * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a ready-made meal of the recipe in the freezer: remove those meals first. A side recipe is taken off every main's `sides` when it is removed, with no `409`. Planned dinners never block it: a recipe can always be removed even when plan days have it.
  */
 export const deleteRecipe = <ThrowOnError extends boolean = false>(options: Options<DeleteRecipeData, ThrowOnError>): RequestResult<DeleteRecipeResponses, DeleteRecipeErrors, ThrowOnError> => (options.client ?? client).delete<DeleteRecipeResponses, DeleteRecipeErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -346,6 +348,137 @@ export const getRecipe = <ThrowOnError extends boolean = false>(options: Options
 export const updateRecipe = <ThrowOnError extends boolean = false>(options: Options<UpdateRecipeData, ThrowOnError>): RequestResult<UpdateRecipeResponses, UpdateRecipeErrors, ThrowOnError> => (options.client ?? client).put<UpdateRecipeResponses, UpdateRecipeErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/recipes/{recipeId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List the ready-made meals in the household's freezer, grouped per recipe.
+ *
+ * One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are oldest first.
+ */
+export const listFreezerMeals = <ThrowOnError extends boolean = false>(options?: Options<ListFreezerMealsData, ThrowOnError>): RequestResult<ListFreezerMealsResponses, ListFreezerMealsErrors, ThrowOnError> => (options?.client ?? client).get<ListFreezerMealsResponses, ListFreezerMealsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/freezer-meals',
+    ...options
+});
+
+/**
+ * Add one ready-made meal to the household's freezer, dated today.
+ *
+ * Adds a single meal (one box). Several boxes are several calls. The recipe must be tagged freezable, otherwise the answer is `422`. A new meal is never reserved.
+ */
+export const createFreezerMeal = <ThrowOnError extends boolean = false>(options: Options<CreateFreezerMealData, ThrowOnError>): RequestResult<CreateFreezerMealResponses, CreateFreezerMealErrors, ThrowOnError> => (options.client ?? client).post<CreateFreezerMealResponses, CreateFreezerMealErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/freezer-meals',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a ready-made meal from the household's freezer.
+ *
+ * A reserved meal can be removed too.
+ */
+export const deleteFreezerMeal = <ThrowOnError extends boolean = false>(options: Options<DeleteFreezerMealData, ThrowOnError>): RequestResult<DeleteFreezerMealResponses, DeleteFreezerMealErrors, ThrowOnError> => (options.client ?? client).delete<DeleteFreezerMealResponses, DeleteFreezerMealErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/freezer-meals/{freezerMealId}',
+    ...options
+});
+
+/**
+ * Change a meal's servings or recipe. The day it was added stays.
+ *
+ * Both fields are replaced. A new recipe must be tagged freezable, otherwise the answer is `422`; keeping the meal's recipe is allowed even if the recipe has lost the tag since. A reserved meal can be changed too.
+ */
+export const updateFreezerMeal = <ThrowOnError extends boolean = false>(options: Options<UpdateFreezerMealData, ThrowOnError>): RequestResult<UpdateFreezerMealResponses, UpdateFreezerMealErrors, ThrowOnError> => (options.client ?? client).put<UpdateFreezerMealResponses, UpdateFreezerMealErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/freezer-meals/{freezerMealId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Turn off the household's join link.
+ *
+ * The link stops working at once. A household without a link also gets `204`.
+ */
+export const deleteJoinLink = <ThrowOnError extends boolean = false>(options?: Options<DeleteJoinLinkData, ThrowOnError>): RequestResult<DeleteJoinLinkResponses, DeleteJoinLinkErrors, ThrowOnError> => (options?.client ?? client).delete<DeleteJoinLinkResponses, DeleteJoinLinkErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/household/join-link',
+    ...options
+});
+
+/**
+ * Get the household's join link, if it has one that works.
+ *
+ * The answer has no token, which is shown only when the link is made. Use it to show whether a link is out and until when, and to offer to turn it off or make a new one.
+ */
+export const getJoinLink = <ThrowOnError extends boolean = false>(options?: Options<GetJoinLinkData, ThrowOnError>): RequestResult<GetJoinLinkResponses, GetJoinLinkErrors, ThrowOnError> => (options?.client ?? client).get<GetJoinLinkResponses, GetJoinLinkErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/household/join-link',
+    ...options
+});
+
+/**
+ * Make a new join link for the household, replacing any link it had.
+ *
+ * The new link works for 7 days and only once. The household's previous link, used or not, stops working at once. The answer is the only time the token is shown.
+ */
+export const createJoinLink = <ThrowOnError extends boolean = false>(options?: Options<CreateJoinLinkData, ThrowOnError>): RequestResult<CreateJoinLinkResponses, CreateJoinLinkErrors, ThrowOnError> => (options?.client ?? client).post<CreateJoinLinkResponses, CreateJoinLinkErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/household/join-link',
+    ...options
+});
+
+/**
+ * See which household a join link is for, before joining it. Needs no active organization.
+ *
+ * Needs a valid token but no active organization (see Authentication). It changes nothing: the link isn't
+ * used up. A `POST` rather than a `GET`, so the token travels in the body and never in a URL that servers log.
+ *
+ * Every token that isn't a working link's is `404`, whatever the reason.
+ *
+ */
+export const previewJoinLink = <ThrowOnError extends boolean = false>(options: Options<PreviewJoinLinkData, ThrowOnError>): RequestResult<PreviewJoinLinkResponses, PreviewJoinLinkErrors, ThrowOnError> => (options.client ?? client).post<PreviewJoinLinkResponses, PreviewJoinLinkErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/join-links/preview',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Join the household of a join link. Needs no active organization.
+ *
+ * Needs a valid token but no active organization (see Authentication). The caller is added to the link's Clerk
+ * organization with the role `org:admin`, like every member, and the link is used up: nobody else can join
+ * with it.
+ *
+ * - A caller who is already a member of that household gets `200`, and the link isn't used up.
+ * - Every token that isn't a working link's is `404`, whatever the reason. When two people accept the same
+ * link at once, one joins and the other gets `404`. A link turned off or replaced while it is being accepted
+ * either finishes the join first or is `404`.
+ * - Joining doesn't touch the caller's other households. The frontend then makes the joined household active
+ * and deletes the caller's old household if they were its only member; Clerk's `organization.deleted`
+ * webhook deletes its data.
+ * - If Clerk can't be reached or refuses, the answer is `500`, and the link isn't used up.
+ *
+ */
+export const acceptJoinLink = <ThrowOnError extends boolean = false>(options: Options<AcceptJoinLinkData, ThrowOnError>): RequestResult<AcceptJoinLinkResponses, AcceptJoinLinkErrors, ThrowOnError> => (options.client ?? client).post<AcceptJoinLinkResponses, AcceptJoinLinkErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/join-links/accept',
     ...options,
     headers: {
         'Content-Type': 'application/json',

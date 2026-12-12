@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
@@ -15,6 +16,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
+import { REC_WRAPS } from '@/api/mock-ids'
 import { createMockHandler } from '@/features/ingredients/mock-api'
 import { createRecipeMockHandler } from './mock-api'
 import { type RecipePaneTarget, RecipesPage } from './RecipesPage'
@@ -137,7 +139,7 @@ describe('RecipesPage', () => {
   it('opens a recipe in the pane and marks it in the list', async () => {
     renderPage({
       kind: 'recipe',
-      recipeId: 'rec-wraps',
+      recipeId: REC_WRAPS,
       editing: false
     })
     const pane = await screen.findByRole('region', {
@@ -155,7 +157,7 @@ describe('RecipesPage', () => {
   it('edits the recipe in place in the pane', async () => {
     renderPage({
       kind: 'recipe',
-      recipeId: 'rec-wraps',
+      recipeId: REC_WRAPS,
       editing: true
     })
     const pane = await screen.findByRole('region', {

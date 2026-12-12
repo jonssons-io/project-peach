@@ -1,27 +1,32 @@
-// PROVISIONAL (#49): an in-memory stand-in for the recipe endpoints until the
-// backend (#48) serves them. TODO(#48): delete with the provisional api.ts.
-// It is loaded only when VITE_MOCK_API=true (see src/api/mocks.ts). Data
-// lives for the page's lifetime and resets on reload. The seed recipes use
-// the ingredient mock's seed ids. The sides (#53) are PROVISIONAL until
-// #52 publishes their contract.
+// An in-memory stand-in for the recipe endpoints, following the generated
+// contract. It is loaded only when VITE_MOCK_API=true (see src/api/mocks.ts),
+// so the plan and the freezer can be tried without a backend. Data lives for
+// the page's lifetime and resets on reload. Ids are UUIDs, as from the real
+// API; the seed recipes use the named ones in src/api/mock-ids.ts.
 
+import type { ProblemCode } from '@/api/generated/types.gen'
 import {
   ING_BACON,
   ING_BROCCOLI,
   ING_FLASKFILE,
   ING_GRADDE,
   ING_NOTFARS,
-  ING_TORTILLA
+  ING_TORTILLA,
+  REC_FLASKFILE,
+  REC_KOTTFARSSAS,
+  REC_ROSTAD_BROCCOLI,
+  REC_WRAPS
 } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
+import { sameName } from '@/features/ingredients/labels'
 import { isSingleEmoji } from '@/features/ingredients/ProteinFamilyField'
-import { type Recipe, type RecipeInput, sideKey } from './api'
+import { RECIPE_LIMITS, type Recipe, type RecipeInput, sideKey } from './api'
 import { proteinIngredients, sameTag } from './protein'
 
 export function seedRecipes(): Recipe[] {
   return [
     {
-      id: 'rec-flaskfile',
+      id: REC_FLASKFILE,
       name: 'Fläskfilé med gräddsås',
       servings: 4,
       cookingMinutes: 40,
@@ -48,7 +53,7 @@ export function seedRecipes(): Recipe[] {
       sides: [
         {
           kind: 'recipe',
-          recipeId: 'rec-rostad-broccoli'
+          recipeId: REC_ROSTAD_BROCCOLI
         }
       ],
       specialTags: [],
@@ -56,7 +61,7 @@ export function seedRecipes(): Recipe[] {
       emoji: null
     },
     {
-      id: 'rec-wraps',
+      id: REC_WRAPS,
       name: 'Baconwraps',
       servings: 2,
       cookingMinutes: 20,
@@ -83,7 +88,7 @@ export function seedRecipes(): Recipe[] {
       emoji: '🌯'
     },
     {
-      id: 'rec-kottfarssas',
+      id: REC_KOTTFARSSAS,
       name: 'Köttfärssås',
       servings: 6,
       cookingMinutes: 45,
@@ -118,7 +123,7 @@ export function seedRecipes(): Recipe[] {
       emoji: '🍝'
     },
     {
-      id: 'rec-rostad-broccoli',
+      id: REC_ROSTAD_BROCCOLI,
       name: 'Ugnsrostad broccoli',
       servings: 4,
       cookingMinutes: 20,
@@ -142,12 +147,18 @@ export function seedRecipes(): Recipe[] {
   ]
 }
 
-function problem(status: number, title: string, detail: string) {
+function problem(
+  status: number,
+  title: string,
+  detail: string,
+  code?: ProblemCode
+) {
   return Response.json(
     {
       status,
       title,
-      detail
+      detail,
+      code
     },
     {
       status,
@@ -167,6 +178,13 @@ function invalid(
   id?: string
 ): string | undefined {
   if (!body.name?.trim()) return 'name is required'
+  if (body.name.trim().length > RECIPE_LIMITS.name) return 'name is too long'
+  if ((body.instructions?.trim().length ?? 0) > RECIPE_LIMITS.instructions) {
+    return 'instructions is too long'
+  }
+  if ((body.sourceUrl?.trim().length ?? 0) > RECIPE_LIMITS.sourceUrl) {
+    return 'sourceUrl is too long'
+  }
   if (!Number.isInteger(body.servings) || body.servings < 1) {
     return 'servings must be a positive whole number'
   }
@@ -181,6 +199,7 @@ function invalid(
   }
   if (typeof body.isSide !== 'boolean') return 'isSide is required'
   if (!Array.isArray(body.sides)) return 'sides is required'
+  if (body.sides.length > RECIPE_LIMITS.sides) return 'too many sides'
   if (body.isSide && body.sides.length > 0) {
     return 'a side cannot have sides'
   }
@@ -197,6 +216,7 @@ function invalid(
   }
   if (
     !Array.isArray(body.specialTags) ||
+    body.specialTags.length > RECIPE_LIMITS.specialTags ||
     body.specialTags.some(
       (tag, i) =>
         typeof tag !== 'string' ||
@@ -205,7 +225,7 @@ function invalid(
         body.specialTags.findIndex((other) => sameTag(other, tag)) !== i
     )
   ) {
-    return `specialTags must be distinct, non-empty and at most ${MAX_TAG_LENGTH} characters`
+    return `specialTags must be at most ${RECIPE_LIMITS.specialTags}, distinct, non-empty and at most ${MAX_TAG_LENGTH} characters`
   }
   if (body.emoji !== null && !isSingleEmoji(body.emoji ?? '')) {
     return 'emoji must be one emoji, or null'
@@ -245,9 +265,27 @@ function removeAsSide(recipes: Recipe[], id: string) {
 export function createRecipeMockHandler(
   recipes: Recipe[] = seedRecipes(),
   /** The ingredients' current list, to check the main protein against. */
-  getIngredients?: () => Ingredient[]
+  getIngredients?: () => Ingredient[],
+  {
+    inUse = () => false
+  }: {
+    /**
+     * Whether something still uses the recipe, so removing it answers 409
+     * `inUse`: ready-made meals of it in the freezer (#157).
+     */
+    inUse?: (recipeId: string) => boolean
+  } = {}
 ) {
-  let nextId = 1
+  // Names are unique in the household, compared like the real API.
+  const duplicate = (body: RecipeInput, id?: string) =>
+    recipes.some((r) => r.id !== id && sameName(r.name, body.name.trim()))
+  const duplicateProblem = () =>
+    problem(
+      409,
+      'Conflict',
+      'A recipe with that name already exists.',
+      'duplicateName'
+    )
 
   return async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
@@ -259,9 +297,10 @@ export function createRecipeMockHandler(
         const body = (await request.json()) as RecipeInput
         const error = invalid(body, recipes, getIngredients?.())
         if (error) return problem(422, 'Unprocessable Entity', error)
+        if (duplicate(body)) return duplicateProblem()
         const recipe = {
           ...body,
-          id: `rec-mock-${nextId++}`
+          id: crypto.randomUUID()
         }
         recipes.push(recipe)
         return Response.json(recipe, {
@@ -278,6 +317,14 @@ export function createRecipeMockHandler(
 
     if (method === 'GET') return Response.json(recipes[index])
     if (method === 'DELETE') {
+      if (inUse(id)) {
+        return problem(
+          409,
+          'Conflict',
+          'Ready-made meals of the recipe are in the freezer.',
+          'inUse'
+        )
+      }
       recipes.splice(index, 1)
       removeAsSide(recipes, id)
       return new Response(null, {
@@ -288,6 +335,7 @@ export function createRecipeMockHandler(
       const body = (await request.json()) as RecipeInput
       const error = invalid(body, recipes, getIngredients?.(), id)
       if (error) return problem(422, 'Unprocessable Entity', error)
+      if (duplicate(body, id)) return duplicateProblem()
       const recipe = {
         ...body,
         id

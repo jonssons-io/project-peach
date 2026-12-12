@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   cleanup,
@@ -10,6 +11,7 @@ import {
 } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { REC_FLASKFILE, REC_KOTTFARSSAS, REC_WRAPS } from '@/api/mock-ids'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import type { Plan, PlanDay } from './api'
 import { PlanWeeks } from './PlanWeeks'
@@ -63,9 +65,9 @@ const plan: Plan = {
   lastDay: '2026-12-23',
   status: 'active',
   days: [
-    day('2026-12-19', 'rec-flaskfile'),
+    day('2026-12-19', REC_FLASKFILE),
     day('2026-12-20', null),
-    day('2026-12-21', 'rec-flaskfile', {
+    day('2026-12-21', REC_FLASKFILE, {
       brokenRules: [
         {
           rule: 'limitedTime',
@@ -77,11 +79,11 @@ const plan: Plan = {
         }
       ]
     }),
-    day('2026-12-22', 'rec-kottfarssas'),
+    day('2026-12-22', REC_KOTTFARSSAS),
     {
-      ...day('2026-12-23', 'rec-kottfarssas'),
+      ...day('2026-12-23', REC_KOTTFARSSAS),
       dinner: {
-        recipeId: 'rec-kottfarssas',
+        recipeId: REC_KOTTFARSSAS,
         servings: 4,
         leftoversOf: '2026-12-22',
         fromFreezer: [],
@@ -109,8 +111,8 @@ const candidate = (recipeId: string, broken = false): SlotCandidate => ({
 
 function renderPlan(
   candidates: SlotCandidate[] = [
-    candidate('rec-kottfarssas'),
-    candidate('rec-wraps')
+    candidate(REC_KOTTFARSSAS),
+    candidate(REC_WRAPS)
   ]
 ) {
   const onSwap = vi.fn()
@@ -212,8 +214,8 @@ describe('PlanWeeks editing (#67)', () => {
   it('disables Nytt förslag when no other recipe passes the rules', async () => {
     // Only the day's own recipe, and one that breaks a rule.
     const { onReroll } = renderPlan([
-      candidate('rec-kottfarssas'),
-      candidate('rec-wraps', true)
+      candidate(REC_KOTTFARSSAS),
+      candidate(REC_WRAPS, true)
     ])
     openMenu(/^Fler val tis 22 dec/)
     await waitFor(() =>
@@ -356,11 +358,7 @@ describe('PlanWeeks editing (#67)', () => {
         name: 'Köttfärssås'
       })[0]
     )
-    expect(onOpenRecipe).toHaveBeenCalledWith(
-      'rec-kottfarssas',
-      '2026-12-22',
-      4
-    )
+    expect(onOpenRecipe).toHaveBeenCalledWith(REC_KOTTFARSSAS, '2026-12-22', 4)
   })
 
   it('opens the picker for a day with a dinner, from its menu', () => {
