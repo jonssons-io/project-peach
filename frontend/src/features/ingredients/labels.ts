@@ -169,6 +169,17 @@ export function duplicateCategoryMessage(name: string): string {
   return `Det finns redan en kategori som heter ${name.trim()}. Välj den i listan.`
 }
 
+/**
+ * A duplicate protein family name: a 409 from the API, when another member
+ * added a family with that name after the list was loaded. A new family can
+ * then be picked from the list; an edited one needs another name.
+ */
+export function duplicateFamilyMessage(name: string, editing: boolean): string {
+  return `Det finns redan en familj som heter ${name.trim()}. ${
+    editing ? 'Välj ett annat namn.' : 'Välj den i listan.'
+  }`
+}
+
 /** Case-insensitive name match, the way the household thinks of duplicates. */
 export function sameName(a: string, b: string): boolean {
   return (
