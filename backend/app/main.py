@@ -14,7 +14,7 @@ from app.config import settings
 from app.db import engine
 from app.household import get_current_household
 from app.problems import problem_response, validation_detail
-from app.routers import health, ingredients, push, status, store_categories
+from app.routers import health, ingredients, protein_families, push, status, store_categories
 from app.routers import settings as settings_router
 
 LOG_FORMAT = "%(asctime)s.%(msecs)03d | %(levelname)-8s | %(name)s | %(message)s"
@@ -116,5 +116,6 @@ api_v1.include_router(push.router)
 api_v1.include_router(settings_router.router)
 api_v1.include_router(store_categories.router)
 api_v1.include_router(ingredients.router)
+api_v1.include_router(protein_families.router)
 
 app.include_router(api_v1)

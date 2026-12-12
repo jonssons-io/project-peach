@@ -96,13 +96,31 @@ class StoreCategory(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class ProteinFamily(Base):
+    """A household's protein family, such as Fläsk (006-protein-families). Names are unique per household."""
+
+    __tablename__ = "protein_families"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    emoji: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class Ingredient(Base):
-    """An ingredient on a household's list (005-ingredients). Names are unique per household (swedish_ci)."""
+    """An ingredient on a household's list (005-ingredients, 006-protein-families). Names are unique per household."""
 
     __tablename__ = "ingredients"
     __table_args__ = (
         ForeignKeyConstraint(
             ["store_category_id", "household_id"], ["store_categories.id", "store_categories.household_id"]
+        ),
+        ForeignKeyConstraint(
+            ["protein_family_id", "household_id"],
+            ["protein_families.id", "protein_families.household_id"],
+            name="ingredients_protein_family_fkey",
         ),
     )
 
@@ -115,5 +133,7 @@ class Ingredient(Base):
     can_be_frozen: Mapped[bool] = mapped_column(Boolean, nullable=False)
     freezer_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
     thaw_days_ahead: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    is_protein: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    protein_family_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
