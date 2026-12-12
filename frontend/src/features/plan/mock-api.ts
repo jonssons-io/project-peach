@@ -14,6 +14,12 @@
 // Plan editing (#67): a swap or a re-roll keeps every other day, and each
 // cooking day lists the rules its dinner breaks, worked out again on every
 // read as the backend does.
+//
+// Freezer-aware planning (#69): packs are assigned to the dinners on every
+// read (pack-assignment.ts), the active plan first, then the draft from
+// what's left. The planner doesn't prefer covered recipes yet; the picker
+// ranks by coverage and can keep proteins with an unclaimed pack.
+import type { FreezerPack } from '@/features/freezer/api'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
@@ -45,6 +51,13 @@ import {
 } from './dates'
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { mergePlans } from './overlap'
+import {
+  assignPacks,
+  COVERAGE_RANK,
+  coverageOf,
+  type Stock,
+  stockOf
+} from './pack-assignment'
 import type {
   CandidateRule,
   PlaceDinner,
@@ -415,7 +428,8 @@ export function generateDays(
                 recipeId: fromFreezer[0].recipeId,
                 servings: fromFreezer.reduce((sum, m) => sum + m.servings, 0),
                 leftoversOf: null,
-                fromFreezer
+                fromFreezer,
+                packs: []
               }
             : null,
           noSuitableOption: null
@@ -431,7 +445,8 @@ export function generateDays(
                 recipeId: cooked.recipeId,
                 servings: servingsOn(date),
                 leftoversOf: source.date,
-                fromFreezer: []
+                fromFreezer: [],
+                packs: []
               }
             : null,
         noSuitableOption: null
@@ -447,7 +462,8 @@ export function generateDays(
               recipeId: picked,
               servings: servingsOn(date),
               leftoversOf: null,
-              fromFreezer: []
+              fromFreezer: [],
+              packs: []
             }
           : null,
       noSuitableOption: typeof picked === 'string' ? null : picked
@@ -581,16 +597,24 @@ type CandidateOptions = {
   earlier: PlanDay[]
   events?: PlanEvent[]
   ingredients?: Ingredient[]
-  /** A main protein ingredient's id, or `none` for recipes without one. */
+  /**
+   * A main protein ingredient's id, `none` for recipes without one, or
+   * `unclaimed` for recipes whose main protein has an unclaimed pack (#69).
+   */
   protein?: string
+  /** The freezer's stock that the plans' other days haven't claimed (#69). */
+  stock?: Stock
+  /** The day's servings, for how much of the stock a recipe needs (#69). */
+  servings?: number
 }
 
 const collator = new Intl.Collator('sv')
 
 /**
  * Every main recipe for a day of the plan with the rules it would break
- * there, fewest first, then A–Ö (#65). The gaps count the plan's other
- * cooked dinners and the earlier days; leftovers days don't count.
+ * there, fewest first, then the best freezer coverage (#69), then A–Ö
+ * (#65). The gaps count the plan's other cooked dinners and the earlier
+ * days; leftovers days don't count.
  */
 export function rankCandidates(
   days: PlanDay[],
@@ -601,7 +625,9 @@ export function rankCandidates(
     earlier,
     events = [],
     ingredients = [],
-    protein
+    protein,
+    stock = [],
+    servings = settings.defaultServings
   }: CandidateOptions
 ): SlotCandidate[] {
   const planned: Planned[] = [
@@ -630,26 +656,30 @@ export function rankCandidates(
 
   return recipes
     .filter((recipe) => !recipe.isSide)
-    .filter((recipe) => {
+    .map((recipe) => ({
+      recipe,
+      rules: rulesFor(recipe, date, checker, events),
+      ...coverageOf(recipe, servings, stock, ingredients)
+    }))
+    .filter(({ recipe, packs }) => {
       if (protein === undefined) return true
       const main = checker.proteinOf.get(recipe.id)
-      return protein === 'none' ? !main : main?.ingredientId === protein
-    })
-    .map((recipe) => {
-      const rules = rulesFor(recipe, date, checker, events)
-      return {
-        recipe,
-        rules
+      if (protein === 'unclaimed') {
+        return packs.some((pack) => pack.ingredientId === main?.ingredientId)
       }
+      return protein === 'none' ? !main : main?.ingredientId === protein
     })
     .sort(
       (a, b) =>
         a.rules.length - b.rules.length ||
+        COVERAGE_RANK[a.coverage] - COVERAGE_RANK[b.coverage] ||
         collator.compare(a.recipe.name, b.recipe.name)
     )
-    .map(({ recipe, rules }) => ({
+    .map(({ recipe, rules, coverage, packs }) => ({
       recipeId: recipe.id,
-      brokenRules: rules
+      brokenRules: rules,
+      coverage,
+      packs
     }))
 }
 
@@ -663,6 +693,8 @@ type PlanMockOptions = {
   meals?: () => FreezerMeal[]
   /** The ingredients' current list, for the protein gaps (#63). */
   ingredients?: () => Ingredient[]
+  /** The freezer's current packs, assigned to the dinners (#69). */
+  packs?: () => FreezerPack[]
   /** Plans to start with, e.g. in tests. */
   plans?: CurrentPlans
   /** The plan before the current ones, which the gaps look back into. */
@@ -679,6 +711,7 @@ export function createPlanMockHandler({
   events = () => [],
   meals = () => [],
   ingredients = () => [],
+  packs = () => [],
   plans = {
     active: null,
     draft: null
@@ -744,6 +777,42 @@ export function createPlanMockHandler({
       days: generate(plan, keepAll(plan))
     }
 
+  /**
+   * The plans with each dinner's packs (#69): the active plan claims first,
+   * then the draft from what's left. Uses the stock up.
+   */
+  const withPacks = <P extends Plan>(
+    list: (P | null)[],
+    stock: Stock = stockOf(packs())
+  ): (P | null)[] => {
+    const assigned = assignPacks(
+      list.filter((plan): plan is P => plan !== null),
+      stock,
+      {
+        recipes: recipes(),
+        ingredients: ingredients(),
+        today: today()
+      }
+    )
+    return list.map(
+      (plan) => plan && (assigned.find((a) => a.id === plan.id) ?? plan)
+    )
+  }
+
+  /** A plan just edited, with its packs, as the edit requests answer. */
+  const presented = (plan: Plan): Plan => {
+    const [activeNow, draftNow] = withPacks<Plan>([
+      current(active),
+      current(draft)
+    ])
+    return (
+      [
+        activeNow,
+        draftNow
+      ].find((p) => p?.id === plan.id) ?? plan
+    )
+  }
+
   /** Stores an edited plan as the draft or the active plan. */
   const save = (plan: Plan): Plan => {
     if (plan.status === 'draft') {
@@ -776,9 +845,16 @@ export function createPlanMockHandler({
     }
 
     if (pathname === '/api/v1/plans/current' && method === 'GET') {
+      const [activeNow, draftNow] = withPacks<Plan>([
+        current(active),
+        current(draft)
+      ])
       return Response.json({
-        active: current(active),
-        draft: current(draft)
+        active: activeNow,
+        draft: draftNow && {
+          ...draftNow,
+          keepLaterDinners: draft?.keepLaterDinners ?? true
+        }
       } satisfies CurrentPlans)
     }
 
@@ -815,10 +891,12 @@ export function createPlanMockHandler({
         keep.set(from, dayOf(to)?.dinner?.recipeId ?? null)
         keep.set(to, dayOf(from)?.dinner?.recipeId ?? null)
         return Response.json(
-          save({
-            ...plan,
-            days: generate(plan, keep)
-          })
+          presented(
+            save({
+              ...plan,
+              days: generate(plan, keep)
+            })
+          )
         )
       }
 
@@ -849,10 +927,12 @@ export function createPlanMockHandler({
         )
       }
       return Response.json(
-        save({
-          ...plan,
-          days
-        })
+        presented(
+          save({
+            ...plan,
+            days
+          })
+        )
       )
     }
 
@@ -870,7 +950,7 @@ export function createPlanMockHandler({
         days: generate(body),
         keepLaterDinners: body.keepLaterDinners ?? true
       }
-      return Response.json(draft, {
+      return Response.json(presented(draft), {
         status: 201
       })
     }
@@ -890,8 +970,44 @@ export function createPlanMockHandler({
         return problem(404, 'Not Found', 'No such day in a current plan.')
       }
       if (dayMatch[3] === 'candidates' && method === 'GET') {
+        // The stock the other days leave (#69): the day's own dinner gives
+        // its packs back while it's being replaced.
+        const stock = stockOf(packs())
+        withPacks(
+          [
+            active,
+            draft
+          ].map(
+            (p) =>
+              p && {
+                ...p,
+                days:
+                  p.id === plan.id
+                    ? p.days.map((d) =>
+                        d.date === date
+                          ? {
+                              ...d,
+                              dinner: null
+                            }
+                          : d
+                      )
+                    : p.days
+              }
+          ),
+          stock
+        )
+        const day = plan.days.find((d) => d.date === date)
+        const more = events().find(
+          (e) => e.date === date && e.kind === 'moreServings'
+        )
         return Response.json(
           rankCandidates(plan.days, date, {
+            stock,
+            servings:
+              day?.dinner?.servings ??
+              (more?.kind === 'moreServings'
+                ? more.servings
+                : settings().defaultServings),
             recipes: recipes(),
             settings: settings(),
             earlier: earlierThan(plan),
@@ -940,7 +1056,7 @@ export function createPlanMockHandler({
             days: placed.days
           }
         } else active = placed
-        return Response.json(placed)
+        return Response.json(presented(placed))
       }
       return undefined
     }
@@ -957,7 +1073,7 @@ export function createPlanMockHandler({
       const { keepLaterDinners, ...proposal } = draft
       active = mergePlans(active, proposal, keepLaterDinners)
       draft = null
-      return Response.json(active)
+      return Response.json(presented(active))
     }
 
     if (!match[2] && method === 'DELETE') {

@@ -8,7 +8,12 @@ import {
   within
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ING_BACON, ING_FLASKFILE } from '@/api/mock-ids'
+import {
+  ING_BACON,
+  ING_FLASKFILE,
+  ING_NOTFARS,
+  ING_TORTILLA
+} from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import type { Plan } from './api'
@@ -27,10 +32,27 @@ vi.mock('./slot-picker-api', () => ({
     queryFn: async (): Promise<SlotCandidate[]> => [
       {
         recipeId: 'rec-kottfarssas',
+        coverage: 'full',
+        packs: [
+          {
+            packId: 'pack-notfars-1',
+            ingredientId: ING_NOTFARS,
+            size: 500,
+            amount: 500
+          },
+          {
+            packId: 'pack-notfars-2',
+            ingredientId: ING_NOTFARS,
+            size: 500,
+            amount: 500
+          }
+        ],
         brokenRules: []
       },
       {
         recipeId: 'rec-flaskfile',
+        coverage: 'none',
+        packs: [],
         brokenRules: [
           {
             rule: 'weekdayTime',
@@ -43,6 +65,15 @@ vi.mock('./slot-picker-api', () => ({
       },
       {
         recipeId: 'rec-wraps',
+        coverage: 'partial',
+        packs: [
+          {
+            packId: 'pack-tortilla-1',
+            ingredientId: ING_TORTILLA,
+            size: 8,
+            amount: 4
+          }
+        ],
         brokenRules: [
           {
             rule: 'specialRecipe',
@@ -168,6 +199,35 @@ describe('SlotPickerDrawer (#65)', () => {
     expect(flaskfile).toContain('Max 30 min på tisdagar')
     expect(flaskfile).toContain('Samma recept nyligen')
     expect(wraps).toContain('Specialrecept (Fest)')
+  })
+
+  it('shows each recipe’s freezer coverage and packs (#69)', async () => {
+    renderDrawer()
+    await screen.findByRole('list', {
+      name: 'Recept'
+    })
+    const [kottfarssas, flaskfile, wraps] = recipeNames()
+    expect(kottfarssas).toContain('Allt i frysen')
+    expect(kottfarssas).toContain('2 × Nötfärs 500 g')
+    expect(flaskfile).not.toContain('i frysen')
+    expect(wraps).toContain('Delvis i frysen')
+    expect(wraps).toContain('Tortillabröd 4 av 8 st')
+  })
+
+  it('keeps only proteins with an unclaimed pack under I frysen (#69)', async () => {
+    renderDrawer()
+    await screen.findByRole('list', {
+      name: 'Recept'
+    })
+    fireEvent.change(screen.getByLabelText('Protein'), {
+      target: {
+        value: 'unclaimed'
+      }
+    })
+    // Baconwraps uses a tortilla pack, but its protein isn't in the freezer.
+    expect(recipeNames()).toEqual([
+      expect.stringContaining('Köttfärssås')
+    ])
   })
 
   it('filters by name and by protein, and places the picked recipe', async () => {

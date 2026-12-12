@@ -1,0 +1,278 @@
+import { describe, expect, it } from 'vitest'
+import {
+  ING_BACON,
+  ING_FLASKFILE,
+  ING_NOTFARS,
+  ING_TORTILLA
+} from '@/api/mock-ids'
+import type { FreezerPack } from '@/features/freezer/api'
+import { seedData } from '@/features/ingredients/mock-api'
+import { seedRecipes } from '@/features/recipes/mock-api'
+import type { Plan, PlanDay } from './api'
+import { assignPacks, coverageOf, stockOf } from './pack-assignment'
+
+const { ingredients } = seedData()
+const recipes = seedRecipes()
+const recipe = (id: string) => {
+  const found = recipes.find((r) => r.id === id)
+  if (!found) throw new Error(id)
+  return found
+}
+
+const pack = (
+  id: string,
+  ingredientId: string,
+  size: number,
+  addedOn = '2026-11-01'
+): FreezerPack => ({
+  id,
+  ingredientId,
+  size,
+  addedOn
+})
+
+const cooking = (
+  date: string,
+  recipeId: string,
+  servings: number
+): PlanDay => ({
+  date,
+  brokenRules: [],
+  noSuitableOption: null,
+  dinner: {
+    recipeId,
+    servings,
+    leftoversOf: null,
+    fromFreezer: [],
+    packs: []
+  }
+})
+
+const plan = (days: PlanDay[]): Plan => ({
+  id: 'plan-1',
+  firstDay: days[0].date,
+  lastDay: days[days.length - 1].date,
+  status: 'draft',
+  days
+})
+
+const options = {
+  recipes,
+  ingredients,
+  today: '2026-12-14'
+}
+
+const packIds = (p: Plan) =>
+  p.days.map((day) => day.dinner?.packs.map((x) => x.packId) ?? [])
+
+describe('assignPacks (#69 mock)', () => {
+  it('takes the closest whole pack, oldest on a tie', () => {
+    // Fläskfilé for 4 needs 600 g.
+    const [assigned] = assignPacks(
+      [
+        plan([
+          cooking('2026-12-14', 'rec-flaskfile', 4)
+        ])
+      ],
+      stockOf([
+        pack('big', ING_FLASKFILE, 900),
+        pack('new', ING_FLASKFILE, 550, '2026-12-01'),
+        pack('old', ING_FLASKFILE, 650, '2026-10-01')
+      ]),
+      options
+    )
+    expect(packIds(assigned)).toEqual([
+      [
+        'old'
+      ]
+    ])
+  })
+
+  it('takes a pair of whole packs when it comes closer', () => {
+    const [assigned] = assignPacks(
+      [
+        plan([
+          cooking('2026-12-14', 'rec-flaskfile', 4)
+        ])
+      ],
+      stockOf([
+        pack('a', ING_FLASKFILE, 300),
+        pack('b', ING_FLASKFILE, 300),
+        pack('c', ING_FLASKFILE, 900)
+      ]),
+      options
+    )
+    expect(packIds(assigned)).toEqual([
+      [
+        'a',
+        'b'
+      ]
+    ])
+  })
+
+  it('gives the largest need first, so a pack goes to one dinner only', () => {
+    // Köttfärssås for 12 needs 1 600 g of mince, for 6 only 800 g.
+    const [assigned] = assignPacks(
+      [
+        plan([
+          cooking('2026-12-14', 'rec-kottfarssas', 6),
+          cooking('2026-12-15', 'rec-kottfarssas', 12)
+        ])
+      ],
+      stockOf([
+        pack('m800', ING_NOTFARS, 800),
+        pack('m1600', ING_NOTFARS, 1600)
+      ]),
+      options
+    )
+    expect(
+      assigned.days.map((day) =>
+        day.dinner?.packs
+          .filter((p) => p.ingredientId === ING_NOTFARS)
+          .map((p) => p.packId)
+      )
+    ).toEqual([
+      [
+        'm800'
+      ],
+      [
+        'm1600'
+      ]
+    ])
+  })
+
+  it('empties a loose pack exactly, or the smallest first and tops up', () => {
+    // Baconwraps for 2 needs 4 tortillas; for 6, 12.
+    const stock = stockOf([
+      pack('t8', ING_TORTILLA, 8),
+      pack('t4', ING_TORTILLA, 4, '2026-12-01'),
+      pack('t5', ING_TORTILLA, 5)
+    ])
+    const [assigned] = assignPacks(
+      [
+        plan([
+          cooking('2026-12-14', 'rec-wraps', 2),
+          cooking('2026-12-15', 'rec-wraps', 6)
+        ])
+      ],
+      stock,
+      options
+    )
+    const tortillas = (day: PlanDay) =>
+      day.dinner?.packs
+        .filter((p) => p.ingredientId === ING_TORTILLA)
+        .map((p) => [
+          p.packId,
+          p.amount
+        ])
+    // 12 first: the smallest emptied (4, 5), then 3 of the 8. Then 4:
+    // no pack is exactly 4 any more, so 4 of the 5 left in the 8.
+    expect(tortillas(assigned.days[1])).toEqual([
+      [
+        't4',
+        4
+      ],
+      [
+        't5',
+        5
+      ],
+      [
+        't8',
+        3
+      ]
+    ])
+    expect(tortillas(assigned.days[0])).toEqual([
+      [
+        't8',
+        4
+      ]
+    ])
+  })
+
+  it('takes a loose pack that can be emptied exactly', () => {
+    const [assigned] = assignPacks(
+      [
+        plan([
+          cooking('2026-12-14', 'rec-wraps', 2)
+        ])
+      ],
+      stockOf([
+        pack('t3', ING_TORTILLA, 3),
+        pack('t4', ING_TORTILLA, 4),
+        pack('t8', ING_TORTILLA, 8)
+      ]),
+      options
+    )
+    expect(
+      assigned.days[0].dinner?.packs.find(
+        (p) => p.ingredientId === ING_TORTILLA
+      )
+    ).toEqual({
+      packId: 't4',
+      ingredientId: ING_TORTILLA,
+      size: 4,
+      amount: 4
+    })
+  })
+
+  it('leaves passed days, leftovers days and freezer days without packs', () => {
+    const [assigned] = assignPacks(
+      [
+        plan([
+          cooking('2026-12-13', 'rec-flaskfile', 4),
+          cooking('2026-12-14', 'rec-flaskfile', 4)
+        ])
+      ],
+      stockOf([
+        pack('a', ING_FLASKFILE, 600),
+        pack('b', ING_FLASKFILE, 600)
+      ]),
+      options
+    )
+    expect(packIds(assigned)).toEqual([
+      [],
+      [
+        'a'
+      ]
+    ])
+  })
+})
+
+describe('coverageOf (#69 mock)', () => {
+  it('is full, partial or none from the remaining stock', () => {
+    const wraps = recipe('rec-wraps')
+    expect(
+      coverageOf(
+        wraps,
+        2,
+        stockOf([
+          pack('t', ING_TORTILLA, 8),
+          pack('b', ING_BACON, 140)
+        ]),
+        ingredients
+      ).coverage
+    ).toBe('full')
+    expect(
+      coverageOf(
+        wraps,
+        2,
+        stockOf([
+          pack('t', ING_TORTILLA, 2)
+        ]),
+        ingredients
+      ).coverage
+    ).toBe('partial')
+    expect(coverageOf(wraps, 2, [], ingredients)).toEqual({
+      coverage: 'none',
+      packs: []
+    })
+  })
+
+  it('does not use the stock up', () => {
+    const stock = stockOf([
+      pack('a', ING_FLASKFILE, 600)
+    ])
+    coverageOf(recipe('rec-flaskfile'), 4, stock, ingredients)
+    expect(stock[0].left).toBe(600)
+  })
+})

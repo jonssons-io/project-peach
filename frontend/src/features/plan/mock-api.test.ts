@@ -259,7 +259,8 @@ describe('createPlanMockHandler', () => {
             recipeId,
             servings: 3,
             leftoversOf: null,
-            fromFreezer: []
+            fromFreezer: [],
+            packs: []
           }
         : null,
       noSuitableOption: null,

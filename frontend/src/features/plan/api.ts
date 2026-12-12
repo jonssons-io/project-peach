@@ -22,6 +22,10 @@
 // with 422 when the period is invalid: the first day before today, the last
 // day before the first, or more than 42 days.
 //
+// PROVISIONAL (#69): every dinner lists the freezer packs it uses
+// (`PlanDinner.packs`), assigned for the whole plan at once. The freezer's
+// stock is the stash minus what the plans have claimed.
+//
 // PROVISIONAL (#85): a draft can be started while a plan is confirmed, and
 // may overlap it (see the comment on #84). The household has one confirmed
 // plan, and confirming the draft merges it in: the draft's days replace the
@@ -61,7 +65,36 @@ export type PlanDinner = {
    * their total. PROVISIONAL (#61): assumed, see #58 and #60.
    */
   fromFreezer: FreezerPortion[]
+  /**
+   * The freezer packs the dinner uses, as the planner assigned them for the
+   * whole plan; empty when it uses none. Always empty on a leftovers day
+   * (the cooking day has them) and on a day that eats ready-made meals.
+   * PROVISIONAL (#69): assumed, see the comment on #68.
+   */
+  packs: PlannedPack[]
 }
+
+/**
+ * A freezer pack a dinner uses. A pack is claimed by one dinner of the
+ * plan, confirmed or not, and no other dinner can use it (#19).
+ */
+export type PlannedPack = {
+  packId: string
+  ingredientId: string
+  /** The pack's size, in the ingredient's base unit. */
+  size: number
+  /**
+   * How much the dinner takes from it, in the same unit: the whole pack,
+   * except a loose pack the dinner only takes part of (#19).
+   */
+  amount: number
+}
+
+/**
+ * How well the freezer covers a recipe, from the stock the plan hasn't
+ * claimed: every freezable ingredient (`full`), some (`partial`), or none.
+ */
+export type FreezerCoverage = 'full' | 'partial' | 'none'
 
 /** A ready-made meal planned for a day, as it was when planned. */
 export type FreezerPortion = {

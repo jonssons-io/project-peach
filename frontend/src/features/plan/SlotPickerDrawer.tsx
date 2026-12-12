@@ -6,11 +6,13 @@ import { Field } from '@/components/form/Field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
+import { FROZEN_TEXT, FrozenIcon } from '@/features/ingredients/icons'
 import type { Recipe } from '@/features/recipes/api'
 import { recipeEmoji, recipeProtein } from '@/features/recipes/protein'
 import { cn } from '@/lib/utils'
 import type { Plan } from './api'
 import { formatDay, weekdayShort } from './dates'
+import { COVERAGE_LABELS, plannedPackLines } from './freezer-packs'
 import {
   type SlotCandidate,
   slotCandidatesQueryOptions,
@@ -31,6 +33,11 @@ type SlotPickerDrawerProps = {
 
 /** The protein filter's value for recipes without a main protein. */
 const NO_PROTEIN = 'none'
+/**
+ * The protein filter's value for recipes whose main protein has a pack no
+ * other day has claimed (#69).
+ */
+const IN_FREEZER = 'unclaimed'
 
 const collator = new Intl.Collator('sv')
 
@@ -177,7 +184,11 @@ function CandidateList({
       (protein === '' ||
         (protein === NO_PROTEIN
           ? !row.protein
-          : row.protein?.ingredient.id === protein))
+          : protein === IN_FREEZER
+            ? row.candidate.packs.some(
+                (pack) => pack.ingredientId === row.protein?.ingredient.id
+              )
+            : row.protein?.ingredient.id === protein))
   )
 
   return (
@@ -233,6 +244,7 @@ function CandidateList({
               onChange={(event) => setProtein(event.target.value)}
             >
               <option value="">Alla proteiner</option>
+              <option value={IN_FREEZER}>I frysen</option>
               {proteinOptions.map((option) => (
                 <option
                   key={option.value}
@@ -297,6 +309,7 @@ function CandidateList({
                     ingredients,
                     proteinFamilies
                   }}
+                  packLines={plannedPackLines(row.candidate.packs, ingredients)}
                   placing={placingId === row.recipe.id}
                   disabled={placingId !== undefined}
                   onPick={() => onPick(row.recipe.id)}
@@ -317,6 +330,7 @@ function CandidateRow({
   emoji,
   proteinName,
   names,
+  packLines,
   placing,
   disabled,
   onPick
@@ -327,6 +341,8 @@ function CandidateRow({
   emoji: string
   proteinName?: string
   names: Parameters<typeof candidateRuleLabel>[2]
+  /** The unclaimed freezer packs the recipe would use (#69). */
+  packLines: string[]
   placing: boolean
   disabled: boolean
   onPick: () => void
@@ -356,25 +372,44 @@ function CandidateRow({
       {proteinName ? (
         <span className="text-muted-foreground text-xs">{proteinName}</span>
       ) : null}
-      {lines.length > 0 ? (
-        <span className="flex flex-wrap gap-1">
-          <span className="sr-only">Bryter mot:</span>
-          {lines.map((line) => (
-            <span
-              key={line}
-              className="inline-flex max-w-full items-start gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-900 text-xs dark:text-amber-200 [&_svg]:mt-px [&_svg]:size-3 [&_svg]:shrink-0"
-            >
-              <TriangleAlertIcon aria-hidden="true" />
-              <span className="break-words">{line}</span>
-            </span>
-          ))}
+      <span className="flex flex-wrap items-center gap-1">
+        {candidate.coverage !== 'none' ? (
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-xs [&_svg]:size-3 [&_svg]:shrink-0',
+              FROZEN_TEXT
+            )}
+          >
+            <FrozenIcon />
+            {COVERAGE_LABELS[candidate.coverage]}
+          </span>
+        ) : null}
+        {lines.length > 0 ? (
+          <>
+            <span className="sr-only">Bryter mot:</span>
+            {lines.map((line) => (
+              <span
+                key={line}
+                className="inline-flex max-w-full items-start gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-900 text-xs dark:text-amber-200 [&_svg]:mt-px [&_svg]:size-3 [&_svg]:shrink-0"
+              >
+                <TriangleAlertIcon aria-hidden="true" />
+                <span className="break-words">{line}</span>
+              </span>
+            ))}
+          </>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-emerald-700 text-xs dark:text-emerald-400 [&_svg]:size-3">
+            <CircleCheckIcon aria-hidden="true" />
+            Bryter inga regler
+          </span>
+        )}
+      </span>
+      {packLines.length > 0 ? (
+        <span className="break-words text-muted-foreground text-xs">
+          <span className="sr-only">Från frysen: </span>
+          {packLines.join(' · ')}
         </span>
-      ) : (
-        <span className="inline-flex items-center gap-1 text-emerald-700 text-xs dark:text-emerald-400 [&_svg]:size-3">
-          <CircleCheckIcon aria-hidden="true" />
-          Bryter inga regler
-        </span>
-      )}
+      ) : null}
     </button>
   )
 }
