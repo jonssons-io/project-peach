@@ -663,3 +663,12 @@ def test_set_side_with_a_malformed_request_is_422(client, mock_plan_repository, 
 
     assert resp.status_code == 422
     mock_plan_repository.set_side.assert_not_awaited()
+
+
+def test_get_plan_length_suggestion_is_not_implemented_yet(client, local_auth_header):
+    # TODO(#74): a stub until the implementation.
+    resp = client.get("/api/v1/plans/length-suggestion", headers=local_auth_header)
+
+    assert resp.status_code == 501
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json() == {"status": 501, "title": "Not Implemented", "detail": "Not implemented yet."}

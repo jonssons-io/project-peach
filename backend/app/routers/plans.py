@@ -10,6 +10,7 @@ from app.api_types import ApiDate
 from app.generated.models import CurrentPlans, Plan, PlanDaySideInput, PlanInput
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
+from app.services.errors import not_implemented
 from app.services.plans import PlanService
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,13 @@ async def create_plan(body: PlanInput, household: CurrentHousehold, service: Ser
 @router.get("/current", operation_id="getCurrentPlans", response_model=CurrentPlans)
 async def get_current_plans(household: CurrentHousehold, service: Service) -> CurrentPlans:
     return await service.current(household)
+
+
+@router.get("/length-suggestion", operation_id="getPlanLengthSuggestion")
+async def get_plan_length_suggestion() -> None:
+    # TODO(#74): a stub until the implementation, so the operation answers 401 without a token
+    # (scripts/check_release.sh) and 501 with one.
+    raise not_implemented()
 
 
 @router.delete(

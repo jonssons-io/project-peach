@@ -1426,6 +1426,42 @@ components:
             - type: 'null'
       required: [active, draft]
 
+    PlanLengthSuggestion:
+      type: object
+      description: >-
+        A plan length suggested from the protein in the freezer, looking at quantities only: the planner's rules,
+        events and the variety of the recipe bank play no part.
+
+
+        For each protein ingredient with packs in the freezer, one dinner needs the household's `defaultServings`
+        times the amount per serving that the household's main recipes with it as their main protein use (the
+        median over those recipes of each recipe's amount divided by its servings). The ingredient covers as many
+        whole dinners as the total size of its packs holds. A protein that no main recipe has as its main protein
+        covers none, and neither do ingredients that aren't proteins or ready-made meals. `freezerDinners` is the
+        sum over the proteins, and `days` is that many days, at most 42 (the longest plan).
+
+
+        Example: 2 400 g of pork tenderloin in three packs, two recipes using 150 g and 200 g per serving (median
+        175 g), and 4 default servings: one dinner needs 700 g, so the tenderloin covers 3 dinners.
+      properties:
+        days:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          maximum: 42
+          description: >-
+            The suggested plan length in days, both the first and the last day included: `freezerDinners`, at most
+            42. Null when `freezerDinners` is 0, since there is nothing to suggest from; the app then keeps its own
+            default.
+          examples: [12]
+        freezerDinners:
+          type: integer
+          format: int32
+          minimum: 0
+          description: How many dinners the protein in the freezer covers at the default servings. It can exceed 42.
+          examples: [12]
+      required: [days, freezerDinners]
+
   # ───────── Reusable Responses ─────────
   responses:
     Unauthorized:
@@ -2644,6 +2680,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CurrentPlans'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/length-suggestion:
+    get:
+      operationId: getPlanLengthSuggestion
+      summary: Suggest how many days the next plan could be, from the protein in the freezer.
+      description: >-
+        How many dinners the protein in the freezer covers at the household's `defaultServings`, and a plan length
+        from it (see `PlanLengthSuggestion`). It looks at quantities only, not the planner's rules, and changes
+        nothing. The household accepts the suggestion or chooses its own period for `createPlan`.
+      tags: [Plans]
+      responses:
+        '200':
+          description: The suggestion.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanLengthSuggestion'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
