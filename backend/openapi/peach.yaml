@@ -132,9 +132,10 @@ components:
         - `inUse`: something in the household still uses what is being removed.
         - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
         - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+        - `freezableInUse`: a recipe's `freezable` can't become false while the freezer has ready-made meals of it.
 
         More codes may be added, so treat one you don't know as no code.
-      enum: [duplicateName, inUse, frozenInUse, unitInUse]
+      enum: [duplicateName, inUse, frozenInUse, unitInUse, freezableInUse]
       examples: [duplicateName]
 
     # ───────── Health ─────────
@@ -1594,8 +1595,9 @@ paths:
         Every field is replaced, lines included, so the whole recipe is sent even when only one field changes.
 
 
-        `freezable` can't become false while the freezer has ready-made meals of the recipe, and gives `409`.
-        Remove those meals first.
+        `freezable` can't become false while the freezer has ready-made meals of the recipe, and gives `409` with
+        `code` `freezableInUse`. Remove those meals first. A duplicate name (`duplicateName`) is reported only when
+        that rule isn't broken.
       tags: [Recipes]
       requestBody:
         required: true
