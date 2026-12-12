@@ -132,10 +132,9 @@ components:
         - `inUse`: something in the household still uses what is being removed.
         - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
         - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
-        - `freezableInUse`: a recipe's `freezable` can't become false while the freezer has ready-made meals of it.
 
         More codes may be added, so treat one you don't know as no code.
-      enum: [duplicateName, inUse, frozenInUse, unitInUse, freezableInUse]
+      enum: [duplicateName, inUse, frozenInUse, unitInUse]
       examples: [duplicateName]
 
     # ───────── Health ─────────
@@ -715,7 +714,9 @@ components:
         freezable:
           type: boolean
           description: >-
-            Keeps in the freezer once cooked, so extra servings can go into the freezer as a ready-made meal.
+            Keeps in the freezer once cooked, so extra servings can go into the freezer as a ready-made meal. Only a
+            freezable recipe can be added to the freezer as a ready-made meal. Turning it off later is always
+            allowed, and meals of the recipe already in the freezer stay.
         specialTags:
           type: array
           maxItems: 20
@@ -1591,13 +1592,7 @@ paths:
     put:
       operationId: updateRecipe
       summary: Replace a recipe, for example to change an amount or add an ingredient.
-      description: >-
-        Every field is replaced, lines included, so the whole recipe is sent even when only one field changes.
-
-
-        `freezable` can't become false while the freezer has ready-made meals of the recipe, and gives `409` with
-        `code` `freezableInUse`. Remove those meals first. A duplicate name (`duplicateName`) is reported only when
-        that rule isn't broken.
+      description: Every field is replaced, lines included, so the whole recipe is sent even when only one field changes.
       tags: [Recipes]
       requestBody:
         required: true
