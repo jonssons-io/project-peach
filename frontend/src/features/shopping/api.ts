@@ -82,6 +82,12 @@ export type ShoppingItem = {
    * pasta, or null. Confirming the inventory takes it off `amount` for good.
    */
   atHomeAmount: number | null
+  /**
+   * PROVISIONAL (#81): bought before for a dinner that has since moved to a
+   * later week, so it may have gone stale. It's its own row, which the
+   * inventory ticks as at home if what's at home keeps. Missing means false.
+   */
+  previouslyBought?: boolean
 }
 
 export type ShoppingList = {
@@ -338,6 +344,16 @@ export const SHOPPING_OP_KEY = [
 ] as const
 
 /**
+ * The queue shopping changes are sent in, one at a time. Edits of the plan
+ * join it too (#81 review): the server works out what was bought, and what a
+ * plan edit leaves unused, from the changes it has, so an edit mustn't
+ * overtake ticks or a Handla klart still waiting to be sent.
+ */
+export const SHOPPING_QUEUE = {
+  id: 'shopping'
+} as const
+
+/**
  * The change mutation's defaults, registered on the query client so a
  * change saved on the phone while offline can still be sent after a reload,
  * when the component that made it is gone.
@@ -346,9 +362,7 @@ export function registerShoppingMutations(queryClient: QueryClient) {
   queryClient.setMutationDefaults(SHOPPING_OP_KEY, {
     mutationFn: sendShoppingOp,
     // One at a time, in the order they were made.
-    scope: {
-      id: 'shopping'
-    },
+    scope: SHOPPING_QUEUE,
     // A dropped signal in the store shouldn't lose a change. While the phone
     // is offline the mutation is paused rather than failed, and continues
     // when the signal returns. Errors from the server (a 404 for an item

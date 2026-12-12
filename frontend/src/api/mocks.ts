@@ -1,4 +1,5 @@
 import { client } from '@/api/generated/client.gen'
+import type { UnusedBought } from '@/features/plan/unused-bought'
 
 /** True when VITE_MOCK_API=true: endpoints the backend lacks are faked in memory. */
 export const MOCK_API = import.meta.env.VITE_MOCK_API === 'true'
@@ -91,6 +92,18 @@ export async function enableApiMocks(): Promise<void> {
       }
     }
   )
+  // The shopping lists are built from the active plan when first asked for,
+  // and follow its changes (#81).
+  const shopping = createShoppingMockHandler({
+    activePlan: async () => {
+      const response = await planHandler(
+        new Request('http://mock/api/v1/plans/current')
+      )
+      return response ? (await response.json()).active : null
+    },
+    recipes: () => recipes,
+    ingredients: () => ingredientData.ingredients
+  })
   const handlers = [
     createMockHandler(ingredientData, {
       inUse: ingredientInUse
@@ -103,25 +116,22 @@ export async function enableApiMocks(): Promise<void> {
     // The planner picks from the recipe bank as it is now.
     planHandler,
     events,
-    // The shopping lists are built from the active plan when first asked for.
-    createShoppingMockHandler({
-      activePlan: async () => {
-        const response = await planHandler(
-          new Request('http://mock/api/v1/plans/current')
-        )
-        return response ? (await response.json()).active : null
-      },
-      recipes: () => recipes,
-      ingredients: () => ingredientData.ingredients
-    }),
+    shopping,
     createCalendarMockHandler(),
     createSettingsMockHandler()
   ]
   client.setConfig({
     fetch: async (input, init) => {
       const request = new Request(input, init)
+      const planChange = changesPlan(request)
+      // The lists catch up with the plan as it was, so the answer names only
+      // what this change left unused.
+      if (planChange) await shopping.sync()
       for (const handle of handlers) {
-        const mocked = await handle(request.clone())
+        let mocked = await handle(request.clone())
+        if (mocked && planChange && mocked.ok) {
+          mocked = await withUnusedBought(mocked, await shopping.sync())
+        }
         if (mocked) {
           // A little latency, so loading states are visible.
           await new Promise((resolve) => setTimeout(resolve, 300))
@@ -131,4 +141,42 @@ export async function enableApiMocks(): Promise<void> {
       return fetch(request)
     }
   })
+}
+
+/**
+ * A change to plan days: editing a plan, confirming a draft into the active
+ * plan, or adding, changing or removing an event. Starting or discarding a
+ * draft doesn't change the active plan.
+ */
+function changesPlan(request: Request): boolean {
+  const method = request.method.toUpperCase()
+  if (method === 'GET') return false
+  const { pathname } = new URL(request.url)
+  if (pathname.startsWith('/api/v1/events')) return true
+  return method !== 'DELETE' && /^\/api\/v1\/plans\/[^/]+\/.+/.test(pathname)
+}
+
+/**
+ * The answer with the warning about bought ingredients the change left
+ * unused (#81). A 204 becomes a 200 with only the warning.
+ */
+async function withUnusedBought(
+  response: Response,
+  unusedBought: UnusedBought | null
+): Promise<Response> {
+  if (response.status === 204) {
+    return Response.json({
+      unusedBought
+    })
+  }
+  const body = await response.json()
+  return Response.json(
+    {
+      ...body,
+      unusedBought
+    },
+    {
+      status: response.status
+    }
+  )
 }
