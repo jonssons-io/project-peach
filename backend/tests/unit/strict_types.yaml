@@ -24,6 +24,11 @@ components:
         day:
           type: string
           format: date
+        date:
+          # A property named after its type makes datamodel-codegen import it as
+          # `date as date_aliased`, as PlanDay.date does in peach.yaml.
+          type: string
+          format: date
         ref:
           type: string
           format: uuid

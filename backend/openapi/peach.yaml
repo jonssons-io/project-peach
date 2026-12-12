@@ -90,6 +90,11 @@ tags:
     description: >-
       The household's recipes, typed in by hand. Each recipe has its base servings, its cooking time and the total
       amount of each ingredient for those servings.
+  - name: Plans
+    description: >-
+      The household's dinner plans. A plan covers a period of days, from its first to its last day, with at most one
+      dinner per day. Starting a plan makes a draft, the app's proposal; confirming the draft makes it the active
+      plan.
 
 components:
   securitySchemes:
@@ -132,9 +137,12 @@ components:
         - `inUse`: something in the household still uses what is being removed.
         - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
         - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+        - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
+          started or confirmed.
+        - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
 
         More codes may be added, so treat one you don't know as no code.
-      enum: [duplicateName, inUse, frozenInUse, unitInUse]
+      enum: [duplicateName, inUse, frozenInUse, unitInUse, planActive, planNotDraft]
       examples: [duplicateName]
 
     # ───────── Health ─────────
@@ -720,6 +728,147 @@ components:
               examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
           required: [id]
         - $ref: '#/components/schemas/RecipeInput'
+
+    # ───────── Plans ─────────
+    PlanInput:
+      type: object
+      description: >-
+        The body of `createPlan`: the period to plan, from its first to its last day, both included. Dates are
+        `YYYY-MM-DD`. "Today" is the household's local date in Swedish time (Europe/Stockholm). The period is `422`
+        when the first day is before today, when the last day is before the first day, or when it is longer than 42
+        days. A period of one day has the same first and last day.
+      properties:
+        firstDay:
+          type: string
+          format: date
+          description: The plan's first day. Today or later.
+          examples: ['2026-12-14']
+        lastDay:
+          type: string
+          format: date
+          description: The plan's last day, included in the plan. At most 41 days after `firstDay`.
+          examples: ['2026-12-27']
+      required: [firstDay, lastDay]
+
+    PlanStatus:
+      type: string
+      enum: [draft, active]
+      description: >-
+        `draft` is the app's proposal, which the household looks through and then confirms or discards. A confirmed
+        plan is `active`. The household has at most one draft, and at most one active plan whose last day hasn't
+        passed.
+
+    PlanServings:
+      type: integer
+      format: int32
+      minimum: 1
+      description: >-
+        A planned dinner's servings. Only the API's answers use it, and it has no upper limit, because a day's
+        servings can add up beyond what one request sets: a day with more servings, a cooking day that also covers
+        the leftovers days eating from it, or a day eating several ready-made meals from the freezer. Request
+        bodies keep their own limits, such as `Servings`.
+      examples: [4]
+
+    PlanDinner:
+      type: object
+      description: >-
+        The dinner planned for a day: a recipe at a number of servings. A dinner keeps its recipe's name, so a past
+        day still reads correctly after the recipe is deleted: deleting a recipe empties the days from today on that
+        have it (their `dinner` becomes null), while the days before today keep it with `recipeId` null.
+      properties:
+        recipeId:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            The recipe, one of the household's main recipes. Null only on a day before today whose recipe has since
+            been deleted.
+          examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
+        recipeName:
+          type: string
+          description: >-
+            The recipe's name: its current name while the recipe exists, and its last name after it is deleted.
+          examples: [Fläskfilé med potatisgratäng]
+        servings:
+          $ref: '#/components/schemas/PlanServings'
+          description: >-
+            How many servings to cook. The planner uses the household's `defaultServings` from the settings at the
+            time the plan is made.
+      required: [recipeId, recipeName, servings]
+
+    PlanDay:
+      type: object
+      description: One day of a plan.
+      properties:
+        date:
+          type: string
+          format: date
+          description: The day, as `YYYY-MM-DD`.
+          examples: ['2026-12-14']
+        dinner:
+          description: >-
+            The day's dinner, or null when the day has none: no recipe could be placed there, or its recipe was
+            deleted while the day was today or later.
+          oneOf:
+            - $ref: '#/components/schemas/PlanDinner'
+            - type: 'null'
+      required: [date, dinner]
+
+    Plan:
+      type: object
+      description: >-
+        A plan: its period, its status and every day of the period.
+
+
+        **How the planner proposes the days** (`createPlan`): each day gets one main recipe (never a side) at the
+        household's default servings, picked at random among the recipes that pass the rules. The recipe gap
+        (`recipeGapDays` in the settings) is kept: a recipe planned on a day doesn't come back until that many days
+        later, so with 14 days a recipe planned on 20 December can come back on 3 January at the earliest. The gap
+        looks back into the active plans' days before the period, as well as the days already proposed in the
+        period. A day where no recipe passes gets no dinner. Later tickets add rules and preferences (events, the
+        cooking-time limit, the protein gaps, the freezer and sides) and the fields that go with them.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Assigned by the backend.
+          examples: [7b1e4c2a-9d3f-4a8b-b6e5-2c1d0f9a8e7b]
+        firstDay:
+          type: string
+          format: date
+          description: The plan's first day.
+          examples: ['2026-12-14']
+        lastDay:
+          type: string
+          format: date
+          description: The plan's last day, included in the plan.
+          examples: ['2026-12-27']
+        status:
+          $ref: '#/components/schemas/PlanStatus'
+        days:
+          type: array
+          minItems: 1
+          description: Every day from `firstDay` to `lastDay`, in date order, one entry per day.
+          items:
+            $ref: '#/components/schemas/PlanDay'
+      required: [id, firstDay, lastDay, status, days]
+
+    CurrentPlans:
+      type: object
+      description: The household's plans that still matter. Each is null when there is none.
+      properties:
+        active:
+          description: >-
+            The active plan, until its last day has passed: a plan confirmed for 14–27 December is here until the
+            end of 27 December, Swedish time. Days before today are still included.
+          oneOf:
+            - $ref: '#/components/schemas/Plan'
+            - type: 'null'
+        draft:
+          description: The household's draft, until its last day has passed.
+          oneOf:
+            - $ref: '#/components/schemas/Plan'
+            - type: 'null'
+      required: [active, draft]
 
   # ───────── Reusable Responses ─────────
   responses:
@@ -1546,11 +1695,136 @@ paths:
       description: >-
         A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`.
         Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never
-        block it: a recipe can always be removed even when plan days have it.
+        block it: a recipe can always be removed even when plan days have it. Days from today on (the household's
+        date in Swedish time) that have it lose their dinner, in drafts and active plans alike. Days before today
+        keep the dinner, with the recipe's name and `recipeId` null.
       tags: [Recipes]
       responses:
         '204':
           description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # PLANS
+  # ─────────────────────────
+  /api/v1/plans:
+    post:
+      operationId: createPlan
+      summary: Start a plan for a period. The app proposes a dinner for each day, as a draft.
+      description: >-
+        Makes a draft for the period, with the planner's proposal for every day (see `Plan`). The draft replaces the
+        household's existing draft, if it has one. Nothing else changes until the draft is confirmed.
+
+
+        `409` with `code` `planActive` while the household has an active plan whose last day hasn't passed. `422` for
+        an invalid period (see `PlanInput`).
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanInput'
+      responses:
+        '201':
+          description: The new draft.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/current:
+    get:
+      operationId: getCurrentPlans
+      summary: Get the household's active plan and its draft.
+      tags: [Plans]
+      responses:
+        '200':
+          description: The active plan and the draft, each null when there is none.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentPlans'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: deletePlan
+      summary: Discard a draft.
+      description: Only a draft can be discarded. An active plan gives `409` with `code` `planNotDraft`.
+      tags: [Plans]
+      responses:
+        '204':
+          description: Discarded
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/confirm:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: confirmPlan
+      summary: Confirm a draft, which makes it the active plan.
+      description: >-
+        The draft becomes the household's active plan, with its days as they are. `409` with `code` `planNotDraft`
+        when the plan isn't a draft, and with `code` `planActive` while the household has another active plan whose
+        last day hasn't passed. `422` when the draft's last day has passed.
+      tags: [Plans]
+      responses:
+        '200':
+          description: The plan, now active.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

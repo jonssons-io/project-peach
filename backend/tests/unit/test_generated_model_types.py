@@ -67,6 +67,7 @@ def test_values_of_the_right_type_are_accepted_and_serialize_back(client):
         "enabled": True,
         "name": "Peach",
         "day": "2026-12-12",
+        "date": "2026-12-13",
         "ref": UUID_TEXT,
         "counts": [1, 2],
         "nested": {"flag": False},
@@ -119,8 +120,15 @@ def test_string_rejects_other_types(client, value):
         {"year": 2026},
     ],
 )
-def test_date_rejects_other_types_and_formats(client, value):
-    assert_422_problem(client.post("/echo", json={"day": value}), "day")
+@pytest.mark.parametrize("field", ["day", "date"])
+def test_date_rejects_other_types_and_formats(client, field, value):
+    assert_422_problem(client.post("/echo", json={field: value}), field)
+
+
+def test_the_contracts_models_take_dates_only_as_api_dates():
+    source = (BACKEND / "app" / "generated" / "models.py").read_text()
+    assert "from datetime import" not in source
+    assert "from app.api_types import ApiDate as " in source
 
 
 @pytest.mark.parametrize("value", [5, True, "not-a-uuid"])
