@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { ING_FLASKFILE } from '@/api/mock-ids'
+import { ING_BACON, ING_FLASKFILE } from '@/api/mock-ids'
+import type { FreezerPack } from '@/features/freezer/api'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
-import type { Plan, PlanDay } from './api'
+import type { CurrentPlans, Plan, PlanDay } from './api'
 import { addDays, today } from './dates'
 import type { PlanEvent } from './events-api'
 import { createPlanMockHandler, rankCandidates } from './mock-api'
@@ -29,6 +30,7 @@ const days: PlanDay[] = [
       servings: 3,
       leftoversOf: null,
       fromFreezer: [],
+      packs: [],
       side: null
     },
     noSuitableOption: null
@@ -54,6 +56,8 @@ describe('rankCandidates (#65)', () => {
     ).toEqual([
       {
         recipeId: 'rec-wraps',
+        coverage: 'none',
+        packs: [],
         brokenRules: [
           {
             rule: 'specialRecipe',
@@ -65,6 +69,8 @@ describe('rankCandidates (#65)', () => {
       },
       {
         recipeId: 'rec-kottfarssas',
+        coverage: 'none',
+        packs: [],
         brokenRules: [
           {
             rule: 'weekdayTime',
@@ -74,6 +80,8 @@ describe('rankCandidates (#65)', () => {
       },
       {
         recipeId: 'rec-flaskfile',
+        coverage: 'none',
+        packs: [],
         brokenRules: [
           {
             rule: 'weekdayTime',
@@ -105,6 +113,8 @@ describe('rankCandidates (#65)', () => {
     })
     expect(ranked[0]).toEqual({
       recipeId: 'rec-wraps',
+      coverage: 'none',
+      packs: [],
       brokenRules: []
     })
     expect(
@@ -227,5 +237,113 @@ describe('the plan mock’s picker routes (#65)', () => {
     expect(side.status).toBe(422)
     const unknown = await call(`/api/v1/plans/nope/days/${today()}/candidates`)
     expect(unknown.status).toBe(404)
+  })
+})
+
+describe('the plan mock with freezer packs (#69)', () => {
+  const stock: FreezerPack[] = [
+    {
+      id: 'f600',
+      ingredientId: ING_FLASKFILE,
+      size: 600,
+      addedOn: '2026-11-01'
+    },
+    {
+      id: 'b140',
+      ingredientId: ING_BACON,
+      size: 140,
+      addedOn: '2026-11-01'
+    }
+  ]
+  const mock = () => {
+    const handle = createPlanMockHandler({
+      recipes: seedRecipes,
+      settings: () => settings,
+      ingredients: () => seedData().ingredients,
+      packs: () => stock
+    })
+    return async <T>(path: string, method = 'GET', body?: unknown) => {
+      const response = await handle(
+        new Request(`http://localhost${path}`, {
+          method,
+          body: body === undefined ? undefined : JSON.stringify(body)
+        })
+      )
+      if (!response) throw new Error(`${method} ${path} was not handled`)
+      return (await response.json()) as T
+    }
+  }
+
+  it('gives a pack to one dinner only, and ranks the picker by coverage', async () => {
+    const call = mock()
+    const draft = await call<Plan>('/api/v1/plans', 'POST', {
+      firstDay: today(),
+      lastDay: addDays(today(), 1)
+    })
+    // Fläskfilé on the first day, Köttfärssås (mince and bacon) on the next.
+    await call(`/api/v1/plans/${draft.id}/days/${today()}/dinner`, 'PUT', {
+      recipeId: 'rec-flaskfile'
+    })
+    await call(
+      `/api/v1/plans/${draft.id}/days/${addDays(today(), 1)}/dinner`,
+      'PUT',
+      {
+        recipeId: 'rec-kottfarssas'
+      }
+    )
+    const { draft: planned } = await call<CurrentPlans>('/api/v1/plans/current')
+    expect(
+      planned?.days.map((day) => day.dinner?.packs.map((p) => p.packId))
+    ).toEqual([
+      [
+        'f600'
+      ],
+      [
+        'b140'
+      ]
+    ])
+
+    // On the second day the fläskfilé pack is claimed by the first.
+    const second = await call<SlotCandidate[]>(
+      `/api/v1/plans/${draft.id}/days/${addDays(today(), 1)}/candidates`
+    )
+    expect(second.find((c) => c.recipeId === 'rec-flaskfile')?.coverage).toBe(
+      'none'
+    )
+    // On the first day the day's own pack is back in the stock.
+    const first = await call<SlotCandidate[]>(
+      `/api/v1/plans/${draft.id}/days/${today()}/candidates`
+    )
+    expect(first.find((c) => c.recipeId === 'rec-flaskfile')).toMatchObject({
+      coverage: 'full',
+      packs: [
+        {
+          packId: 'f600',
+          amount: 600
+        }
+      ]
+    })
+    // Among equally many broken rules, better coverage comes first.
+    for (const [a, b] of first.slice(1).map((c, i) => [
+      first[i],
+      c
+    ])) {
+      if (a.brokenRules.length === b.brokenRules.length) {
+        const rank = {
+          full: 0,
+          partial: 1,
+          none: 2
+        }
+        expect(rank[a.coverage]).toBeLessThanOrEqual(rank[b.coverage])
+      }
+    }
+    // Only recipes whose main protein has an unclaimed pack: the bacon is
+    // claimed by the second day.
+    const unclaimed = await call<SlotCandidate[]>(
+      `/api/v1/plans/${draft.id}/days/${today()}/candidates?protein=unclaimed`
+    )
+    expect(unclaimed.map((c) => c.recipeId)).toEqual([
+      'rec-flaskfile'
+    ])
   })
 })

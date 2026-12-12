@@ -47,6 +47,7 @@ const day = (
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
+        packs: [],
         side: null
       }
     : null,
@@ -83,6 +84,7 @@ const plan: Plan = {
         servings: 4,
         leftoversOf: '2026-12-22',
         fromFreezer: [],
+        packs: [],
         side: null
       }
     }
@@ -92,6 +94,8 @@ const plan: Plan = {
 /** The candidates for 22 Dec, as the picker's endpoint (#65) gives them. */
 const candidate = (recipeId: string, broken = false): SlotCandidate => ({
   recipeId,
+  coverage: 'none',
+  packs: [],
   brokenRules: broken
     ? [
         {

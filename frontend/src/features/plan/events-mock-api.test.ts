@@ -145,6 +145,7 @@ describe('generateDays with events', () => {
       servings: 8,
       leftoversOf: null,
       fromFreezer: [],
+      packs: [],
       side: {
         kind: 'recipe',
         recipeId: 'rec-rostad-broccoli'
@@ -179,6 +180,7 @@ describe('generateDays with events', () => {
       servings: 4,
       leftoversOf: '2026-12-14',
       fromFreezer: [],
+      packs: [],
       // The cooking day's side (#73).
       side: cooked?.side
     })
@@ -187,6 +189,7 @@ describe('generateDays with events', () => {
       servings: 2,
       leftoversOf: '2026-12-14',
       fromFreezer: [],
+      packs: [],
       // The cooking day's side (#73).
       side: cooked?.side
     })
@@ -234,6 +237,7 @@ describe('generateDays with events', () => {
           servings: 3
         }
       ],
+      packs: [],
       side: null
     })
     expect(days[0].dinner?.servings).toBe(4)

@@ -52,6 +52,7 @@ import {
   TooltipTrigger
 } from '@/components/ui/tooltip'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
+import { FROZEN_TEXT, FrozenIcon } from '@/features/ingredients/icons'
 import {
   type PreferredSide,
   type Recipe,
@@ -70,6 +71,7 @@ import {
 } from './dates'
 import { dayName, EVENT_KIND_LABELS, eventSummary, sortEvents } from './events'
 import type { PlanEvent, PlanEventKind } from './events-api'
+import { packsSummary, plannedPackLines } from './freezer-packs'
 import { slotCandidatesQueryOptions } from './slot-picker-api'
 import { candidateRuleLabel, noSuitableOptionLines } from './slot-rules'
 
@@ -93,7 +95,10 @@ type PlanWeeksProps = {
   onOpenRecipe?: (recipeId: string, date: string, servings: number) => void
   /** YYYY-MM-DD: a day to mark and scroll to, e.g. from a calendar link. */
   highlightDay?: string
-  /** For naming the proteins in a day's broken rules (#67). */
+  /**
+   * For naming the proteins in a day's broken rules (#67), and the
+   * ingredients of the freezer packs a dinner uses (#69).
+   */
   ingredients?: Ingredient[]
   proteinFamilies?: ProteinFamily[]
   /**
@@ -829,6 +834,8 @@ function DayCell({
   const noDinner = events.some((e) => e.kind === 'noDinner')
   const leftoversOf = day.dinner?.leftoversOf
   const fromFreezer = day.dinner?.fromFreezer ?? []
+  // The freezer packs the dinner uses (#69); a plan cached before has none.
+  const packs = day.dinner?.packs ?? []
   const leftovers = events.find((e) => e.kind === 'needLeftovers')
   const freezerRecipes = [
     ...new Set(fromFreezer.map((portion) => portion.recipeId))
@@ -1162,17 +1169,36 @@ function DayCell({
             </>
           )}
         </div>
-        {/* In a draft the conditions are chips to click; in a confirmed
-            plan they're lines in the footer, edited from the menu. */}
-        {!confirmed && chips.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1">
-            {chips.map((event) => (
-              <EventChip
-                key={event.id}
-                event={event}
-                onEdit={onEditEvent}
+        {/* The bottom of the body, kept apart from the dinner: the packs
+            it uses from the freezer (#69), then the conditions. In a draft
+            the conditions are chips to click; in a confirmed plan they're
+            lines in the footer, edited from the menu. */}
+        {packs.length > 0 || (!confirmed && chips.length > 0) ? (
+          <div className="flex flex-col gap-1">
+            {packs.length > 0 ? (
+              <ListPopover
+                className={cn('font-normal', FROZEN_TEXT)}
+                label={
+                  <>
+                    <FrozenIcon />
+                    {packsSummary(packs.length)}
+                  </>
+                }
+                title="Från frysen"
+                lines={plannedPackLines(packs, names?.ingredients)}
               />
-            ))}
+            ) : null}
+            {!confirmed && chips.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1">
+                {chips.map((event) => (
+                  <EventChip
+                    key={event.id}
+                    event={event}
+                    onEdit={onEditEvent}
+                  />
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>

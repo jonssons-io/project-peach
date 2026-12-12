@@ -71,6 +71,7 @@ function plan(firstDay = '2026-12-20', lastDay = '2027-01-01'): Plan {
         servings: i === 0 ? 8 : 4,
         leftoversOf: null,
         fromFreezer: [],
+        packs: [],
         side: null
       },
       noSuitableOption: null,

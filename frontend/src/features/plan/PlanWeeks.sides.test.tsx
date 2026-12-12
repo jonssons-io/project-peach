@@ -44,6 +44,7 @@ const day = (
     servings: 4,
     leftoversOf: null,
     fromFreezer: [],
+    packs: [],
     side,
     ...extra
   },
