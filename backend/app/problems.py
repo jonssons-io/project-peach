@@ -17,7 +17,8 @@ def problem_response(status_code: int, detail: str, headers: dict[str, str] | No
     body = ProblemDetails(status=status_code, title=HTTPStatus(status_code).phrase, detail=detail)
     return JSONResponse(
         status_code=status_code,
-        content=body.model_dump(),
+        # The contract's code is optional but not nullable, so an error without one leaves it out.
+        content=body.model_dump(mode="json", exclude_none=True),
         media_type=PROBLEM_JSON,
         headers=headers,
     )
