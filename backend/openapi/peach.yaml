@@ -1412,7 +1412,8 @@ paths:
       summary: Remove a recipe from the household.
       description: >-
         A recipe that something in the household still uses can't be removed, and gives `409`. Nothing uses
-        recipes yet, so for now every recipe the household has can be removed.
+        recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a
+        recipe can always be removed even when plan days have it.
       tags: [Recipes]
       responses:
         '204':
