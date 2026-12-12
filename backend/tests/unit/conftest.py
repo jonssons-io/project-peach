@@ -66,9 +66,11 @@ def mock_settings_repository() -> MagicMock:
 def mock_store_category_repository() -> MagicMock:
     """A mock that implements StoreCategoryRepositoryProtocol, with no store categories stored."""
     repo = MagicMock()
+    repo.lock_order = AsyncMock(return_value=None)
     repo.list_for_household = AsyncMock(return_value=[])
     repo.exists = AsyncMock(return_value=True)
     repo.create = AsyncMock()
+    repo.set_order = AsyncMock(return_value=None)
     repo.rename = AsyncMock(return_value=None)
     return repo
 
