@@ -7,11 +7,13 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from app.generated.models import IngredientSide, Recipe, RecipeInput, RecipeSide
+from app.generated.models import IngredientSide, ProblemCode, Recipe, RecipeInput, RecipeSide
 from app.repositories.protocols import (
     DuplicateTagError,
+    FreezerMealRepositoryProtocol,
     IngredientRepositoryProtocol,
     IngredientSideFields,
+    InUseError,
     PreferredSideFields,
     RecipeFields,
     RecipeLineFields,
@@ -21,11 +23,12 @@ from app.repositories.protocols import (
     UnknownIngredientError,
     UnknownSideError,
 )
-from app.services.errors import not_found, save_named, unprocessable
+from app.services.errors import conflict, not_found, save_named, unprocessable
 from app.services.household import Household
 from app.services.protein_families import is_single_emoji
 
 NOT_FOUND = "Recipe not found."
+IN_USE = "Recipe is still used by something in the household."
 UNKNOWN_INGREDIENT = "lines[{index}].ingredientId is not one of the household's ingredients."
 UNKNOWN_INGREDIENT_SINCE = "A line's ingredient is no longer one of the household's ingredients."
 DUPLICATE_TAG = "specialTags has the same tag twice. Each tag is listed once, and case is ignored."
@@ -187,9 +190,15 @@ def check_body(body: RecipeInput, recipe_id: UUID | None) -> None:
 
 
 class RecipeService:
-    def __init__(self, recipe_repo: RecipeRepositoryProtocol, ingredient_repo: IngredientRepositoryProtocol) -> None:
+    def __init__(
+        self,
+        recipe_repo: RecipeRepositoryProtocol,
+        ingredient_repo: IngredientRepositoryProtocol,
+        freezer_meal_repo: FreezerMealRepositoryProtocol,
+    ) -> None:
         self._recipes = recipe_repo
         self._ingredients = ingredient_repo
+        self._freezer_meals = freezer_meal_repo
 
     async def list(self, household: Household) -> list[Recipe]:
         return [_model(stored) for stored in await self._recipes.list_for_household(household.id)]
@@ -235,10 +244,21 @@ class RecipeService:
         return _model(stored)
 
     async def delete(self, household: Household, recipe_id: UUID) -> None:
-        # A side recipe is taken off every main's sides by the database (ON DELETE CASCADE), with no 409. Once the
-        # freezer stash refers to recipes (#56), a recipe it still uses is 409.
-        if not await self._recipes.delete(household.id, recipe_id):
+        # A side recipe is taken off every main's sides by the database (ON DELETE CASCADE), with no 409. The foreign
+        # keys decide whether something else uses it (see RecipeRepository.delete), so a ready-made meal saved at the
+        # same moment is still a 409. The count only words the answer. Planned dinners never block a delete.
+        try:
+            deleted = await self._recipes.delete(household.id, recipe_id)
+        except InUseError:
+            raise conflict(await self._in_use(household, recipe_id), code=ProblemCode.IN_USE) from None
+        if not deleted:
             raise not_found(NOT_FOUND)
+
+    async def _in_use(self, household: Household, recipe_id: UUID) -> str:
+        """The 409 detail for a delete."""
+        if meals := await self._freezer_meals.count_for_recipe(household.id, recipe_id):
+            return f"Recipe is still used by ready-made meals in the freezer: {meals}."
+        return IN_USE
 
     async def _fields(self, household: Household, body: RecipeInput) -> RecipeFields:
         # Each line's ingredient is locked FOR SHARE until the request ends, so its base unit can't change (and it

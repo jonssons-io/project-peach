@@ -12,6 +12,7 @@ from app.repositories.protocols import (
     DuplicateNameError,
     DuplicateTagError,
     IngredientSideFields,
+    InUseError,
     LockedRecipe,
     RecipeFields,
     RecipeLineFields,
@@ -78,7 +79,7 @@ def every_ingredient_exists(mock_ingredient_repository):
 
 def _recipe(household_id, recipe_id, *, for_change):
     """Every recipe exists. COLESLAW_ID is a side, and every other recipe is a main."""
-    return LockedRecipe(id=recipe_id, is_side=recipe_id == COLESLAW_ID)
+    return LockedRecipe(id=recipe_id, name="Recept", is_side=recipe_id == COLESLAW_ID, freezable=False)
 
 
 @pytest.fixture(autouse=True)
@@ -750,3 +751,27 @@ def test_update_recipe_whose_side_is_gone_meanwhile_is_422(client, mock_recipe_r
 
     assert resp.status_code == 422
     assert resp.json()["detail"] == "A side is no longer one of the household's ingredients or side recipes."
+
+
+def test_delete_recipe_with_ready_made_meals_is_409_naming_them(
+    client, mock_recipe_repository, mock_freezer_meal_repository, local_auth_header, local_org_id
+):
+    mock_recipe_repository.delete.side_effect = InUseError
+    mock_freezer_meal_repository.count_for_recipe.return_value = 3
+
+    resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json()["detail"] == "Recipe is still used by ready-made meals in the freezer: 3."
+    mock_freezer_meal_repository.count_for_recipe.assert_awaited_once_with(local_org_id, RECIPE_ID)
+
+
+def test_delete_recipe_in_use_by_something_else_is_still_409(client, mock_recipe_repository, local_auth_header):
+    # The foreign key decides it. If the meals are gone by the time they are counted, the answer stays 409.
+    mock_recipe_repository.delete.side_effect = InUseError
+
+    resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Recipe is still used by something in the household."
