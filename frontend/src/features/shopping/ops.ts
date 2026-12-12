@@ -30,7 +30,11 @@ function addTo(list: ShoppingList, moved: ShoppingItem): ShoppingList {
       ? undefined
       : list.items.find(
           (item) =>
-            item.ingredientId === moved.ingredientId && item.unit === moved.unit
+            item.ingredientId === moved.ingredientId &&
+            item.unit === moved.unit &&
+            // A previously bought row stays its own row (#81).
+            (item.previouslyBought ?? false) ===
+              (moved.previouslyBought ?? false)
         )
   if (!same) {
     return {
