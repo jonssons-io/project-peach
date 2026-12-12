@@ -346,3 +346,284 @@ def test_an_ingredient_used_by_a_recipe_and_a_freezer_pack_names_both(client, ho
     assert resp.json()["detail"] == (
         "baseUnit can't change while the ingredient is used by recipes: Baconwraps; freezer packs: 1."
     )
+
+
+# ───────── Preferred sides (#52) ─────────
+
+
+def _create(client, headers, body: dict) -> dict:
+    resp = request(client, "POST", "/api/v1/recipes", headers=headers, json=body)
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def _put(client, headers, recipe: dict, **changes) -> httpx.Response:
+    body = {key: value for key, value in recipe.items() if key != "id"}
+    body.update(changes)
+    return request(client, "PUT", f"/api/v1/recipes/{recipe['id']}", headers=headers, json=body)
+
+
+def _ingredient_side(ingredient: dict) -> dict:
+    return {"kind": "ingredient", "ingredientId": ingredient["id"]}
+
+
+def _recipe_side(recipe: dict) -> dict:
+    return {"kind": "recipe", "recipeId": recipe["id"]}
+
+
+def test_a_main_lists_ingredients_and_side_recipes_as_its_sides(client, household):
+    _, headers = household
+    pork = _ingredient(client, headers, "Fläskfilé")
+    broccoli = _ingredient(client, headers, "Broccoli")
+    cabbage = _ingredient(client, headers, "Vitkål")
+    coleslaw = _create(client, headers, _recipe("Coleslaw", (cabbage["id"], 300), isSide=True))
+    assert coleslaw["isSide"] is True
+    assert coleslaw["sides"] == []
+
+    sides = [_recipe_side(coleslaw), _ingredient_side(broccoli)]
+    main = _create(client, headers, _recipe("Fläskfilé", (pork["id"], 600), sides=sides))
+
+    assert main["isSide"] is False
+    assert main["sides"] == sides
+    assert request(client, "GET", f"/api/v1/recipes/{main['id']}", headers=headers).json() == main
+    listed = request(client, "GET", "/api/v1/recipes", headers=headers).json()
+    assert [(recipe["name"], recipe["isSide"], recipe["sides"]) for recipe in listed] == [
+        ("Coleslaw", True, []),
+        ("Fläskfilé", False, sides),
+    ]
+
+    # Update replaces the sides, in the order sent.
+    resp = _put(client, headers, main, sides=[_ingredient_side(broccoli)])
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["sides"] == [_ingredient_side(broccoli)]
+    rows = _fetch("SELECT ingredient_id, side_recipe_id FROM recipe_sides WHERE recipe_id = $1", uuid.UUID(main["id"]))
+    assert [(str(row["ingredient_id"]), row["side_recipe_id"]) for row in rows] == [(broccoli["id"], None)]
+
+
+def test_sides_that_break_the_rules_are_422(client, household, local_jwt_secret):
+    _, headers = household
+    pork = _ingredient(client, headers, "Fläskfilé")
+    broccoli = _ingredient(client, headers, "Broccoli")
+    coleslaw = _create(client, headers, _recipe("Coleslaw", (pork["id"], 1), isSide=True))
+    main = _create(client, headers, _recipe("Fläskfilé", (pork["id"], 600)))
+    _, other_headers = _household(local_jwt_secret)
+    other_pork = _ingredient(client, other_headers, "Fläskfilé")
+    other_side = _create(client, other_headers, _recipe("Sallad", (other_pork["id"], 1), isSide=True))
+
+    cases = [
+        ({"isSide": True, "sides": [_ingredient_side(broccoli)]}, "sides must be empty when isSide is true."),
+        (
+            {"sides": [_ingredient_side(broccoli), _ingredient_side(broccoli)]},
+            "sides[1] is already in the recipe's sides.",
+        ),
+        ({"sides": [_recipe_side(main)]}, "sides[0].recipeId is a main, not a side."),
+        ({"sides": [_recipe_side(other_side)]}, "sides[0].recipeId is not one of the household's recipes."),
+        ({"sides": [_ingredient_side(other_pork)]}, "sides[0].ingredientId is not one of the household's ingredients."),
+        ({"sides": [{"kind": "recipe", "recipeId": str(uuid.uuid4())}]}, "is not one of the household's recipes."),
+    ]
+    for changes, detail in cases:
+        resp = request(
+            client, "POST", "/api/v1/recipes", headers=headers, json=_recipe("Ny", (pork["id"], 1), **changes)
+        )
+        assert resp.status_code == 422, changes
+        assert detail in resp.json()["detail"], resp.json()
+
+    resp = _put(client, headers, main, sides=[_recipe_side(main)])
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "sides[0].recipeId is the recipe itself. A recipe can't be its own side."
+    # A side can't list itself either: a side has no sides.
+    assert _put(client, headers, coleslaw, sides=[_recipe_side(coleslaw)]).status_code == 422
+    assert [recipe["name"] for recipe in request(client, "GET", "/api/v1/recipes", headers=headers).json()] == [
+        "Coleslaw",
+        "Fläskfilé",
+    ]
+
+
+def test_deleting_a_side_recipe_takes_it_off_every_main(client, household):
+    _, headers = household
+    pork = _ingredient(client, headers, "Fläskfilé")
+    broccoli = _ingredient(client, headers, "Broccoli")
+    coleslaw = _create(client, headers, _recipe("Coleslaw", (pork["id"], 1), isSide=True))
+    mains = [
+        _create(
+            client,
+            headers,
+            _recipe(name, (pork["id"], 600), sides=[_recipe_side(coleslaw), _ingredient_side(broccoli)]),
+        )
+        for name in ("Fläskfilé", "Revbensspjäll")
+    ]
+
+    assert request(client, "DELETE", f"/api/v1/recipes/{coleslaw['id']}", headers=headers).status_code == 204
+
+    for main in mains:
+        resp = request(client, "GET", f"/api/v1/recipes/{main['id']}", headers=headers)
+        assert resp.json()["sides"] == [_ingredient_side(broccoli)]
+    # Deleting a main deletes its own sides.
+    assert request(client, "DELETE", f"/api/v1/recipes/{mains[0]['id']}", headers=headers).status_code == 204
+    assert _fetch("SELECT 1 FROM recipe_sides WHERE recipe_id = $1", uuid.UUID(mains[0]["id"])) == []
+
+
+def test_a_side_changed_into_a_main_leaves_every_main_and_a_main_becomes_a_side_without_sides(client, household):
+    _, headers = household
+    pork = _ingredient(client, headers, "Fläskfilé")
+    broccoli = _ingredient(client, headers, "Broccoli")
+    coleslaw = _create(client, headers, _recipe("Coleslaw", (pork["id"], 1), isSide=True))
+    main = _create(
+        client,
+        headers,
+        _recipe("Fläskfilé", (pork["id"], 600), sides=[_recipe_side(coleslaw), _ingredient_side(broccoli)]),
+    )
+
+    resp = _put(client, headers, coleslaw, isSide=False)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["isSide"] is False
+    assert request(client, "GET", f"/api/v1/recipes/{main['id']}", headers=headers).json()["sides"] == [
+        _ingredient_side(broccoli)
+    ]
+
+    # A main with sides becomes a side only when the same body empties its sides.
+    main = request(client, "GET", f"/api/v1/recipes/{main['id']}", headers=headers).json()
+    assert _put(client, headers, main, isSide=True).status_code == 422
+    resp = _put(client, headers, main, isSide=True, sides=[])
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["isSide"], resp.json()["sides"]) == (True, [])
+    assert _fetch("SELECT 1 FROM recipe_sides WHERE recipe_id = $1", uuid.UUID(main["id"])) == []
+
+
+def test_an_ingredient_used_as_a_side_cannot_be_deleted_but_can_change_unit(client, household):
+    _, headers = household
+    pork = _ingredient(client, headers, "Fläskfilé")
+    broccoli = _ingredient(client, headers, "Broccoli")
+    for name in ("Kycklinggryta", "Fläskfilé"):
+        _create(client, headers, _recipe(name, (pork["id"], 600), sides=[_ingredient_side(broccoli)]))
+
+    resp = request(client, "DELETE", f"/api/v1/ingredients/{broccoli['id']}", headers=headers)
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Ingredient is still used by a side of: Fläskfilé, Kycklinggryta."
+    assert resp.json()["code"] == "inUse"
+
+    # A side has no amount, so the unit can change.
+    body = {key: value for key, value in broccoli.items() if key != "id"}
+    resp = request(
+        client, "PUT", f"/api/v1/ingredients/{broccoli['id']}", headers=headers, json={**body, "baseUnit": "pieces"}
+    )
+    assert resp.status_code == 200, resp.text
+
+
+def test_the_database_holds_the_side_rules_on_its_own(client, household):
+    """The foreign keys back the service: no row can make a main a side, a side a main, or a recipe its own side."""
+    org_id, headers = household
+    pork = _ingredient(client, headers, "Fläskfilé")
+    coleslaw = _create(client, headers, _recipe("Coleslaw", (pork["id"], 1), isSide=True))
+    main = _create(client, headers, _recipe("Fläskfilé", (pork["id"], 600), sides=[_recipe_side(coleslaw)]))
+    other_main = _create(client, headers, _recipe("Gryta", (pork["id"], 600)))
+    main_id, coleslaw_id, other_id = (uuid.UUID(recipe["id"]) for recipe in (main, coleslaw, other_main))
+
+    insert_side = "INSERT INTO recipe_sides (recipe_id, household_id, position, side_recipe_id) VALUES ($1, $2, 5, $3)"
+    refused = [
+        (insert_side, other_id, org_id, main_id),  # a main as a side
+        (insert_side, coleslaw_id, org_id, coleslaw_id),  # a side with sides, and its own side
+        (insert_side, other_id, org_id, other_id),  # a main as its own side
+        ("UPDATE recipes SET is_side = false WHERE id = $1", coleslaw_id),  # a listed side becomes a main
+        ("UPDATE recipes SET is_side = true WHERE id = $1", main_id),  # a main with sides becomes a side
+    ]
+    for query, *args in refused:
+        with pytest.raises(asyncpg.ForeignKeyViolationError):
+            _fetch(query, *args)
+    with pytest.raises(asyncpg.CheckViolationError):
+        _fetch(
+            "INSERT INTO recipe_sides (recipe_id, household_id, position, ingredient_id, side_recipe_id)"
+            " VALUES ($1, $2, 5, $3, $4)",
+            other_id,
+            org_id,
+            uuid.UUID(pork["id"]),
+            coleslaw_id,
+        )
+
+
+def test_a_main_save_waits_for_a_side_changing_into_a_main_and_then_refuses_it(client, household):
+    """The race the row locks close: a main adds a side recipe while that recipe becomes a main.
+
+    The test plays the side's update itself, in its own transaction: it takes the FOR UPDATE lock RecipeService
+    takes and turns the recipe into a main. Meanwhile the API is asked to save a main with it as a side. It must wait
+    for the lock, then see a main and answer 422, rather than a 500 from the foreign key.
+    """
+    _, headers = household
+    pork = _ingredient(client, headers, "Fläskfilé")
+    coleslaw = _create(client, headers, _recipe("Coleslaw", (pork["id"], 1), isSide=True))
+    coleslaw_id = uuid.UUID(coleslaw["id"])
+
+    def save_main() -> httpx.Response:
+        body = _recipe("Fläskfilé", (pork["id"], 600), sides=[_recipe_side(coleslaw)])
+        with httpx.Client(base_url=base_url(), timeout=30.0) as own:
+            return request(own, "POST", "/api/v1/recipes", headers=headers, json=body)
+
+    async def run() -> httpx.Response:
+        connection = await asyncpg.connect(os.environ["LIVE_DATABASE_URL"])
+        try:
+            transaction = connection.transaction()
+            await transaction.start()
+            await connection.execute("SELECT 1 FROM recipes WHERE id = $1 FOR UPDATE", coleslaw_id)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = asyncio.wrap_future(pool.submit(save_main))
+                await asyncio.sleep(1.0)
+                assert not pending.done(), "the main's save didn't wait for the side's lock"
+                await connection.execute("UPDATE recipes SET is_side = false WHERE id = $1", coleslaw_id)
+                await transaction.commit()
+                return await pending
+        finally:
+            await connection.close()
+
+    resp = asyncio.run(run())
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == (
+        "sides[0].recipeId is a main, not a side. Only a recipe with isSide true can be a side."
+    )
+    assert [recipe["name"] for recipe in request(client, "GET", "/api/v1/recipes", headers=headers).json()] == [
+        "Coleslaw"
+    ]
+
+
+def test_a_side_changing_into_a_main_waits_for_a_main_save_in_progress_and_then_leaves_it(client, household):
+    """The other order: a main is being saved with the side when the side becomes a main.
+
+    The test plays the main's save: it locks the side FOR SHARE, as RecipeService does, and adds the side row.
+    Meanwhile the API is asked to make the side a main. It must wait, then take the new row off the main and answer
+    200, rather than a 500 from the foreign key.
+    """
+    org_id, headers = household
+    pork = _ingredient(client, headers, "Fläskfilé")
+    coleslaw = _create(client, headers, _recipe("Coleslaw", (pork["id"], 1), isSide=True))
+    main = _create(client, headers, _recipe("Fläskfilé", (pork["id"], 600)))
+    coleslaw_id = uuid.UUID(coleslaw["id"])
+
+    def make_main() -> httpx.Response:
+        with httpx.Client(base_url=base_url(), timeout=30.0) as own:
+            return _put(own, headers, coleslaw, isSide=False)
+
+    async def run() -> httpx.Response:
+        connection = await asyncpg.connect(os.environ["LIVE_DATABASE_URL"])
+        try:
+            transaction = connection.transaction()
+            await transaction.start()
+            await connection.execute("SELECT 1 FROM recipes WHERE id = $1 FOR SHARE", coleslaw_id)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = asyncio.wrap_future(pool.submit(make_main))
+                await asyncio.sleep(1.0)
+                assert not pending.done(), "the side's update didn't wait for the main's save"
+                await connection.execute(
+                    "INSERT INTO recipe_sides (recipe_id, household_id, position, side_recipe_id)"
+                    " VALUES ($1, $2, 0, $3)",
+                    uuid.UUID(main["id"]),
+                    org_id,
+                    coleslaw_id,
+                )
+                await transaction.commit()
+                return await pending
+        finally:
+            await connection.close()
+
+    resp = asyncio.run(run())
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["isSide"] is False
+    assert request(client, "GET", f"/api/v1/recipes/{main['id']}", headers=headers).json()["sides"] == []

@@ -208,9 +208,34 @@ class RecipeLineFields:
     amount: Decimal
 
 
+class UnknownSideError(Exception):
+    """A preferred side names an ingredient the household doesn't have, or a recipe that isn't one of its sides
+    (any longer)."""
+
+
+@dataclass(frozen=True)
+class IngredientSideFields:
+    """A plain ingredient served as a side, with no amount."""
+
+    ingredient_id: UUID
+
+
+@dataclass(frozen=True)
+class RecipeSideFields:
+    """A side recipe served as a side."""
+
+    recipe_id: UUID
+
+
+type PreferredSideFields = IngredientSideFields | RecipeSideFields
+
+
 @dataclass(frozen=True)
 class RecipeFields:
-    """Everything about a recipe except its id. `lines` are in the order they are shown."""
+    """Everything about a recipe except its id. `lines` are in the order they are shown, `sides` in the order sent.
+
+    A side (`is_side`) has no sides.
+    """
 
     name: str
     servings: int
@@ -218,11 +243,21 @@ class RecipeFields:
     lines: tuple[RecipeLineFields, ...]
     instructions: str | None
     source_url: str | None
+    is_side: bool
+    sides: tuple[PreferredSideFields, ...]
 
 
 @dataclass(frozen=True)
 class StoredRecipe(RecipeFields):
     id: UUID
+
+
+@dataclass(frozen=True)
+class LockedRecipe:
+    """What a save needs to know about a recipe it has locked."""
+
+    id: UUID
+    is_side: bool
 
 
 class RecipeRepositoryProtocol(Protocol):
@@ -236,27 +271,41 @@ class RecipeRepositoryProtocol(Protocol):
         """One of the household's recipes with its lines, or None if it has none with this id."""
         ...
 
-    async def create(self, household_id: str, fields: RecipeFields) -> StoredRecipe:
-        """Add a recipe and its lines.
+    async def get_locked(self, household_id: str, recipe_id: UUID, *, for_change: bool) -> LockedRecipe | None:
+        """Lock one of the household's recipes until the request ends, or return None if it has none with this id.
 
-        Raises DuplicateNameError if the household has a recipe with the same name, and UnknownIngredientError if a
-        line's ingredient is gone.
+        `for_change` locks it FOR UPDATE, before the recipe itself is changed. Otherwise it is locked FOR SHARE, so a
+        main that adds it as a side knows it stays a side until the main is saved.
+        """
+        ...
+
+    async def create(self, household_id: str, fields: RecipeFields) -> StoredRecipe:
+        """Add a recipe with its lines and sides.
+
+        Raises DuplicateNameError if the household has a recipe with the same name, UnknownIngredientError if a
+        line's ingredient is gone, and UnknownSideError if a side's ingredient or recipe is gone or no longer a side.
         """
         ...
 
     async def update(self, household_id: str, recipe_id: UUID, fields: RecipeFields) -> StoredRecipe | None:
-        """Replace a recipe and all its lines, or return None if the household has none with this id.
+        """Replace a recipe with all its lines and sides, or return None if the household has none with this id.
 
-        Raises DuplicateNameError and UnknownIngredientError as create does.
+        A recipe saved as a main is taken off every main's sides first. Raises DuplicateNameError,
+        UnknownIngredientError and UnknownSideError as create does.
         """
         ...
 
     async def delete(self, household_id: str, recipe_id: UUID) -> bool:
-        """Delete a recipe and its lines. False if the household has none with this id."""
+        """Delete a recipe with its lines and sides, and take it off every main's sides. False if the household has
+        none with this id."""
         ...
 
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
         """The names of the household's recipes that have this ingredient in a line, sorted A–Ö."""
+        ...
+
+    async def names_with_ingredient_side(self, household_id: str, ingredient_id: UUID) -> list[str]:
+        """The names of the household's mains that have this ingredient as a preferred side, sorted A–Ö."""
         ...
 
 

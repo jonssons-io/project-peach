@@ -128,6 +128,23 @@ def _fill(client, headers) -> None:
         client, "POST", "/api/v1/freezer-packs", headers=headers, json={"ingredientId": bacon_id, "size": 140}
     )
     assert pack.status_code == 201, pack.text
+    side = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json={
+            "name": "Coleslaw",
+            "servings": 4,
+            "cookingMinutes": 15,
+            "lines": [{"ingredientId": bacon_id, "amount": 20}],
+            "instructions": None,
+            "sourceUrl": None,
+            "isSide": True,
+            "sides": [],
+        },
+    )
+    assert side.status_code == 201, side.text
     recipe = request(
         client,
         "POST",
@@ -141,7 +158,10 @@ def _fill(client, headers) -> None:
             "instructions": None,
             "sourceUrl": None,
             "isSide": False,
-            "sides": [],
+            "sides": [
+                {"kind": "recipe", "recipeId": side.json()["id"]},
+                {"kind": "ingredient", "ingredientId": bacon_id},
+            ],
         },
     )
     assert recipe.status_code == 201, recipe.text
