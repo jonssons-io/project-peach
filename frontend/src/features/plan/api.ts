@@ -57,7 +57,57 @@ export type PlanDay = {
   date: string
   /** `null` when no recipe could be placed on the day. */
   dinner: PlanDinner | null
+  /**
+   * Set when the planner tried to fill the day and no recipe passed its
+   * rules (the No suitable option flag); null otherwise, including a "no
+   * dinner" day and a leftovers day with nothing to eat.
+   * PROVISIONAL (#63): assumed, see the comment on #62.
+   */
+  noSuitableOption: NoSuitableOption | null
 }
+
+/** Why the planner left a day empty. */
+export type NoSuitableOption = {
+  /**
+   * Every rule that ruled out at least one of the day's candidate recipes,
+   * in the order of `SlotRule` below. Empty when there was no candidate at all
+   * (no main recipes). A special day whose tag no recipe has gets only
+   * `special`.
+   */
+  reasons: SlotRule[]
+}
+
+/** A rule that can leave a day empty (#16). */
+export type SlotRule =
+  | {
+      /** The day's "limited time" event. */
+      rule: 'limitedTime'
+      maxMinutes: number
+    }
+  | {
+      /** The household's longest cooking time for the weekday. */
+      rule: 'weekdayTime'
+      maxMinutes: number
+    }
+  | {
+      /** No recipe has the special event's tag. */
+      rule: 'special'
+      tag: string
+    }
+  | {
+      /** The exact-protein gap; the main proteins it ruled out. */
+      rule: 'proteinGap'
+      ingredientIds: string[]
+    }
+  | {
+      /** The protein-family gap; the families it ruled out. */
+      rule: 'proteinFamilyGap'
+      proteinFamilyIds: string[]
+    }
+  | {
+      /** The recipe gap. */
+      rule: 'recipeGap'
+    }
 
 /**
  * A draft is the app's proposal, which we adjust and then confirm. A

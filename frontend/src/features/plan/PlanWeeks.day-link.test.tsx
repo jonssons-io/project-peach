@@ -20,10 +20,12 @@ const plan: Plan = {
   days: [
     {
       date: '2026-12-19',
+      noSuitableOption: null,
       dinner: null
     },
     {
       date: '2026-12-20',
+      noSuitableOption: null,
       dinner: null
     }
   ]
