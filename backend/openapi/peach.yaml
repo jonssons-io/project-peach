@@ -758,6 +758,17 @@ components:
         plan is `active`. The household has at most one draft, and at most one active plan whose last day hasn't
         passed.
 
+    PlanServings:
+      type: integer
+      format: int32
+      minimum: 1
+      description: >-
+        A planned dinner's servings. Only the API's answers use it, and it has no upper limit, because a day's
+        servings can add up beyond what one request sets: a day with more servings, a cooking day that also covers
+        the leftovers days eating from it, or a day eating several ready-made meals from the freezer. Request
+        bodies keep their own limits, such as `Servings`.
+      examples: [4]
+
     PlanDinner:
       type: object
       description: >-
@@ -778,7 +789,7 @@ components:
             The recipe's name: its current name while the recipe exists, and its last name after it is deleted.
           examples: [Fläskfilé med potatisgratäng]
         servings:
-          $ref: '#/components/schemas/Servings'
+          $ref: '#/components/schemas/PlanServings'
           description: >-
             How many servings to cook. The planner uses the household's `defaultServings` from the settings at the
             time the plan is made.
