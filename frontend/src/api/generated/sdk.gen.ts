@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, GetHealthData, GetHealthResponses, GetStatusData, GetStatusErrors, GetStatusResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses } from './types.gen';
+import type { CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, GetHealthData, GetHealthResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -19,12 +19,12 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 /**
- * Liveness check, no sign-in needed
+ * Check that the service is running. No sign-in needed.
  */
 export const getHealth = <ThrowOnError extends boolean = false>(options?: Options<GetHealthData, ThrowOnError>): RequestResult<GetHealthResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetHealthResponses, unknown, ThrowOnError>({ url: '/health', ...options });
 
 /**
- * A value read from the database through the backend
+ * Get a value read from the database, proving every layer is connected.
  */
 export const getStatus = <ThrowOnError extends boolean = false>(options?: Options<GetStatusData, ThrowOnError>): RequestResult<GetStatusResponses, GetStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetStatusResponses, GetStatusErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -33,7 +33,9 @@ export const getStatus = <ThrowOnError extends boolean = false>(options?: Option
 });
 
 /**
- * Store this device's push subscription
+ * Store this device's push subscription for the signed-in user.
+ *
+ * Idempotent on `endpoint`: sending a subscription whose endpoint is already stored replaces its keys and owner instead of adding a second row, so a device can send its subscription every time notifications are turned on.
  */
 export const createPushSubscription = <ThrowOnError extends boolean = false>(options: Options<CreatePushSubscriptionData, ThrowOnError>): RequestResult<CreatePushSubscriptionResponses, CreatePushSubscriptionErrors, ThrowOnError> => (options.client ?? client).post<CreatePushSubscriptionResponses, CreatePushSubscriptionErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -46,10 +48,38 @@ export const createPushSubscription = <ThrowOnError extends boolean = false>(opt
 });
 
 /**
- * Send a test push to every stored subscription
+ * Send a test notification to every subscribed device in the household, and report the outcome.
+ *
+ * Sends synchronously, so the response reports what each push service answered. Subscriptions the push service reports as gone (404 or 410) are deleted.
  */
 export const sendTestPush = <ThrowOnError extends boolean = false>(options?: Options<SendTestPushData, ThrowOnError>): RequestResult<SendTestPushResponses, SendTestPushErrors, ThrowOnError> => (options?.client ?? client).post<SendTestPushResponses, SendTestPushErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/push/test',
     ...options
+});
+
+/**
+ * Get the household's settings, or the defaults if it has never saved any.
+ */
+export const getSettings = <ThrowOnError extends boolean = false>(options?: Options<GetSettingsData, ThrowOnError>): RequestResult<GetSettingsResponses, GetSettingsErrors, ThrowOnError> => (options?.client ?? client).get<GetSettingsResponses, GetSettingsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/settings',
+    ...options
+});
+
+/**
+ * Save the household's settings, replacing what was saved before.
+ *
+ * Every member of the household can change every setting. The response is the settings as saved.
+ *
+ * The dinner calendar: keeping the same `calendarId` keeps its writer (`connectedByUserId`) and only changes the colour. A new `calendarId` makes the caller the writer. The backend then checks with Google, using the caller's Google token from Clerk, that the caller can add events to that calendar, and fills in `calendarName`. The answer is `422` if the caller hasn't granted the calendar scopes or can't add events to that calendar. It is not `403`, which on every `/api/v1` operation means no active household. How a client tells those two `422`s apart without reading `detail` is decided in #82. If Google can't be reached during the check, the answer is `500`, the only server error this operation lists. Sending null turns the sync off.
+ */
+export const updateSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateSettingsData, ThrowOnError>): RequestResult<UpdateSettingsResponses, UpdateSettingsErrors, ThrowOnError> => (options.client ?? client).put<UpdateSettingsResponses, UpdateSettingsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/settings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });

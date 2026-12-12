@@ -1,9 +1,8 @@
 import { defineConfig } from '@hey-api/openapi-ts'
 
 export default defineConfig({
-  // TODO(#88): once #36's API contract PR is merged, switch to
-  // '../backend/openapi/peach.yaml' and delete openapi/peach.draft.yaml.
-  input: './openapi/peach.draft.yaml',
+  // The backend's contract is the source of truth (see its info.description).
+  input: '../backend/openapi/peach.yaml',
   output: {
     path: './src/api/generated'
   },

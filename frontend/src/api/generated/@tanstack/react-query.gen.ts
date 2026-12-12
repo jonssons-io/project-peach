@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { createPushSubscription, getHealth, getStatus, type Options, sendTestPush } from '../sdk.gen';
-import type { CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, GetHealthData, GetHealthResponse, GetStatusData, GetStatusError, GetStatusResponse, SendTestPushData, SendTestPushError, SendTestPushResponse } from '../types.gen';
+import { createPushSubscription, getHealth, getSettings, getStatus, type Options, sendTestPush, updateSettings } from '../sdk.gen';
+import type { CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, GetHealthData, GetHealthResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -42,7 +42,7 @@ const createQueryKey = <TOptions extends Options>(id: string, options?: TOptions
 export const getHealthQueryKey = (options?: Options<GetHealthData>) => createQueryKey('getHealth', options);
 
 /**
- * Liveness check, no sign-in needed
+ * Check that the service is running. No sign-in needed.
  */
 export const getHealthOptions = (options?: Options<GetHealthData>) => queryOptions<GetHealthResponse, DefaultError, GetHealthResponse, ReturnType<typeof getHealthQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -60,7 +60,7 @@ export const getHealthOptions = (options?: Options<GetHealthData>) => queryOptio
 export const getStatusQueryKey = (options?: Options<GetStatusData>) => createQueryKey('getStatus', options);
 
 /**
- * A value read from the database through the backend
+ * Get a value read from the database, proving every layer is connected.
  */
 export const getStatusOptions = (options?: Options<GetStatusData>) => queryOptions<GetStatusResponse, GetStatusError, GetStatusResponse, ReturnType<typeof getStatusQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -76,7 +76,9 @@ export const getStatusOptions = (options?: Options<GetStatusData>) => queryOptio
 });
 
 /**
- * Store this device's push subscription
+ * Store this device's push subscription for the signed-in user.
+ *
+ * Idempotent on `endpoint`: sending a subscription whose endpoint is already stored replaces its keys and owner instead of adding a second row, so a device can send its subscription every time notifications are turned on.
  */
 export const createPushSubscriptionMutation = (options?: Partial<Options<CreatePushSubscriptionData>>): UseMutationOptions<CreatePushSubscriptionResponse, CreatePushSubscriptionError, Options<CreatePushSubscriptionData>> => {
     const mutationOptions: UseMutationOptions<CreatePushSubscriptionResponse, CreatePushSubscriptionError, Options<CreatePushSubscriptionData>> = {
@@ -93,12 +95,53 @@ export const createPushSubscriptionMutation = (options?: Partial<Options<CreateP
 };
 
 /**
- * Send a test push to every stored subscription
+ * Send a test notification to every subscribed device in the household, and report the outcome.
+ *
+ * Sends synchronously, so the response reports what each push service answered. Subscriptions the push service reports as gone (404 or 410) are deleted.
  */
 export const sendTestPushMutation = (options?: Partial<Options<SendTestPushData>>): UseMutationOptions<SendTestPushResponse, SendTestPushError, Options<SendTestPushData>> => {
     const mutationOptions: UseMutationOptions<SendTestPushResponse, SendTestPushError, Options<SendTestPushData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await sendTestPush({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getSettingsQueryKey = (options?: Options<GetSettingsData>) => createQueryKey('getSettings', options);
+
+/**
+ * Get the household's settings, or the defaults if it has never saved any.
+ */
+export const getSettingsOptions = (options?: Options<GetSettingsData>) => queryOptions<GetSettingsResponse, GetSettingsError, GetSettingsResponse, ReturnType<typeof getSettingsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getSettings({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getSettingsQueryKey(options)
+});
+
+/**
+ * Save the household's settings, replacing what was saved before.
+ *
+ * Every member of the household can change every setting. The response is the settings as saved.
+ *
+ * The dinner calendar: keeping the same `calendarId` keeps its writer (`connectedByUserId`) and only changes the colour. A new `calendarId` makes the caller the writer. The backend then checks with Google, using the caller's Google token from Clerk, that the caller can add events to that calendar, and fills in `calendarName`. The answer is `422` if the caller hasn't granted the calendar scopes or can't add events to that calendar. It is not `403`, which on every `/api/v1` operation means no active household. How a client tells those two `422`s apart without reading `detail` is decided in #82. If Google can't be reached during the check, the answer is `500`, the only server error this operation lists. Sending null turns the sync off.
+ */
+export const updateSettingsMutation = (options?: Partial<Options<UpdateSettingsData>>): UseMutationOptions<UpdateSettingsResponse, UpdateSettingsError, Options<UpdateSettingsData>> => {
+    const mutationOptions: UseMutationOptions<UpdateSettingsResponse, UpdateSettingsError, Options<UpdateSettingsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateSettings({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
