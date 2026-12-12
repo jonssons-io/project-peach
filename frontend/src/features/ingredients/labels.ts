@@ -1,4 +1,10 @@
-import type { BaseUnit, FreezerMode, Ingredient, StoreCategory } from './api'
+import type {
+  BaseUnit,
+  FreezerMode,
+  Ingredient,
+  IngredientInput,
+  StoreCategory
+} from './api'
 
 export const BASE_UNITS: {
   value: BaseUnit
@@ -132,6 +138,22 @@ export function sortCategories(categories: StoreCategory[]): StoreCategory[] {
  */
 export function duplicateIngredientMessage(name: string): string {
   return `Det finns redan en ingrediens som heter ${name.trim()}. Välj ett annat namn.`
+}
+
+/**
+ * Whether a 409 from saving this ingredient can only mean a duplicate name.
+ * Creating one, yes. An edit is also refused (409) when it changes the base
+ * unit while recipes or freezer packs use it, or stops it being freezable
+ * while it has packs, and the API doesn't say which (TODO(#143): read its
+ * problem code instead). So only an edit that does neither is a duplicate.
+ */
+export function isDuplicateNameConflict(
+  ingredient: Ingredient | undefined,
+  input: IngredientInput
+): boolean {
+  return (
+    !ingredient || (input.baseUnit === ingredient.baseUnit && input.canBeFrozen)
+  )
 }
 
 /** A 409 from removing an ingredient that a recipe or the freezer uses. */

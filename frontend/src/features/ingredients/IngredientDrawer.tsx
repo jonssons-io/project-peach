@@ -12,7 +12,7 @@ import {
   useSaveProteinFamily
 } from './api'
 import { IngredientForm } from './IngredientForm'
-import { duplicateIngredientMessage } from './labels'
+import { duplicateIngredientMessage, isDuplicateNameConflict } from './labels'
 
 type IngredientDrawerProps = {
   open: boolean
@@ -107,7 +107,8 @@ function IngredientPanel({
       existingNames={ingredients.data.map((i) => i.name)}
       saveError={
         save.isError
-          ? isConflict(save.error)
+          ? isConflict(save.error) &&
+            isDuplicateNameConflict(ingredient, save.variables.input)
             ? duplicateIngredientMessage(save.variables.input.name)
             : 'Det gick inte att spara. Försök igen.'
           : undefined
