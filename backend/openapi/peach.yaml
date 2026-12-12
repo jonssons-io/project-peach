@@ -32,6 +32,8 @@ info:
     - JSON properties, path parameters and query parameters are camelCase.
     - `operationId` is camelCase verb + noun (`listRecipes`, `getRecipe`, `createRecipe`).
     - Every operation has exactly one tag, named after its resource in PascalCase.
+    - A request body schema is named after its resource with the suffix `Input` (`IngredientInput`). The schema
+      the API answers with has the resource's own name (`Ingredient`).
   version: 0.1.0
   contact:
     name: Project Peach
@@ -55,6 +57,12 @@ tags:
     description: Web push. Devices register their push subscription, and the backend sends notifications to them.
   - name: Settings
     description: The household's global settings, which the planner uses.
+  - name: Ingredients
+    description: >-
+      The household's own ingredient list, entered by hand. Each ingredient has a store category, one base unit,
+      and its freezer settings.
+  - name: StoreCategories
+    description: The household's own store categories (aisles), such as Chark or Mejeri, that ingredients are grouped by.
 
 components:
   securitySchemes:
@@ -329,6 +337,115 @@ components:
                 - type: 'null'
           required: [dinnerCalendar]
 
+    # ───────── Names ─────────
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 100
+      description: >-
+        A name the household types in, such as a store category's or an ingredient's. Leading and trailing
+        whitespace is removed before it is checked and stored, and a name that is blank after that is `422`.
+        Inside the name, the text is stored as typed.
+
+
+        Names are unique within the household among things of the same kind, and a duplicate is `409`. They are
+        compared with Swedish rules: case is ignored (Bacon and bacon are the same name), accents count (Fläskfile
+        and Fläskfilé are different names), and å, ä and ö are letters of their own (Ost and Öst are different
+        names). Lists are sorted by name A–Ö with the same rules, so å, ä and ö come after z.
+      examples: [Fläskfilé]
+
+    # ───────── Store categories ─────────
+    StoreCategoryInput:
+      type: object
+      description: The body of create and update.
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+      required: [name]
+
+    StoreCategory:
+      description: A store category (aisle) owned by the household, such as Chark or Mejeri.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Assigned by the backend.
+              examples: [3f6c2a8e-5b1d-4c7e-9a0f-2d4b6e8c1a35]
+          required: [id]
+        - $ref: '#/components/schemas/StoreCategoryInput'
+
+    # ───────── Ingredients ─────────
+    BaseUnit:
+      type: string
+      description: >-
+        The one unit the ingredient is measured in everywhere in the app (recipes, freezer packs and shopping
+        lists): grams, millilitres or pieces.
+      enum: [g, ml, pieces]
+
+    FreezerMode:
+      type: string
+      description: >-
+        How a freezable ingredient comes out of the freezer. `wholePack`: a pack is thawed whole (pork
+        tenderloin, mince). `loose`: the amount needed is taken from a pack (tortillas, peas).
+      enum: [wholePack, loose]
+
+    IngredientInput:
+      type: object
+      description: >-
+        The body of create and update: every field of the ingredient except `id`. Update replaces the whole
+        ingredient, so every field is sent each time.
+
+
+        Freezer rules (`422` when broken): when `canBeFrozen` is false, `freezerMode` and `thawDaysAhead` are
+        both null. When it is true, `freezerMode` is set, and `thawDaysAhead` is 0–7 or null. The schema keeps
+        the fields flat, so the backend checks these rules rather than the schema.
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        storeCategoryId:
+          type: string
+          format: uuid
+          description: One of the household's store categories. An id the household doesn't have is `422`.
+        baseUnit:
+          $ref: '#/components/schemas/BaseUnit'
+        fresh:
+          type: boolean
+          description: Fresh or perishable, so it is bought close to when it is cooked.
+        canBeFrozen:
+          type: boolean
+          description: Whether it can be kept in the freezer stash.
+        freezerMode:
+          description: How it comes out of the freezer. Set when `canBeFrozen`, otherwise null.
+          oneOf:
+            - $ref: '#/components/schemas/FreezerMode'
+            - type: 'null'
+        thawDaysAhead:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          maximum: 7
+          description: >-
+            When to take it out of the freezer, which is also when the thaw reminder comes: 1–7 days before the
+            cooking day, 0 for the morning of the cooking day ("Samma dag"), or null when it needs no thawing
+            ahead ("Behöver inte tinas", such as peas). Always null unless `canBeFrozen`.
+          examples: [1]
+      required: [name, storeCategoryId, baseUnit, fresh, canBeFrozen, freezerMode, thawDaysAhead]
+
+    Ingredient:
+      description: An ingredient on the household's list.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Assigned by the backend.
+              examples: [9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d]
+          required: [id]
+        - $ref: '#/components/schemas/IngredientInput'
+
   # ───────── Reusable Responses ─────────
   responses:
     Unauthorized:
@@ -339,6 +456,18 @@ components:
             $ref: '#/components/schemas/ProblemDetails'
     UnprocessableContent:
       description: The request body or parameters failed validation
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    NotFound:
+      description: The household has nothing with that id
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Conflict:
+      description: Conflicts with what the household already has
       content:
         application/problem+json:
           schema:
@@ -511,6 +640,207 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # STORE CATEGORIES
+  # ─────────────────────────
+  /api/v1/store-categories:
+    get:
+      operationId: listStoreCategories
+      summary: List the household's store categories, sorted by name A–Ö.
+      tags: [StoreCategories]
+      responses:
+        '200':
+          description: Every store category the household has. Empty when it has none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StoreCategory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createStoreCategory
+      summary: Add a store category to the household.
+      tags: [StoreCategories]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreCategoryInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreCategory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/store-categories/{storeCategoryId}:
+    parameters:
+      - name: storeCategoryId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateStoreCategory
+      summary: Rename a store category. Its ingredients stay in it.
+      tags: [StoreCategories]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreCategoryInput'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreCategory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # INGREDIENTS
+  # ─────────────────────────
+  /api/v1/ingredients:
+    get:
+      operationId: listIngredients
+      summary: List the household's ingredients, sorted by name A–Ö.
+      tags: [Ingredients]
+      responses:
+        '200':
+          description: Every ingredient the household has. Empty when it has none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Ingredient'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createIngredient
+      summary: Add an ingredient to the household's list.
+      tags: [Ingredients]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngredientInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ingredient'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/ingredients/{ingredientId}:
+    parameters:
+      - name: ingredientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateIngredient
+      summary: Replace an ingredient, for example to move it to another store category.
+      description: Every field is replaced, so the whole ingredient is sent even when only one field changes.
+      tags: [Ingredients]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngredientInput'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ingredient'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteIngredient
+      summary: Remove an ingredient from the household's list.
+      description: >-
+        An ingredient that something in the household still uses can't be removed, and gives `409`. Nothing
+        uses ingredients yet, so for now every ingredient the household has can be removed.
+      tags: [Ingredients]
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':

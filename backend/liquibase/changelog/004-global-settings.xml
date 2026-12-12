@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="004-global-settings" author="project-peach">
+        <comment>
+            Issue #42: the household's global settings, one row per household. A household without a row gets the
+            defaults, which live in the API (app/services/settings.py), so the columns have none. The API always
+            writes the whole row. max_cooking_minutes_* is null for no limit. The dinner_calendar_* columns are all
+            null (no sync) or all set: the Google calendar id, its name from Google, Google's event colour id, and
+            the Clerk user id of the member whose Google account writes the entries.
+        </comment>
+        <sql>
+            CREATE TABLE household_settings (
+                household_id TEXT NOT NULL PRIMARY KEY REFERENCES households (id),
+                max_cooking_minutes_monday INTEGER CHECK (max_cooking_minutes_monday BETWEEN 1 AND 600),
+                max_cooking_minutes_tuesday INTEGER CHECK (max_cooking_minutes_tuesday BETWEEN 1 AND 600),
+                max_cooking_minutes_wednesday INTEGER CHECK (max_cooking_minutes_wednesday BETWEEN 1 AND 600),
+                max_cooking_minutes_thursday INTEGER CHECK (max_cooking_minutes_thursday BETWEEN 1 AND 600),
+                max_cooking_minutes_friday INTEGER CHECK (max_cooking_minutes_friday BETWEEN 1 AND 600),
+                max_cooking_minutes_saturday INTEGER CHECK (max_cooking_minutes_saturday BETWEEN 1 AND 600),
+                max_cooking_minutes_sunday INTEGER CHECK (max_cooking_minutes_sunday BETWEEN 1 AND 600),
+                protein_gap_days INTEGER NOT NULL CHECK (protein_gap_days BETWEEN 0 AND 365),
+                protein_family_gap_days INTEGER NOT NULL CHECK (protein_family_gap_days BETWEEN 0 AND 365),
+                recipe_gap_days INTEGER NOT NULL CHECK (recipe_gap_days BETWEEN 0 AND 365),
+                big_shopping_day TEXT NOT NULL CHECK (big_shopping_day IN
+                    ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')),
+                weekly_shopping_day TEXT NOT NULL CHECK (weekly_shopping_day IN
+                    ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')),
+                always_make_leftovers BOOLEAN NOT NULL,
+                pack_tolerance_percent INTEGER NOT NULL CHECK (pack_tolerance_percent BETWEEN 0 AND 100),
+                default_servings INTEGER NOT NULL CHECK (default_servings BETWEEN 1 AND 20),
+                dinner_calendar_id TEXT,
+                dinner_calendar_name TEXT,
+                dinner_calendar_color_id TEXT CHECK (dinner_calendar_color_id IN
+                    ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11')),
+                dinner_calendar_connected_by TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                CONSTRAINT household_settings_dinner_calendar_all_or_none CHECK (
+                    (dinner_calendar_id IS NULL AND dinner_calendar_name IS NULL
+                        AND dinner_calendar_color_id IS NULL AND dinner_calendar_connected_by IS NULL)
+                    OR (dinner_calendar_id IS NOT NULL AND dinner_calendar_name IS NOT NULL
+                        AND dinner_calendar_color_id IS NOT NULL AND dinner_calendar_connected_by IS NOT NULL)
+                )
+            );
+        </sql>
+    </changeSet>
+</databaseChangeLog>

@@ -7,7 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.repositories.deps import get_household_repository, get_push_subscription_repository, get_status_repository
+from app.repositories.deps import (
+    get_household_repository,
+    get_push_subscription_repository,
+    get_settings_repository,
+    get_status_repository,
+)
 from app.services.deps import get_push_sender
 
 
@@ -38,6 +43,15 @@ def mock_push_subscription_repository() -> MagicMock:
 
 
 @pytest.fixture
+def mock_settings_repository() -> MagicMock:
+    """A mock that implements SettingsRepositoryProtocol, for a household that has never saved its settings."""
+    repo = MagicMock()
+    repo.get = AsyncMock(return_value=None)
+    repo.save = AsyncMock(return_value=None)
+    return repo
+
+
+@pytest.fixture
 def mock_push_sender() -> MagicMock:
     """A mock that implements PushSenderProtocol. Nothing reaches a push service in unit tests."""
     sender = MagicMock()
@@ -50,6 +64,7 @@ def client(
     mock_status_repository: MagicMock,
     mock_household_repository: MagicMock,
     mock_push_subscription_repository: MagicMock,
+    mock_settings_repository: MagicMock,
     mock_push_sender: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
@@ -57,6 +72,7 @@ def client(
         get_status_repository: lambda: mock_status_repository,
         get_household_repository: lambda: mock_household_repository,
         get_push_subscription_repository: lambda: mock_push_subscription_repository,
+        get_settings_repository: lambda: mock_settings_repository,
         get_push_sender: lambda: mock_push_sender,
     }
     app.dependency_overrides.update(overrides)
