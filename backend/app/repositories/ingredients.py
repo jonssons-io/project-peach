@@ -11,11 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Ingredient
 from app.generated.models import BaseUnit, FreezerMode
+from app.repositories.freezer_packs import PACK_INGREDIENT_KEY
 from app.repositories.names import FOREIGN_KEY_VIOLATION, SORT_COLLATION, execute_unique, is_violation
 from app.repositories.protein_families import INGREDIENT_FAMILY_KEY
-from app.repositories.protocols import IngredientFields, StoredIngredient, UnknownProteinFamilyError
+from app.repositories.protocols import IngredientFields, InUseError, StoredIngredient, UnknownProteinFamilyError
 
 NAME_INDEX = "ingredients_household_name_key"
+# The foreign keys of everything that refers to an ingredient. Deleting one they point at is InUseError.
+USED_BY_KEYS = (PACK_INGREDIENT_KEY,)
 
 _COLUMNS = (
     Ingredient.id,
@@ -72,13 +75,28 @@ class IngredientRepository:
         row = await self._save(stmt)
         return None if row is None else _stored(row)
 
+    async def get_locked(self, household_id: str, ingredient_id: UUID, *, for_change: bool) -> StoredIngredient | None:
+        stmt = select(*_COLUMNS).where(Ingredient.id == ingredient_id, Ingredient.household_id == household_id)
+        stmt = stmt.with_for_update(read=not for_change)
+        row = (await self._session.execute(stmt)).one_or_none()
+        return None if row is None else _stored(row)
+
     async def delete(self, household_id: str, ingredient_id: UUID) -> bool:
-        result = await self._session.execute(
+        # The foreign keys decide whether the ingredient is in use, so a pack saved at the same moment still gives
+        # InUseError rather than a 500. The savepoint keeps the request's transaction usable for the 409's detail.
+        stmt = (
             delete(Ingredient)
             .where(Ingredient.id == ingredient_id, Ingredient.household_id == household_id)
             .returning(Ingredient.id)
         )
-        return result.one_or_none() is not None
+        try:
+            async with self._session.begin_nested():
+                row = (await self._session.execute(stmt)).one_or_none()
+        except IntegrityError as exc:
+            if any(is_violation(exc, FOREIGN_KEY_VIOLATION, key) for key in USED_BY_KEYS):
+                raise InUseError from exc
+            raise
+        return row is not None
 
     async def _save(self, stmt: Executable) -> Row | None:
         """Run an insert or update. A clash on the name is DuplicateNameError, and a missing family is

@@ -9,6 +9,7 @@ from app.generated.models import BaseUnit, FreezerMode
 from app.repositories.protocols import (
     DuplicateNameError,
     IngredientFields,
+    InUseError,
     StoredIngredient,
     UnknownProteinFamilyError,
 )
@@ -137,6 +138,7 @@ def test_saving_into_a_protein_family_deleted_meanwhile_is_422(
     client, mock_ingredient_repository, local_auth_header, method
 ):
     # The family existed when checked, but was deleted before the save: the foreign key catches it.
+    mock_ingredient_repository.get_locked.return_value = BACON
     getattr(mock_ingredient_repository, method).side_effect = UnknownProteinFamilyError
 
     if method == "create":
@@ -247,6 +249,7 @@ def test_create_ingredient_with_a_taken_name_is_409(client, mock_ingredient_repo
 
 
 def test_update_ingredient_replaces_it(client, mock_ingredient_repository, local_auth_header, local_org_id):
+    mock_ingredient_repository.get_locked.return_value = BACON
     mock_ingredient_repository.update.return_value = BACON
 
     resp = client.put(f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(), headers=local_auth_header)
@@ -264,6 +267,7 @@ def test_update_unknown_ingredient_is_404(client, mock_ingredient_repository, lo
 
 
 def test_update_ingredient_to_a_taken_name_is_409(client, mock_ingredient_repository, local_auth_header):
+    mock_ingredient_repository.get_locked.return_value = BACON
     mock_ingredient_repository.update.side_effect = DuplicateNameError
 
     resp = client.put(f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(), headers=local_auth_header)
@@ -299,6 +303,21 @@ def test_delete_ingredient_is_204(client, mock_ingredient_repository, local_auth
     mock_ingredient_repository.delete.assert_awaited_once_with(local_org_id, INGREDIENT_ID)
 
 
+def test_delete_ingredient_with_freezer_packs_is_409(
+    client, mock_ingredient_repository, mock_freezer_pack_repository, local_auth_header, local_org_id
+):
+    # The repository's delete hits the packs' foreign key. The count only words the answer.
+    mock_ingredient_repository.delete.side_effect = InUseError
+    mock_freezer_pack_repository.count_for_ingredient.return_value = 3
+
+    resp = client.delete(f"/api/v1/ingredients/{INGREDIENT_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json()["detail"] == "Ingredient is still used by freezer packs: 3."
+    mock_freezer_pack_repository.count_for_ingredient.assert_awaited_once_with(local_org_id, INGREDIENT_ID)
+
+
 def test_delete_unknown_ingredient_is_404(client, mock_ingredient_repository, local_auth_header):
     resp = client.delete(f"/api/v1/ingredients/{INGREDIENT_ID}", headers=local_auth_header)
 
@@ -331,6 +350,7 @@ def test_create_ingredient_trims_a_name_before_checking_its_length(
 def test_update_ingredient_trims_a_name_before_checking_its_length(
     client, mock_ingredient_repository, local_auth_header, local_org_id
 ):
+    mock_ingredient_repository.get_locked.return_value = BACON
     fields = replace(BACON_FIELDS, name=LONG_NAME)
     mock_ingredient_repository.update.return_value = StoredIngredient(**vars(fields), id=INGREDIENT_ID)
 
@@ -340,3 +360,64 @@ def test_update_ingredient_trims_a_name_before_checking_its_length(
 
     assert resp.status_code == 200
     mock_ingredient_repository.update.assert_awaited_once_with(local_org_id, INGREDIENT_ID, fields)
+
+
+NOT_FROZEN = {"canBeFrozen": False, "freezerMode": None, "thawDaysAhead": None}
+
+
+@pytest.mark.parametrize(
+    ("changes", "detail"),
+    [
+        (NOT_FROZEN, "canBeFrozen can't become false while the ingredient is used by freezer packs: 2."),
+        ({"baseUnit": "pieces"}, "baseUnit can't change while the ingredient is used by freezer packs: 2."),
+        # Both at once: the freezer one is reported.
+        (
+            {**NOT_FROZEN, "baseUnit": "ml"},
+            "canBeFrozen can't become false while the ingredient is used by freezer packs: 2.",
+        ),
+    ],
+)
+def test_update_ingredient_that_its_freezer_packs_rule_out_is_409(
+    client, mock_ingredient_repository, mock_freezer_pack_repository, local_auth_header, local_org_id, changes, detail
+):
+    mock_ingredient_repository.get_locked.return_value = BACON
+    mock_freezer_pack_repository.count_for_ingredient.return_value = 2
+
+    resp = client.put(f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(**changes), headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json()["detail"] == detail
+    mock_ingredient_repository.get_locked.assert_awaited_once_with(local_org_id, INGREDIENT_ID, for_change=True)
+    mock_ingredient_repository.update.assert_not_awaited()
+
+
+@pytest.mark.parametrize("changes", [NOT_FROZEN, {"baseUnit": "pieces"}])
+def test_update_ingredient_without_freezer_packs_can_stop_being_freezable_or_change_unit(
+    client, mock_ingredient_repository, mock_freezer_pack_repository, local_auth_header, changes
+):
+    mock_ingredient_repository.get_locked.return_value = BACON
+    mock_ingredient_repository.update.return_value = BACON
+
+    resp = client.put(f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(**changes), headers=local_auth_header)
+
+    assert resp.status_code == 200
+    mock_ingredient_repository.update.assert_awaited_once()
+
+
+def test_update_ingredient_with_freezer_packs_keeps_other_changes_allowed(
+    client, mock_ingredient_repository, mock_freezer_pack_repository, local_auth_header
+):
+    # Still freezable and the same unit: packs don't matter, so they aren't even counted.
+    mock_ingredient_repository.get_locked.return_value = BACON
+    mock_ingredient_repository.update.return_value = BACON
+    mock_freezer_pack_repository.count_for_ingredient.return_value = 2
+
+    resp = client.put(
+        f"/api/v1/ingredients/{INGREDIENT_ID}",
+        json=bacon_body(name="Rökt bacon", freezerMode="loose", thawDaysAhead=None),
+        headers=local_auth_header,
+    )
+
+    assert resp.status_code == 200
+    mock_freezer_pack_repository.count_for_ingredient.assert_not_awaited()

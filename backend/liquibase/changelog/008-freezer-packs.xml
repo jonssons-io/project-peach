@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="008-freezer-packs" author="project-peach">
+        <comment>
+            Issue #54: the packs in the household's freezer, each with its own size and the day it was added.
+
+            A pack's ingredient must belong to the same household: the foreign key is on (ingredient_id, household_id).
+            That needs ingredients (id, household_id) to be unique. 007-recipes needs the same key, so both changesets
+            create the same index with IF NOT EXISTS, and whichever runs second does nothing.
+
+            The foreign key has no ON DELETE, so an ingredient with packs can't be deleted, which the API answers with
+            409. Only ingredients that can be frozen may have packs, and an ingredient with packs can't stop being
+            freezable or change its base unit. Those rules span two tables, so the service checks them, with the
+            ingredient's row locked.
+
+            added_on is the day in Swedish time, so a pack added just after midnight isn't dated the day before.
+        </comment>
+        <sql>
+            CREATE UNIQUE INDEX IF NOT EXISTS ingredients_id_household_id_key ON ingredients (id, household_id);
+
+            CREATE TABLE freezer_packs (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                household_id TEXT NOT NULL REFERENCES households (id),
+                ingredient_id UUID NOT NULL,
+                size INTEGER NOT NULL CHECK (size BETWEEN 1 AND 100000),
+                added_on DATE NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Stockholm')::date,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                CONSTRAINT freezer_packs_ingredient_fkey
+                    FOREIGN KEY (ingredient_id, household_id) REFERENCES ingredients (id, household_id)
+            );
+            CREATE INDEX freezer_packs_ingredient_id_idx ON freezer_packs (ingredient_id, household_id);
+            CREATE INDEX freezer_packs_household_id_idx ON freezer_packs (household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

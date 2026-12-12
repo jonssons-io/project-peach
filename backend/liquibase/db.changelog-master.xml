@@ -15,4 +15,5 @@
     <include file="changelog/004-global-settings.xml" relativeToChangelogFile="true"/>
     <include file="changelog/005-ingredients.xml" relativeToChangelogFile="true"/>
     <include file="changelog/006-protein-families.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/008-freezer-packs.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>
