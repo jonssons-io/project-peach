@@ -33,6 +33,8 @@ def bacon_body(**changes) -> dict:
         "canBeFrozen": True,
         "freezerMode": "wholePack",
         "thawDaysAhead": 1,
+        "isProtein": False,
+        "proteinFamilyId": None,
     }
     body.update(changes)
     return body
@@ -63,20 +65,20 @@ def test_create_ingredient_stores_it_for_the_household(
     mock_ingredient_repository.create.assert_awaited_once_with(local_org_id, BACON_FIELDS)
 
 
-def test_create_ingredient_ignores_the_protein_fields_until_they_are_in_the_contract(
+def test_create_ingredient_ignores_the_protein_fields_until_they_are_stored(
     client, mock_ingredient_repository, local_auth_header, local_org_id
 ):
-    # The frontend sends isProtein and proteinFamilyId before #46 adds them. Unknown properties are ignored.
+    # TODO(#46): the contract has the protein fields, but the backend stores them only from #46's implementation.
     mock_ingredient_repository.create.return_value = BACON
 
     resp = client.post(
         "/api/v1/ingredients",
-        json=bacon_body(isProtein=True, proteinFamilyId="fam-flask"),
+        json=bacon_body(isProtein=True, proteinFamilyId="5d8a1f3c-2b7e-4c9a-8e6f-1a2b3c4d5e6f"),
         headers=local_auth_header,
     )
 
     assert resp.status_code == 201
-    assert "isProtein" not in resp.json()
+    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body()}
     mock_ingredient_repository.create.assert_awaited_once_with(local_org_id, BACON_FIELDS)
 
 
