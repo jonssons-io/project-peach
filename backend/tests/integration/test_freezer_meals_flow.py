@@ -132,6 +132,7 @@ def test_a_recipe_with_meals_cant_be_deleted_until_they_are_gone(client, headers
     resp = request(client, "DELETE", path, headers=headers)
     assert resp.status_code == 409
     assert resp.json()["detail"] == "Recipe is still used by ready-made meals in the freezer: 2."
+    assert resp.json()["code"] == "inUse"
     # The recipe is still there, with its lines.
     assert request(client, "GET", path, headers=headers).json() == lasagne
 
