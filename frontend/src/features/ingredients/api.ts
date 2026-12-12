@@ -1,36 +1,30 @@
-// PROVISIONAL (#45, #47): the ingredient, store category and protein family
-// endpoints aren't in backend/openapi/peach.yaml yet (#44 and #46 publish
-// them). These hand-written
-// types and calls follow the contract's conventions from #90 (kebab-case
-// plural paths under /api/v1, camelCase JSON, bearer auth, ProblemDetails
-// errors). Once #44's and #46's contracts are merged, regenerate the client and replace
-// this file's types and request functions with the generated ones; the hooks
-// below are the only thing the UI imports.
+// Ingredients and store categories use the client generated from
+// backend/openapi/peach.yaml (#44's contract).
+//
+// PROVISIONAL (#47): protein families and an ingredient's `isProtein` and
+// `proteinFamilyId` aren't in the contract yet (#46 publishes them). They are
+// hand-written here, following the contract's conventions. TODO(#46, #126): once
+// that contract is merged, regenerate the client, drop the `ProteinFields`
+// extension and replace the protein family types and calls with the
+// generated ones. The hooks below are the only thing the UI imports.
 import {
   queryOptions,
   useMutation,
   useQueryClient
 } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
+import * as sdk from '@/api/generated/sdk.gen'
+import type {
+  Ingredient as ContractIngredient,
+  StoreCategoryInput
+} from '@/api/generated/types.gen'
 
-/** The unit an ingredient is measured in everywhere in the app. */
-export type BaseUnit = 'g' | 'ml' | 'pieces'
-
-/**
- * How a freezable ingredient comes out of the freezer: a whole pack is
- * thawed whole (pork tenderloin), loose is taken as needed (tortillas).
- */
-export type FreezerMode = 'wholePack' | 'loose'
-
-/** A household's own store aisle grouping, e.g. "Chark" or "Mejeri". */
-export type StoreCategory = {
-  id: string
-  name: string
-}
-
-export type StoreCategoryInput = {
-  name: string
-}
+export type {
+  BaseUnit,
+  FreezerMode,
+  StoreCategory,
+  StoreCategoryInput
+} from '@/api/generated/types.gen'
 
 /**
  * A household's group of proteins, e.g. Fläsk for bacon and pork tenderloin.
@@ -46,30 +40,81 @@ export type ProteinFamily = {
 
 export type ProteinFamilyInput = Omit<ProteinFamily, 'id'>
 
-export type Ingredient = {
-  id: string
-  name: string
-  storeCategoryId: string
-  baseUnit: BaseUnit
-  /** Fresh or perishable: bought close to when it's cooked. */
-  fresh: boolean
-  canBeFrozen: boolean
-  /** Set when `canBeFrozen`, otherwise null. */
-  freezerMode: FreezerMode | null
-  /**
-   * When to take it out of the freezer, with a reminder: 1–7 days before
-   * cooking, 0 for the morning of the same day, or null when it needs no
-   * thawing ahead. Null unless `canBeFrozen`.
-   */
-  thawDaysAhead: number | null
+/** TODO(#46, #126): the ingredient fields #46's contract will add. */
+type ProteinFields = {
   /** A protein the planner spaces out, e.g. bacon. */
   isProtein: boolean
   /** Required when `isProtein`, otherwise null. */
   proteinFamilyId: string | null
 }
 
+export type Ingredient = ContractIngredient & ProteinFields
+
 /** The body of create and update: every field except `id`. */
 export type IngredientInput = Omit<Ingredient, 'id'>
+
+// TODO(#46, #126): until the contract has the protein fields, the generated
+// responses don't declare them. The mock returns them; the backend ignores
+// them on write and leaves them out on read until #46.
+const withProteinFields = (ingredient: ContractIngredient) =>
+  ingredient as Ingredient
+
+export async function listIngredients(): Promise<Ingredient[]> {
+  const { data } = await sdk.listIngredients({
+    throwOnError: true
+  })
+  return data.map(withProteinFields)
+}
+
+export async function createIngredient(
+  body: IngredientInput
+): Promise<Ingredient> {
+  const { data } = await sdk.createIngredient({
+    body,
+    throwOnError: true
+  })
+  return withProteinFields(data)
+}
+
+export async function updateIngredient(
+  ingredientId: string,
+  body: IngredientInput
+): Promise<Ingredient> {
+  const { data } = await sdk.updateIngredient({
+    path: {
+      ingredientId
+    },
+    body,
+    throwOnError: true
+  })
+  return withProteinFields(data)
+}
+
+export async function deleteIngredient(ingredientId: string): Promise<void> {
+  await sdk.deleteIngredient({
+    path: {
+      ingredientId
+    },
+    throwOnError: true
+  })
+}
+
+export async function listStoreCategories() {
+  const { data } = await sdk.listStoreCategories({
+    throwOnError: true
+  })
+  return data
+}
+
+export async function createStoreCategory(body: StoreCategoryInput) {
+  const { data } = await sdk.createStoreCategory({
+    body,
+    throwOnError: true
+  })
+  return data
+}
+
+// --- Provisional protein family calls (TODO(#46, #126)) ---------------------------
 
 const bearer = [
   {
@@ -80,114 +125,6 @@ const bearer = [
 
 const jsonHeaders = {
   'Content-Type': 'application/json'
-}
-
-export async function listIngredients(): Promise<Ingredient[]> {
-  const { data } = await client.get<
-    {
-      200: Ingredient[]
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/ingredients',
-    throwOnError: true
-  })
-  return data
-}
-
-export async function createIngredient(
-  body: IngredientInput
-): Promise<Ingredient> {
-  const { data } = await client.post<
-    {
-      201: Ingredient
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/ingredients',
-    body,
-    headers: jsonHeaders,
-    throwOnError: true
-  })
-  return data
-}
-
-export async function updateIngredient(
-  ingredientId: string,
-  body: IngredientInput
-): Promise<Ingredient> {
-  const { data } = await client.put<
-    {
-      200: Ingredient
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/ingredients/{ingredientId}',
-    path: {
-      ingredientId
-    },
-    body,
-    headers: jsonHeaders,
-    throwOnError: true
-  })
-  return data
-}
-
-export async function deleteIngredient(ingredientId: string): Promise<void> {
-  await client.delete<
-    {
-      204: undefined
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/ingredients/{ingredientId}',
-    path: {
-      ingredientId
-    },
-    throwOnError: true
-  })
-}
-
-export async function listStoreCategories(): Promise<StoreCategory[]> {
-  const { data } = await client.get<
-    {
-      200: StoreCategory[]
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/store-categories',
-    throwOnError: true
-  })
-  return data
-}
-
-export async function createStoreCategory(
-  body: StoreCategoryInput
-): Promise<StoreCategory> {
-  const { data } = await client.post<
-    {
-      201: StoreCategory
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/store-categories',
-    body,
-    headers: jsonHeaders,
-    throwOnError: true
-  })
-  return data
 }
 
 export async function listProteinFamilies(): Promise<ProteinFamily[]> {

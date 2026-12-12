@@ -53,10 +53,12 @@ describe('PushPanel', () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json(
         {
-          sent: 2
+          sent: 2,
+          removed: 0,
+          failed: 0
         },
         {
-          status: 202
+          status: 200
         }
       )
     )
