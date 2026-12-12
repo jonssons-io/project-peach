@@ -43,6 +43,8 @@ def to_model(plan: StoredPlan) -> Plan:
                         "recipeName": day.dinner.recipe_name,
                         "servings": day.dinner.servings,
                     },
+                    # TODO(#62): the planner's No suitable option flag, with its reasons.
+                    "noSuitableOption": None,
                 }
                 for day in plan.days
             ],
