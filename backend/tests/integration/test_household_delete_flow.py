@@ -142,7 +142,7 @@ def _fill(client, headers) -> None:
             "sourceUrl": None,
             "leftoverFriendly": False,
             "freezable": False,
-            "specialTags": [],
+            "specialTags": ["Fest"],
             "mainProteinIngredientId": bacon_id,
             "emoji": None,
         },

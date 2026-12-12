@@ -10,6 +10,7 @@ import pytest
 from app.generated.models import BaseUnit
 from app.repositories.protocols import (
     DuplicateNameError,
+    DuplicateTagError,
     RecipeFields,
     RecipeLineFields,
     StoredIngredient,
@@ -21,6 +22,9 @@ RECIPE_ID = uuid.UUID("5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f")
 PORK_ID = uuid.UUID("9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d")
 CREAM_ID = uuid.UUID("1c3e5a7b-9d2f-4b6a-8c0e-2f4a6b8c0d1e")
 OTHER_ID = uuid.UUID("7e9a1b3c-5d7f-4a2b-9c4d-6e8f0a2b4c6d")
+BACON_ID = uuid.UUID("2a4c6e8f-1b3d-4f5a-8c7e-9d0f1a2b3c4d")
+FAMILY_ID = uuid.UUID("5d8a1f3c-2b7e-4c9a-8e6f-1a2b3c4d5e6f")
+PROTEINS = {PORK_ID, BACON_ID}
 
 FIELDS = RecipeFields(
     name="Fläskfilé med gräddsås",
@@ -32,8 +36,13 @@ FIELDS = RecipeFields(
     ),
     instructions="Bryn fläskfilén.\nKoka såsen.",
     source_url="https://www.example.com/recept/flaskfile",
+    leftover_friendly=True,
+    freezable=False,
+    special_tags=("Fest", "Kräftskiva"),
+    main_protein_ingredient_id=PORK_ID,
+    emoji="🍖",
 )
-STORED = StoredRecipe(**vars(FIELDS), id=RECIPE_ID)
+STORED = StoredRecipe(**vars(FIELDS), id=RECIPE_ID, protein_ingredient_ids=(PORK_ID,))
 LONG_NAME = "Köttfärssås " + "x" * 88
 
 
@@ -47,8 +56,8 @@ def _ingredient(household_id, ingredient_id, *, for_change):
         can_be_frozen=False,
         freezer_mode=None,
         thaw_days_ahead=None,
-        is_protein=False,
-        protein_family_id=None,
+        is_protein=ingredient_id in PROTEINS,
+        protein_family_id=FAMILY_ID if ingredient_id in PROTEINS else None,
     )
 
 
@@ -69,18 +78,18 @@ def recipe_body(**changes) -> dict:
         ],
         "instructions": "Bryn fläskfilén.\nKoka såsen.",
         "sourceUrl": "https://www.example.com/recept/flaskfile",
-        "leftoverFriendly": False,
+        "leftoverFriendly": True,
         "freezable": False,
-        "specialTags": [],
-        "mainProteinIngredientId": None,
-        "emoji": None,
+        "specialTags": ["Fest", "Kräftskiva"],
+        "mainProteinIngredientId": str(PORK_ID),
+        "emoji": "🍖",
     }
     body.update(changes)
     return body
 
 
-def stored(**fields) -> StoredRecipe:
-    return StoredRecipe(**vars(replace(FIELDS, **fields)), id=RECIPE_ID)
+def stored(proteins: tuple[uuid.UUID, ...] = (PORK_ID,), **fields) -> StoredRecipe:
+    return StoredRecipe(**vars(replace(FIELDS, **fields)), id=RECIPE_ID, protein_ingredient_ids=proteins)
 
 
 def test_list_recipes_returns_the_households_recipes_with_their_lines(
@@ -184,29 +193,13 @@ def test_create_recipe_trims_instructions_and_link(client, mock_recipe_repositor
     mock_recipe_repository.create.assert_awaited_once_with(local_org_id, FIELDS)
 
 
-def test_create_recipe_ignores_fields_later_tickets_add(
-    client, mock_recipe_repository, local_auth_header, local_org_id
-):
-    # TODO(#50): the tags, the main protein and the emoji are in the contract, but not stored until #50's
-    # implementation. Sides (#52) aren't in the contract yet, and unknown properties are ignored.
+def test_create_recipe_ignores_unknown_fields(client, mock_recipe_repository, local_auth_header, local_org_id):
     mock_recipe_repository.create.return_value = STORED
 
-    resp = client.post(
-        "/api/v1/recipes",
-        json=recipe_body(
-            leftoverFriendly=True,
-            isSide=False,
-            sides=[],
-            specialTags=["Fest"],
-            mainProteinIngredientId=str(PORK_ID),
-            emoji="🍖",
-        ),
-        headers=local_auth_header,
-    )
+    resp = client.post("/api/v1/recipes", json=recipe_body(favourite=True), headers=local_auth_header)
 
     assert resp.status_code == 201
-    assert resp.json()["specialTags"] == []
-    assert "sides" not in resp.json()
+    assert "favourite" not in resp.json()
     mock_recipe_repository.create.assert_awaited_once_with(local_org_id, FIELDS)
 
 
@@ -238,6 +231,24 @@ def test_create_recipe_ignores_fields_later_tickets_add(
         ({"sourceUrl": "javascript:alert(1)"}, "sourceUrl must be a full http:// or https:// link."),
         ({"sourceUrl": "https://"}, "sourceUrl must be a full http:// or https:// link."),
         ({"sourceUrl": "https://example.com/två ord"}, "sourceUrl must be a full http:// or https:// link."),
+        ({"leftoverFriendly": "yes"}, "leftoverFriendly"),
+        ({"leftoverFriendly": None}, "leftoverFriendly"),
+        ({"freezable": 1}, "freezable"),
+        ({"specialTags": "Fest"}, "specialTags"),
+        ({"specialTags": None}, "specialTags"),
+        ({"specialTags": ["  "]}, "specialTags"),
+        ({"specialTags": ["x" * 31]}, "specialTags"),
+        ({"specialTags": [42]}, "specialTags"),
+        ({"specialTags": [f"Tagg {i}" for i in range(21)]}, "specialTags"),
+        (
+            {"specialTags": ["Fest", "Kräftskiva", " fest "]},
+            "specialTags[2] is already in the recipe. Each tag is listed once, and case is ignored.",
+        ),
+        ({"emoji": ""}, "emoji"),
+        ({"emoji": "🍖🍗"}, "emoji must be exactly one emoji, or null."),
+        ({"emoji": "Fläsk"}, "emoji must be exactly one emoji, or null."),
+        ({"emoji": "🇸🇪"}, "emoji must be exactly one emoji, or null."),
+        ({"mainProteinIngredientId": "ing-flaskfile"}, "mainProteinIngredientId"),
         (
             {
                 "lines": [
@@ -258,7 +269,22 @@ def test_create_recipe_with_invalid_fields_is_422(client, mock_recipe_repository
     mock_recipe_repository.create.assert_not_awaited()
 
 
-@pytest.mark.parametrize("field", ["name", "servings", "cookingMinutes", "lines", "instructions", "sourceUrl"])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "name",
+        "servings",
+        "cookingMinutes",
+        "lines",
+        "instructions",
+        "sourceUrl",
+        "leftoverFriendly",
+        "freezable",
+        "specialTags",
+        "mainProteinIngredientId",
+        "emoji",
+    ],
+)
 def test_create_recipe_without_a_required_field_is_422(client, mock_recipe_repository, local_auth_header, field):
     body = recipe_body()
     del body[field]
@@ -316,19 +342,196 @@ def test_create_recipe_with_a_taken_name_is_409(client, mock_recipe_repository, 
     assert resp.json()["detail"] == "A recipe named köttfärssås already exists."
 
 
+def test_create_recipe_trims_tags_and_emoji(client, mock_recipe_repository, local_auth_header, local_org_id):
+    tag = "Midsommar" + "x" * 21
+    assert len(tag) == 30
+    mock_recipe_repository.create.return_value = stored(special_tags=(tag,))
+
+    resp = client.post(
+        "/api/v1/recipes", json=recipe_body(specialTags=[f"  {tag}\t"], emoji=" 🍖 "), headers=local_auth_header
+    )
+
+    assert resp.status_code == 201
+    mock_recipe_repository.create.assert_awaited_once_with(local_org_id, replace(FIELDS, special_tags=(tag,)))
+
+
+def test_create_recipe_keeps_tags_as_typed_and_in_order(
+    client, mock_recipe_repository, local_auth_header, local_org_id
+):
+    tags = ("kräftskiva", "Fest", "Fläsk", "Flask")
+    mock_recipe_repository.create.return_value = stored(special_tags=tags)
+
+    resp = client.post("/api/v1/recipes", json=recipe_body(specialTags=list(tags)), headers=local_auth_header)
+
+    assert resp.status_code == 201
+    assert resp.json()["specialTags"] == list(tags)
+    mock_recipe_repository.create.assert_awaited_once_with(local_org_id, replace(FIELDS, special_tags=tags))
+
+
+def test_create_recipe_without_tags_or_emoji(client, mock_recipe_repository, local_auth_header, local_org_id):
+    mock_recipe_repository.create.return_value = stored(special_tags=(), emoji=None)
+
+    resp = client.post("/api/v1/recipes", json=recipe_body(specialTags=[], emoji=None), headers=local_auth_header)
+
+    assert resp.status_code == 201
+    assert resp.json()["specialTags"] == []
+    assert resp.json()["emoji"] is None
+    mock_recipe_repository.create.assert_awaited_once_with(local_org_id, replace(FIELDS, special_tags=(), emoji=None))
+
+
+def test_create_recipe_with_tags_the_database_finds_equal_is_422(client, mock_recipe_repository, local_auth_header):
+    # swedish_ci can find two tags equal that casefold doesn't, such as the same letter composed differently.
+    mock_recipe_repository.create.side_effect = DuplicateTagError
+
+    resp = client.post("/api/v1/recipes", json=recipe_body(), headers=local_auth_header)
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "specialTags has the same tag twice. Each tag is listed once, and case is ignored."
+
+
+def _bacon_line() -> dict:
+    return {"ingredientId": str(BACON_ID), "amount": 140}
+
+
+def test_create_recipe_with_several_proteins_keeps_the_chosen_main_protein(
+    client, mock_recipe_repository, local_auth_header, local_org_id
+):
+    lines = [*recipe_body()["lines"], _bacon_line()]
+    mock_recipe_repository.create.return_value = STORED
+
+    resp = client.post(
+        "/api/v1/recipes",
+        json=recipe_body(lines=lines, mainProteinIngredientId=str(BACON_ID)),
+        headers=local_auth_header,
+    )
+
+    assert resp.status_code == 201
+    assert mock_recipe_repository.create.await_args.args[1].main_protein_ingredient_id == BACON_ID
+
+
+def test_create_recipe_with_one_protein_and_no_main_protein_picks_it(
+    client, mock_recipe_repository, local_auth_header, local_org_id
+):
+    mock_recipe_repository.create.return_value = STORED
+
+    resp = client.post("/api/v1/recipes", json=recipe_body(mainProteinIngredientId=None), headers=local_auth_header)
+
+    assert resp.status_code == 201
+    assert resp.json()["mainProteinIngredientId"] == str(PORK_ID)
+    mock_recipe_repository.create.assert_awaited_once_with(local_org_id, FIELDS)
+
+
+def test_create_recipe_without_proteins_has_no_main_protein(
+    client, mock_recipe_repository, local_auth_header, local_org_id
+):
+    lines = (RecipeLineFields(ingredient_id=CREAM_ID, amount=Decimal("2.5")),)
+    mock_recipe_repository.create.return_value = stored(proteins=(), lines=lines, main_protein_ingredient_id=None)
+
+    resp = client.post(
+        "/api/v1/recipes",
+        json=recipe_body(lines=[{"ingredientId": str(CREAM_ID), "amount": 2.5}], mainProteinIngredientId=None),
+        headers=local_auth_header,
+    )
+
+    assert resp.status_code == 201
+    assert resp.json()["mainProteinIngredientId"] is None
+    mock_recipe_repository.create.assert_awaited_once_with(
+        local_org_id, replace(FIELDS, lines=lines, main_protein_ingredient_id=None)
+    )
+
+
+@pytest.mark.parametrize(
+    ("lines", "main", "detail"),
+    [
+        (
+            [{"ingredientId": str(CREAM_ID), "amount": 2.5}],
+            CREAM_ID,
+            "mainProteinIngredientId must be null: none of the recipe's ingredients is a protein.",
+        ),
+        (
+            [{"ingredientId": str(CREAM_ID), "amount": 2.5}],
+            PORK_ID,
+            "mainProteinIngredientId must be null: none of the recipe's ingredients is a protein.",
+        ),
+        (
+            [{"ingredientId": str(PORK_ID), "amount": 600}, _bacon_line()],
+            None,
+            "mainProteinIngredientId is required: several of the recipe's ingredients are proteins.",
+        ),
+        (
+            [{"ingredientId": str(PORK_ID), "amount": 600}, {"ingredientId": str(CREAM_ID), "amount": 2.5}],
+            CREAM_ID,
+            "mainProteinIngredientId must be one of the recipe's ingredients that is a protein.",
+        ),
+        (
+            # A protein, but not one of this recipe's lines.
+            [{"ingredientId": str(PORK_ID), "amount": 600}, {"ingredientId": str(CREAM_ID), "amount": 2.5}],
+            BACON_ID,
+            "mainProteinIngredientId must be one of the recipe's ingredients that is a protein.",
+        ),
+    ],
+)
+def test_create_recipe_with_a_wrong_main_protein_is_422(
+    client, mock_recipe_repository, local_auth_header, lines, main, detail
+):
+    body = recipe_body(lines=lines, mainProteinIngredientId=None if main is None else str(main))
+
+    resp = client.post("/api/v1/recipes", json=body, headers=local_auth_header)
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == detail
+    mock_recipe_repository.create.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("chosen", "proteins", "answered"),
+    [
+        # The household's choice, while it is still a protein line.
+        (BACON_ID, (PORK_ID, BACON_ID), BACON_ID),
+        # The chosen ingredient was made a non-protein: the only protein line left.
+        (BACON_ID, (PORK_ID,), PORK_ID),
+        # ... or the first protein line, when several are left.
+        (CREAM_ID, (BACON_ID, PORK_ID), BACON_ID),
+        # Saved without proteins, and two lines have been marked as proteins since.
+        (None, (PORK_ID, BACON_ID), PORK_ID),
+        # No line is a protein any longer.
+        (PORK_ID, (), None),
+    ],
+)
+def test_get_recipe_works_out_the_main_protein_from_the_ingredients_now(
+    client, mock_recipe_repository, local_auth_header, chosen, proteins, answered
+):
+    mock_recipe_repository.get.return_value = stored(proteins=proteins, main_protein_ingredient_id=chosen)
+
+    resp = client.get(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 200
+    assert resp.json()["mainProteinIngredientId"] == (None if answered is None else str(answered))
+
+
 def test_update_recipe_replaces_it(client, mock_recipe_repository, local_auth_header, local_org_id):
     lines = (RecipeLineFields(ingredient_id=OTHER_ID, amount=Decimal("8")),)
-    mock_recipe_repository.update.return_value = stored(lines=lines)
+    mock_recipe_repository.update.return_value = stored(proteins=(), lines=lines, main_protein_ingredient_id=None)
 
     resp = client.put(
         f"/api/v1/recipes/{RECIPE_ID}",
-        json=recipe_body(lines=[{"ingredientId": str(OTHER_ID), "amount": 8}]),
+        json=recipe_body(lines=[{"ingredientId": str(OTHER_ID), "amount": 8}], mainProteinIngredientId=None),
         headers=local_auth_header,
     )
 
     assert resp.status_code == 200
     assert resp.json()["lines"] == [{"ingredientId": str(OTHER_ID), "amount": 8}]
-    mock_recipe_repository.update.assert_awaited_once_with(local_org_id, RECIPE_ID, replace(FIELDS, lines=lines))
+    mock_recipe_repository.update.assert_awaited_once_with(
+        local_org_id, RECIPE_ID, replace(FIELDS, lines=lines, main_protein_ingredient_id=None)
+    )
+
+
+def test_update_recipe_with_tags_the_database_finds_equal_is_422(client, mock_recipe_repository, local_auth_header):
+    mock_recipe_repository.update.side_effect = DuplicateTagError
+
+    resp = client.put(f"/api/v1/recipes/{RECIPE_ID}", json=recipe_body(), headers=local_auth_header)
+
+    assert resp.status_code == 422
 
 
 def test_update_unknown_recipe_is_404(client, local_auth_header):
