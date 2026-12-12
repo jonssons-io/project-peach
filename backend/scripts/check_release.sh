@@ -98,7 +98,9 @@ while :; do
   seen="${running:-no version}"
   [[ "$code" == 200 ]] || seen="status ${code/#000/no answer}"
   if ((SECONDS >= deadline)); then
-    fail "GET /health is 200 and reports $EXPECTED" "after $((WAIT_SECONDS / 60)) min it reports $seen"
+    waited="${WAIT_SECONDS}s"
+    ((WAIT_SECONDS < 60)) || waited="$((WAIT_SECONDS / 60)) min"
+    fail "GET /health is 200 and reports $EXPECTED" "after $waited it reports $seen"
     echo "The release isn't running, so nothing else was checked. Look at the stack peach in Komodo:" \
       "a failed peach-liquibase keeps the new api from starting."
     exit 1
