@@ -24,7 +24,7 @@ from app.repositories.protocols import (
 )
 from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
-from app.services.planner import Candidate, History, Rules, days_of, propose
+from app.services.planner import Candidate, History, Rules, days_of, propose, weekday_rules
 from app.services.recipes import main_protein
 from app.services.settings import DEFAULT_SETTINGS
 
@@ -138,7 +138,8 @@ class PlanService:
         candidates = [_candidate(recipe, families) for recipe in await self._recipes.list_for_planning(household.id)]
         history = await self._history(household, body.first_day, rules, candidates, families)
         days = propose(
-            days_of(body.first_day, body.last_day),
+            # TODO(#60): the day's events replace the time limit (limitedTime) and make a day special.
+            weekday_rules(days_of(body.first_day, body.last_day), rules),
             candidates,
             rules=rules,
             history=history,

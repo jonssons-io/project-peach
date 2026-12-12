@@ -9,12 +9,14 @@ from random import Random
 from uuid import UUID
 
 from app.repositories.protocols import (
+    LimitedTimeReason,
     PlanDayFields,
     PlanDinnerFields,
     ProteinFamilyGapReason,
     ProteinGapReason,
     RecipeGapReason,
     SlotReason,
+    SpecialReason,
     WeekdayTimeReason,
 )
 from app.weekdays import WEEKDAYS
@@ -81,34 +83,65 @@ def _too_soon(latest: Mapping[UUID, date], key: UUID | None, day: date, gap_days
 
 
 @dataclass(frozen=True)
+class DayRules:
+    """The rules of one day that don't come from the settings' gaps.
+
+    `max_minutes` is the longest cooking time, or None for no limit. By default it is the weekday's limit
+    (`weekday_rules`). A limited-time event replaces it, longer or shorter, with `limited_time` True, so an empty day
+    names `limitedTime` rather than `weekdayTime`. `special_tag` makes the day special: its candidates are then the
+    mains with that tag (case ignored) instead of the mains without any tag. Events (#60) fill these.
+    """
+
+    day: date
+    max_minutes: int | None
+    limited_time: bool = False
+    special_tag: str | None = None
+
+
+def weekday_rules(days: Sequence[date], rules: Rules) -> list[DayRules]:
+    """Ordinary days with their weekday's cooking-time limit."""
+    return [DayRules(day=day, max_minutes=rules.max_cooking_minutes[WEEKDAYS[day.weekday()]]) for day in days]
+
+
+def _candidates_of(day: DayRules, candidates: Sequence[Candidate]) -> list[Candidate]:
+    if day.special_tag is None:
+        return [recipe for recipe in candidates if not recipe.special_tags]
+    tag = day.special_tag.casefold()
+    return [recipe for recipe in candidates if any(own.casefold() == tag for own in recipe.special_tags)]
+
+
+@dataclass(frozen=True)
 class _Broken:
     """The rules a candidate breaks on a day."""
 
-    weekday_time: bool
+    too_long: bool
     protein_gap: bool
     protein_family_gap: bool
     recipe_gap: bool
 
     @property
     def any(self) -> bool:
-        return self.weekday_time or self.protein_gap or self.protein_family_gap or self.recipe_gap
+        return self.too_long or self.protein_gap or self.protein_family_gap or self.recipe_gap
 
 
-def _broken(recipe: Candidate, day: date, max_minutes: int | None, rules: Rules, history: History) -> _Broken:
+def _broken(recipe: Candidate, day: DayRules, rules: Rules, history: History) -> _Broken:
     return _Broken(
-        weekday_time=max_minutes is not None and recipe.cooking_minutes > max_minutes,
+        too_long=day.max_minutes is not None and recipe.cooking_minutes > day.max_minutes,
         # Recipes without a main protein have no family either, so they skip both protein gaps.
-        protein_gap=_too_soon(history.proteins, recipe.protein_id, day, rules.protein_gap_days),
-        protein_family_gap=_too_soon(history.families, recipe.family_id, day, rules.protein_family_gap_days),
-        recipe_gap=_too_soon(history.recipes, recipe.id, day, rules.recipe_gap_days),
+        protein_gap=_too_soon(history.proteins, recipe.protein_id, day.day, rules.protein_gap_days),
+        protein_family_gap=_too_soon(history.families, recipe.family_id, day.day, rules.protein_family_gap_days),
+        recipe_gap=_too_soon(history.recipes, recipe.id, day.day, rules.recipe_gap_days),
     )
 
 
-def _reasons(checked: Sequence[tuple[Candidate, _Broken]], max_minutes: int | None) -> tuple[SlotReason, ...]:
+def _reasons(day: DayRules, checked: Sequence[tuple[Candidate, _Broken]]) -> tuple[SlotReason, ...]:
     """Every rule that ruled out at least one candidate, in the API's order. Ids are sorted, so a plan repeats."""
+    if day.special_tag is not None and not checked:
+        return (SpecialReason(tag=day.special_tag),)
     reasons: list[SlotReason] = []
-    if max_minutes is not None and any(broken.weekday_time for _, broken in checked):
-        reasons.append(WeekdayTimeReason(max_minutes=max_minutes))
+    if day.max_minutes is not None and any(broken.too_long for _, broken in checked):
+        time = LimitedTimeReason if day.limited_time else WeekdayTimeReason
+        reasons.append(time(max_minutes=day.max_minutes))
     proteins = {recipe.protein_id for recipe, broken in checked if broken.protein_gap and recipe.protein_id}
     if proteins:
         reasons.append(ProteinGapReason(ingredient_ids=tuple(sorted(proteins, key=str))))
@@ -121,7 +154,7 @@ def _reasons(checked: Sequence[tuple[Candidate, _Broken]], max_minutes: int | No
 
 
 def propose(
-    days: Sequence[date],
+    days: Sequence[DayRules],
     candidates: Sequence[Candidate],
     *,
     rules: Rules,
@@ -133,25 +166,23 @@ def propose(
     One dinner per day, in date order, picked at random among the day's candidates that pass every rule. A day where
     none passes gets no dinner, flagged No suitable option with the rules that ruled them out.
 
-    The candidates on an ordinary day are the mains without a special tag. `history` holds what was planned before
-    the period; the days proposed here count too. Candidates are picked in the order given, so a seeded `random`
-    gives the same plan.
+    The candidates on an ordinary day are the mains without a special tag, and on a special day the mains with its
+    tag. `history` holds what was planned before the period; the days proposed here count too. Candidates are picked
+    in the order given, so a seeded `random` gives the same plan.
     """
     history = History(dict(history.recipes), dict(history.proteins), dict(history.families))
-    ordinary = [recipe for recipe in candidates if not recipe.special_tags]
     proposed: list[PlanDayFields] = []
     for day in days:
-        max_minutes = rules.max_cooking_minutes[WEEKDAYS[day.weekday()]]
-        checked = [(recipe, _broken(recipe, day, max_minutes, rules, history)) for recipe in ordinary]
+        checked = [(recipe, _broken(recipe, day, rules, history)) for recipe in _candidates_of(day, candidates)]
         passing = [recipe for recipe, broken in checked if not broken.any]
         if not passing:
-            proposed.append(PlanDayFields(day=day, dinner=None, no_suitable_option=_reasons(checked, max_minutes)))
+            proposed.append(PlanDayFields(day=day.day, dinner=None, no_suitable_option=_reasons(day, checked)))
             continue
         recipe = random.choice(passing)
-        history.add(day, recipe.id, recipe.protein_id, recipe.family_id)
+        history.add(day.day, recipe.id, recipe.protein_id, recipe.family_id)
         proposed.append(
             PlanDayFields(
-                day=day, dinner=PlanDinnerFields(recipe_id=recipe.id, recipe_name=recipe.name, servings=servings)
+                day=day.day, dinner=PlanDinnerFields(recipe_id=recipe.id, recipe_name=recipe.name, servings=servings)
             )
         )
     return proposed

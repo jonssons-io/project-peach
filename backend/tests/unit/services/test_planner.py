@@ -5,12 +5,14 @@ from datetime import date
 from random import Random
 
 from app.repositories.protocols import (
+    LimitedTimeReason,
     ProteinFamilyGapReason,
     ProteinGapReason,
     RecipeGapReason,
+    SpecialReason,
     WeekdayTimeReason,
 )
-from app.services.planner import Candidate, History, Rules, days_of, propose
+from app.services.planner import Candidate, DayRules, History, Rules, days_of, propose, weekday_rules
 from app.weekdays import WEEKDAYS
 
 BACON = uuid.UUID("00000000-0000-4000-8000-0000000000b1")
@@ -49,10 +51,14 @@ def _rules(*, recipe_gap=14, protein_gap=0, family_gap=0, limits=None) -> Rules:
 
 
 def _plan(days, candidates, *, history=None, servings=4, seed=1, **rules):
+    """`days` are dates, made ordinary days with their weekday's limit, or DayRules as they are."""
+    rules = _rules(**rules)
+    if days and isinstance(days[0], date):
+        days = weekday_rules(days, rules)
     return propose(
         days,
         candidates,
-        rules=_rules(**rules),
+        rules=rules,
         history=history or History(),
         servings=servings,
         random=Random(seed),
@@ -257,3 +263,40 @@ def test_only_special_recipes_gives_flagged_days_without_reasons():
     proposed = _plan(_days(1), [_recipe(4, "Hummer", tags=("Fest",))])
 
     assert proposed[0].no_suitable_option == ()
+
+
+def test_a_special_day_takes_only_recipes_with_its_tag_ignoring_case():
+    party = _recipe(4, "Hummer", tags=("Fest",))
+    crayfish = _recipe(5, "Kräftor", tags=("Kräftskiva",))
+    proposed = _plan([DayRules(day=MONDAY, max_minutes=None, special_tag="fest")], [party, crayfish, TACOS])
+
+    assert _names(proposed) == ["Hummer"]
+
+
+def test_a_special_day_whose_tag_no_recipe_has_gets_only_the_special_reason():
+    slow = _recipe(4, "Gryta", minutes=90)
+    proposed = _plan([DayRules(day=MONDAY, max_minutes=30, special_tag="Kräftskiva")], [slow, TACOS])
+
+    assert proposed[0].dinner is None
+    assert proposed[0].no_suitable_option == (SpecialReason(tag="Kräftskiva"),)
+
+
+def test_a_special_day_whose_tagged_recipes_break_rules_names_those_rules():
+    party = _recipe(4, "Hummer", tags=("Fest",))
+    history = History(recipes={party.id: date(2026, 12, 13)})
+    proposed = _plan([DayRules(day=MONDAY, max_minutes=None, special_tag="Fest")], [party, TACOS], history=history)
+
+    assert proposed[0].no_suitable_option == (RecipeGapReason(),)
+
+
+def test_a_limited_time_day_names_its_own_limit_instead_of_the_weekdays():
+    proposed = _plan([DayRules(day=MONDAY, max_minutes=20, limited_time=True)], [PORK, TACOS])
+
+    assert proposed[0].no_suitable_option == (LimitedTimeReason(max_minutes=20),)
+
+
+def test_a_limited_time_day_can_allow_more_than_the_weekday():
+    slow = _recipe(4, "Gryta", minutes=90)
+    proposed = _plan([DayRules(day=MONDAY, max_minutes=120, limited_time=True)], [slow], limits={"monday": 30})
+
+    assert _names(proposed) == ["Gryta"]
