@@ -42,6 +42,9 @@ def to_model(plan: StoredPlan) -> Plan:
                         "recipeId": day.dinner.recipe_id,
                         "recipeName": day.dinner.recipe_name,
                         "servings": day.dinner.servings,
+                        # TODO(#60): leftovers days and freezer days, from the household's events.
+                        "leftoversOf": None,
+                        "fromFreezer": [],
                     },
                 }
                 for day in plan.days

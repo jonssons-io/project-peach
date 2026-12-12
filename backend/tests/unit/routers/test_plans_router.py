@@ -119,7 +119,7 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
     assert resp.status_code == 201, resp.text
     assert [day["dinner"] for day in resp.json()["days"]] == [
         None,
-        {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 6},
+        {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 6, "leftoversOf": None, "fromFreezer": []},
     ]
     mock_plan_repository.last_planned.assert_awaited_once_with(
         local_org_id, since=date(2026, 12, 11), before=date(2026, 12, 14)
@@ -241,7 +241,18 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "firstDay": "2026-12-13",
             "lastDay": "2026-12-13",
             "status": "active",
-            "days": [{"date": "2026-12-13", "dinner": {"recipeId": None, "recipeName": "Gammal gryta", "servings": 4}}],
+            "days": [
+                {
+                    "date": "2026-12-13",
+                    "dinner": {
+                        "recipeId": None,
+                        "recipeName": "Gammal gryta",
+                        "servings": 4,
+                        "leftoversOf": None,
+                        "fromFreezer": [],
+                    },
+                }
+            ],
         },
         "draft": {
             "id": str(PLAN_ID),
@@ -249,7 +260,16 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "lastDay": "2026-12-15",
             "status": "draft",
             "days": [
-                {"date": "2026-12-14", "dinner": {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 4}},
+                {
+                    "date": "2026-12-14",
+                    "dinner": {
+                        "recipeId": str(PORK_ID),
+                        "recipeName": "Fläskfilé",
+                        "servings": 4,
+                        "leftoversOf": None,
+                        "fromFreezer": [],
+                    },
+                },
                 {"date": "2026-12-15", "dinner": None},
             ],
         },

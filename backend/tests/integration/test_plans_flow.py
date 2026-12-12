@@ -237,9 +237,15 @@ def test_the_recipe_gap_looks_back_into_the_active_plan_before_the_period(client
     assert resp.status_code == 201, resp.text
     # Tacos today; then nothing passes the 3-day gap until Fläskfilé may come back, three days after yesterday.
     assert _dinners(resp.json()) == [
-        {"recipeId": recipes["Tacos"], "recipeName": "Tacos", "servings": 6},
+        {"recipeId": recipes["Tacos"], "recipeName": "Tacos", "servings": 6, "leftoversOf": None, "fromFreezer": []},
         None,
-        {"recipeId": recipes["Fläskfilé"], "recipeName": "Fläskfilé", "servings": 6},
+        {
+            "recipeId": recipes["Fläskfilé"],
+            "recipeName": "Fläskfilé",
+            "servings": 6,
+            "leftoversOf": None,
+            "fromFreezer": [],
+        },
     ]
 
 
@@ -263,16 +269,22 @@ def test_deleting_a_recipe_empties_its_days_from_today_and_keeps_its_last_name_b
     assert request(client, "PUT", f"/api/v1/recipes/{gryta}", headers=headers, json=renamed).status_code == 200
 
     before = request(client, "GET", "/api/v1/plans/current", headers=headers).json()
-    assert _dinners(before["active"])[0] == {"recipeId": gryta, "recipeName": "Mormors gryta", "servings": 4}
+    assert _dinners(before["active"])[0] == {
+        "recipeId": gryta,
+        "recipeName": "Mormors gryta",
+        "servings": 4,
+        "leftoversOf": None,
+        "fromFreezer": [],
+    }
 
     resp = request(client, "DELETE", f"/api/v1/recipes/{gryta}", headers=headers)
 
     assert resp.status_code == 204
     after = request(client, "GET", "/api/v1/plans/current", headers=headers).json()
     assert _dinners(after["active"]) == [
-        {"recipeId": None, "recipeName": "Mormors gryta", "servings": 4},
+        {"recipeId": None, "recipeName": "Mormors gryta", "servings": 4, "leftoversOf": None, "fromFreezer": []},
         None,
-        {"recipeId": recipes["Tacos"], "recipeName": "Tacos", "servings": 4},
+        {"recipeId": recipes["Tacos"], "recipeName": "Tacos", "servings": 4, "leftoversOf": None, "fromFreezer": []},
     ]
     assert _dinners(after["draft"]) == [None]
 
@@ -383,7 +395,9 @@ def test_a_day_can_have_more_servings_than_a_recipe(client, household, today):
     resp = request(client, "GET", "/api/v1/plans/current", headers=headers)
 
     assert resp.status_code == 200
-    assert _dinners(resp.json()["active"]) == [{"recipeId": recipe_id, "recipeName": "Gryta", "servings": 64}]
+    assert _dinners(resp.json()["active"]) == [
+        {"recipeId": recipe_id, "recipeName": "Gryta", "servings": 64, "leftoversOf": None, "fromFreezer": []}
+    ]
 
 
 def test_the_planner_never_picks_a_side_as_a_dinner(client, household, today):
@@ -397,7 +411,13 @@ def test_the_planner_never_picks_a_side_as_a_dinner(client, household, today):
     # One main and the 14-day gap: it is planned once, and no side fills the other days.
     dinners = _dinners(resp.json())
     assert [dinner for dinner in dinners if dinner] == [
-        {"recipeId": mains["Fläskfilé"], "recipeName": "Fläskfilé", "servings": 4}
+        {
+            "recipeId": mains["Fläskfilé"],
+            "recipeName": "Fläskfilé",
+            "servings": 4,
+            "leftoversOf": None,
+            "fromFreezer": [],
+        }
     ]
     assert dinners.count(None) == 13
 
@@ -418,5 +438,5 @@ def test_a_recipe_with_ready_made_meals_is_not_deleted_and_its_plan_days_are_lef
     assert [tuple(row) for row in rows] == [(uuid.UUID(recipe_id), 4)] * 2
     assert (
         _dinners(request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"])
-        == [{"recipeId": recipe_id, "recipeName": "Gryta", "servings": 4}] * 2
+        == [{"recipeId": recipe_id, "recipeName": "Gryta", "servings": 4, "leftoversOf": None, "fromFreezer": []}] * 2
     )
