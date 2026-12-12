@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { isConflict } from '@/api/problem'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Button } from '@/components/ui/button'
+import { freezerStashQueryOptions } from '@/features/freezer/api'
+import { recipesQueryOptions } from '@/features/recipes/api'
 import {
   type Ingredient,
   ingredientsQueryOptions,
@@ -12,7 +13,7 @@ import {
   useSaveProteinFamily
 } from './api'
 import { IngredientForm } from './IngredientForm'
-import { duplicateIngredientMessage, isDuplicateNameConflict } from './labels'
+import { type IngredientUsage, ingredientSaveErrorMessage } from './labels'
 
 type IngredientDrawerProps = {
   open: boolean
@@ -73,6 +74,27 @@ function IngredientPanel({
   const createCategory = useCreateStoreCategory()
   const families = useQuery(proteinFamiliesQueryOptions())
   const saveFamily = useSaveProteinFamily()
+  // Only an edit needs them, and the form works without them: the save's 409
+  // says the same, so they don't hold the form up.
+  const recipes = useQuery({
+    ...recipesQueryOptions(),
+    enabled: ingredient !== undefined
+  })
+  const freezer = useQuery({
+    ...freezerStashQueryOptions(),
+    enabled: ingredient !== undefined
+  })
+  const usage: IngredientUsage | undefined =
+    ingredient && recipes.isSuccess && freezer.isSuccess
+      ? {
+          recipes: recipes.data.filter((recipe) =>
+            recipe.lines.some((line) => line.ingredientId === ingredient.id)
+          ).length,
+          packs:
+            freezer.data.find((group) => group.ingredientId === ingredient.id)
+              ?.packs.length ?? 0
+        }
+      : undefined
 
   if (categories.isPending || ingredients.isPending || families.isPending) {
     return <p className="p-4 text-muted-foreground text-sm">Laddar…</p>
@@ -107,12 +129,14 @@ function IngredientPanel({
       existingNames={ingredients.data.map((i) => i.name)}
       saveError={
         save.isError
-          ? isConflict(save.error) &&
-            isDuplicateNameConflict(ingredient, save.variables.input)
-            ? duplicateIngredientMessage(save.variables.input.name)
-            : 'Det gick inte att spara. Försök igen.'
+          ? ingredientSaveErrorMessage(
+              save.error,
+              ingredient,
+              save.variables.input
+            )
           : undefined
       }
+      usage={usage}
       onCancel={onClose}
       onCreateCategory={(name) =>
         createCategory.mutateAsync({

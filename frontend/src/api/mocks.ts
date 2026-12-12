@@ -93,7 +93,13 @@ export async function enableApiMocks(): Promise<void> {
   )
   const handlers = [
     createMockHandler(ingredientData, {
-      inUse: ingredientInUse
+      inUse: ingredientInUse,
+      usage: (id) => ({
+        recipeLines: recipes.filter((r) =>
+          r.lines.some((l) => l.ingredientId === id)
+        ).length,
+        packs: packs.filter((p) => p.ingredientId === id).length
+      })
     }),
     // The freezer checks packs against the ingredients' current list.
     createFreezerMockHandler(() => ingredientData.ingredients, packs),

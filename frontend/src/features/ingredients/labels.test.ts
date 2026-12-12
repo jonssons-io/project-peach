@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { Ingredient } from './api'
 import {
+  frozenLockedMessage,
   groupIngredients,
-  isDuplicateNameConflict,
+  ingredientSaveErrorMessage,
   sameName,
   thawPhrase,
   thawShort,
-  UNCATEGORISED
+  UNCATEGORISED,
+  unitLockedMessage
 } from './labels'
 
 function ingredient(name: string, storeCategoryId: string): Ingredient {
@@ -145,7 +147,7 @@ describe('thaw labels', () => {
   })
 })
 
-describe('isDuplicateNameConflict', () => {
+describe('ingredient save errors', () => {
   const tortilla: Ingredient = {
     id: '9f0b9b8e-2f5a-4c55-9d43-6c5b0e1f3a21',
     name: 'Tortillabröd',
@@ -159,33 +161,103 @@ describe('isDuplicateNameConflict', () => {
     proteinFamilyId: null
   }
   const { id: _, ...input } = tortilla
+  const conflict = (code?: string) => ({
+    status: 409,
+    title: 'Conflict',
+    code
+  })
+  const unfrozen = {
+    ...input,
+    canBeFrozen: false,
+    freezerMode: null
+  }
+  const grams = {
+    ...input,
+    baseUnit: 'g' as const
+  }
 
-  it('is a duplicate name when creating', () => {
-    expect(isDuplicateNameConflict(undefined, input)).toBe(true)
+  it('names each 409 cause from its code', () => {
+    expect(
+      ingredientSaveErrorMessage(conflict('duplicateName'), tortilla, {
+        ...unfrozen,
+        name: 'Tacobröd'
+      })
+    ).toBe(
+      'Det finns redan en ingrediens som heter Tacobröd. Välj ett annat namn.'
+    )
+    expect(
+      ingredientSaveErrorMessage(conflict('frozenInUse'), tortilla, unfrozen)
+    ).toBe(
+      'Det ligger förpackningar Tortillabröd i frysen. Ta ut dem ur frysen, eller bocka i Kan frysas igen.'
+    )
+    expect(
+      ingredientSaveErrorMessage(conflict('unitInUse'), tortilla, grams)
+    ).toBe(
+      'Grundenheten kan inte ändras eftersom recept eller förpackningar i frysen använder Tortillabröd. Behåll styck, eller ta bort Tortillabröd ur dem först.'
+    )
   })
 
-  it('is a duplicate name when an edit keeps the unit and stays freezable', () => {
+  it('works out the cause from the request without a code', () => {
+    expect(ingredientSaveErrorMessage(conflict(), undefined, input)).toMatch(
+      /^Det finns redan en ingrediens/
+    )
     expect(
-      isDuplicateNameConflict(tortilla, {
+      ingredientSaveErrorMessage(conflict(), tortilla, {
         ...input,
         name: 'Tacobröd'
       })
-    ).toBe(true)
-  })
-
-  it('may be a use of the ingredient when the unit or freezing changes', () => {
+    ).toMatch(/^Det finns redan en ingrediens/)
     expect(
-      isDuplicateNameConflict(tortilla, {
-        ...input,
+      ingredientSaveErrorMessage(conflict(), tortilla, {
+        ...unfrozen,
         baseUnit: 'g'
       })
-    ).toBe(false)
+    ).toMatch(/^Det ligger förpackningar/)
+    expect(ingredientSaveErrorMessage(conflict(), tortilla, grams)).toMatch(
+      /^Grundenheten kan inte ändras/
+    )
     expect(
-      isDuplicateNameConflict(tortilla, {
-        ...input,
-        canBeFrozen: false,
-        freezerMode: null
+      ingredientSaveErrorMessage(conflict('somethingNew'), tortilla, grams)
+    ).toMatch(/^Grundenheten kan inte ändras/)
+  })
+
+  it('asks to try again for anything but a 409', () => {
+    expect(
+      ingredientSaveErrorMessage(
+        new TypeError('Failed to fetch'),
+        tortilla,
+        input
+      )
+    ).toBe('Det gick inte att spara. Försök igen.')
+  })
+
+  it('says before saving what keeps the unit and freezing', () => {
+    expect(
+      unitLockedMessage(tortilla, {
+        recipes: 2,
+        packs: 1
       })
-    ).toBe(false)
+    ).toBe(
+      'Grundenheten kan inte ändras medan 2 recept och 1 förpackning i frysen använder Tortillabröd. Behåll styck, eller ta bort Tortillabröd ur dem först.'
+    )
+    expect(
+      unitLockedMessage(tortilla, {
+        recipes: 0,
+        packs: 3
+      })
+    ).toMatch(/medan 3 förpackningar i frysen använder/)
+    expect(
+      unitLockedMessage(tortilla, {
+        recipes: 0,
+        packs: 0
+      })
+    ).toBeUndefined()
+    expect(frozenLockedMessage(tortilla, 1)).toBe(
+      'Det ligger 1 förpackning Tortillabröd i frysen. Ta ut den ur frysen innan du bockar ur Kan frysas.'
+    )
+    expect(frozenLockedMessage(tortilla, 2)).toMatch(
+      /2 förpackningar .* Ta ut dem/
+    )
+    expect(frozenLockedMessage(tortilla, 0)).toBeUndefined()
   })
 })
