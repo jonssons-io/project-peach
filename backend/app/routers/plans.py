@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Path, Response, status
 from app.generated.models import CurrentPlans, Plan, PlanInput
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
+from app.services.errors import not_implemented
 from app.services.plans import PlanService
 
 logger = logging.getLogger(__name__)
@@ -47,3 +48,10 @@ async def confirm_plan(plan_id: PlanId, household: CurrentHousehold, service: Se
     plan = await service.confirm(household, plan_id)
     logger.info("confirmPlan | household=%s id=%s", household.id, plan_id)
     return plan
+
+
+@router.put("/{planId}/days/{date}/side", operation_id="setPlanDaySide")
+async def set_plan_day_side() -> None:
+    # TODO(#72): answers 501 until the implementation. The route exists now so the contract's operation answers 401
+    # without a token (scripts/check_release.sh).
+    raise not_implemented()
