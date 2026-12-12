@@ -3,7 +3,7 @@
 //
 // PROVISIONAL (#47): protein families and an ingredient's `isProtein` and
 // `proteinFamilyId` aren't in the contract yet (#46 publishes them). They are
-// hand-written here, following the contract's conventions. TODO(#46): once
+// hand-written here, following the contract's conventions. TODO(#46, #126): once
 // that contract is merged, regenerate the client, drop the `ProteinFields`
 // extension and replace the protein family types and calls with the
 // generated ones. The hooks below are the only thing the UI imports.
@@ -40,7 +40,7 @@ export type ProteinFamily = {
 
 export type ProteinFamilyInput = Omit<ProteinFamily, 'id'>
 
-/** TODO(#46): the ingredient fields #46's contract will add. */
+/** TODO(#46, #126): the ingredient fields #46's contract will add. */
 type ProteinFields = {
   /** A protein the planner spaces out, e.g. bacon. */
   isProtein: boolean
@@ -53,7 +53,7 @@ export type Ingredient = ContractIngredient & ProteinFields
 /** The body of create and update: every field except `id`. */
 export type IngredientInput = Omit<Ingredient, 'id'>
 
-// TODO(#46): until the contract has the protein fields, the generated
+// TODO(#46, #126): until the contract has the protein fields, the generated
 // responses don't declare them. The mock returns them; the backend ignores
 // them on write and leaves them out on read until #46.
 const withProteinFields = (ingredient: ContractIngredient) =>
@@ -114,7 +114,7 @@ export async function createStoreCategory(body: StoreCategoryInput) {
   return data
 }
 
-// --- Provisional protein family calls (TODO(#46)) ---------------------------
+// --- Provisional protein family calls (TODO(#46, #126)) ---------------------------
 
 const bearer = [
   {
