@@ -115,6 +115,8 @@ def mock_recipe_repository() -> MagicMock:
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
     repo.names_using_ingredient = AsyncMock(return_value=[])
+    repo.names_with_ingredient_side = AsyncMock(return_value=[])
+    repo.get_locked = AsyncMock(return_value=None)
     return repo
 
 

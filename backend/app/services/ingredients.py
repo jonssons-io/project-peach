@@ -63,11 +63,14 @@ def check_protein_settings(body: IngredientInput) -> None:
         raise unprocessable("proteinFamilyId must be null when isProtein is false.")
 
 
-def _uses(recipes: list[str], packs: int) -> str:
-    """What uses an ingredient, for a 409 detail: "recipes: Baconwraps, Köttfärssås; freezer packs: 2", or ""."""
+def _uses(recipes: list[str], packs: int, side_of: list[str] | None = None) -> str:
+    """What uses an ingredient, for a 409 detail: "recipes: Baconwraps, Köttfärssås; a side of: Fläskfilé; freezer
+    packs: 2", or "". A side has no amount, so it only counts for a delete."""
     uses = []
     if recipes:
         uses.append(f"recipes: {', '.join(recipes)}")
+    if side_of:
+        uses.append(f"a side of: {', '.join(side_of)}")
     if packs:
         uses.append(f"freezer packs: {packs}")
     return "; ".join(uses)
@@ -128,8 +131,9 @@ class IngredientService:
     async def _in_use(self, household: Household, ingredient_id: UUID) -> str:
         """The 409 detail for a delete. Plans and shopping lists add what of theirs uses it."""
         recipes = await self._recipes.names_using_ingredient(household.id, ingredient_id)
+        side_of = await self._recipes.names_with_ingredient_side(household.id, ingredient_id)
         packs = await self._freezer_packs.count_for_ingredient(household.id, ingredient_id)
-        if uses := _uses(recipes, packs):
+        if uses := _uses(recipes, packs, side_of):
             return f"Ingredient is still used by {uses}."
         return IN_USE
 

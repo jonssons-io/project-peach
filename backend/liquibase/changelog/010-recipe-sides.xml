@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="010-recipe-sides" author="project-peach">
+        <comment>
+            Issue #52: a recipe is either a main or a side (recipes.is_side), and a main lists its preferred sides
+            (recipe_sides). Each side is either a plain ingredient or a side recipe, with no amount. Every existing
+            recipe becomes a main with no sides.
+
+            The rules that span two recipes are held by foreign keys, not only by the service:
+            - A row's main must have is_side false, and a side recipe must have is_side true. Each row carries
+              constant columns (recipe_is_side, always false; side_is_side, always true) that take part in a
+              composite foreign key to recipes (id, household_id, is_side). So a recipe with sides can't become a
+              side, and a side that mains list can't become a main, until those rows are gone: the API removes them
+              in the same save. It also means a recipe can never list itself. The service locks the side recipe
+              FOR SHARE while it checks it, and an update of a recipe locks it FOR UPDATE first.
+            - Deleting a recipe deletes its own sides and takes it off every main's sides (ON DELETE CASCADE on both
+              recipe foreign keys), with no 409.
+            - A side's ingredient can't be deleted while the row exists (NO ACTION, the API answers 409), as with a
+              recipe line.
+
+            Exactly one of ingredient_id and side_recipe_id is set. The foreign key of the unset one is skipped
+            (MATCH SIMPLE). Each ingredient and each side recipe appears at most once per main. position keeps the
+            order the sides were sent in.
+
+            is_side keeps DEFAULT false so an API from before this change can still create recipes while a release
+            rolls out.
+        </comment>
+        <sql>
+            ALTER TABLE recipes ADD COLUMN is_side BOOLEAN NOT NULL DEFAULT false;
+            CREATE UNIQUE INDEX recipes_id_household_id_is_side_key ON recipes (id, household_id, is_side);
+
+            CREATE TABLE recipe_sides (
+                recipe_id UUID NOT NULL,
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                position SMALLINT NOT NULL CHECK (position BETWEEN 0 AND 49),
+                recipe_is_side BOOLEAN NOT NULL DEFAULT false CHECK (NOT recipe_is_side),
+                ingredient_id UUID,
+                side_recipe_id UUID,
+                side_is_side BOOLEAN NOT NULL DEFAULT true CHECK (side_is_side),
+                PRIMARY KEY (recipe_id, position),
+                CONSTRAINT recipe_sides_one_kind CHECK (num_nonnulls(ingredient_id, side_recipe_id) = 1),
+                CONSTRAINT recipe_sides_recipe_ingredient_key UNIQUE (recipe_id, ingredient_id),
+                CONSTRAINT recipe_sides_recipe_side_recipe_key UNIQUE (recipe_id, side_recipe_id),
+                CONSTRAINT recipe_sides_recipe_fkey FOREIGN KEY (recipe_id, household_id, recipe_is_side)
+                    REFERENCES recipes (id, household_id, is_side) ON DELETE CASCADE,
+                CONSTRAINT recipe_sides_ingredient_fkey FOREIGN KEY (ingredient_id, household_id)
+                    REFERENCES ingredients (id, household_id),
+                CONSTRAINT recipe_sides_side_recipe_fkey FOREIGN KEY (side_recipe_id, household_id, side_is_side)
+                    REFERENCES recipes (id, household_id, is_side) ON DELETE CASCADE
+            );
+            CREATE INDEX recipe_sides_household_id_idx ON recipe_sides (household_id);
+            CREATE INDEX recipe_sides_ingredient_id_idx ON recipe_sides (ingredient_id, household_id);
+            CREATE INDEX recipe_sides_side_recipe_id_idx ON recipe_sides (side_recipe_id, household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

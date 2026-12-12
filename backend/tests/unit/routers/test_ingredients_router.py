@@ -518,6 +518,37 @@ def test_delete_ingredient_used_by_recipes_and_freezer_packs_names_both(
     assert resp.json()["detail"] == "Ingredient is still used by recipes: Baconwraps; freezer packs: 2."
 
 
+def test_delete_ingredient_that_mains_have_as_a_side_names_them(
+    client, mock_ingredient_repository, mock_recipe_repository, local_auth_header, local_org_id
+):
+    mock_ingredient_repository.delete.side_effect = InUseError
+    mock_recipe_repository.names_using_ingredient.return_value = ["Baconwraps"]
+    mock_recipe_repository.names_with_ingredient_side.return_value = ["Fläskfilé", "Köttbullar"]
+
+    resp = client.delete(f"/api/v1/ingredients/{INGREDIENT_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Ingredient is still used by recipes: Baconwraps; a side of: Fläskfilé, Köttbullar."
+    assert resp.json()["code"] == "inUse"
+    mock_recipe_repository.names_with_ingredient_side.assert_awaited_once_with(local_org_id, INGREDIENT_ID)
+
+
+def test_update_ingredient_base_unit_while_only_sides_use_it_is_allowed(
+    client, mock_ingredient_repository, mock_recipe_repository, local_auth_header
+):
+    # A side has no amount, so a new base unit changes nothing about it.
+    mock_ingredient_repository.get_locked.return_value = BACON
+    mock_recipe_repository.names_with_ingredient_side.return_value = ["Fläskfilé"]
+    mock_ingredient_repository.update.return_value = replace(BACON, base_unit=BaseUnit.PIECES)
+
+    resp = client.put(
+        f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(baseUnit="pieces"), headers=local_auth_header
+    )
+
+    assert resp.status_code == 200
+    mock_recipe_repository.names_with_ingredient_side.assert_not_awaited()
+
+
 def test_delete_ingredient_whose_use_is_gone_by_the_count_is_still_409(
     client, mock_ingredient_repository, local_auth_header
 ):
