@@ -4,15 +4,25 @@ Request bodies whose names (and emojis) are trimmed before they are checked.
 The contract's `Name` removes leading and trailing whitespace before the length is checked, but the generated
 models check `minLength` and `maxLength` against the raw string. These subclasses strip it first, so a padded
 100-character name is accepted and a blank one is 422. A recipe's instructions, source link, special tags and emoji
-are trimmed too.
+are trimmed too, and so are an event's note and special tag.
 Routers take these. Services take the generated models.
 """
 
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import ConfigDict, field_validator
+from pydantic import ConfigDict, Field, RootModel, field_validator
 
-from app.generated.models import IngredientInput, ProteinFamilyInput, RecipeInput, StoreCategoryInput
+from app.generated.models import (
+    IngredientInput,
+    LimitedTimeEventInput,
+    MoreServingsEventInput,
+    NeedLeftoversEventInput,
+    NoDinnerEventInput,
+    ProteinFamilyInput,
+    RecipeInput,
+    SpecialEventInput,
+    StoreCategoryInput,
+)
 
 
 class StoreCategoryBody(StoreCategoryInput):
@@ -45,3 +55,42 @@ class RecipeBody(RecipeInput):
     @classmethod
     def _strip_emoji(cls, value: Any) -> Any:
         return _strip(value)
+
+
+_TRIMMED = ConfigDict(str_strip_whitespace=True)
+
+
+class MoreServingsEventBody(MoreServingsEventInput):
+    model_config = _TRIMMED
+
+
+class LimitedTimeEventBody(LimitedTimeEventInput):
+    model_config = _TRIMMED
+
+
+class NeedLeftoversEventBody(NeedLeftoversEventInput):
+    model_config = _TRIMMED
+
+
+class SpecialEventBody(SpecialEventInput):
+    model_config = _TRIMMED
+
+
+class NoDinnerEventBody(NoDinnerEventInput):
+    model_config = _TRIMMED
+
+
+class PlanEventBody(
+    RootModel[
+        Annotated[
+            MoreServingsEventBody
+            | LimitedTimeEventBody
+            | NeedLeftoversEventBody
+            | SpecialEventBody
+            | NoDinnerEventBody,
+            Field(discriminator="kind"),
+        ]
+    ]
+):
+    """The generated PlanEventInput, with each kind's note and tag trimmed. A note blank after that is null (the
+    service's job)."""
