@@ -2851,7 +2851,8 @@ paths:
       summary: Replace an event, which may change its kind and date too.
       description: >-
         The same rules as `createEvent`, checked as if the event were not there. An event on a day before today
-        can't be changed (`422`). The plans propose the event's old day and its new day again.
+        can't be changed (`422`). The plans propose the event's old day and its new day again, except when only the
+        note changed: then no plan day changes.
       tags: [Events]
       requestBody:
         required: true
