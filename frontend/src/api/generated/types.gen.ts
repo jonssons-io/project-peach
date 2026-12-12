@@ -20,7 +20,35 @@ export type ProblemDetails = {
      * A human-readable explanation of this occurrence.
      */
     detail: string;
+    code?: ProblemCode;
 };
+
+/**
+ * Which rule an error broke, for clients that word the error themselves. Set on every `409`.
+ * - `duplicateName`: the household already has something of the same kind with that name (see `Name`).
+ * - `inUse`: something in the household still uses what is being removed.
+ * - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
+ * - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+ *
+ * More codes may be added, so treat one you don't know as no code.
+ */
+export const ProblemCode = {
+    DUPLICATE_NAME: 'duplicateName',
+    IN_USE: 'inUse',
+    FROZEN_IN_USE: 'frozenInUse',
+    UNIT_IN_USE: 'unitInUse'
+} as const;
+
+/**
+ * Which rule an error broke, for clients that word the error themselves. Set on every `409`.
+ * - `duplicateName`: the household already has something of the same kind with that name (see `Name`).
+ * - `inUse`: something in the household still uses what is being removed.
+ * - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
+ * - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+ *
+ * More codes may be added, so treat one you don't know as no code.
+ */
+export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
 
 export type Health = {
     status: 'ok';
@@ -31,6 +59,27 @@ export type Status = {
      * A value read from the database.
      */
     value: string;
+};
+
+/**
+ * A Clerk webhook event. Only the fields the backend reads are listed; Clerk sends more (`object`, `timestamp`, `instance_id`, …), and they are ignored. Its keys are Clerk's, not camelCase.
+ */
+export type ClerkWebhookEvent = {
+    /**
+     * The event type. Only `organization.deleted` is acted on; every other type is ignored.
+     */
+    type: string;
+    data: ClerkWebhookEventData;
+};
+
+/**
+ * The event's object. For `organization.deleted` it is the deleted organization.
+ */
+export type ClerkWebhookEventData = {
+    /**
+     * The object's id. For `organization.deleted`, the Clerk organization id (`org_…`), which is the household's id. Required for that event.
+     */
+    id?: string;
 };
 
 /**
@@ -219,7 +268,7 @@ export type HouseholdSettings = HouseholdSettingsInput & {
 /**
  * A name the household types in, such as a store category's, an ingredient's or a protein family's. Leading and trailing whitespace is removed before it is checked and stored, and a name that is blank after that is `422`. Inside the name, the text is stored as typed.
  *
- * Names are unique within the household among things of the same kind, and a duplicate is `409`. They are compared with Swedish rules: case is ignored (Bacon and bacon are the same name), accents count (Fläskfile and Fläskfilé are different names), and å, ä and ö are letters of their own (Ost and Öst are different names). Lists are sorted by name A–Ö with the same rules, so å, ä and ö come after z.
+ * Names are unique within the household among things of the same kind, and a duplicate is `409` with `code` `duplicateName`. They are compared with Swedish rules: case is ignored (Bacon and bacon are the same name), accents count (Fläskfile and Fläskfilé are different names), and å, ä and ö are letters of their own (Ost and Öst are different names). Lists are sorted by name A–Ö with the same rules, so å, ä and ö come after z.
  */
 export type Name = string;
 
@@ -452,6 +501,49 @@ export type GetHealthResponses = {
 
 export type GetHealthResponse = GetHealthResponses[keyof GetHealthResponses];
 
+export type ReceiveClerkWebhookData = {
+    body: ClerkWebhookEvent;
+    headers: {
+        /**
+         * The message id. The same event delivered again keeps its id.
+         */
+        'svix-id': string;
+        /**
+         * When the message was sent, in Unix seconds.
+         */
+        'svix-timestamp': string;
+        /**
+         * One or more space-separated signatures, each `v1,<base64 HMAC-SHA256>`. One of them must match.
+         */
+        'svix-signature': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/webhooks/clerk';
+};
+
+export type ReceiveClerkWebhookErrors = {
+    /**
+     * The Svix signature headers are missing, the signature doesn't match the body, the timestamp is more than five minutes away from the server's clock, or the signed body isn't a Clerk event. Nothing was changed.
+     */
+    400: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ReceiveClerkWebhookError = ReceiveClerkWebhookErrors[keyof ReceiveClerkWebhookErrors];
+
+export type ReceiveClerkWebhookResponses = {
+    /**
+     * Handled, or ignored because the event type isn't acted on or there was nothing to delete.
+     */
+    204: void;
+};
+
+export type ReceiveClerkWebhookResponse = ReceiveClerkWebhookResponses[keyof ReceiveClerkWebhookResponses];
+
 export type GetStatusData = {
     body?: never;
     path?: never;
@@ -675,7 +767,7 @@ export type CreateStoreCategoryErrors = {
      */
     403: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**
@@ -722,7 +814,7 @@ export type UpdateStoreCategoryErrors = {
      */
     404: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**
@@ -796,7 +888,7 @@ export type CreateIngredientErrors = {
      */
     403: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**
@@ -843,7 +935,7 @@ export type DeleteIngredientErrors = {
      */
     404: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**
@@ -890,7 +982,7 @@ export type UpdateIngredientErrors = {
      */
     404: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**
@@ -964,7 +1056,7 @@ export type CreateProteinFamilyErrors = {
      */
     403: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**
@@ -1011,7 +1103,7 @@ export type DeleteProteinFamilyErrors = {
      */
     404: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**
@@ -1058,7 +1150,7 @@ export type UpdateProteinFamilyErrors = {
      */
     404: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**
@@ -1288,7 +1380,7 @@ export type CreateRecipeErrors = {
      */
     403: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**
@@ -1335,7 +1427,7 @@ export type DeleteRecipeErrors = {
      */
     404: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**
@@ -1425,7 +1517,7 @@ export type UpdateRecipeErrors = {
      */
     404: ProblemDetails;
     /**
-     * Conflicts with what the household already has
+     * Conflicts with what the household already has. `code` says which rule it broke.
      */
     409: ProblemDetails;
     /**

@@ -46,7 +46,7 @@ import {
   useQueryClient
 } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
-import { freezerStashQueryOptions } from '@/features/freezer/api'
+import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import type { PreferredSide } from '@/features/recipes/api'
 import { shoppingListsQueryOptions } from '@/features/shopping/api'
@@ -498,7 +498,7 @@ export function useConfirmPlan() {
       Promise.all([
         refresh(),
         queryClient.invalidateQueries({
-          queryKey: freezerStashQueryOptions().queryKey
+          queryKey: freezerPacksQueryOptions().queryKey
         }),
         queryClient.invalidateQueries({
           queryKey: freezerMealsQueryOptions().queryKey
