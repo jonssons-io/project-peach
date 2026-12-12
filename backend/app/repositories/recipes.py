@@ -22,6 +22,7 @@ from app.repositories.names import (
 from app.repositories.protocols import (
     DuplicateTagError,
     IngredientSideFields,
+    InUseError,
     LockedRecipe,
     PreferredSideFields,
     RecipeFields,
@@ -37,6 +38,9 @@ LINE_INGREDIENT_KEY = "recipe_lines_ingredient_fkey"
 TAG_INDEX = "recipe_special_tags_recipe_tag_key"
 SIDE_INGREDIENT_KEY = "recipe_sides_ingredient_fkey"
 SIDE_RECIPE_KEY = "recipe_sides_side_recipe_fkey"
+# The foreign keys of the household's rows that use a recipe, which break when it is deleted. The recipe's own lines
+# go with it (ON DELETE CASCADE), so they aren't here.
+USED_BY_KEYS = ("freezer_meals_recipe_fkey",)
 
 _COLUMNS = (
     Recipe.id,
@@ -130,12 +134,16 @@ class RecipeRepository:
 
     async def get_locked(self, household_id: str, recipe_id: UUID, *, for_change: bool) -> LockedRecipe | None:
         stmt = (
-            select(Recipe.id, Recipe.is_side)
+            select(Recipe.id, Recipe.name, Recipe.is_side, Recipe.freezable)
             .where(Recipe.id == recipe_id, Recipe.household_id == household_id)
             .with_for_update(read=not for_change)
         )
         row = (await self._session.execute(stmt)).one_or_none()
-        return None if row is None else LockedRecipe(id=row.id, is_side=row.is_side)
+        return (
+            None
+            if row is None
+            else LockedRecipe(id=row.id, name=row.name, is_side=row.is_side, freezable=row.freezable)
+        )
 
     async def create(self, household_id: str, fields: RecipeFields) -> StoredRecipe:
         stmt = insert(Recipe).values(household_id=household_id, **_recipe_values(fields)).returning(*_COLUMNS)
@@ -178,11 +186,18 @@ class RecipeRepository:
 
     async def delete(self, household_id: str, recipe_id: UUID) -> bool:
         # The recipe's lines, tags and sides go with it, and so does every main's side that is this recipe (ON DELETE
-        # CASCADE).
-        result = await self._session.execute(
-            delete(Recipe).where(Recipe.id == recipe_id, Recipe.household_id == household_id).returning(Recipe.id)
-        )
-        return result.one_or_none() is not None
+        # CASCADE). The foreign keys decide whether something else uses it, so a ready-made meal saved at the same
+        # moment still gives InUseError rather than a 500. The savepoint keeps the request's transaction usable for the
+        # 409's detail.
+        stmt = delete(Recipe).where(Recipe.id == recipe_id, Recipe.household_id == household_id).returning(Recipe.id)
+        try:
+            async with self._session.begin_nested():
+                row = (await self._session.execute(stmt)).one_or_none()
+        except IntegrityError as exc:
+            if any(is_violation(exc, FOREIGN_KEY_VIOLATION, key) for key in USED_BY_KEYS):
+                raise InUseError from exc
+            raise
+        return row is not None
 
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
         result = await self._session.execute(
