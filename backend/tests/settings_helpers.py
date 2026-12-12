@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+from app.weekdays import WEEKDAYS
 
 DEFAULT_SETTINGS_JSON: dict[str, Any] = {
     "maxCookingMinutes": dict.fromkeys(WEEKDAYS),

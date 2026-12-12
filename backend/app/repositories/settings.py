@@ -9,7 +9,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import HouseholdSettings
-from app.repositories.protocols import WEEKDAYS, StoredDinnerCalendar, StoredSettings
+from app.repositories.protocols import StoredDinnerCalendar, StoredSettings
+from app.weekdays import WEEKDAYS
 
 
 def _columns(settings: StoredSettings) -> dict[str, Any]:
@@ -36,9 +37,9 @@ def _from_row(row: HouseholdSettings) -> StoredSettings:
     if row.dinner_calendar_id is not None:
         calendar = StoredDinnerCalendar(
             calendar_id=row.dinner_calendar_id,
-            calendar_name=row.dinner_calendar_name or "",
-            color_id=row.dinner_calendar_color_id or "",
-            connected_by_user_id=row.dinner_calendar_connected_by or "",
+            calendar_name=row.dinner_calendar_name,
+            color_id=row.dinner_calendar_color_id,
+            connected_by_user_id=row.dinner_calendar_connected_by,
         )
     return StoredSettings(
         max_cooking_minutes={day: getattr(row, f"max_cooking_minutes_{day}") for day in WEEKDAYS},

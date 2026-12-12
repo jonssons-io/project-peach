@@ -7,8 +7,9 @@ import logging
 from fastapi import HTTPException, status
 
 from app.generated.models import DinnerCalendarInput, HouseholdSettings, HouseholdSettingsInput
-from app.repositories.protocols import WEEKDAYS, SettingsRepositoryProtocol, StoredDinnerCalendar, StoredSettings
+from app.repositories.protocols import SettingsRepositoryProtocol, StoredDinnerCalendar, StoredSettings
 from app.services.household import Household
+from app.weekdays import WEEKDAYS
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ class SettingsService:
             always_make_leftovers=update.always_make_leftovers,
             pack_tolerance_percent=update.pack_tolerance_percent,
             default_servings=update.default_servings,
-            dinner_calendar=self._dinner_calendar(household, update.dinner_calendar, current_calendar),
+            dinner_calendar=self._dinner_calendar(update.dinner_calendar, current_calendar),
         )
         await self._settings_repo.save(household.id, settings)
         logger.info("Settings saved | household=%s user=%s", household.id, household.user_id)
@@ -84,7 +85,6 @@ class SettingsService:
 
     def _dinner_calendar(
         self,
-        household: Household,
         choice: DinnerCalendarInput | None,
         current: StoredDinnerCalendar | None,
     ) -> StoredDinnerCalendar | None:
@@ -99,8 +99,9 @@ class SettingsService:
                 connected_by_user_id=current.connected_by_user_id,
             )
         # TODO(#82): a new calendar needs the caller's Google token from Clerk, to check that they can add events to
-        # it (422 if not, or if they haven't granted the calendar scopes) and to read its name. Then store it with
-        # connected_by_user_id=household.user_id. Until #82 builds that, a new calendar can't be saved.
+        # it (422 if not, or if they haven't granted the calendar scopes) and to read its name. Pass the caller's
+        # Household in here and store it with connected_by_user_id=household.user_id. Until #82 builds that, a new
+        # calendar can't be saved.
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Google Calendar sync isn't available yet, so a new dinner calendar can't be saved.",

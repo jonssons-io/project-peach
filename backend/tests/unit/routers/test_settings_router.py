@@ -3,7 +3,8 @@
 import pytest
 
 from app.repositories.protocols import StoredDinnerCalendar, StoredSettings
-from tests.settings_helpers import DEFAULT_SETTINGS_JSON, WEEKDAYS, settings_body
+from app.weekdays import WEEKDAYS
+from tests.settings_helpers import DEFAULT_SETTINGS_JSON, settings_body
 
 CALENDAR = StoredDinnerCalendar(
     calendar_id="family@group.calendar.google.com",

@@ -49,9 +49,6 @@ class PushSubscriptionRepositoryProtocol(Protocol):
         ...
 
 
-WEEKDAYS: tuple[str, ...] = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-
-
 @dataclass(frozen=True)
 class StoredDinnerCalendar:
     """The Google calendar a household's dinners are written to."""
@@ -64,7 +61,7 @@ class StoredDinnerCalendar:
 
 @dataclass(frozen=True)
 class StoredSettings:
-    """A household's global settings as stored. `max_cooking_minutes` has every weekday in WEEKDAYS."""
+    """A household's global settings as stored. `max_cooking_minutes` has every weekday in app.weekdays."""
 
     max_cooking_minutes: dict[str, int | None]
     protein_gap_days: int
