@@ -13,7 +13,7 @@ from starlette.responses import Response
 from app.config import settings
 from app.db import engine
 from app.household import get_current_household
-from app.problems import problem_response, validation_detail
+from app.problems import ProblemError, problem_response, validation_detail
 from app.routers import (
     freezer_packs,
     health,
@@ -80,7 +80,8 @@ app = FastAPI(
 async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> Response:
     """HTTPExceptions raised by our code, plus Starlette's own 404 and 405."""
     detail = exc.detail if isinstance(exc.detail, str) else "Request failed."
-    return problem_response(exc.status_code, detail, headers=getattr(exc, "headers", None))
+    code = exc.code if isinstance(exc, ProblemError) else None
+    return problem_response(exc.status_code, detail, headers=getattr(exc, "headers", None), code=code)
 
 
 @app.exception_handler(RequestValidationError)

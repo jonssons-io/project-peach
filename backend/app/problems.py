@@ -5,16 +5,30 @@ from __future__ import annotations
 from http import HTTPStatus
 from typing import Any
 
+from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
-from app.generated.models import ProblemDetails
+from app.generated.models import ProblemCode, ProblemDetails
 
 PROBLEM_JSON = "application/problem+json"
 
 
-def problem_response(status_code: int, detail: str, headers: dict[str, str] | None = None) -> JSONResponse:
-    """Build an `application/problem+json` response with `status`, `title` and `detail`."""
-    body = ProblemDetails(status=status_code, title=HTTPStatus(status_code).phrase, detail=detail)
+class ProblemError(HTTPException):
+    """An HTTPException whose Problem JSON body also has a `code` (ProblemCode), the rule the request broke."""
+
+    def __init__(self, status_code: int, detail: str, code: ProblemCode) -> None:
+        super().__init__(status_code=status_code, detail=detail)
+        self.code = code
+
+
+def problem_response(
+    status_code: int,
+    detail: str,
+    headers: dict[str, str] | None = None,
+    code: ProblemCode | None = None,
+) -> JSONResponse:
+    """Build an `application/problem+json` response with `status`, `title`, `detail` and, if given, `code`."""
+    body = ProblemDetails(status=status_code, title=HTTPStatus(status_code).phrase, detail=detail, code=code)
     return JSONResponse(
         status_code=status_code,
         # The contract's code is optional but not nullable, so an error without one leaves it out.

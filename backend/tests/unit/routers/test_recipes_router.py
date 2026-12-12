@@ -305,6 +305,7 @@ def test_create_recipe_with_a_taken_name_is_409(client, mock_recipe_repository, 
     resp = client.post("/api/v1/recipes", json=recipe_body(name="köttfärssås"), headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "duplicateName"
     assert resp.headers["content-type"] == "application/problem+json"
     assert resp.json()["detail"] == "A recipe named köttfärssås already exists."
 
@@ -337,6 +338,7 @@ def test_update_recipe_to_a_taken_name_is_409(client, mock_recipe_repository, lo
     resp = client.put(f"/api/v1/recipes/{RECIPE_ID}", json=recipe_body(), headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "duplicateName"
 
 
 def test_update_recipe_with_a_repeated_ingredient_is_422(client, mock_recipe_repository, local_auth_header):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from app.generated.models import Ingredient, IngredientInput
+from app.generated.models import Ingredient, IngredientInput, ProblemCode
 from app.repositories.protocols import (
     FreezerPackRepositoryProtocol,
     IngredientFields,
@@ -121,7 +121,7 @@ class IngredientService:
         try:
             deleted = await self._ingredients.delete(household.id, ingredient_id)
         except InUseError:
-            raise conflict(await self._in_use(household, ingredient_id)) from None
+            raise conflict(await self._in_use(household, ingredient_id), code=ProblemCode.IN_USE) from None
         if not deleted:
             raise not_found(NOT_FOUND)
 
@@ -143,12 +143,17 @@ class IngredientService:
             return
         packs = await self._freezer_packs.count_for_ingredient(household.id, current.id)
         if not fields.can_be_frozen and packs:
-            raise conflict(f"canBeFrozen can't become false while the ingredient is used by freezer packs: {packs}.")
+            raise conflict(
+                f"canBeFrozen can't become false while the ingredient is used by freezer packs: {packs}.",
+                code=ProblemCode.FROZEN_IN_USE,
+            )
         if fields.base_unit == current.base_unit:
             return
         recipes = await self._recipes.names_using_ingredient(household.id, current.id)
         if uses := _uses(recipes, packs):
-            raise conflict(f"baseUnit can't change while the ingredient is used by {uses}.")
+            raise conflict(
+                f"baseUnit can't change while the ingredient is used by {uses}.", code=ProblemCode.UNIT_IN_USE
+            )
 
     async def _fields(self, household: Household, body: IngredientInput) -> IngredientFields:
         check_freezer_settings(body)

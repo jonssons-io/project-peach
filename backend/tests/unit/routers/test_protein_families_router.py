@@ -85,6 +85,7 @@ def test_create_protein_family_with_a_taken_name_is_409(client, mock_protein_fam
     resp = client.post(URL, json={"name": "fläsk", "emoji": "🐷"}, headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "duplicateName"
     assert resp.headers["content-type"] == "application/problem+json"
     assert resp.json()["detail"] == "A protein family named fläsk already exists."
 
@@ -116,6 +117,7 @@ def test_update_protein_family_to_a_taken_name_is_409(client, mock_protein_famil
     resp = client.put(f"{URL}/{FAMILY_ID}", json={"name": "Nöt", "emoji": "🐮"}, headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "duplicateName"
 
 
 def test_update_protein_family_with_two_emojis_is_422(client, mock_protein_family_repository, local_auth_header):
@@ -150,6 +152,7 @@ def test_delete_protein_family_that_ingredients_are_in_is_409(
     resp = client.delete(f"{URL}/{FAMILY_ID}", headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "inUse"
     assert resp.headers["content-type"] == "application/problem+json"
     assert resp.json()["detail"] == "Ingredients are in this protein family. Move them to another family first."
 

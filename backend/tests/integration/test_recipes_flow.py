@@ -157,6 +157,7 @@ def test_recipe_names_are_unique_per_household_ignoring_case(client, household, 
 
     resp = request(client, "POST", "/api/v1/recipes", headers=headers, json=_recipe("KÖTTFÄRSSÅS", (pork["id"], 1)))
     assert resp.status_code == 409
+    assert resp.json()["code"] == "duplicateName"
     assert resp.json()["detail"] == "A recipe named KÖTTFÄRSSÅS already exists."
 
     # Accents count: a different name.
@@ -175,6 +176,7 @@ def test_recipe_names_are_unique_per_household_ignoring_case(client, household, 
         json=_recipe("köttfärssås", (pork["id"], 1)),
     )
     assert resp.status_code == 409
+    assert resp.json()["code"] == "duplicateName"
 
     # Another household can use the same name.
     _, other_headers = _household(local_jwt_secret)
@@ -233,6 +235,7 @@ def test_an_ingredient_a_recipe_uses_cannot_be_deleted_or_change_unit(client, ho
 
     resp = request(client, "DELETE", f"/api/v1/ingredients/{bacon['id']}", headers=headers)
     assert resp.status_code == 409
+    assert resp.json()["code"] == "inUse"
     assert resp.json()["detail"] == "Ingredient is still used by recipes: Baconwraps, Köttfärssås."
 
     changed = {key: value for key, value in bacon.items() if key != "id"}
@@ -240,6 +243,7 @@ def test_an_ingredient_a_recipe_uses_cannot_be_deleted_or_change_unit(client, ho
         client, "PUT", f"/api/v1/ingredients/{bacon['id']}", headers=headers, json={**changed, "baseUnit": "pieces"}
     )
     assert resp.status_code == 409
+    assert resp.json()["code"] == "unitInUse"
     assert resp.json()["detail"] == (
         "baseUnit can't change while the ingredient is used by recipes: Baconwraps, Köttfärssås."
     )
@@ -308,6 +312,7 @@ def test_a_unit_change_waits_for_a_recipe_save_in_progress_and_then_sees_its_lin
 
     resp = asyncio.run(run())
     assert resp.status_code == 409, resp.text
+    assert resp.json()["code"] == "unitInUse"
     assert resp.json()["detail"] == "baseUnit can't change while the ingredient is used by recipes: Wraps."
     assert _fetch("SELECT base_unit FROM ingredients WHERE id = $1", salt_id)[0]["base_unit"] == "g"
     assert _fetch("SELECT base_unit FROM ingredients WHERE id = $1", bacon_id)[0]["base_unit"] == "g"
@@ -328,12 +333,14 @@ def test_an_ingredient_used_by_a_recipe_and_a_freezer_pack_names_both(client, ho
 
     resp = request(client, "DELETE", f"/api/v1/ingredients/{bacon['id']}", headers=headers)
     assert resp.status_code == 409
+    assert resp.json()["code"] == "inUse"
     assert resp.json()["detail"] == "Ingredient is still used by recipes: Baconwraps; freezer packs: 1."
 
     resp = request(
         client, "PUT", f"/api/v1/ingredients/{bacon['id']}", headers=headers, json={**frozen, "baseUnit": "pieces"}
     )
     assert resp.status_code == 409
+    assert resp.json()["code"] == "unitInUse"
     assert resp.json()["detail"] == (
         "baseUnit can't change while the ingredient is used by recipes: Baconwraps; freezer packs: 1."
     )
