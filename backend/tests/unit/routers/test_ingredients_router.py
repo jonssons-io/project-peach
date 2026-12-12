@@ -123,6 +123,11 @@ def test_create_ingredient_accepts_every_valid_freezer_setting(
         ({"name": "\t\n"}, "name"),
         ({"name": "x" * 101}, "name"),
         ({"storeCategoryId": "cat-chark"}, "storeCategoryId"),
+        ({"thawDaysAhead": "2"}, "thawDaysAhead"),
+        ({"thawDaysAhead": True}, "thawDaysAhead"),
+        ({"fresh": "yes"}, "fresh"),
+        ({"fresh": 1}, "fresh"),
+        ({"name": 42}, "name"),
     ],
 )
 def test_create_ingredient_with_invalid_fields_is_422(
