@@ -46,7 +46,8 @@ const day = (
         recipeId,
         servings: 4,
         leftoversOf: null,
-        fromFreezer: []
+        fromFreezer: [],
+        side: null
       }
     : null,
   noSuitableOption: null,
@@ -81,7 +82,8 @@ const plan: Plan = {
         recipeId: 'rec-kottfarssas',
         servings: 4,
         leftoversOf: '2026-12-22',
-        fromFreezer: []
+        fromFreezer: [],
+        side: null
       }
     }
   ]

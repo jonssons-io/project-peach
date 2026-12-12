@@ -33,6 +33,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -50,7 +52,13 @@ import {
   TooltipTrigger
 } from '@/components/ui/tooltip'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
-import type { Recipe } from '@/features/recipes/api'
+import {
+  type PreferredSide,
+  type Recipe,
+  sideKey
+} from '@/features/recipes/api'
+import { SideIcon } from '@/features/recipes/RecipeDetails'
+import { sideName } from '@/features/recipes/SidePicker'
 import { cn } from '@/lib/utils'
 import type { Plan, PlanDay } from './api'
 import {
@@ -95,6 +103,8 @@ type PlanWeeksProps = {
   onSwap?: (from: string, to: string) => void
   /** Nytt förslag: another recipe that passes the day's rules (#67). */
   onReroll?: (date: string) => void
+  /** Byt tillbehör: another of the recipe's sides, or none (#73). */
+  onSetSide?: (date: string, side: PreferredSide | null) => void
   /** While an edit is saved: days can't be dragged or changed meanwhile. */
   busy?: boolean
 }
@@ -156,6 +166,7 @@ export function PlanWeeks({
   proteinFamilies,
   onSwap,
   onReroll,
+  onSetSide,
   busy = false
 }: PlanWeeksProps) {
   const byDate = new Map(
@@ -170,8 +181,9 @@ export function PlanWeeks({
 
   // Editing (#67): a day from today that cooks its own recipe can be moved
   // to another such day, which swaps them, or to an empty day.
-  const canMove = (day: PlanDay) =>
-    !!onSwap && !busy && day.date >= today && cooksOwn(day, eventsOn(day.date))
+  const canEdit = (day: PlanDay) =>
+    !busy && day.date >= today && cooksOwn(day, eventsOn(day.date))
+  const canMove = (day: PlanDay) => !!onSwap && canEdit(day)
   const canReceive = (day: PlanDay) =>
     !!onSwap &&
     day.date >= today &&
@@ -278,6 +290,11 @@ export function PlanWeeks({
                         ? () => onReroll(date)
                         : undefined
                     }
+                    onSetSide={
+                      onSetSide && canEdit(day)
+                        ? (side) => onSetSide(date, side)
+                        : undefined
+                    }
                     receive={
                       canReceive(day) &&
                       dragging !== undefined &&
@@ -355,7 +372,8 @@ function DayMenu({
   onReroll,
   onPickRecipe,
   onAddEvent,
-  editEvents
+  editEvents,
+  changeSide
 }: {
   planId: string
   date: string
@@ -364,6 +382,8 @@ function DayMenu({
   recipes: Recipe[]
   move?: DayMove
   onReroll?: () => void
+  /** The sides to choose between, and the day's side (#73). */
+  changeSide?: SideChange
   onPickRecipe?: () => void
   onAddEvent?: () => void
   /** The day's conditions, to edit from the menu. */
@@ -395,6 +415,7 @@ function DayMenu({
             Välj recept
           </DropdownMenuItem>
         ) : null}
+        {changeSide ? <SideItem {...changeSide} /> : null}
         {move ? (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger disabled={move.targets.length === 0}>
@@ -461,6 +482,58 @@ function DayMenu({
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** What Byt tillbehör offers on a day (#73). */
+type SideChange = {
+  /** The recipe's sides, with their names. */
+  options: {
+    side: PreferredSide
+    name: string
+  }[]
+  current: PreferredSide | null
+  onChange: (side: PreferredSide | null) => void
+}
+
+const NO_SIDE = 'none'
+
+/**
+ * Byt tillbehör: the recipe's sides and Inget tillbehör, the day's side
+ * checked (#73).
+ */
+function SideItem({ options, current, onChange }: SideChange) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <SideIcon />
+        Byt tillbehör
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="max-h-72">
+        <DropdownMenuRadioGroup
+          value={current ? sideKey(current) : NO_SIDE}
+          onValueChange={(value) =>
+            onChange(
+              options.find((option) => sideKey(option.side) === value)?.side ??
+                null
+            )
+          }
+        >
+          {options.map((option) => (
+            <DropdownMenuRadioItem
+              key={sideKey(option.side)}
+              value={sideKey(option.side)}
+            >
+              <span className="truncate">{option.name}</span>
+            </DropdownMenuRadioItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuRadioItem value={NO_SIDE}>
+            Inget tillbehör
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   )
 }
 
@@ -539,6 +612,52 @@ function RecipeName({
     >
       {recipe.name}
     </Link>
+  )
+}
+
+/**
+ * The side under a dinner's name (#73). A side recipe opens like the
+ * dinner: in the drawer, or as a link to its page when given its id.
+ */
+function SideLine({
+  name,
+  onOpen
+}: {
+  name: string
+  /** Opens the side recipe, or its id to link to; none for an ingredient. */
+  onOpen?: (() => void) | string
+}) {
+  const label = (
+    <>
+      <span className="sr-only">Tillbehör: </span>
+      {name}
+    </>
+  )
+  return (
+    <p className="flex items-start gap-1 text-muted-foreground leading-snug">
+      <SideIcon className="mt-px size-3.5 shrink-0" />
+      {typeof onOpen === 'function' ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="cursor-pointer break-words rounded-sm text-left outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          {label}
+        </button>
+      ) : onOpen ? (
+        <Link
+          to="/recipes/$recipeId"
+          params={{
+            recipeId: onOpen
+          }}
+          className="break-words hover:underline"
+        >
+          {label}
+        </Link>
+      ) : (
+        <span className="break-words">{label}</span>
+      )}
+    </p>
   )
 }
 
@@ -665,6 +784,7 @@ function DayCell({
   names,
   move,
   onReroll,
+  onSetSide,
   receive = false
 }: {
   planId: string
@@ -683,6 +803,8 @@ function DayCell({
   /** Set when the day's dinner can be moved to another day. */
   move?: DayMove
   onReroll?: () => void
+  /** Changes the day's side (#73); given when the day can change. */
+  onSetSide?: (side: PreferredSide | null) => void
   /** Whether a dinner being dragged can be dropped here. */
   receive?: boolean
 }) {
@@ -716,6 +838,31 @@ function DayCell({
   const dayLabel = `${weekdayShort(day.date)} ${formatDay(day.date)}`
   // A plan cached before #67 has no broken rules yet.
   const brokenRules = day.brokenRules ?? []
+  // The dinner's side (#73): a cooking or leftovers day's, never a
+  // freezer day's. A plan cached before #73 has none yet.
+  const side = fromFreezer.length === 0 ? (day.dinner?.side ?? null) : null
+  const ingredients = names?.ingredients ?? []
+  const nameOf = (option: PreferredSide) =>
+    sideName(option, ingredients, recipes) ?? 'Okänt tillbehör'
+  const sideOptions = recipe?.sides.flatMap((option) =>
+    option.kind === 'ingredient' ||
+    recipes.some((r) => r.id === option.recipeId && r.isSide)
+      ? [
+          {
+            side: option,
+            name: nameOf(option)
+          }
+        ]
+      : []
+  )
+  const changeSide =
+    onSetSide && sideOptions && (sideOptions.length > 0 || side)
+      ? {
+          options: sideOptions,
+          current: side,
+          onChange: onSetSide
+        }
+      : undefined
   // The picker (#65) fills an empty day, or replaces the dinner of a day
   // that cooks its own recipe (#67). Leftovers and no-dinner days change
   // through their condition.
@@ -882,9 +1029,10 @@ function DayCell({
             <span className="font-medium text-primary">Idag</span>
           ) : null}
           <span className="flex-1" />
-          {onReroll || pick || move || addEvent || editEvents ? (
+          {onReroll || pick || move || addEvent || editEvents || changeSide ? (
             <DayMenu
               editEvents={editEvents}
+              changeSide={changeSide}
               planId={planId}
               date={day.date}
               current={day.dinner?.recipeId}
@@ -989,6 +1137,23 @@ function DayCell({
                   Borttaget recept
                 </p>
               )}
+              {side ? (
+                <SideLine
+                  name={nameOf(side)}
+                  onOpen={
+                    side.kind === 'recipe' &&
+                    recipes.some((r) => r.id === side.recipeId)
+                      ? onOpenRecipe
+                        ? () =>
+                            onOpenRecipe(
+                              side.recipeId,
+                              day.dinner?.servings ?? 0
+                            )
+                        : side.recipeId
+                      : undefined
+                  }
+                />
+              ) : null}
               <p className="text-muted-foreground">
                 {recipe && !leftoversOf
                   ? `${day.dinner.servings} port · ${recipe.cookingMinutes} min`

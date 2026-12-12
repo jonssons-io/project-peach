@@ -343,14 +343,27 @@ export function RecipeView({
   recipe: Recipe
   ingredients: Ingredient[]
   families: ProteinFamily[]
-  /** To name the side recipes. */
+  /** To name the side recipes, and a side's mains. */
   recipes?: Recipe[]
   /** Servings to show the amounts for at first, e.g. a plan day's. */
   initialServings?: number
-  /** Opens a side recipe in place, instead of going to its page. */
+  /**
+   * Opens a side recipe, or a side's main, in place instead of going to its
+   * page.
+   */
   onOpenRecipe?: (recipeId: string) => void
 }) {
   const servingsId = useId()
+  // A side's mains: the recipes that list it as a side, A–Ö.
+  const mains = recipe.isSide
+    ? recipes
+        .filter((main) =>
+          main.sides.some(
+            (side) => side.kind === 'recipe' && side.recipeId === recipe.id
+          )
+        )
+        .sort((a, b) => a.name.localeCompare(b.name, 'sv'))
+    : []
   const [servings, setServings] = useState(initialServings ?? recipe.servings)
 
   const options = Array.from(
@@ -499,6 +512,56 @@ export function RecipeView({
               )
             })}
           </ul>
+        </section>
+      ) : null}
+
+      {recipe.isSide ? (
+        <section
+          aria-labelledby={`${servingsId}-mains`}
+          className="grid gap-2"
+        >
+          <h3
+            id={`${servingsId}-mains`}
+            className="font-medium text-muted-foreground text-sm uppercase tracking-wide"
+          >
+            Tillbehör till
+          </h3>
+          {mains.length > 0 ? (
+            <ul className="flex flex-wrap gap-1.5">
+              {mains.map((main) => {
+                const chip =
+                  'inline-flex items-center gap-1.5 rounded-full border bg-secondary px-3 py-1 text-secondary-foreground text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50'
+                return (
+                  <li key={main.id}>
+                    {onOpenRecipe ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenRecipe(main.id)}
+                        className={`${chip} cursor-pointer`}
+                      >
+                        {main.name}
+                      </button>
+                    ) : (
+                      <Link
+                        to="/recipes/$recipeId"
+                        params={{
+                          recipeId: main.id
+                        }}
+                        className={chip}
+                      >
+                        {main.name}
+                      </Link>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              Inget recept har det som tillbehör än. Lägg till det under
+              Tillbehör på ett huvudrecept.
+            </p>
+          )}
         </section>
       ) : null}
 

@@ -80,5 +80,23 @@ describe('RecipeDrawer (#67)', () => {
       })
     ).toBeTruthy()
     expect(screen.getByText('Tillbehör')).toBeTruthy()
+
+    // The side lists its mains, which open in place too (#73).
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Fläskfilé med gräddsås'
+      })
+    )
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Fläskfilé med gräddsås'
+      })
+    ).toBeTruthy()
+    // Only the main's sides heading says Tillbehör, not the drawer's title.
+    expect(
+      screen.getAllByText('Tillbehör').map((element) => element.tagName)
+    ).toEqual([
+      'H3'
+    ])
   })
 })

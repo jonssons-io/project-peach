@@ -28,7 +28,8 @@ const days: PlanDay[] = [
       recipeId: 'rec-flaskfile',
       servings: 3,
       leftoversOf: null,
-      fromFreezer: []
+      fromFreezer: [],
+      side: null
     },
     noSuitableOption: null
   },

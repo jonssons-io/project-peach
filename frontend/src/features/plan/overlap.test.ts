@@ -26,7 +26,8 @@ function plan(
         recipeId: `${id}-recipe`,
         servings: 4,
         leftoversOf: null,
-        fromFreezer: []
+        fromFreezer: [],
+        side: null
       },
       noSuitableOption: null,
       brokenRules: []
