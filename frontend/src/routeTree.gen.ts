@@ -18,6 +18,7 @@ import { Route as AuthenticatedIngredientsRouteImport } from './routes/_authenti
 import { Route as AuthenticatedRecipesRouteImport } from './routes/_authenticated/recipes'
 import { Route as AuthenticatedShoppingRouteImport } from './routes/_authenticated/shopping'
 import { Route as AuthenticatedStatusRouteImport } from './routes/_authenticated/status'
+import { Route as JoinTokenRouteImport } from './routes/join.$token'
 import { Route as AuthenticatedRecipesIndexRouteImport } from './routes/_authenticated/recipes/index'
 import { Route as AuthenticatedRecipesRecipeIdRouteImport } from './routes/_authenticated/recipes/$recipeId'
 import { Route as AuthenticatedRecipesNewRouteImport } from './routes/_authenticated/recipes/new'
@@ -67,6 +68,11 @@ const AuthenticatedStatusRoute = AuthenticatedStatusRouteImport.update({
   path: '/status',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const JoinTokenRoute = JoinTokenRouteImport.update({
+  id: '/join/$token',
+  path: '/join/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedRecipesIndexRoute =
   AuthenticatedRecipesIndexRouteImport.update({
     id: '/',
@@ -94,6 +100,7 @@ export interface FileRoutesByFullPath {
   '/recipes': typeof AuthenticatedRecipesRouteWithChildren
   '/shopping': typeof AuthenticatedShoppingRoute
   '/status': typeof AuthenticatedStatusRoute
+  '/join/$token': typeof JoinTokenRoute
   '/recipes/$recipeId': typeof AuthenticatedRecipesRecipeIdRoute
   '/recipes/new': typeof AuthenticatedRecipesNewRoute
   '/recipes/': typeof AuthenticatedRecipesIndexRoute
@@ -105,6 +112,7 @@ export interface FileRoutesByTo {
   '/ingredients': typeof AuthenticatedIngredientsRoute
   '/shopping': typeof AuthenticatedShoppingRoute
   '/status': typeof AuthenticatedStatusRoute
+  '/join/$token': typeof JoinTokenRoute
   '/': typeof AuthenticatedIndexRoute
   '/recipes/$recipeId': typeof AuthenticatedRecipesRecipeIdRoute
   '/recipes/new': typeof AuthenticatedRecipesNewRoute
@@ -120,6 +128,7 @@ export interface FileRoutesById {
   '/_authenticated/recipes': typeof AuthenticatedRecipesRouteWithChildren
   '/_authenticated/shopping': typeof AuthenticatedShoppingRoute
   '/_authenticated/status': typeof AuthenticatedStatusRoute
+  '/join/$token': typeof JoinTokenRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/recipes/$recipeId': typeof AuthenticatedRecipesRecipeIdRoute
   '/_authenticated/recipes/new': typeof AuthenticatedRecipesNewRoute
@@ -136,6 +145,7 @@ export interface FileRouteTypes {
     | '/recipes'
     | '/shopping'
     | '/status'
+    | '/join/$token'
     | '/recipes/$recipeId'
     | '/recipes/new'
     | '/recipes/'
@@ -147,6 +157,7 @@ export interface FileRouteTypes {
     | '/ingredients'
     | '/shopping'
     | '/status'
+    | '/join/$token'
     | '/'
     | '/recipes/$recipeId'
     | '/recipes/new'
@@ -161,6 +172,7 @@ export interface FileRouteTypes {
     | '/_authenticated/recipes'
     | '/_authenticated/shopping'
     | '/_authenticated/status'
+    | '/join/$token'
     | '/_authenticated/'
     | '/_authenticated/recipes/$recipeId'
     | '/_authenticated/recipes/new'
@@ -171,6 +183,7 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
+  JoinTokenRoute: typeof JoinTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -238,6 +251,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedStatusRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/join/$token': {
+      id: '/join/$token'
+      path: '/join/$token'
+      fullPath: '/join/$token'
+      preLoaderRoute: typeof JoinTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/recipes/': {
       id: '/_authenticated/recipes/'
       path: '/'
@@ -303,6 +323,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
+  JoinTokenRoute: JoinTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
