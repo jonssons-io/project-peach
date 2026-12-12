@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
+from app.auth import get_auth_context
 from app.config import settings
 from app.db import engine
 from app.household import get_current_household
@@ -19,6 +20,7 @@ from app.routers import (
     freezer_packs,
     health,
     ingredients,
+    join_links,
     protein_families,
     push,
     recipes,
@@ -134,5 +136,15 @@ api_v1.include_router(protein_families.router)
 api_v1.include_router(freezer_packs.router)
 api_v1.include_router(recipes.router)
 api_v1.include_router(freezer_meals.router)
+api_v1.include_router(join_links.household_router)
 
 app.include_router(api_v1)
+
+# The one exception to the active-household rule: previewing and accepting a join link need a valid session token but
+# no active organization, so someone who has just signed in can join their partner's household without getting an
+# empty one first. These two routes touch only the link and its Clerk organization, never the caller's household.
+# Nothing else goes here: tests/unit/test_auth.py fails if any other /api/v1 route answers without an organization.
+api_v1_joining = APIRouter(prefix=API_PREFIX, dependencies=[Depends(get_auth_context)])
+api_v1_joining.include_router(join_links.joining_router)
+
+app.include_router(api_v1_joining)
