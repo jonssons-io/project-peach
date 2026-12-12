@@ -64,6 +64,8 @@ def _body(category_id: str, **changes) -> dict:
         "canBeFrozen": True,
         "freezerMode": "wholePack",
         "thawDaysAhead": 1,
+        "isProtein": False,
+        "proteinFamilyId": None,
     }
     body.update(changes)
     return body
@@ -184,7 +186,8 @@ def test_ingredient_names_are_unique_ignoring_case(client, headers):
     assert rename.status_code == 409
 
 
-def test_frontend_protein_fields_are_ignored(client, headers):
+def test_protein_fields_are_ignored_until_they_are_stored(client, headers):
+    # TODO(#46): the contract has the protein fields, but the backend stores them only from #46's implementation.
     chark = _category(client, headers, "Chark")
 
     resp = request(
@@ -192,11 +195,12 @@ def test_frontend_protein_fields_are_ignored(client, headers):
         "POST",
         "/api/v1/ingredients",
         headers=headers,
-        json=_body(chark["id"], isProtein=True, proteinFamilyId="fam-flask"),
+        json=_body(chark["id"], isProtein=True, proteinFamilyId="5d8a1f3c-2b7e-4c9a-8e6f-1a2b3c4d5e6f"),
     )
 
     assert resp.status_code == 201
-    assert "isProtein" not in resp.json()
+    assert resp.json()["isProtein"] is False
+    assert resp.json()["proteinFamilyId"] is None
 
 
 def test_freezer_rules_are_checked(client, headers):

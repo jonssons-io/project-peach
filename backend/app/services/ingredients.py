@@ -28,6 +28,10 @@ def _model(stored: StoredIngredient) -> Ingredient:
             "canBeFrozen": stored.can_be_frozen,
             "freezerMode": stored.freezer_mode,
             "thawDaysAhead": stored.thaw_days_ahead,
+            # TODO(#46): the protein fields are in the contract, but not stored until #46's implementation. Until
+            # then they are accepted and ignored, and every ingredient answers as not a protein.
+            "isProtein": False,
+            "proteinFamilyId": None,
         }
     )
 
