@@ -30,6 +30,12 @@ info:
     (a human-readable explanation). Validation errors are `422`. Properties a request body doesn't define are
     ignored, not rejected.
 
+    An error the client may want to explain in its own words also has a `code` (`ProblemCode`), which names the
+    rule it broke. `detail` is English and for people; `code` is for programs and never changes for a rule. Every
+    `409` has a `code`. Other statuses have one only where an operation says so, and a client treats an error
+    without one by its status alone. New codes may be added without a new API version, so a client treats a code
+    it doesn't know the same as no code.
+
     ## Naming
     - Paths are lowercase and kebab-case; collections are plural nouns (`/api/v1/recipes/{recipeId}`).
     - JSON properties, path parameters and query parameters are camelCase.
@@ -114,7 +120,22 @@ components:
           type: string
           description: A human-readable explanation of this occurrence.
           examples: [Recipe not found.]
+        code:
+          $ref: '#/components/schemas/ProblemCode'
       required: [status, title, detail]
+
+    ProblemCode:
+      type: string
+      description: |-
+        Which rule an error broke, for clients that word the error themselves. Set on every `409`.
+        - `duplicateName`: the household already has something of the same kind with that name (see `Name`).
+        - `inUse`: something in the household still uses what is being removed.
+        - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
+        - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+
+        More codes may be added, so treat one you don't know as no code.
+      enum: [duplicateName, inUse, frozenInUse, unitInUse]
+      examples: [duplicateName]
 
     # ───────── Health ─────────
     Health:
@@ -394,10 +415,10 @@ components:
         `422`. Inside the name, the text is stored as typed.
 
 
-        Names are unique within the household among things of the same kind, and a duplicate is `409`. They are
-        compared with Swedish rules: case is ignored (Bacon and bacon are the same name), accents count (Fläskfile
-        and Fläskfilé are different names), and å, ä and ö are letters of their own (Ost and Öst are different
-        names). Lists are sorted by name A–Ö with the same rules, so å, ä and ö come after z.
+        Names are unique within the household among things of the same kind, and a duplicate is `409` with `code`
+        `duplicateName`. They are compared with Swedish rules: case is ignored (Bacon and bacon are the same name),
+        accents count (Fläskfile and Fläskfilé are different names), and å, ä and ö are letters of their own (Ost
+        and Öst are different names). Lists are sorted by name A–Ö with the same rules, so å, ä and ö come after z.
       examples: [Fläskfilé]
 
     # ───────── Store categories ─────────
@@ -721,11 +742,18 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
     Conflict:
-      description: Conflicts with what the household already has
+      description: Conflicts with what the household already has. `code` says which rule it broke.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            duplicateName:
+              value:
+                status: 409
+                title: Conflict
+                detail: An ingredient named Bacon already exists.
+                code: duplicateName
     NoActiveHousehold:
       description: Valid Bearer token, but it has no active organization (household). Make one active and retry.
       content:
@@ -1127,7 +1155,9 @@ paths:
 
         While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't
         change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old
-        unit, and `canBeFrozen` can't become false while it has packs in the freezer. Remove those uses first.
+        unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code`
+        `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A
+        duplicate name (`duplicateName`) is reported only when neither rule is broken.
       tags: [Ingredients]
       requestBody:
         required: true
@@ -1158,8 +1188,8 @@ paths:
       operationId: deleteIngredient
       summary: Remove an ingredient from the household's list.
       description: >-
-        An ingredient that something in the household still uses can't be removed, and gives `409`. For now that
-        means a recipe line or a pack in the freezer.
+        An ingredient that something in the household still uses can't be removed, and gives `409` with `code`
+        `inUse`. For now that means a recipe line or a pack in the freezer.
       tags: [Ingredients]
       responses:
         '204':
@@ -1270,8 +1300,8 @@ paths:
       operationId: deleteProteinFamily
       summary: Remove a protein family from the household.
       description: >-
-        A family that any of the household's ingredients is in can't be removed, and gives `409`. Move those
-        ingredients to another family first. There is no archiving.
+        A family that any of the household's ingredients is in can't be removed, and gives `409` with `code`
+        `inUse`. Move those ingredients to another family first. There is no archiving.
       tags: [ProteinFamilies]
       responses:
         '204':
@@ -1514,9 +1544,9 @@ paths:
       operationId: deleteRecipe
       summary: Remove a recipe from the household.
       description: >-
-        A recipe that something in the household still uses can't be removed, and gives `409`. Nothing uses
-        recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a
-        recipe can always be removed even when plan days have it.
+        A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`.
+        Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never
+        block it: a recipe can always be removed even when plan days have it.
       tags: [Recipes]
       responses:
         '204':
