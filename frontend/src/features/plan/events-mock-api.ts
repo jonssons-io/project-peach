@@ -5,7 +5,7 @@
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Recipe } from '@/features/recipes/api'
 import { sameTag } from '@/features/recipes/protein'
-import { isDay, today } from './dates'
+import { daysBetween, isDay, today } from './dates'
 import { kindBlockedOn, sourceBlockedBy } from './events'
 import {
   EVENT_KINDS,
@@ -13,6 +13,7 @@ import {
   type PlanEvent,
   type PlanEventInput
 } from './events-api'
+import { FRIDGE_DAYS } from './leftovers'
 
 function problem(status: number, title: string, detail: string) {
   return Response.json(
@@ -69,6 +70,10 @@ export function invalidEvent(
       if (!isDay(source.date ?? '')) return 'source.date must be a date'
       if (source.date < todayDay) return 'source.date is before today'
       if (source.date >= body.date) return 'source.date must be before date'
+      // Leftovers keep in the fridge for FRIDGE_DAYS (#71).
+      if (daysBetween(source.date, body.date) > FRIDGE_DAYS) {
+        return `source.date must be at most ${FRIDGE_DAYS} days before date`
+      }
     } else if (source?.from === 'freezer') {
       const ids = source.mealIds
       if (!Array.isArray(ids) || ids.length === 0) {
@@ -79,6 +84,17 @@ export function invalidEvent(
       }
       if (!ids.every((id) => meals.some((meal) => meal.id === id))) {
         return 'source.mealIds has a meal that is not in the freezer'
+      }
+      // A box a dinner will freeze can only be eaten after that day (#71).
+      if (
+        meals.some(
+          (meal) =>
+            ids.includes(meal.id) &&
+            meal.plannedFrom !== null &&
+            meal.plannedFrom >= body.date
+        )
+      ) {
+        return 'source.mealIds has a meal frozen on or after date'
       }
     } else {
       return "source.from must be 'day' or 'freezer'"

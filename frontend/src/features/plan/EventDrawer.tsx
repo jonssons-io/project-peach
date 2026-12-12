@@ -10,9 +10,16 @@ import {
   WEEKDAYS
 } from '@/features/settings/settings'
 import type { PlanDay } from './api'
-import { formatDay, today, weekdayIndex, weekdayShort } from './dates'
+import {
+  daysBetween,
+  formatDay,
+  today,
+  weekdayIndex,
+  weekdayShort
+} from './dates'
 import { EventForm } from './EventForm'
 import { type PlanEvent, useDeleteEvent, useSaveEvent } from './events-api'
+import { FRIDGE_DAYS } from './leftovers'
 
 /** Which day, and which event on it; kept while the drawer animates closed. */
 export type EventTarget = {
@@ -69,14 +76,15 @@ export function EventDrawer({
     recipes.find((recipe) => recipe.id === id)?.name ?? 'Borttaget recept'
   const leftovers = event?.kind === 'needLeftovers' ? event.source : undefined
 
-  // Leftovers can come from a day from today on that cooks, or the day
-  // the event already has.
+  // Leftovers can come from a day from today on that cooks, at most
+  // FRIDGE_DAYS before (#71), or the day the event already has.
   const sourceDays = target
     ? days
         .filter(
           (d) =>
             (d.date >= today() &&
               d.date < target.date &&
+              daysBetween(d.date, target.date) <= FRIDGE_DAYS &&
               !events.some(
                 (e) =>
                   e.date === d.date &&
@@ -97,13 +105,19 @@ export function EventDrawer({
     .flatMap((group) => group.meals)
     .filter(
       (meal) =>
-        meal.plannedFor === null ||
-        (leftovers?.from === 'freezer' && leftovers.mealIds.includes(meal.id))
+        // A box a dinner will freeze, only after that day (#71).
+        (meal.plannedFrom === null ||
+          (target !== undefined && meal.plannedFrom < target.date)) &&
+        (meal.plannedFor === null ||
+          (leftovers?.from === 'freezer' &&
+            leftovers.mealIds.includes(meal.id)))
     )
     .map((meal) => ({
       id: meal.id,
       label: `${recipeName(meal.recipeId)} · ${meal.servings} port.`,
-      description: `Inlagd ${formatDay(meal.addedOn)}`
+      description: meal.plannedFrom
+        ? `Fryses in ${weekdayShort(meal.plannedFrom).toLowerCase()} ${formatDay(meal.plannedFrom)}`
+        : `Inlagd ${formatDay(meal.addedOn)}`
     }))
 
   return (

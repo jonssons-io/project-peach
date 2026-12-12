@@ -544,8 +544,8 @@ export function SettingsForm({
             {(field) => (
               <CheckboxField
                 field={field}
-                label="Laga alltid till rester"
-                assistiveText="När ett recept passar för rester planeras nästa dag som restdag."
+                label="Laga dubbelt av restvänliga recept"
+                assistiveText="Det extra fryses in, eller äts inom 2 dagar. Välj per middag under Rester i planen."
               />
             )}
           </form.Field>

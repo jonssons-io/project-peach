@@ -1,10 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
-import { CircleCheckIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react'
+import {
+  CircleCheckIcon,
+  SearchIcon,
+  SnowflakeIcon,
+  TriangleAlertIcon
+} from 'lucide-react'
 import { useState } from 'react'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Field } from '@/components/form/Field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import {
+  type FreezerMeal,
+  freezerMealsQueryOptions
+} from '@/features/freezer/meals-api'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import { FROZEN_TEXT, FrozenIcon } from '@/features/ingredients/icons'
 import type { Recipe } from '@/features/recipes/api'
@@ -12,6 +21,8 @@ import { recipeEmoji, recipeProtein } from '@/features/recipes/protein'
 import { cn } from '@/lib/utils'
 import type { Plan } from './api'
 import { formatDay, weekdayShort } from './dates'
+import { kindBlockedOn } from './events'
+import { eventsQueryOptions, useSaveEvent } from './events-api'
 import { COVERAGE_LABELS, plannedPackLines } from './freezer-packs'
 import {
   type SlotCandidate,
@@ -42,6 +53,70 @@ const IN_FREEZER = 'unclaimed'
 const collator = new Intl.Collator('sv')
 
 /**
+ * The ready-made boxes of each recipe that the day can eat: in the freezer
+ * and not reserved, or frozen by an earlier day's dinner (#71).
+ */
+function freeBoxes(meals: FreezerMeal[], date: string) {
+  const byRecipe = new Map<string, FreezerMeal[]>()
+  for (const meal of meals) {
+    if (meal.plannedFor !== null) continue
+    if (meal.plannedFrom !== null && meal.plannedFrom >= date) continue
+    byRecipe.set(meal.recipeId, [
+      ...(byRecipe.get(meal.recipeId) ?? []),
+      meal
+    ])
+  }
+  return byRecipe
+}
+
+/**
+ * The boxes to take for a day of `servings`: the ones in the freezer
+ * first, oldest first, then the planned ones, until they're enough; all of
+ * them when they aren't.
+ */
+export function boxesToTake(
+  boxes: FreezerMeal[],
+  servings: number
+): FreezerMeal[] {
+  const sorted = [
+    ...boxes
+  ].sort(
+    (a, b) =>
+      Number(a.plannedFrom !== null) - Number(b.plannedFrom !== null) ||
+      a.addedOn.localeCompare(b.addedOn)
+  )
+  const taken: FreezerMeal[] = []
+  let sum = 0
+  for (const box of sorted) {
+    if (sum >= servings) break
+    taken.push(box)
+    sum += box.servings
+  }
+  return taken
+}
+
+/**
+ * How many servings the day eats: its dinner's own, without servings it
+ * cooks for later (#71), or else the plan's most common.
+ */
+function dayServings(plan: Plan, date: string): number {
+  const own = (day: Plan['days'][number]) =>
+    day.dinner ? day.dinner.servings - (day.dinner.extra?.servings ?? 0) : 0
+  const day = plan.days.find((d) => d.date === date)
+  if (day?.dinner) return own(day)
+  const counts = new Map<number, number>()
+  for (const other of plan.days) {
+    const servings = own(other)
+    if (servings > 0) counts.set(servings, (counts.get(servings) ?? 0) + 1)
+  }
+  return (
+    [
+      ...counts
+    ].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 4
+  )
+}
+
+/**
  * The empty-slot picker (#65): every main recipe for a day, fewest broken
  * rules first, with the rules each would break. Picking one places it on
  * the day: an empty day, or a day whose dinner it replaces (#67).
@@ -56,8 +131,13 @@ export function SlotPickerDrawer({
   proteinFamilies = []
 }: SlotPickerDrawerProps) {
   const place = usePlaceDinner()
+  // Ready-made boxes are eaten through a Rester condition (#61).
+  const take = useSaveEvent()
   const setOpen = (next: boolean) => {
-    if (!next) place.reset()
+    if (!next) {
+      place.reset()
+      take.reset()
+    }
     onOpenChange(next)
   }
 
@@ -65,10 +145,10 @@ export function SlotPickerDrawer({
     <DrawerShell
       open={open}
       onOpenChange={setOpen}
-      title="Välj recept"
+      title="Välj maträtt"
       description={
         date
-          ? `${weekdayShort(date)} ${formatDay(date)}. Recepten som bryter minst regler står först.`
+          ? `${weekdayShort(date)} ${formatDay(date)}. Maträtterna som bryter minst regler står först.`
           : undefined
       }
     >
@@ -80,13 +160,44 @@ export function SlotPickerDrawer({
           recipes={recipes}
           ingredients={ingredients}
           proteinFamilies={proteinFamilies}
-          placingId={place.isPending ? place.variables?.recipeId : undefined}
+          placingId={
+            place.isPending
+              ? place.variables?.recipeId
+              : take.isPending
+                ? take.variables?.input.kind === 'needLeftovers' &&
+                  take.variables.input.source.from === 'freezer'
+                  ? take.variables.input.source.mealIds[0]
+                  : undefined
+                : undefined
+          }
           error={
             place.isError
-              ? 'Det gick inte att lägga in receptet. Försök igen.'
-              : undefined
+              ? 'Det gick inte att lägga in maträtten. Försök igen.'
+              : take.isError
+                ? 'Det gick inte att ta matlådorna från frysen. Försök igen.'
+                : undefined
           }
-          onPick={(recipeId) =>
+          onTake={(mealIds) => {
+            place.reset()
+            take.mutate(
+              {
+                input: {
+                  date,
+                  kind: 'needLeftovers',
+                  source: {
+                    from: 'freezer',
+                    mealIds
+                  },
+                  note: null
+                }
+              },
+              {
+                onSuccess: () => setOpen(false)
+              }
+            )
+          }}
+          onPick={(recipeId) => {
+            take.reset()
             place.mutate(
               {
                 plan,
@@ -97,7 +208,7 @@ export function SlotPickerDrawer({
                 onSuccess: () => setOpen(false)
               }
             )
-          }
+          }}
         />
       ) : null}
     </DrawerShell>
@@ -112,20 +223,37 @@ function CandidateList({
   proteinFamilies,
   placingId,
   error,
-  onPick
+  onPick,
+  onTake
 }: {
   plan: Plan
   date: string
   recipes: Recipe[]
   ingredients: Ingredient[]
   proteinFamilies: ProteinFamily[]
+  /** The recipe being placed, or the first box being taken. */
   placingId?: string
   error?: string
   onPick: (recipeId: string) => void
+  /** Eats these ready-made boxes on the day instead of cooking. */
+  onTake: (mealIds: string[]) => void
 }) {
   const candidates = useQuery(slotCandidatesQueryOptions(plan.id, date))
+  const meals = useQuery(freezerMealsQueryOptions())
+  const events = useQuery(eventsQueryOptions(plan.firstDay, plan.lastDay))
   const [search, setSearch] = useState('')
   const [protein, setProtein] = useState('')
+  const [readyMade, setReadyMade] = useState(false)
+
+  const boxes = freeBoxes(
+    (meals.data ?? []).flatMap((group) => group.meals),
+    date
+  )
+  const servings = dayServings(plan, date)
+  // Why the day can't eat boxes, e.g. a condition that doesn't go with it.
+  const takeBlocked = events.data
+    ? kindBlockedOn('needLeftovers', date, events.data)
+    : 'Laddar villkoren…'
 
   const rows = (candidates.data ?? []).flatMap((candidate) => {
     const recipe = recipes.find((r) => r.id === candidate.recipeId)
@@ -177,8 +305,10 @@ function CandidateList({
     : []
 
   const query = search.trim().toLocaleLowerCase('sv')
+  const withBoxes = rows.filter((row) => boxes.has(row.recipe.id)).length
   const shown = rows.filter(
     (row) =>
+      (!readyMade || boxes.has(row.recipe.id)) &&
       (query === '' ||
         row.recipe.name.toLocaleLowerCase('sv').includes(query)) &&
       (protein === '' ||
@@ -190,6 +320,17 @@ function CandidateList({
               )
             : row.protein?.ingredient.id === protein))
   )
+
+  const readyFor = (recipeBoxes?: FreezerMeal[]): ReadyMade | undefined => {
+    if (!recipeBoxes) return undefined
+    const taken = boxesToTake(recipeBoxes, servings)
+    return {
+      total: recipeBoxes.reduce((sum, box) => sum + box.servings, 0),
+      taking: taken.reduce((sum, box) => sum + box.servings, 0),
+      blocked: takeBlocked,
+      onTake: () => onTake(taken.map((box) => box.id))
+    }
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -227,7 +368,7 @@ function CandidateList({
               <Input
                 {...control}
                 type="search"
-                placeholder="Receptets namn"
+                placeholder="Maträttens namn"
                 className="pl-8"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -257,6 +398,23 @@ function CandidateList({
           )}
         </Field>
       </div>
+
+      {withBoxes > 0 || readyMade ? (
+        <div className="shrink-0 border-b px-4 py-3">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-pressed={readyMade}
+            className={cn(
+              readyMade && 'border-sky-500/60 bg-sky-500/15 hover:bg-sky-500/20'
+            )}
+            onClick={() => setReadyMade((on) => !on)}
+          >
+            <SnowflakeIcon className={FROZEN_TEXT} />
+            Färdiga matlådor i frysen ({withBoxes})
+          </Button>
+        </div>
+      ) : null}
 
       {error ? (
         <p
@@ -290,7 +448,7 @@ function CandidateList({
           </p>
         ) : shown.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            Inga recept matchar filtret.
+            Inga maträtter matchar filtret.
           </p>
         ) : (
           <ul
@@ -310,7 +468,13 @@ function CandidateList({
                     proteinFamilies
                   }}
                   packLines={plannedPackLines(row.candidate.packs, ingredients)}
-                  placing={placingId === row.recipe.id}
+                  ready={readyFor(boxes.get(row.recipe.id))}
+                  placing={
+                    placingId === row.recipe.id ||
+                    boxes
+                      .get(row.recipe.id)
+                      ?.some((box) => box.id === placingId) === true
+                  }
                   disabled={placingId !== undefined}
                   onPick={() => onPick(row.recipe.id)}
                 />
@@ -323,6 +487,17 @@ function CandidateList({
   )
 }
 
+/** A recipe's ready-made boxes, and taking them instead of cooking. */
+type ReadyMade = {
+  /** All its boxes' servings. */
+  total: number
+  /** The servings of the boxes the day would take. */
+  taking: number
+  /** Why the day can't take them, if it can't. */
+  blocked?: string
+  onTake: () => void
+}
+
 function CandidateRow({
   date,
   candidate,
@@ -331,6 +506,7 @@ function CandidateRow({
   proteinName,
   names,
   packLines,
+  ready,
   placing,
   disabled,
   onPick
@@ -343,6 +519,8 @@ function CandidateRow({
   names: Parameters<typeof candidateRuleLabel>[2]
   /** The unclaimed freezer packs the recipe would use (#69). */
   packLines: string[]
+  /** Set when the freezer has ready-made boxes of the recipe. */
+  ready?: ReadyMade
   placing: boolean
   disabled: boolean
   onPick: () => void
@@ -350,16 +528,12 @@ function CandidateRow({
   const lines = candidate.brokenRules.map((rule) =>
     candidateRuleLabel(rule, date, names)
   )
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onPick}
-      className={cn(
-        'grid w-full cursor-pointer gap-1.5 rounded-lg border bg-card p-3 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-60',
-        placing && 'border-primary disabled:opacity-100'
-      )}
-    >
+  const card = cn(
+    'grid w-full gap-1.5 rounded-lg border bg-card p-3 text-left',
+    placing && 'border-primary'
+  )
+  const content = (
+    <>
       <span className="flex items-baseline justify-between gap-3">
         <span className="min-w-0 break-words font-medium text-sm">
           <span aria-hidden="true">{emoji} </span>
@@ -410,6 +584,63 @@ function CandidateRow({
           {packLines.join(' · ')}
         </span>
       ) : null}
-    </button>
+    </>
+  )
+  // Without ready-made boxes, the whole card cooks the recipe.
+  if (!ready) {
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onPick}
+        className={cn(
+          card,
+          'cursor-pointer outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-60',
+          placing && 'disabled:opacity-100'
+        )}
+      >
+        {content}
+      </button>
+    )
+  }
+  // With them, cooking it again and eating the boxes are two choices.
+  return (
+    <div className={cn(card, disabled && !placing && 'opacity-60')}>
+      {content}
+      <span
+        className={cn(
+          'inline-flex items-center gap-1 text-xs [&_svg]:size-3 [&_svg]:shrink-0',
+          FROZEN_TEXT
+        )}
+      >
+        <SnowflakeIcon aria-hidden="true" />
+        {ready.total} port. färdiga i frysen
+      </span>
+      <span className="mt-1 flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={disabled}
+          aria-label={`Laga ${recipe.name}`}
+          onClick={onPick}
+        >
+          Laga
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={disabled || !!ready.blocked}
+          aria-label={`Ta ${ready.taking} port. ${recipe.name} från frysen`}
+          className="border-sky-500/60 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300"
+          onClick={ready.onTake}
+        >
+          <SnowflakeIcon />
+          Ta {ready.taking} port. från frysen
+        </Button>
+      </span>
+      {ready.blocked ? (
+        <span className="text-muted-foreground text-xs">{ready.blocked}</span>
+      ) : null}
+    </div>
   )
 }

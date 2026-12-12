@@ -189,7 +189,8 @@ describe('ready-made meals', () => {
     recipeId: 'rec-a',
     servings,
     addedOn,
-    plannedFor: null
+    plannedFor: null,
+    plannedFrom: null
   })
 
   it('says portion or portioner', () => {

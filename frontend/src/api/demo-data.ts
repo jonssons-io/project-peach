@@ -895,14 +895,16 @@ export function demoMeals(today = new Date()): FreezerMeal[] {
       recipeId: 'rec-chili',
       servings: 4,
       addedOn: daysAgoIso(16, today),
-      plannedFor: null
+      plannedFor: null,
+      plannedFrom: null
     },
     {
       id: 'meal-demo-soppa',
       recipeId: 'rec-soppa',
       servings: 2,
       addedOn: daysAgoIso(8, today),
-      plannedFor: null
+      plannedFor: null,
+      plannedFrom: null
     }
   ]
 }

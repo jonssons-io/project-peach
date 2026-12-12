@@ -38,14 +38,16 @@ const meals = [
     recipeId: 'rec-kottfarssas',
     servings: 2,
     addedOn: '2026-11-01',
-    plannedFor: null
+    plannedFor: null,
+    plannedFrom: null
   },
   {
     id: 'm2',
     recipeId: 'rec-kottfarssas',
     servings: 3,
     addedOn: '2026-11-02',
-    plannedFor: null
+    plannedFor: null,
+    plannedFrom: null
   }
 ]
 
@@ -149,6 +151,11 @@ describe('generateDays with events', () => {
       side: {
         kind: 'recipe',
         recipeId: 'rec-rostad-broccoli'
+      },
+      // Leftover friendly, with "always make leftovers" off (#71).
+      extra: {
+        use: 'none',
+        servings: 0
       }
     })
     expect(days[1].dinner).toBeNull()
@@ -182,7 +189,8 @@ describe('generateDays with events', () => {
       fromFreezer: [],
       packs: [],
       // The cooking day's side (#73).
-      side: cooked?.side
+      side: cooked?.side,
+      extra: null
     })
     expect(days[2].dinner).toEqual({
       recipeId: cooked?.recipeId,
@@ -191,7 +199,8 @@ describe('generateDays with events', () => {
       fromFreezer: [],
       packs: [],
       // The cooking day's side (#73).
-      side: cooked?.side
+      side: cooked?.side,
+      extra: null
     })
   })
 
@@ -238,7 +247,8 @@ describe('generateDays with events', () => {
         }
       ],
       packs: [],
-      side: null
+      side: null,
+      extra: null
     })
     expect(days[0].dinner?.servings).toBe(4)
   })
@@ -371,6 +381,55 @@ describe('invalidEvent', () => {
         ]
       })
     ).toMatch('not in the freezer')
+    // Leftovers keep for two days in the fridge (#71).
+    expect(
+      invalidEvent(
+        {
+          date: addDays(t, 3),
+          kind: 'needLeftovers',
+          source: {
+            from: 'day',
+            date: t
+          },
+          note: null
+        } as PlanEvent,
+        t,
+        recipes,
+        meals
+      )
+    ).toMatch('at most 2 days')
+  })
+
+  it('takes a box a dinner will freeze only after that day (#71)', () => {
+    const planned = [
+      {
+        id: 'p1',
+        recipeId: 'rec-kottfarssas',
+        servings: 4,
+        addedOn: addDays(t, 1),
+        plannedFor: null,
+        plannedFrom: addDays(t, 1)
+      }
+    ]
+    const on = (date: string) =>
+      invalidEvent(
+        {
+          date,
+          kind: 'needLeftovers',
+          source: {
+            from: 'freezer',
+            mealIds: [
+              'p1'
+            ]
+          },
+          note: null
+        } as PlanEvent,
+        t,
+        seedRecipes(),
+        planned
+      )
+    expect(on(addDays(t, 1))).toMatch('frozen on or after')
+    expect(on(addDays(t, 2))).toBeUndefined()
   })
 })
 
