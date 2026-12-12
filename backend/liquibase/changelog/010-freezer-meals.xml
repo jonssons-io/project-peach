@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="010-freezer-meals" author="project-peach">
+        <comment>
+            Issue #56: the ready-made meals in the household's freezer. Each row is one box or bag of a cooked recipe,
+            with its servings and the day it was added.
+
+            A meal's recipe must belong to the same household: the foreign key is on (recipe_id, household_id), which
+            recipes (id, household_id) is unique for since 007-recipes. The foreign key has no ON DELETE, so a recipe
+            with meals can't be deleted, which the API answers with 409.
+
+            Only recipes tagged freezable may get new meals, but a meal stays when its recipe loses the tag, so no
+            constraint spans the two tables. Which day's leftovers reserve a meal (plannedFor) is left to events.
+
+            added_on is the day in Swedish time, so a meal added just after midnight isn't dated the day before.
+            household_id cascades, like every household-owned table since 009-delete-household-cascade.
+        </comment>
+        <sql>
+            CREATE TABLE freezer_meals (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                recipe_id UUID NOT NULL,
+                servings INTEGER NOT NULL CHECK (servings BETWEEN 1 AND 50),
+                added_on DATE NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Stockholm')::date,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                CONSTRAINT freezer_meals_recipe_fkey
+                    FOREIGN KEY (recipe_id, household_id) REFERENCES recipes (id, household_id)
+            );
+            CREATE INDEX freezer_meals_recipe_id_idx ON freezer_meals (recipe_id, household_id);
+            CREATE INDEX freezer_meals_household_id_idx ON freezer_meals (household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

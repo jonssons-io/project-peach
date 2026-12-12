@@ -7,6 +7,7 @@ from fastapi import Depends
 
 from app.config import settings
 from app.repositories.deps import (
+    get_freezer_meal_repository,
     get_freezer_pack_repository,
     get_household_repository,
     get_ingredient_repository,
@@ -18,6 +19,7 @@ from app.repositories.deps import (
     get_store_category_repository,
 )
 from app.repositories.protocols import (
+    FreezerMealRepositoryProtocol,
     FreezerPackRepositoryProtocol,
     HouseholdRepositoryProtocol,
     IngredientRepositoryProtocol,
@@ -29,6 +31,7 @@ from app.repositories.protocols import (
     StoreCategoryRepositoryProtocol,
 )
 from app.services.clerk_webhooks import ClerkWebhookService
+from app.services.freezer_meals import FreezerMealService
 from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
 from app.services.ingredients import IngredientService
@@ -119,6 +122,15 @@ def get_freezer_pack_service(
 def get_recipe_service(
     recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
     ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
+    freezer_meal_repo: Annotated[FreezerMealRepositoryProtocol, Depends(get_freezer_meal_repository)],
 ) -> RecipeService:
     """Return RecipeService with its repositories bound to the request session."""
-    return RecipeService(recipe_repo, ingredient_repo)
+    return RecipeService(recipe_repo, ingredient_repo, freezer_meal_repo)
+
+
+def get_freezer_meal_service(
+    freezer_meal_repo: Annotated[FreezerMealRepositoryProtocol, Depends(get_freezer_meal_repository)],
+    recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
+) -> FreezerMealService:
+    """Return FreezerMealService with its repositories bound to the request session."""
+    return FreezerMealService(freezer_meal_repo, recipe_repo)

@@ -10,6 +10,7 @@ import pytest
 from app.generated.models import BaseUnit
 from app.repositories.protocols import (
     DuplicateNameError,
+    InUseError,
     RecipeFields,
     RecipeLineFields,
     StoredIngredient,
@@ -365,3 +366,27 @@ def test_delete_unknown_recipe_is_404(client, local_auth_header):
 
     assert resp.status_code == 404
     assert resp.headers["content-type"] == "application/problem+json"
+
+
+def test_delete_recipe_with_ready_made_meals_is_409_naming_them(
+    client, mock_recipe_repository, mock_freezer_meal_repository, local_auth_header, local_org_id
+):
+    mock_recipe_repository.delete.side_effect = InUseError
+    mock_freezer_meal_repository.count_for_recipe.return_value = 3
+
+    resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json()["detail"] == "Recipe is still used by ready-made meals in the freezer: 3."
+    mock_freezer_meal_repository.count_for_recipe.assert_awaited_once_with(local_org_id, RECIPE_ID)
+
+
+def test_delete_recipe_in_use_by_something_else_is_still_409(client, mock_recipe_repository, local_auth_header):
+    # The foreign key decides it. If the meals are gone by the time they are counted, the answer stays 409.
+    mock_recipe_repository.delete.side_effect = InUseError
+
+    resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Recipe is still used by something in the household."

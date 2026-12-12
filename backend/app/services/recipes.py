@@ -8,17 +8,20 @@ from uuid import UUID
 
 from app.generated.models import Recipe, RecipeInput
 from app.repositories.protocols import (
+    FreezerMealRepositoryProtocol,
     IngredientRepositoryProtocol,
+    InUseError,
     RecipeFields,
     RecipeLineFields,
     RecipeRepositoryProtocol,
     StoredRecipe,
     UnknownIngredientError,
 )
-from app.services.errors import not_found, save_named, unprocessable
+from app.services.errors import conflict, not_found, save_named, unprocessable
 from app.services.household import Household
 
 NOT_FOUND = "Recipe not found."
+IN_USE = "Recipe is still used by something in the household."
 UNKNOWN_INGREDIENT = "lines[{index}].ingredientId is not one of the household's ingredients."
 UNKNOWN_INGREDIENT_SINCE = "A line's ingredient is no longer one of the household's ingredients."
 
@@ -67,9 +70,15 @@ def check_lines(body: RecipeInput) -> None:
 
 
 class RecipeService:
-    def __init__(self, recipe_repo: RecipeRepositoryProtocol, ingredient_repo: IngredientRepositoryProtocol) -> None:
+    def __init__(
+        self,
+        recipe_repo: RecipeRepositoryProtocol,
+        ingredient_repo: IngredientRepositoryProtocol,
+        freezer_meal_repo: FreezerMealRepositoryProtocol,
+    ) -> None:
         self._recipes = recipe_repo
         self._ingredients = ingredient_repo
+        self._freezer_meals = freezer_meal_repo
 
     async def list(self, household: Household) -> list[Recipe]:
         return [_model(stored) for stored in await self._recipes.list_for_household(household.id)]
@@ -101,10 +110,20 @@ class RecipeService:
         return _model(stored)
 
     async def delete(self, household: Household, recipe_id: UUID) -> None:
-        # Nothing refers to recipes yet. Once sides (#52), the freezer stash or plans do, a recipe that something in
-        # the household still uses is 409.
-        if not await self._recipes.delete(household.id, recipe_id):
+        # The foreign keys decide whether something uses it (see RecipeRepository.delete), so a ready-made meal saved
+        # at the same moment is still a 409. The count only words the answer. Planned dinners never block a delete.
+        try:
+            deleted = await self._recipes.delete(household.id, recipe_id)
+        except InUseError:
+            raise conflict(await self._in_use(household, recipe_id)) from None
+        if not deleted:
             raise not_found(NOT_FOUND)
+
+    async def _in_use(self, household: Household, recipe_id: UUID) -> str:
+        """The 409 detail for a delete."""
+        if meals := await self._freezer_meals.count_for_recipe(household.id, recipe_id):
+            return f"Recipe is still used by ready-made meals in the freezer: {meals}."
+        return IN_USE
 
     async def _fields(self, household: Household, body: RecipeInput) -> RecipeFields:
         check_lines(body)
