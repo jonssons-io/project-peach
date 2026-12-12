@@ -27,6 +27,10 @@ class HouseholdRepositoryProtocol(Protocol):
         """Create the household row for this Clerk organization id unless it already exists."""
         ...
 
+    async def delete(self, household_id: str) -> bool:
+        """Delete the household and everything it owns. False if there was no such household."""
+        ...
+
 
 @dataclass(frozen=True)
 class StoredPushSubscription:

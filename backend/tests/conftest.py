@@ -32,6 +32,7 @@ for _key, _value in {
     "APP_ENV": "local",
     "CLERK_SECRET_KEY": "sk_test_unit",
     "CLERK_ISSUER": "https://unit-tests.clerk.accounts.dev",
+    "CLERK_WEBHOOK_SIGNING_SECRET": "whsec_dW5pdC10ZXN0LXdlYmhvb2stc2VjcmV0",
     "LOCAL_JWT_SECRET": "unit-test-local-jwt-secret-at-least-32-bytes",
     "CORS_ALLOW_ORIGINS": "http://localhost:5173",
     # A key pair for the unit tests only (made with `python -m app.vapid`).
