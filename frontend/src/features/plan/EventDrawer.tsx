@@ -6,10 +6,11 @@ import type { Recipe } from '@/features/recipes/api'
 import { allSpecialTags } from '@/features/recipes/protein'
 import {
   DEFAULT_SETTINGS,
-  settingsQueryOptions
+  settingsQueryOptions,
+  WEEKDAYS
 } from '@/features/settings/settings'
 import type { PlanDay } from './api'
-import { formatDay, today, weekdayShort } from './dates'
+import { formatDay, today, weekdayIndex, weekdayShort } from './dates'
 import { EventForm } from './EventForm'
 import { type PlanEvent, useDeleteEvent, useSaveEvent } from './events-api'
 
@@ -125,6 +126,11 @@ export function EventDrawer({
           tags={allSpecialTags(recipes)}
           defaultServings={
             settings.data?.defaultServings ?? DEFAULT_SETTINGS.defaultServings
+          }
+          normalMaxMinutes={
+            (settings.data ?? DEFAULT_SETTINGS).maxCookingMinutes[
+              WEEKDAYS[weekdayIndex(target.date)]
+            ] ?? null
           }
           error={
             save.isError

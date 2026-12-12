@@ -35,9 +35,9 @@ const NO_PROTEIN = 'none'
 const collator = new Intl.Collator('sv')
 
 /**
- * The empty-slot picker (#65): every main recipe for an empty day, fewest
- * broken rules first, with the rules each would break. Picking one places
- * it on the day.
+ * The empty-slot picker (#65): every main recipe for a day, fewest broken
+ * rules first, with the rules each would break. Picking one places it on
+ * the day: an empty day, or a day whose dinner it replaces (#67).
  */
 export function SlotPickerDrawer({
   open,

@@ -121,7 +121,8 @@ const day = (date: string, recipeId: string): PlanDay => ({
     leftoversOf: null,
     fromFreezer: []
   },
-  noSuitableOption: null
+  noSuitableOption: null,
+  brokenRules: []
 })
 
 describe('the slot-emptying rules', () => {
@@ -281,13 +282,40 @@ describe('the slot-emptying rules', () => {
         ]
       }
     )
+    // The day's time limit replaces Monday's 45 minutes, so only it counts.
     expect(
       days[0].noSuitableOption?.reasons.map((reason) => reason.rule)
     ).toEqual([
       'limitedTime',
-      'weekdayTime',
       'proteinGap'
     ])
+  })
+
+  it('lets a time limit allow more time than the weekday’s (#67)', () => {
+    const days = generate(
+      [
+        recipe('slow', 60, null)
+      ],
+      {
+        settings: {
+          maxCookingMinutes: {
+            ...settings.maxCookingMinutes,
+            monday: 45
+          }
+        },
+        events: [
+          {
+            id: 'e1',
+            date: '2026-12-14',
+            note: null,
+            kind: 'limitedTime',
+            maxMinutes: 90
+          }
+        ]
+      }
+    )
+    expect(days[0].dinner?.recipeId).toBe('slow')
+    expect(days[0].brokenRules).toEqual([])
   })
 
   it('says when no recipe has a special day’s tag', () => {
@@ -329,7 +357,8 @@ describe('the slot-emptying rules', () => {
     expect(days[0]).toEqual({
       date: '2026-12-14',
       dinner: null,
-      noSuitableOption: null
+      noSuitableOption: null,
+      brokenRules: []
     })
   })
 
@@ -379,7 +408,7 @@ describe('slotRuleLabel', () => {
       }
     ]
     expect(rules.map((rule) => slotRuleLabel(rule, tuesday, names))).toEqual([
-      'Ont om tid: max 20 min',
+      'Tidsgräns: max 20 min',
       'Max 30 min på tisdagar',
       'Inget recept har taggen Fest',
       'Samma protein nyligen: bacon och kycklingfilé',

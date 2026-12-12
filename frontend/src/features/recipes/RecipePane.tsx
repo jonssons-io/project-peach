@@ -336,20 +336,26 @@ export function RecipeView({
   recipe,
   ingredients,
   families,
-  recipes = []
+  recipes = [],
+  initialServings,
+  onOpenRecipe
 }: {
   recipe: Recipe
   ingredients: Ingredient[]
   families: ProteinFamily[]
   /** To name the side recipes. */
   recipes?: Recipe[]
+  /** Servings to show the amounts for at first, e.g. a plan day's. */
+  initialServings?: number
+  /** Opens a side recipe in place, instead of going to its page. */
+  onOpenRecipe?: (recipeId: string) => void
 }) {
   const servingsId = useId()
-  const [servings, setServings] = useState(recipe.servings)
+  const [servings, setServings] = useState(initialServings ?? recipe.servings)
 
   const options = Array.from(
     {
-      length: Math.max(SERVINGS_LIMITS.max, recipe.servings)
+      length: Math.max(SERVINGS_LIMITS.max, recipe.servings, servings)
     },
     (_, i) => i + 1
   )
@@ -457,7 +463,17 @@ export function RecipeView({
                 'inline-flex items-center gap-1.5 rounded-full border bg-secondary px-3 py-1 text-secondary-foreground text-sm'
               return (
                 <li key={sideKey(side)}>
-                  {side.kind === 'recipe' && name ? (
+                  {side.kind === 'recipe' && name && onOpenRecipe ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenRecipe(side.recipeId)}
+                      className={`${chip} cursor-pointer outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50`}
+                    >
+                      <SideIcon className="size-3.5 shrink-0" />
+                      {name}
+                      <span className="sr-only"> (recept)</span>
+                    </button>
+                  ) : side.kind === 'recipe' && name ? (
                     <Link
                       to="/recipes/$recipeId"
                       params={{

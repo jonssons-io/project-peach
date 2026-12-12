@@ -28,6 +28,7 @@ function renderForm(
     }[]
     tags?: string[]
     onDelete?: () => void
+    normalMaxMinutes?: number | null
   } = {}
 ) {
   const onSubmit = vi
@@ -68,6 +69,7 @@ function renderForm(
         ]
       }
       defaultServings={4}
+      normalMaxMinutes={props.normalMaxMinutes}
       onSubmit={onSubmit}
       onCancel={() => {}}
       onDelete={props.onDelete}
@@ -77,6 +79,25 @@ function renderForm(
 }
 
 describe('EventForm', () => {
+  it('starts a time limit from the day’s normal one, to adjust up or down (#67)', () => {
+    renderForm({
+      normalMaxMinutes: 45
+    })
+    fireEvent.click(
+      screen.getByRole('radio', {
+        name: /Tidsgräns/
+      })
+    )
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Längsta tillagningstid'
+        }) as HTMLInputElement
+      ).value
+    ).toBe('45')
+    expect(screen.getByText(/^Vanligtvis 45 min på /)).toBeTruthy()
+  })
+
   it('adds more servings, starting from two above the default', async () => {
     const onSubmit = renderForm()
     fireEvent.click(
@@ -131,7 +152,7 @@ describe('EventForm', () => {
 
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /Ont om tid/
+        name: /Tidsgräns/
       })
     )
     fireEvent.change(

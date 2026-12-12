@@ -8,7 +8,7 @@ export function dayName(date: string): string {
 
 export const EVENT_KIND_LABELS: Record<PlanEventKind, string> = {
   moreServings: 'Fler portioner',
-  limitedTime: 'Ont om tid',
+  limitedTime: 'Tidsgräns',
   needLeftovers: 'Rester',
   special: 'Specialmiddag',
   noDinner: 'Ingen middag'
@@ -16,7 +16,7 @@ export const EVENT_KIND_LABELS: Record<PlanEventKind, string> = {
 
 export const EVENT_KIND_DESCRIPTIONS: Record<PlanEventKind, string> = {
   moreServings: 'Middagen lagas till fler, t.ex. när det kommer gäster',
-  limitedTime: 'Bara recept som hinns med på kortare tid',
+  limitedTime: 'Mer eller mindre tid att laga mat än vanligt',
   needLeftovers:
     'Ni äter rester från en tidigare dag eller matlådor från frysen',
   special: 'Bara recept med en viss specialtagg, t.ex. Fest',
