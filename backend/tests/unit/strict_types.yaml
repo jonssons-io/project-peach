@@ -1,0 +1,42 @@
+openapi: 3.1.0
+info:
+  title: Type families for test_generated_model_types.py
+  version: 1.0.0
+  description: >-
+    One field per JSON type family the contract uses, so the generator's flags
+    can be tested before peach.yaml has a field of each kind.
+paths: {}
+components:
+  schemas:
+    TypeFamiliesInput:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        amount:
+          type: number
+        enabled:
+          type: boolean
+        name:
+          type: string
+          minLength: 1
+        day:
+          type: string
+          format: date
+        ref:
+          type: string
+          format: uuid
+        counts:
+          type: array
+          items:
+            type: integer
+        nested:
+          $ref: "#/components/schemas/Nested"
+    Nested:
+      type: object
+      required:
+        - flag
+      properties:
+        flag:
+          type: boolean
