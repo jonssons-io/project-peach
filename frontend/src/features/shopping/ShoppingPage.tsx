@@ -7,6 +7,7 @@ import {
   ClipboardCheckIcon,
   ClockIcon,
   CloudOffIcon,
+  HistoryIcon,
   HouseIcon,
   PackageOpenIcon,
   PlusIcon,
@@ -305,6 +306,7 @@ function ListView({
       key={item.id}
       name={item.name}
       extra={isExtraItem(item)}
+      boughtBefore={item.previouslyBought === true}
       amount={formatAmount(amountToBuy(item), item.unit)}
       status={item.status}
       onToggle={onToggle}
@@ -329,13 +331,23 @@ function ListView({
             Bocka av det ni lägger i korgen.
           </p>
         </div>
-        <Button
-          variant="outline"
-          onClick={() => setAdding(true)}
-        >
-          <PlusIcon />
-          Lägg till vara
-        </Button>
+        {/* Handla klart sits up here, so a long list doesn't hide it (#81
+            review). */}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setAdding(true)}
+          >
+            <PlusIcon />
+            Lägg till vara
+          </Button>
+          {canFinish ? (
+            <Button onClick={() => setFinishing(true)}>
+              <CheckIcon />
+              Handla klart
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {list.items.length === 0 ? (
@@ -400,15 +412,6 @@ function ListView({
         </StatusSection>
       ) : null}
 
-      {canFinish ? (
-        <div className="flex justify-end">
-          <Button onClick={() => setFinishing(true)}>
-            <CheckIcon />
-            Handla klart
-          </Button>
-        </div>
-      ) : null}
-
       <ConfirmDialog
         open={finishing}
         onOpenChange={setFinishing}
@@ -439,6 +442,11 @@ function ListView({
       />
     </div>
   )
+}
+
+/** Bought before, back on the list in case it went stale (#81). */
+function boughtBefore(row: InventoryRow): boolean {
+  return row.entries.every(({ item }) => item.previouslyBought === true)
 }
 
 function finishDescription({
@@ -554,6 +562,7 @@ function InventoryView({
               key={row.key}
               name={row.name}
               extra={row.entries.every(({ item }) => isExtraItem(item))}
+              boughtBefore={boughtBefore(row)}
               amount={formatAmount(row.amount, row.unit)}
               status="haveAtHome"
               tags={row.entries.map(({ list }) => list)}
@@ -650,6 +659,7 @@ function InventoryItem({
     <ItemRow
       name={row.name}
       extra={extra}
+      boughtBefore={boughtBefore(row)}
       amount={formatAmount(left, unit)}
       note={
         row.atHomeAmount !== null
@@ -877,6 +887,7 @@ const STATUS_ICONS: Record<Exclude<ItemStatus, 'toBuy'>, typeof CheckIcon> = {
 function ItemRow({
   name,
   extra = false,
+  boughtBefore = false,
   amount,
   note,
   status,
@@ -888,6 +899,11 @@ function ItemRow({
   name: string
   /** A free-text item, added by hand: a small receipt before the name. */
   extra?: boolean
+  /**
+   * Bought before for a dinner that moved to later (#81): a line under the
+   * name asks to check that it's still good.
+   */
+  boughtBefore?: boolean
   amount: string
   /** Muted, after the amount, e.g. "800 g hemma". */
   note?: string
@@ -951,6 +967,15 @@ function ItemRow({
                 </span>
               ) : null}
             </span>
+            {boughtBefore ? (
+              <span className="flex items-center gap-1 text-amber-700 text-xs dark:text-amber-400">
+                <HistoryIcon
+                  aria-hidden
+                  className="size-3.5 shrink-0"
+                />
+                Köpt tidigare – kolla om det håller
+              </span>
+            ) : null}
             {tags && tags.length > 0 ? (
               <span className="flex flex-wrap gap-1">
                 {tags.map((list) => (

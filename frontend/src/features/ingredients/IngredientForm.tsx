@@ -24,8 +24,11 @@ import {
   duplicateCategoryMessage,
   duplicateIngredientMessage,
   FREEZER_MODES,
+  frozenLockedMessage,
+  type IngredientUsage,
   sameName,
-  sortCategories
+  sortCategories,
+  unitLockedMessage
 } from './labels'
 import { ProteinFamilyField } from './ProteinFamilyField'
 
@@ -147,6 +150,12 @@ export type IngredientFormProps = {
   ) => Promise<ProteinFamily>
   /** Why the last save failed, shown above the buttons. */
   saveError?: string
+  /**
+   * What uses the ingredient being edited, to say before saving that its base
+   * unit can't change or it can't stop being freezable. Leave out when it
+   * isn't known; the save's 409 says it then.
+   */
+  usage?: IngredientUsage
 }
 
 /**
@@ -164,7 +173,8 @@ export function IngredientForm({
   onCreateCategory,
   families,
   onSaveFamily,
-  saveError
+  saveError,
+  usage
 }: IngredientFormProps) {
   const form = useForm({
     defaultValues: toFormValues(ingredient, initialName),
@@ -229,7 +239,15 @@ export function IngredientForm({
           )}
         </form.Field>
 
-        <form.Field name="baseUnit">
+        <form.Field
+          name="baseUnit"
+          validators={{
+            onChange: ({ value }) =>
+              ingredient && usage && value !== ingredient.baseUnit
+                ? unitLockedMessage(ingredient, usage)
+                : undefined
+          }}
+        >
           {(field) => (
             <RadioGroupField
               field={field}
@@ -301,6 +319,12 @@ export function IngredientForm({
 
         <form.Field
           name="canBeFrozen"
+          validators={{
+            onChange: ({ value }) =>
+              ingredient?.canBeFrozen && usage && !value
+                ? frozenLockedMessage(ingredient, usage.packs)
+                : undefined
+          }}
           listeners={{
             onChange: ({ value }) => {
               // Unticking clears the freezer details.

@@ -14,13 +14,15 @@
 //   PUT /api/v1/plans/{planId}/days/{date}/dinner   PlaceDinner -> Plan
 import { queryOptions, useMutation } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
+import { SHOPPING_QUEUE } from '@/features/shopping/api'
 import {
   type FreezerCoverage,
   type Plan,
   type PlannedPack,
   type SlotRule,
-  useRefreshPlans
+  useEditedPlan
 } from './api'
+import type { WithUnusedBought } from './unused-bought'
 
 /**
  * A rule a recipe would break on a day. The slot-emptying rules (#16), but
@@ -114,10 +116,10 @@ export async function placeDinner(
   planId: string,
   date: string,
   body: PlaceDinner
-): Promise<Plan> {
+): Promise<WithUnusedBought<Plan>> {
   const { data } = await client.put<
     {
-      200: Plan
+      200: WithUnusedBought<Plan>
     },
     unknown,
     true
@@ -153,9 +155,12 @@ export const slotCandidatesQueryOptions = (planId: string, date: string) =>
     staleTime: 0
   })
 
-/** Places a recipe on a day, then re-reads the plans and shopping lists. */
+/**
+ * Places a recipe on a day, then re-reads the plans and shopping lists. On
+ * the confirmed plan it may leave bought ingredients unused (#81).
+ */
 export function usePlaceDinner() {
-  const refresh = useRefreshPlans()
+  const edited = useEditedPlan()
   return useMutation({
     mutationFn: ({
       plan,
@@ -169,6 +174,7 @@ export function usePlaceDinner() {
       placeDinner(plan.id, date, {
         recipeId
       }),
-    onSuccess: refresh
+    scope: SHOPPING_QUEUE,
+    onSuccess: edited
   })
 }

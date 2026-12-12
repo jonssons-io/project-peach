@@ -54,7 +54,14 @@ import {
   ING_TACOKRYDDA,
   ING_TOMAT,
   ING_TORTILLA,
-  ING_VITLOK
+  ING_VITLOK,
+  PACK_DEMO_ARTOR,
+  PACK_DEMO_HAMBURGERBROD,
+  PACK_DEMO_KYCKLING_1,
+  PACK_DEMO_KYCKLING_2,
+  PACK_DEMO_LAX,
+  PACK_DEMO_NOTFARS_1,
+  PACK_DEMO_NOTFARS_2
 } from './mock-ids'
 
 export const demoStoreCategories: StoreCategory[] = [
@@ -826,47 +833,55 @@ export const demoRecipes: Recipe[] = RECIPES.map((seed) => ({
 export function demoPacks(today = new Date()): FreezerPack[] {
   const packs: [
     string,
+    string,
     number,
     number
   ][] = [
     [
+      PACK_DEMO_KYCKLING_1,
       ING_KYCKLING,
       600,
       14
     ],
     [
+      PACK_DEMO_KYCKLING_2,
       ING_KYCKLING,
       500,
       30
     ],
     [
+      PACK_DEMO_LAX,
       ING_LAX,
       400,
       6
     ],
     [
+      PACK_DEMO_NOTFARS_1,
       ING_NOTFARS,
       500,
       25
     ],
     [
+      PACK_DEMO_NOTFARS_2,
       ING_NOTFARS,
       500,
       4
     ],
     [
+      PACK_DEMO_ARTOR,
       ING_ARTOR,
       450,
       40
     ],
     [
+      PACK_DEMO_HAMBURGERBROD,
       ING_HAMBURGERBROD,
       8,
       10
     ]
   ]
-  return packs.map(([ingredientId, size, daysAgo], i) => ({
-    id: `pack-demo-${i + 1}`,
+  return packs.map(([id, ingredientId, size, daysAgo]) => ({
+    id,
     ingredientId,
     size,
     addedOn: daysAgoIso(daysAgo, today)

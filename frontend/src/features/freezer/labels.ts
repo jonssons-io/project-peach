@@ -1,7 +1,7 @@
 import type { Ingredient } from '@/features/ingredients/api'
 import { unitShort } from '@/features/ingredients/labels'
 import type { Recipe } from '@/features/recipes/api'
-import type { FreezerPack, FreezerStashGroup } from './api'
+import type { FreezerPack, FreezerPackGroup } from './api'
 import type { FreezerMeal, FreezerMealGroup } from './meals-api'
 
 /** A local date as YYYY-MM-DD, the format the API uses. */
@@ -88,7 +88,7 @@ const collator = new Intl.Collator('sv')
  * packs, sorted A–Ö, each group's packs oldest first.
  */
 export function groupStash(
-  stash: FreezerStashGroup[],
+  stash: FreezerPackGroup[],
   ingredients: Ingredient[]
 ): StashGroup[] {
   return stash
