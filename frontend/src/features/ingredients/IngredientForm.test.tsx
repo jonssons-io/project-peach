@@ -215,6 +215,52 @@ describe('IngredientForm', () => {
     )
   })
 
+  it('keeps the unit and freezing that recipes and packs rely on', async () => {
+    const { onSubmit } = renderForm({
+      ingredient: bacon,
+      usage: {
+        recipes: 2,
+        packs: 1
+      }
+    })
+
+    fireEvent.click(screen.getByLabelText('Milliliter (ml)'))
+    expect(
+      await screen.findByText(
+        'Grundenheten kan inte ändras medan 2 recept och 1 förpackning i frysen använder Bacon. Behåll gram, eller ta bort Bacon ur dem först.'
+      )
+    ).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Kan frysas'))
+    expect(
+      await screen.findByText(
+        'Det ligger 1 förpackning Bacon i frysen. Ta ut den ur frysen innan du bockar ur Kan frysas.'
+      )
+    ).toBeTruthy()
+    save()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByLabelText('Gram (g)'))
+    fireEvent.click(screen.getByLabelText('Kan frysas'))
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+  })
+
+  it('lets the unit and freezing change when nothing uses them', async () => {
+    const { onSubmit } = renderForm({
+      ingredient: bacon,
+      usage: {
+        recipes: 0,
+        packs: 0
+      }
+    })
+
+    fireEvent.click(screen.getByLabelText('Milliliter (ml)'))
+    fireEvent.click(screen.getByLabelText('Kan frysas'))
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+  })
+
   it('lets an ingredient keep its own name when edited', async () => {
     const { onSubmit } = renderForm({
       ingredient: bacon

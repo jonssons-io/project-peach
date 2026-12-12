@@ -1,3 +1,4 @@
+import { isConflict, problemCode } from '@/api/problem'
 import type {
   BaseUnit,
   FreezerMode,
@@ -140,20 +141,85 @@ export function duplicateIngredientMessage(name: string): string {
   return `Det finns redan en ingrediens som heter ${name.trim()}. Välj ett annat namn.`
 }
 
+/** What in the household uses an ingredient, as far as the lists show. */
+export type IngredientUsage = {
+  /** Recipes with a line of it. */
+  recipes: number
+  /** Its packs in the freezer. */
+  packs: number
+}
+
+function countPhrase(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+function unitLabel(unit: BaseUnit): string {
+  return (
+    BASE_UNITS.find((u) => u.value === unit)?.label ?? unit
+  ).toLocaleLowerCase('sv')
+}
+
 /**
- * Whether a 409 from saving this ingredient can only mean a duplicate name.
- * Creating one, yes. An edit is also refused (409) when it changes the base
- * unit while recipes or freezer packs use it, or stops it being freezable
- * while it has packs, and the API doesn't say which (TODO(#143): read its
- * problem code instead). So only an edit that does neither is a duplicate.
+ * The base unit can't change while recipe lines or freezer packs use the
+ * ingredient: their amounts are in the old unit. Shown before saving, when
+ * the lists say so. Undefined when nothing uses it.
  */
-export function isDuplicateNameConflict(
+export function unitLockedMessage(
+  ingredient: Ingredient,
+  usage: IngredientUsage
+): string | undefined {
+  const uses = [
+    usage.recipes > 0 ? countPhrase(usage.recipes, 'recept', 'recept') : '',
+    usage.packs > 0
+      ? `${countPhrase(usage.packs, 'förpackning', 'förpackningar')} i frysen`
+      : ''
+  ].filter(Boolean)
+  if (uses.length === 0) return undefined
+  return `Grundenheten kan inte ändras medan ${uses.join(' och ')} använder ${ingredient.name}. Behåll ${unitLabel(ingredient.baseUnit)}, eller ta bort ${ingredient.name} ur dem först.`
+}
+
+/**
+ * An ingredient with packs in the freezer must stay freezable. Shown before
+ * saving, when the freezer list says so. Undefined when it has no packs.
+ */
+export function frozenLockedMessage(
+  ingredient: Ingredient,
+  packs: number
+): string | undefined {
+  if (packs === 0) return undefined
+  return `Det ligger ${countPhrase(packs, 'förpackning', 'förpackningar')} ${ingredient.name} i frysen. Ta ut ${packs === 1 ? 'den' : 'dem'} ur frysen innan du bockar ur Kan frysas.`
+}
+
+/**
+ * Why saving an ingredient failed, for the form. A 409 has three causes,
+ * told apart by the Problem JSON's code (#143). Without a code (an older
+ * backend) the cause is worked out from the request, in the order the
+ * backend checks: stopping it being freezable, then changing its base unit,
+ * then the name.
+ */
+export function ingredientSaveErrorMessage(
+  error: unknown,
   ingredient: Ingredient | undefined,
   input: IngredientInput
-): boolean {
-  return (
-    !ingredient || (input.baseUnit === ingredient.baseUnit && input.canBeFrozen)
-  )
+): string {
+  if (!isConflict(error)) return 'Det gick inte att spara. Försök igen.'
+  const code =
+    problemCode(error) ??
+    (!ingredient
+      ? 'duplicateName'
+      : ingredient.canBeFrozen && !input.canBeFrozen
+        ? 'frozenInUse'
+        : ingredient.baseUnit !== input.baseUnit
+          ? 'unitInUse'
+          : 'duplicateName')
+  if (ingredient && code === 'frozenInUse') {
+    return `Det ligger förpackningar ${ingredient.name} i frysen. Ta ut dem ur frysen, eller bocka i Kan frysas igen.`
+  }
+  if (ingredient && code === 'unitInUse') {
+    return `Grundenheten kan inte ändras eftersom recept eller förpackningar i frysen använder ${ingredient.name}. Behåll ${unitLabel(ingredient.baseUnit)}, eller ta bort ${ingredient.name} ur dem först.`
+  }
+  if (code === 'duplicateName') return duplicateIngredientMessage(input.name)
+  return 'Det gick inte att spara. Försök igen.'
 }
 
 /** A 409 from removing an ingredient that a recipe or the freezer uses. */

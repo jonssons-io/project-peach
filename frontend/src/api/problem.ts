@@ -1,3 +1,5 @@
+import { ProblemCode } from '@/api/generated/types.gen'
+
 /**
  * The HTTP status of an error the generated client threw. With
  * `throwOnError` it throws the response's Problem JSON body (RFC 9457),
@@ -16,3 +18,20 @@ export function problemStatus(error: unknown): number | undefined {
  * duplicate name or removing something that is still in use.
  */
 export const isConflict = (error: unknown) => problemStatus(error) === 409
+
+const PROBLEM_CODES = new Set<string>(Object.values(ProblemCode))
+
+/**
+ * Which rule a Problem JSON error broke (#143), e.g. `duplicateName` or
+ * `unitInUse`. Undefined when there is none, or one this build doesn't know:
+ * the backend may add codes, and an unknown one counts as no code.
+ */
+export function problemCode(error: unknown): ProblemCode | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) {
+    return undefined
+  }
+  const { code } = error
+  return typeof code === 'string' && PROBLEM_CODES.has(code)
+    ? (code as ProblemCode)
+    : undefined
+}
