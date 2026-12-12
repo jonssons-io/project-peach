@@ -18,6 +18,7 @@ from app.routers import (
     freezer_packs,
     health,
     ingredients,
+    plans,
     protein_families,
     push,
     recipes,
@@ -132,5 +133,6 @@ api_v1.include_router(ingredients.router)
 api_v1.include_router(protein_families.router)
 api_v1.include_router(freezer_packs.router)
 api_v1.include_router(recipes.router)
+api_v1.include_router(plans.router)
 
 app.include_router(api_v1)

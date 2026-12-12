@@ -94,8 +94,28 @@ class RecipeRepository:
         await self._insert_lines(household_id, recipe_id, fields.lines)
         return _stored(row, fields.lines)
 
+    async def lock_for_delete(self, household_id: str, recipe_id: UUID) -> bool:
+        result = await self._session.execute(
+            select(Recipe.id).where(Recipe.id == recipe_id, Recipe.household_id == household_id).with_for_update()
+        )
+        return result.one_or_none() is not None
+
+    async def list_for_planning(self, household_id: str) -> list[StoredRecipe]:
+        # FOR KEY SHARE doesn't block renaming or editing a recipe, only deleting it (lock_for_delete).
+        # TODO(#52): only mains (is_side = false) once recipes have it.
+        recipes = await self._session.execute(
+            select(*_COLUMNS)
+            .where(Recipe.household_id == household_id)
+            .order_by(Recipe.id)
+            .with_for_update(read=True, key_share=True)
+        )
+        rows = recipes.all()
+        lines = await self._lines(household_id, [row.id for row in rows])
+        return [_stored(row, lines[row.id]) for row in rows]
+
     async def delete(self, household_id: str, recipe_id: UUID) -> bool:
-        # The recipe's lines go with it (ON DELETE CASCADE).
+        # The recipe's lines go with it (ON DELETE CASCADE). Plan days keep their dinner's name, with recipe_id set
+        # to null (ON DELETE SET NULL (recipe_id), 010-plans); RecipeService has emptied the days from today on.
         result = await self._session.execute(
             delete(Recipe).where(Recipe.id == recipe_id, Recipe.household_id == household_id).returning(Recipe.id)
         )

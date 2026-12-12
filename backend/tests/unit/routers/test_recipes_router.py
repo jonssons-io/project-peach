@@ -2,8 +2,9 @@
 
 import uuid
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
-from unittest.mock import call
+from unittest.mock import MagicMock, call
 
 import pytest
 
@@ -350,7 +351,8 @@ def test_update_recipe_with_a_repeated_ingredient_is_422(client, mock_recipe_rep
     mock_recipe_repository.update.assert_not_awaited()
 
 
-def test_delete_recipe_is_204(client, mock_recipe_repository, local_auth_header, local_org_id):
+def test_delete_recipe_is_204(client, mock_recipe_repository, mock_plan_repository, local_auth_header, local_org_id):
+    mock_recipe_repository.lock_for_delete.return_value = True
     mock_recipe_repository.delete.return_value = True
 
     resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
@@ -360,8 +362,31 @@ def test_delete_recipe_is_204(client, mock_recipe_repository, local_auth_header,
     mock_recipe_repository.delete.assert_awaited_once_with(local_org_id, RECIPE_ID)
 
 
-def test_delete_unknown_recipe_is_404(client, local_auth_header):
+def test_delete_recipe_releases_its_plan_days_from_today_after_locking_it(
+    client, mock_recipe_repository, mock_plan_repository, local_auth_header, local_org_id
+):
+    calls = MagicMock()
+    calls.attach_mock(mock_recipe_repository.lock_for_delete, "lock_for_delete")
+    calls.attach_mock(mock_plan_repository.release_recipe, "release_recipe")
+    calls.attach_mock(mock_recipe_repository.delete, "delete")
+    mock_recipe_repository.lock_for_delete.return_value = True
+    mock_recipe_repository.delete.return_value = True
+
     resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 204
+    assert calls.mock_calls == [
+        call.lock_for_delete(local_org_id, RECIPE_ID),
+        call.release_recipe(local_org_id, RECIPE_ID, date(2026, 12, 14)),
+        call.delete(local_org_id, RECIPE_ID),
+    ]
+
+
+def test_delete_unknown_recipe_is_404(client, mock_recipe_repository, mock_plan_repository, local_auth_header):
+    resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
+
+    mock_plan_repository.release_recipe.assert_not_awaited()
+    mock_recipe_repository.delete.assert_not_awaited()
 
     assert resp.status_code == 404
     assert resp.headers["content-type"] == "application/problem+json"
