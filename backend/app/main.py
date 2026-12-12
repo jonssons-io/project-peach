@@ -54,7 +54,7 @@ _configure_uvicorn_logging()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application startup and shutdown lifecycle."""
-    logger.info("%s is ready (APP_ENV=%s)", settings.app_name, settings.app_env)
+    logger.info("%s %s is ready (APP_ENV=%s)", settings.app_name, settings.app_version, settings.app_env)
     yield
     logger.info("Shutting down %s...", settings.app_name)
     await engine.dispose()

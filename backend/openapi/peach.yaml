@@ -144,7 +144,15 @@ components:
         status:
           type: string
           const: ok
-      required: [status]
+        version:
+          type: string
+          pattern: '^(sha-[0-9a-f]{12}|local)$'
+          description: >-
+            The running build: the image tag it was built from, `sha-` and the first 12 characters of its commit,
+            the same tag as the published images. `local` for a build without one, such as local development. The
+            release check compares it with the tag a release deploys.
+          examples: [sha-e1fff6159ac7]
+      required: [status, version]
 
     # ───────── Status ─────────
     Status:
@@ -876,7 +884,7 @@ paths:
       security: []
       responses:
         '200':
-          description: The service is running
+          description: The service is running, and which build it is
           content:
             application/json:
               schema:
