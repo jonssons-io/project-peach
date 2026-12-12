@@ -6,7 +6,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from app.generated.models import Recipe, RecipeInput
+from app.generated.models import ProblemCode, Recipe, RecipeInput
 from app.repositories.protocols import (
     FreezerMealRepositoryProtocol,
     IngredientRepositoryProtocol,
@@ -115,7 +115,7 @@ class RecipeService:
         try:
             deleted = await self._recipes.delete(household.id, recipe_id)
         except InUseError:
-            raise conflict(await self._in_use(household, recipe_id)) from None
+            raise conflict(await self._in_use(household, recipe_id), code=ProblemCode.IN_USE) from None
         if not deleted:
             raise not_found(NOT_FOUND)
 

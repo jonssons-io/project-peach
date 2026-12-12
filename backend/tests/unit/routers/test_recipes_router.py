@@ -379,6 +379,7 @@ def test_delete_recipe_with_ready_made_meals_is_409_naming_them(
     assert resp.status_code == 409
     assert resp.headers["content-type"] == "application/problem+json"
     assert resp.json()["detail"] == "Recipe is still used by ready-made meals in the freezer: 3."
+    assert resp.json()["code"] == "inUse"
     mock_freezer_meal_repository.count_for_recipe.assert_awaited_once_with(local_org_id, RECIPE_ID)
 
 
@@ -390,3 +391,4 @@ def test_delete_recipe_in_use_by_something_else_is_still_409(client, mock_recipe
 
     assert resp.status_code == 409
     assert resp.json()["detail"] == "Recipe is still used by something in the household."
+    assert resp.json()["code"] == "inUse"
