@@ -7,8 +7,9 @@
 // random recipe that passes the day's events (#61), the weekday's longest
 // cooking time and the recipe, exact-protein and protein-family gaps, at
 // the default servings or the event's. The gaps look back into the
-// previous plan. A day where no recipe passes stays empty, flagged No
-// suitable option with the rules that ruled recipes out (#63).
+// previous plan and the confirmed days before the period. A day where no
+// recipe passes stays empty, flagged No suitable option with the rules that
+// ruled recipes out (#63).
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
@@ -26,7 +27,8 @@ import {
   type Plan,
   type PlanDay,
   type PlanPeriod,
-  type SlotRule
+  type SlotRule,
+  type StartPlanBody
 } from './api'
 import {
   daysBetween,
@@ -37,6 +39,7 @@ import {
   weekdayIndex
 } from './dates'
 import type { PlanEvent, PlanEventKind } from './events-api'
+import { mergePlans } from './overlap'
 import type {
   CandidateRule,
   PlaceDinner,
@@ -647,7 +650,7 @@ export function createPlanMockHandler({
    * Proposes the given days again in a plan, keeping every other day's
    * recipe, as the backend does when an event changes (#61).
    */
-  const repropose = (plan: Plan, dates: string[]): Plan => ({
+  const repropose = <P extends Plan>(plan: P, dates: string[]): P => ({
     ...plan,
     days: generate(
       plan,
@@ -681,10 +684,9 @@ export function createPlanMockHandler({
     }
 
     if (pathname === '/api/v1/plans' && method === 'POST') {
-      if (active) {
-        return problem(409, 'Conflict', 'A plan is already active.')
-      }
-      const body = (await request.json()) as PlanPeriod
+      // A draft may overlap the active plan (#85): it is merged in when the
+      // draft is confirmed.
+      const body = (await request.json()) as StartPlanBody
       const error = invalidPeriod(body, today())
       if (error) return problem(422, 'Unprocessable Entity', error)
       draft = {
@@ -692,7 +694,8 @@ export function createPlanMockHandler({
         firstDay: body.firstDay,
         lastDay: body.lastDay,
         status: 'draft',
-        days: generate(body)
+        days: generate(body),
+        keepLaterDinners: body.keepLaterDinners ?? true
       }
       return Response.json(draft, {
         status: 201
@@ -758,8 +761,12 @@ export function createPlanMockHandler({
             )
           )
         }
-        if (plan === draft) draft = placed
-        else active = placed
+        if (draft && plan === draft) {
+          draft = {
+            ...draft,
+            days: placed.days
+          }
+        } else active = placed
         return Response.json(placed)
       }
       return undefined
@@ -773,13 +780,9 @@ export function createPlanMockHandler({
       if (draft?.id !== id) {
         return problem(404, 'Not Found', 'No draft plan with that id.')
       }
-      if (active) {
-        return problem(409, 'Conflict', 'A plan is already active.')
-      }
-      active = {
-        ...draft,
-        status: 'active'
-      }
+      // Confirming merges the draft into the active plan (#85).
+      const { keepLaterDinners, ...proposal } = draft
+      active = mergePlans(active, proposal, keepLaterDinners)
       draft = null
       return Response.json(active)
     }
