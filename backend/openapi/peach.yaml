@@ -88,8 +88,8 @@ tags:
       8 and 5).
   - name: Recipes
     description: >-
-      The household's recipes, typed in by hand. Each recipe has its base servings, its cooking time and the total
-      amount of each ingredient for those servings.
+      The household's recipes, typed in by hand. Each recipe has its base servings, its cooking time, the total
+      amount of each ingredient for those servings, and the tags and main protein the planner uses.
 
 components:
   securitySchemes:
@@ -706,7 +706,81 @@ components:
             Where the recipe came from: a full `http://` or `https://` link, or null. Anything else is `422`.
             Leading and trailing whitespace is removed, and a blank link is stored as null.
           examples: ['https://www.example.com/recept/flaskfile']
-      required: [name, servings, cookingMinutes, lines, instructions, sourceUrl]
+        leftoverFriendly:
+          type: boolean
+          description: >-
+            Good eaten again the next day. The planner can cook it bigger and plan the next day as leftovers, and
+            extra servings from an oversized freezer pack become a leftovers day.
+        freezable:
+          type: boolean
+          description: >-
+            Keeps in the freezer once cooked, so extra servings can go into the freezer as a ready-made meal. Only a
+            freezable recipe can be added to the freezer as a ready-made meal. Turning it off later is always
+            allowed, and meals of the recipe already in the freezer stay.
+        specialTags:
+          type: array
+          maxItems: 20
+          description: >-
+            The household's own tags for special dinners, such as Fest or Kräftskiva, in the order they are shown,
+            or empty. A special dinner day takes only recipes with its tag, and the planner doesn't put a tagged
+            recipe on an ordinary day. There is no separate list of tags: the household's tags are the ones on its
+            recipes.
+
+
+            Tags are compared like names: case is ignored and accents count, so Fest and fest are the same tag, on
+            this recipe and across recipes and dinner days. The same tag twice in one recipe is `422`. Each recipe
+            keeps its tags as typed.
+          items:
+            $ref: '#/components/schemas/SpecialTag'
+        mainProteinIngredientId:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            The main protein: the protein the planner spaces the recipe by. It is one of the recipe's lines whose
+            ingredient has `isProtein`, and null when the recipe has no such line. The recipe's exact protein is
+            this ingredient, and its protein family is the ingredient's `proteinFamilyId`. Neither is stored on the
+            recipe, so both follow the ingredient when it changes.
+
+
+            In the body (`422` when broken): with several protein lines it is required and must be one of them.
+            With exactly one, it is that one, or null to pick it. With none, it is null.
+
+
+            In the answer it is worked out from the ingredients as they are now, so it always meets the rules
+            above, and a recipe can be saved back as read. The household's choice is kept while that ingredient is
+            still a protein. When it isn't (it was made a non-protein, or the recipe had no protein line when it was
+            saved and several lines have become proteins since), the first protein line in the recipe's order is
+            the main protein until the recipe is saved with another.
+          examples: [9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d]
+        emoji:
+          description: >-
+            The recipe's own emoji, shown for it in the plan and the calendar instead of its main protein family's,
+            or null to use the family's. The same rules as a family's emoji.
+          oneOf:
+            - $ref: '#/components/schemas/Emoji'
+            - type: 'null'
+      required:
+        - name
+        - servings
+        - cookingMinutes
+        - lines
+        - instructions
+        - sourceUrl
+        - leftoverFriendly
+        - freezable
+        - specialTags
+        - mainProteinIngredientId
+        - emoji
+
+    SpecialTag:
+      type: string
+      minLength: 1
+      maxLength: 30
+      description: >-
+        A tag for special dinners that the household types in, such as Fest or Kräftskiva. Leading and trailing
+        whitespace is removed before it is checked and stored, and a tag that is blank after that is `422`. Inside
+        the tag, the text is stored as typed. Tags are compared with the same Swedish rules as names (`Name`).
+      examples: [Kräftskiva]
 
     Recipe:
       description: A recipe the household has.
@@ -1158,6 +1232,11 @@ paths:
         unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code`
         `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A
         duplicate name (`duplicateName`) is reported only when neither rule is broken.
+
+
+        `isProtein` and `proteinFamilyId` can always change. Recipes follow the ingredient: their protein family
+        is read from it, and a recipe whose main protein stops being a protein gets another main protein (see
+        `mainProteinIngredientId` on `RecipeInput`).
       tags: [Ingredients]
       requestBody:
         required: true
