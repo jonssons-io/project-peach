@@ -17,9 +17,14 @@
 //   dinner's servings (#73). An ingredient side has no amount, so the mock
 //   leaves it out.
 // The mock doesn't take the freezer stash into account.
+//
+// When the active plan changes (#81), the lists are built again and matched
+// to the ones in use by the rules in mock-rebuild.ts, and `sync()` says what
+// bought ingredients the change left unused.
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Plan } from '@/features/plan/api'
 import { addDays, today, weekdayIndex } from '@/features/plan/dates'
+import type { UnusedBought } from '@/features/plan/unused-bought'
 import type { Recipe } from '@/features/recipes/api'
 import { readMockSettings } from '@/features/settings/mock-api'
 import {
@@ -35,6 +40,13 @@ import type {
   ShoppingListKind,
   ShoppingOp
 } from './api'
+import {
+  type Ledger,
+  newLedger,
+  newlyAdded,
+  rebuildLists,
+  recordOp
+} from './mock-rebuild'
 import { applyOp } from './ops'
 
 /** The last `weekday` on or before `day`. */
@@ -230,29 +242,113 @@ export function createShoppingMockHandler({
   settings = readMockSettings
 }: ShoppingMockOptions) {
   let current: {
-    planId: string
+    plan: Plan
+    /** The plan's dinners, to tell when they change. */
+    signature: string
     lists: ShoppingList[]
+    ledger: Ledger
+    /** Bought and unused, per ingredient, as of the last change. */
+    unused: Map<string, number>
+    /** Bought fresh goods needed later, as of the last change. */
+    mayGoStale: Map<string, number>
   } | null = null
 
-  async function lists(): Promise<ShoppingList[]> {
+  const build = (plan: Plan) =>
+    buildShoppingLists({
+      plan,
+      recipes: recipes(),
+      ingredients: ingredients(),
+      settings: settings(),
+      today: today()
+    })
+
+  /**
+   * Brings the lists up to date with the active plan. After a change to its
+   * dinners, says what bought ingredients the change left unused (#81).
+   */
+  async function sync(): Promise<UnusedBought | null> {
     const plan = await activePlan()
     if (!plan) {
       current = null
-      return []
+      return null
     }
-    if (current?.planId !== plan.id) {
+    const signature = dinnersOf(plan)
+    if (current?.plan.id !== plan.id) {
       current = {
-        planId: plan.id,
-        lists: buildShoppingLists({
-          plan,
-          recipes: recipes(),
-          ingredients: ingredients(),
-          settings: settings(),
-          today: today()
-        })
+        plan,
+        signature,
+        lists: build(plan),
+        ledger: newLedger(),
+        unused: new Map(),
+        mayGoStale: new Map()
       }
+      return null
     }
-    return current.lists
+    if (current.signature === signature) return null
+    const ingredientById = new Map(
+      ingredients().map((ingredient) => [
+        ingredient.id,
+        ingredient
+      ])
+    )
+    const rebuilt = rebuildLists({
+      lists: current.lists,
+      target: build(plan),
+      ledger: current.ledger,
+      today: today(),
+      isFresh: (id) => ingredientById.get(id)?.fresh ?? true
+    })
+    const meta = (id: string) => {
+      const ingredient = ingredientById.get(id)
+      return (
+        ingredient && {
+          name: ingredient.name,
+          unit: ingredient.baseUnit,
+          storeCategoryId: ingredient.storeCategoryId
+        }
+      )
+    }
+    const items = newlyAdded(current.unused, rebuilt.unused, meta)
+    const mayGoStale = newlyAdded(current.mayGoStale, rebuilt.mayGoStale, meta)
+    const before = current.plan
+    current = {
+      ...current,
+      plan,
+      signature,
+      lists: rebuilt.lists,
+      unused: rebuilt.unused,
+      mayGoStale: rebuilt.mayGoStale
+    }
+    if (items.length === 0 && mayGoStale.length === 0) return null
+    const changed = changedDinners(before, plan)
+    const using = (
+      ingredients: {
+        ingredientId: string
+      }[]
+    ) => {
+      const ids = new Set(ingredients.map((item) => item.ingredientId))
+      return (dinner: { recipeId: string }) =>
+        recipes()
+          .find((recipe) => recipe.id === dinner.recipeId)
+          ?.lines.some((line) => ids.has(line.ingredientId)) ?? false
+    }
+    return {
+      droppedDinners: changed.dropped.filter(using(items)),
+      items,
+      movedDinners: changed.moved.filter(using(mayGoStale)),
+      mayGoStale
+    }
+  }
+
+  async function lists(): Promise<ShoppingList[]> {
+    await sync()
+    return current?.lists ?? []
+  }
+
+  /** Applies a change, noting what it bought or found at home first. */
+  function apply(before: ShoppingList[], op: ShoppingOp): ShoppingList[] {
+    if (current) recordOp(current.ledger, before, op)
+    return applyOp(before, op)
   }
 
   const ROUTES: [
@@ -282,7 +378,7 @@ export function createShoppingMockHandler({
     ]
   ]
 
-  return async (request: Request): Promise<Response | undefined> => {
+  const handle = async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
     const method = request.method.toUpperCase()
 
@@ -293,7 +389,7 @@ export function createShoppingMockHandler({
       pathname === '/api/v1/shopping-lists/confirm-inventory' &&
       method === 'POST'
     ) {
-      const updated = applyOp(await lists(), {
+      const updated = apply(await lists(), {
         type: 'confirmInventory'
       })
       if (current) current.lists = updated
@@ -317,7 +413,7 @@ export function createShoppingMockHandler({
         }
         const existing = list.items.find((item) => item.id === input.id)
         if (existing) return Response.json(existing)
-        const updated = applyOp(before, {
+        const updated = apply(before, {
           type: 'add',
           listId,
           item: input
@@ -337,7 +433,7 @@ export function createShoppingMockHandler({
       if (item.ingredientId !== null) {
         return problem(409, 'Conflict', 'Only free-text items can be removed.')
       }
-      const updated = applyOp(before, {
+      const updated = apply(before, {
         type: 'remove',
         listId,
         itemId
@@ -382,7 +478,7 @@ export function createShoppingMockHandler({
       toListId: body.toListId,
       amount: body.amount ?? null
     } as ShoppingOp
-    const updated = applyOp(before, op)
+    const updated = apply(before, op)
     if (current) current.lists = updated
 
     const after = updated.find((candidate) => candidate.id === listId)
@@ -395,5 +491,73 @@ export function createShoppingMockHandler({
       )
     }
     return Response.json(after)
+  }
+
+  return Object.assign(handle, {
+    sync
+  })
+}
+
+/** The plan's dinners, for telling when they've changed. */
+function dinnersOf(plan: Plan): string {
+  return JSON.stringify(
+    plan.days.map((day) => [
+      day.date,
+      day.dinner?.recipeId,
+      day.dinner?.servings,
+      day.dinner?.leftoversOf,
+      day.dinner?.fromFreezer.length,
+      // A side recipe's ingredients are on the lists too (#73).
+      day.dinner?.side ?? null
+    ])
+  )
+}
+
+/**
+ * The dinners from today on that `before` cooked and `after` doesn't cook
+ * that day: moved, when `after` cooks the recipe on a day `before` didn't,
+ * otherwise dropped.
+ */
+function changedDinners(
+  before: Plan,
+  after: Plan
+): {
+  dropped: UnusedBought['droppedDinners']
+  moved: UnusedBought['movedDinners']
+} {
+  const cooked = (plan: Plan, date: string) => {
+    const dinner = plan.days.find((day) => day.date === date)?.dinner
+    return dinner && !dinner.leftoversOf && dinner.fromFreezer.length === 0
+      ? dinner.recipeId
+      : undefined
+  }
+  const dropped: UnusedBought['droppedDinners'] = []
+  const moved: UnusedBought['movedDinners'] = []
+  for (const day of before.days) {
+    const recipeId = cooked(before, day.date)
+    if (!recipeId || day.date < today()) continue
+    if (cooked(after, day.date) === recipeId) continue
+    const to = after.days.find(
+      (other) =>
+        other.date !== day.date &&
+        cooked(after, other.date) === recipeId &&
+        cooked(before, other.date) !== recipeId
+    )
+    if (to) {
+      moved.push({
+        recipeId,
+        from: day.date,
+        to: to.date
+      })
+    } else {
+      dropped.push({
+        date: day.date,
+        recipeId
+      })
+    }
+  }
+  return {
+    dropped,
+    moved
   }
 }

@@ -22,7 +22,7 @@ import { formatDay, weekdayShort } from '@/features/plan/dates'
 import { recipesQueryOptions } from '@/features/recipes/api'
 import {
   type FreezerPack,
-  freezerStashQueryOptions,
+  freezerPacksQueryOptions,
   useDeleteFreezerPack
 } from './api'
 import { ReadyMealIcon } from './icons'
@@ -76,7 +76,7 @@ type Deleting =
  * pack grouped per ingredient.
  */
 export function FreezerPage() {
-  const stash = useQuery(freezerStashQueryOptions())
+  const stash = useQuery(freezerPacksQueryOptions())
   const ingredients = useQuery(ingredientsQueryOptions())
   const meals = useQuery(freezerMealsQueryOptions())
   const recipes = useQuery(recipesQueryOptions())
