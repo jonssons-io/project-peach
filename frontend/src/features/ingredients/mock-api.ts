@@ -269,6 +269,37 @@ export function createMockHandler(
       }
     }
 
+    const categoryMatch = pathname.match(
+      /^\/api\/v1\/store-categories\/([^/]+)$/
+    )
+    if (categoryMatch && method === 'PUT') {
+      const id = decodeURIComponent(categoryMatch[1])
+      const index = data.storeCategories.findIndex((c) => c.id === id)
+      if (index === -1) {
+        return problem(404, 'Not Found', `No store category ${id}`)
+      }
+      const body = (await request.json()) as StoreCategoryInput
+      const name = body.name?.trim() ?? ''
+      if (!name) {
+        return problem(422, 'Unprocessable Entity', 'name is required')
+      }
+      if (
+        data.storeCategories.some((c) => c.id !== id && sameName(c.name, name))
+      ) {
+        return problem(
+          409,
+          'Conflict',
+          `A store category named ${name} already exists`
+        )
+      }
+      const category = {
+        id,
+        name
+      }
+      data.storeCategories[index] = category
+      return Response.json(category)
+    }
+
     if (pathname === '/api/v1/protein-families') {
       if (method === 'GET') return Response.json(data.proteinFamilies)
       if (method === 'POST') {
