@@ -77,6 +77,8 @@ def _recipe(name: str, *lines: tuple[str, float], **changes) -> dict:
         "specialTags": [],
         "mainProteinIngredientId": None,
         "emoji": None,
+        "isSide": False,
+        "sides": [],
     }
     body.update(changes)
     return body

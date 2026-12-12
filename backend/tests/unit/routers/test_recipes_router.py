@@ -83,6 +83,8 @@ def recipe_body(**changes) -> dict:
         "specialTags": ["Fest", "Kräftskiva"],
         "mainProteinIngredientId": str(PORK_ID),
         "emoji": "🍖",
+        "isSide": False,
+        "sides": [],
     }
     body.update(changes)
     return body
@@ -200,6 +202,23 @@ def test_create_recipe_ignores_unknown_fields(client, mock_recipe_repository, lo
 
     assert resp.status_code == 201
     assert "favourite" not in resp.json()
+
+
+def test_create_recipe_ignores_sides_until_they_are_stored(
+    client, mock_recipe_repository, local_auth_header, local_org_id
+):
+    # TODO(#52): sides are accepted and ignored until #52's implementation stores them.
+    mock_recipe_repository.create.return_value = STORED
+
+    resp = client.post(
+        "/api/v1/recipes",
+        json=recipe_body(sides=[{"kind": "ingredient", "ingredientId": str(CREAM_ID)}]),
+        headers=local_auth_header,
+    )
+
+    assert resp.status_code == 201
+    assert resp.json()["isSide"] is False
+    assert resp.json()["sides"] == []
     mock_recipe_repository.create.assert_awaited_once_with(local_org_id, FIELDS)
 
 

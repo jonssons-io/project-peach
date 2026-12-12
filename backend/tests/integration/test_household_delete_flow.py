@@ -145,6 +145,8 @@ def _fill(client, headers) -> None:
             "specialTags": ["Fest"],
             "mainProteinIngredientId": bacon_id,
             "emoji": None,
+            "isSide": False,
+            "sides": [],
         },
     )
     assert recipe.status_code == 201, recipe.text
