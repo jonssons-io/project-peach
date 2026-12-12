@@ -7,7 +7,8 @@ function days(firstDay: string, lastDay: string): PlanDay[] {
   return daysOf(firstDay, lastDay).map((date) => ({
     date,
     dinner: null,
-    noSuitableOption: null
+    noSuitableOption: null,
+    brokenRules: []
   }))
 }
 

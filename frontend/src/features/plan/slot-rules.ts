@@ -17,7 +17,7 @@ const list = (names: string[]) =>
 const lower = (name: string) => name.toLocaleLowerCase('sv')
 
 /** "tisdagar" */
-function weekdayPlural(date: string): string {
+export function weekdayPlural(date: string): string {
   return `${lower(WEEKDAY_LABELS[WEEKDAYS[weekdayIndex(date)]])}ar`
 }
 
@@ -29,7 +29,7 @@ export function slotRuleLabel(
 ): string {
   switch (rule.rule) {
     case 'limitedTime':
-      return `Ont om tid: max ${rule.maxMinutes} min`
+      return `Tidsgräns: max ${rule.maxMinutes} min`
     case 'weekdayTime':
       return `Max ${rule.maxMinutes} min på ${weekdayPlural(date)}`
     case 'special':

@@ -21,7 +21,9 @@ import {
   type Plan,
   type StartPlanBody,
   useConfirmPlan,
-  useDiscardPlan
+  useDiscardPlan,
+  useRerollPlanDay,
+  useSwapPlanDays
 } from './api'
 import {
   formatDay,
@@ -35,6 +37,7 @@ import { eventsQueryOptions } from './events-api'
 import { mergeNote } from './merge-note'
 import { mergePlans, overlapOf } from './overlap'
 import { PlanWeeks } from './PlanWeeks'
+import { RecipeDrawer, type RecipeDrawerTarget } from './RecipeDrawer'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
 import { StartPlanDrawer } from './StartPlanDrawer'
 
@@ -225,6 +228,37 @@ function PlanDays({
     open: false
   })
 
+  // A recipe from a day, read in a drawer (#67).
+  const [recipeDrawer, setRecipeDrawer] = useState<{
+    open: boolean
+    target?: RecipeDrawerTarget
+  }>({
+    open: false
+  })
+
+  // Plan editing (#67), on the draft and the active plan alike.
+  const swap = useSwapPlanDays()
+  const reroll = useRerollPlanDay()
+  const startEdit = () => {
+    swap.reset()
+    reroll.reset()
+  }
+  const onSwap = (from: string, to: string) => {
+    startEdit()
+    swap.mutate({
+      plan,
+      from,
+      to
+    })
+  }
+  const onReroll = (date: string) => {
+    startEdit()
+    reroll.mutate({
+      plan,
+      date
+    })
+  }
+
   return (
     <>
       {events.isError ? (
@@ -242,8 +276,29 @@ function PlanDays({
           </Button>
         </div>
       ) : null}
+      {swap.isError ? (
+        <p
+          role="alert"
+          className="text-destructive text-sm"
+        >
+          Det gick inte att flytta middagen. Försök igen.
+        </p>
+      ) : null}
+      {reroll.isError ? (
+        <p
+          role="alert"
+          className="text-destructive text-sm"
+        >
+          Det gick inte att ta fram ett nytt förslag. Försök igen.
+        </p>
+      ) : null}
       <PlanWeeks
         plan={plan}
+        onSwap={onSwap}
+        onReroll={onReroll}
+        busy={swap.isPending || reroll.isPending}
+        ingredients={ingredients.data}
+        proteinFamilies={proteinFamilies.data}
         recipes={recipes}
         today={today()}
         highlightDay={highlightDay}
@@ -264,6 +319,16 @@ function PlanDays({
             event
           })
         }
+        onOpenRecipe={(recipeId, date, servings) =>
+          setRecipeDrawer({
+            open: true,
+            target: {
+              recipeId,
+              servings,
+              description: `${weekdayShort(date)} ${formatDay(date)}`
+            }
+          })
+        }
         onPickRecipe={(date) =>
           setPicker({
             open: true,
@@ -279,6 +344,16 @@ function PlanDays({
         recipes={recipes}
         onOpenChange={(open) =>
           setDrawer((current) => ({
+            ...current,
+            open
+          }))
+        }
+      />
+      <RecipeDrawer
+        open={recipeDrawer.open}
+        target={recipeDrawer.target}
+        onOpenChange={(open) =>
+          setRecipeDrawer((current) => ({
             ...current,
             open
           }))

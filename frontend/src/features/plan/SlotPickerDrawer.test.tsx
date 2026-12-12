@@ -75,6 +75,7 @@ const plan: Plan = {
   days: [
     {
       date: '2026-12-15',
+      brokenRules: [],
       dinner: null,
       noSuitableOption: {
         reasons: [

@@ -11,6 +11,13 @@
 //   POST   /api/v1/plans                    StartPlanBody -> 201 Plan (a draft)
 //   POST   /api/v1/plans/{planId}/confirm   -> Plan (now active)
 //   DELETE /api/v1/plans/{planId}           -> 204 (drafts only)
+// PROVISIONAL (#67): plan editing, until #66 publishes it:
+//   POST   /api/v1/plans/{planId}/swap      PlanSwap -> Plan
+//   POST   /api/v1/plans/{planId}/days/{date}/reroll -> Plan
+// Both work on the draft and the active plan, from today on. A swap moves
+// the recipes between two cooking days, or moves a dinner to an empty day;
+// events stay on their dates. 422 for a past or locked day (no dinner,
+// leftovers), 409 for a re-roll when no other recipe passes the day's rules.
 // Starting a plan replaces the household's draft, if it has one. It's refused
 // with 422 when the period is invalid: the first day before today, the last
 // day before the first, or more than 42 days.
@@ -32,6 +39,7 @@ import { client } from '@/api/generated/client.gen'
 import { freezerStashQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import { shoppingListsQueryOptions } from '@/features/shopping/api'
+import type { CandidateRule } from './slot-picker-api'
 
 /** The longest plan, in days. */
 export const MAX_PLAN_DAYS = 42
@@ -74,6 +82,15 @@ export type PlanDay = {
    * PROVISIONAL (#63): assumed, see the comment on #62.
    */
   noSuitableOption: NoSuitableOption | null
+  /**
+   * The rules the day's dinner breaks, after a manual change (a swap, the
+   * empty-slot picker, or a kept dinner when the day's events change);
+   * empty when it breaks none. The same rules the picker shows (#65).
+   * The server works it out on every read, so it follows the other days.
+   * Always empty on a leftovers day and a day without a dinner.
+   * PROVISIONAL (#67): assumed, see the comment on #66.
+   */
+  brokenRules: CandidateRule[]
 }
 
 /** Why the planner left a day empty. */
@@ -147,6 +164,15 @@ export type StartPlanBody = PlanPeriod & {
    * them. Default true.
    */
   keepLaterDinners: boolean
+}
+
+/**
+ * Two plan days to swap, as YYYY-MM-DD. `from` cooks a recipe; `to` cooks
+ * one too, or is empty, and then the dinner moves there.
+ */
+export type PlanSwap = {
+  from: string
+  to: string
 }
 
 /**
@@ -235,6 +261,53 @@ export async function discardPlan(planId: string): Promise<void> {
   })
 }
 
+export async function swapPlanDays(
+  planId: string,
+  body: PlanSwap
+): Promise<Plan> {
+  const { data } = await client.post<
+    {
+      200: Plan
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/{planId}/swap',
+    path: {
+      planId
+    },
+    body,
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    throwOnError: true
+  })
+  return data
+}
+
+export async function rerollPlanDay(
+  planId: string,
+  date: string
+): Promise<Plan> {
+  const { data } = await client.post<
+    {
+      200: Plan
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/{planId}/days/{date}/reroll',
+    path: {
+      planId,
+      date
+    },
+    throwOnError: true
+  })
+  return data
+}
+
 export const currentPlansQueryOptions = () =>
   queryOptions({
     queryKey: [
@@ -267,6 +340,47 @@ export function useStartPlan() {
   return useMutation({
     mutationFn: startPlan,
     onSuccess: refresh
+  })
+}
+
+/** Puts an edited plan in the cache at once, then re-reads as above. */
+function useEditedPlan() {
+  const queryClient = useQueryClient()
+  const refresh = useRefreshPlans()
+  return (plan: Plan) => {
+    queryClient.setQueryData<CurrentPlans>(
+      currentPlansQueryOptions().queryKey,
+      (current) =>
+        current && {
+          ...current,
+          [plan.status]: plan
+        }
+    )
+    return refresh()
+  }
+}
+
+/** Swaps two days' dinners, or moves a dinner to an empty day (#67). */
+export function useSwapPlanDays() {
+  const edited = useEditedPlan()
+  return useMutation({
+    mutationFn: ({
+      plan,
+      ...body
+    }: PlanSwap & {
+      plan: Plan
+    }) => swapPlanDays(plan.id, body),
+    onSuccess: edited
+  })
+}
+
+/** Replaces a day's dinner with another recipe that passes its rules (#67). */
+export function useRerollPlanDay() {
+  const edited = useEditedPlan()
+  return useMutation({
+    mutationFn: ({ plan, date }: { plan: Plan; date: string }) =>
+      rerollPlanDay(plan.id, date),
+    onSuccess: edited
   })
 }
 

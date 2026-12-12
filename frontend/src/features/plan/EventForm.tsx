@@ -19,6 +19,7 @@ import {
   type PlanEventInput,
   type PlanEventKind
 } from './events-api'
+import { weekdayPlural } from './slot-rules'
 
 export const EVENT_LIMITS = {
   servings: {
@@ -142,6 +143,8 @@ export type EventFormProps = {
   tags: string[]
   /** Servings for a normal dinner, the starting point for more servings. */
   defaultServings: number
+  /** The day's normal cooking time limit from the settings, if any. */
+  normalMaxMinutes?: number | null
   onSubmit: (input: PlanEventInput) => Promise<void>
   onCancel: () => void
   /** Shows a remove button when editing. */
@@ -163,6 +166,7 @@ export function EventForm({
   freezerMeals,
   tags,
   defaultServings,
+  normalMaxMinutes = null,
   onSubmit,
   onCancel,
   onDelete,
@@ -187,7 +191,12 @@ export function EventForm({
       servings: String(
         event?.kind === 'moreServings' ? event.servings : defaultServings + 2
       ),
-      maxMinutes: String(event?.kind === 'limitedTime' ? event.maxMinutes : 30),
+      // The day's normal limit, to adjust up or down from.
+      maxMinutes: String(
+        event?.kind === 'limitedTime'
+          ? event.maxMinutes
+          : (normalMaxMinutes ?? 30)
+      ),
       tag: event?.kind === 'special' ? event.tag : (tags[0] ?? ''),
       // The day before when it can be, as before sources could be picked.
       source: leftovers?.from ?? (canUseDayBefore ? 'day' : ''),
@@ -300,7 +309,12 @@ export function EventForm({
                 label="Längsta tillagningstid"
                 required
                 unit="min"
-                assistiveText="Recept som tar längre föreslås inte"
+                assistiveText={
+                  normalMaxMinutes === null
+                    ? 'Annars ingen gräns den här dagen'
+                    : `Vanligtvis ${normalMaxMinutes} min på ${weekdayPlural(date)}`
+                }
+                info="Gäller i stället för den vanliga gränsen i inställningarna, så den kan vara både kortare och längre. Recept som tar längre föreslås inte."
                 className="max-w-40"
               />
             )}

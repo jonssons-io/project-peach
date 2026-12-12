@@ -3,6 +3,7 @@ import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
 import type { CurrentPlans, Plan } from './api'
 import { addDays, today } from './dates'
+import type { PlanEvent } from './events-api'
 import { createPlanMockHandler, generateDays, invalidPeriod } from './mock-api'
 
 const settings = {
@@ -248,6 +249,197 @@ describe('createPlanMockHandler', () => {
       await call('/api/v1/plans/current')
     ).json()) as CurrentPlans
     expect(current.draft).toBeNull()
+  })
+
+  describe('plan editing (#67)', () => {
+    const day = (offset: number, recipeId: string | null) => ({
+      date: addDays(today(), offset),
+      dinner: recipeId
+        ? {
+            recipeId,
+            servings: 3,
+            leftoversOf: null,
+            fromFreezer: []
+          }
+        : null,
+      noSuitableOption: null,
+      brokenRules: []
+    })
+    const draft: NonNullable<CurrentPlans['draft']> = {
+      keepLaterDinners: true,
+      id: 'plan-edit',
+      firstDay: today(),
+      lastDay: addDays(today(), 3),
+      status: 'draft',
+      days: [
+        day(0, 'rec-flaskfile'),
+        day(1, 'rec-kottfarssas'),
+        day(2, null),
+        day(3, 'rec-flaskfile')
+      ]
+    }
+    function editMock(gap = 2, events: PlanEvent[] = []) {
+      const handle = createPlanMockHandler({
+        recipes: seedRecipes,
+        settings: () => ({
+          ...settings,
+          recipeGapDays: gap
+        }),
+        events: () => events,
+        plans: {
+          active: null,
+          draft
+        }
+      })
+      return async (path: string, body?: unknown) => {
+        const response = await handle(
+          new Request(`http://localhost/api/v1/plans/plan-edit${path}`, {
+            method: 'POST',
+            body: body === undefined ? undefined : JSON.stringify(body)
+          })
+        )
+        if (!response) throw new Error(`${path} was not handled`)
+        return response
+      }
+    }
+    const recipesOf = (plan: Plan) =>
+      plan.days.map((d) => d.dinner?.recipeId ?? null)
+
+    it('replaces the dinner of a filled day with a picked recipe', async () => {
+      const handle = createPlanMockHandler({
+        recipes: seedRecipes,
+        settings: () => settings,
+        events: () => [],
+        plans: {
+          active: null,
+          draft
+        }
+      })
+      const response = await handle(
+        new Request(
+          `http://localhost/api/v1/plans/plan-edit/days/${addDays(today(), 1)}/dinner`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              recipeId: 'rec-wraps'
+            })
+          }
+        )
+      )
+      expect(response?.status).toBe(200)
+      const plan = (await response?.json()) as Plan
+      expect(recipesOf(plan)).toEqual([
+        'rec-flaskfile',
+        'rec-wraps',
+        null,
+        'rec-flaskfile'
+      ])
+    })
+
+    it('swaps two days and shows the rules the swap breaks', async () => {
+      const call = editMock()
+      const response = await call('/swap', {
+        from: addDays(today(), 1),
+        to: addDays(today(), 3)
+      })
+      expect(response.status).toBe(200)
+      const plan = (await response.json()) as Plan
+      expect(recipesOf(plan)).toEqual([
+        'rec-flaskfile',
+        'rec-flaskfile',
+        null,
+        'rec-kottfarssas'
+      ])
+      // Fläskfilé two days running breaks the two-day recipe gap.
+      expect(plan.days.map((d) => d.brokenRules)).toEqual([
+        [
+          {
+            rule: 'recipeGap'
+          }
+        ],
+        [
+          {
+            rule: 'recipeGap'
+          }
+        ],
+        [],
+        []
+      ])
+    })
+
+    it('moves a dinner to an empty day, leaving its day unflagged', async () => {
+      const plan = (await (
+        await editMock()('/swap', {
+          from: addDays(today(), 1),
+          to: addDays(today(), 2)
+        })
+      ).json()) as Plan
+      expect(recipesOf(plan)).toEqual([
+        'rec-flaskfile',
+        null,
+        'rec-kottfarssas',
+        'rec-flaskfile'
+      ])
+      expect(plan.days[1].noSuitableOption).toBeNull()
+    })
+
+    it('refuses to swap a day an event decides', async () => {
+      const call = editMock(2, [
+        {
+          id: 'ev-1',
+          date: addDays(today(), 3),
+          note: null,
+          kind: 'noDinner'
+        }
+      ])
+      const response = await call('/swap', {
+        from: addDays(today(), 1),
+        to: addDays(today(), 3)
+      })
+      expect(response.status).toBe(422)
+    })
+
+    it('re-rolls a dinner to another passing recipe', async () => {
+      const response = await editMock(0)(`/days/${today()}/reroll`)
+      expect(response.status).toBe(200)
+      const plan = (await response.json()) as Plan
+      expect(plan.days[0].dinner?.recipeId).toBe('rec-kottfarssas')
+      expect(recipesOf(plan).slice(1)).toEqual(recipesOf(draft).slice(1))
+    })
+
+    it('flags a special recipe on an ordinary day', () => {
+      const days = generateDays(
+        {
+          firstDay: '2026-12-14',
+          lastDay: '2026-12-14'
+        },
+        {
+          recipes: seedRecipes(),
+          settings,
+          earlier: [],
+          keep: new Map([
+            [
+              '2026-12-14',
+              'rec-wraps'
+            ]
+          ])
+        }
+      )
+      expect(days[0].brokenRules).toEqual([
+        {
+          rule: 'specialRecipe',
+          tags: [
+            'Fest'
+          ]
+        }
+      ])
+    })
+
+    it('keeps the dinner when no other recipe passes', async () => {
+      const call = editMock()
+      const response = await call(`/days/${addDays(today(), 1)}/reroll`)
+      expect(response.status).toBe(409)
+    })
   })
 
   it('passes other requests on', async () => {

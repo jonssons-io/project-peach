@@ -23,6 +23,7 @@ const settings = {
 const days: PlanDay[] = [
   {
     date: '2026-12-14',
+    brokenRules: [],
     dinner: {
       recipeId: 'rec-flaskfile',
       servings: 3,
@@ -33,6 +34,7 @@ const days: PlanDay[] = [
   },
   {
     date: '2026-12-15',
+    brokenRules: [],
     dinner: null,
     noSuitableOption: {
       reasons: []

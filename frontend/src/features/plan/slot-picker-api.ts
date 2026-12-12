@@ -129,7 +129,11 @@ export const slotCandidatesQueryOptions = (planId: string, date: string) =>
       date,
       'candidates'
     ],
-    queryFn: () => getSlotCandidates(planId, date)
+    queryFn: () => getSlotCandidates(planId, date),
+    // They depend on the whole plan, the conditions, the settings and the
+    // recipes, and are only read when a day's menu or the picker opens, so
+    // they're read again every time instead of using the app's 30 s default.
+    staleTime: 0
   })
 
 /** Places a recipe on a day, then re-reads the plans and shopping lists. */

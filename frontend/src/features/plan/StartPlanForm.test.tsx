@@ -123,7 +123,8 @@ describe('StartPlanForm', () => {
       days: daysOf('2026-12-01', '2026-12-22').map((date) => ({
         date,
         dinner: null,
-        noSuitableOption: null
+        noSuitableOption: null,
+        brokenRules: []
       }))
     }
 

@@ -1,14 +1,55 @@
+import {
+  type Announcements,
+  DndContext,
+  type DragEndEvent,
+  DragOverlay,
+  type DragStartEvent,
+  KeyboardSensor,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors
+} from '@dnd-kit/core'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
+  ArrowRightLeftIcon,
+  CalendarPlusIcon,
   ClockIcon,
+  EllipsisIcon,
+  GripVerticalIcon,
   PlusIcon,
   RepeatIcon,
+  ShuffleIcon,
   SparklesIcon,
+  TriangleAlertIcon,
   UsersIcon,
   UtensilsCrossedIcon
 } from 'lucide-react'
-import { type ReactNode, useEffect, useRef } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger
+} from '@/components/ui/popover'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger
+} from '@/components/ui/tooltip'
+import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
 import { cn } from '@/lib/utils'
 import type { Plan, PlanDay } from './api'
@@ -21,6 +62,8 @@ import {
 } from './dates'
 import { dayName, EVENT_KIND_LABELS, eventSummary, sortEvents } from './events'
 import type { PlanEvent, PlanEventKind } from './events-api'
+import { slotCandidatesQueryOptions } from './slot-picker-api'
+import { candidateRuleLabel, noSuitableOptionLines } from './slot-rules'
 
 type PlanWeeksProps = {
   plan: Plan
@@ -35,8 +78,64 @@ type PlanWeeksProps = {
   onEditEvent?: (event: PlanEvent) => void
   /** Opens the empty-slot picker for an empty day (#65). */
   onPickRecipe?: (date: string) => void
+  /**
+   * Opens a recipe in a drawer (#67), with the day's servings. Without it,
+   * recipe names link to the recipe page.
+   */
+  onOpenRecipe?: (recipeId: string, date: string, servings: number) => void
   /** YYYY-MM-DD: a day to mark and scroll to, e.g. from a calendar link. */
   highlightDay?: string
+  /** For naming the proteins in a day's broken rules (#67). */
+  ingredients?: Ingredient[]
+  proteinFamilies?: ProteinFamily[]
+  /**
+   * Swaps two days' dinners, or moves a dinner to an empty day (#67). Days
+   * can be dragged, or moved from their menu, only when it is given.
+   */
+  onSwap?: (from: string, to: string) => void
+  /** Nytt förslag: another recipe that passes the day's rules (#67). */
+  onReroll?: (date: string) => void
+  /** While an edit is saved: days can't be dragged or changed meanwhile. */
+  busy?: boolean
+}
+
+/** A day an event decides: no dinner, or leftovers. */
+function lockedByEvents(events: PlanEvent[]): boolean {
+  return events.some((e) => e.kind === 'noDinner' || e.kind === 'needLeftovers')
+}
+
+/** Whether the day cooks a recipe of its own, so it can be swapped. */
+function cooksOwn(day: PlanDay, events: PlanEvent[]): boolean {
+  return (
+    !!day.dinner &&
+    !day.dinner.leftoversOf &&
+    day.dinner.fromFreezer.length === 0 &&
+    !lockedByEvents(events)
+  )
+}
+
+/** "tis 15 dec", for the middle of a sentence. */
+const dayText = (date: string) =>
+  `${weekdayShort(date).toLocaleLowerCase('sv')} ${formatDay(date)}`
+
+const announcements: Announcements = {
+  onDragStart: ({ active }) =>
+    `Tog upp middagen ${dayText(String(active.id))}.`,
+  onDragOver: ({ active, over }) =>
+    over
+      ? `Middagen ${dayText(String(active.id))} är över ${dayText(String(over.id))}.`
+      : `Middagen ${dayText(String(active.id))} är inte över någon dag.`,
+  onDragEnd: ({ active, over }) =>
+    over && over.id !== active.id
+      ? `Middagen ${dayText(String(active.id))} flyttades till ${dayText(String(over.id))}.`
+      : `Middagen ${dayText(String(active.id))} ligger kvar.`,
+  onDragCancel: ({ active }) =>
+    `Flytten av middagen ${dayText(String(active.id))} avbröts.`
+}
+
+const screenReaderInstructions = {
+  draggable:
+    'Tryck mellanslag eller Enter för att ta upp middagen. Flytta den till en annan dag med piltangenterna och släpp med mellanslag eller Enter, så byter dagarna middag. Escape avbryter.'
 }
 
 /**
@@ -51,7 +150,13 @@ export function PlanWeeks({
   onAddEvent,
   onEditEvent,
   onPickRecipe,
-  highlightDay
+  onOpenRecipe,
+  highlightDay,
+  ingredients,
+  proteinFamilies,
+  onSwap,
+  onReroll,
+  busy = false
 }: PlanWeeksProps) {
   const byDate = new Map(
     plan.days.map((day) => [
@@ -60,64 +165,436 @@ export function PlanWeeks({
     ])
   )
   const weeks = weeksOf(plan.firstDay, plan.lastDay)
+  const eventsOn = (date: string) =>
+    sortEvents(events.filter((e) => e.date === date))
+
+  // Editing (#67): a day from today that cooks its own recipe can be moved
+  // to another such day, which swaps them, or to an empty day.
+  const canMove = (day: PlanDay) =>
+    !!onSwap && !busy && day.date >= today && cooksOwn(day, eventsOn(day.date))
+  const canReceive = (day: PlanDay) =>
+    !!onSwap &&
+    day.date >= today &&
+    !lockedByEvents(eventsOn(day.date)) &&
+    (day.dinner === null || cooksOwn(day, eventsOn(day.date)))
+
+  const [dragging, setDragging] = useState<string>()
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 4
+      }
+    }),
+    useSensor(KeyboardSensor)
+  )
+  const handleDragStart = ({ active }: DragStartEvent) =>
+    setDragging(String(active.id))
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    setDragging(undefined)
+    if (over && over.id !== active.id) {
+      onSwap?.(String(active.id), String(over.id))
+    }
+  }
+  const draggedRecipe = recipes.find(
+    (r) => r.id === (dragging && byDate.get(dragging)?.dinner?.recipeId)
+  )
 
   return (
-    <div className="grid gap-4">
-      <div
-        aria-hidden="true"
-        className="hidden grid-cols-7 gap-2 px-1 font-medium text-muted-foreground text-xs md:grid"
-      >
-        {WEEKDAY_HEADERS.map((weekday) => (
-          <span key={weekday}>{weekday}</span>
+    <DndContext
+      sensors={sensors}
+      accessibility={{
+        announcements,
+        screenReaderInstructions
+      }}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+      onDragCancel={() => setDragging(undefined)}
+    >
+      <div className="grid gap-4">
+        <div
+          aria-hidden="true"
+          className="hidden grid-cols-7 gap-2 px-1 font-medium text-muted-foreground text-xs md:grid"
+        >
+          {WEEKDAY_HEADERS.map((weekday) => (
+            <span key={weekday}>{weekday}</span>
+          ))}
+        </div>
+        {weeks.map((week) => (
+          <section
+            key={week[0]}
+            aria-label={`Vecka ${isoWeek(week[0])}`}
+            className="grid gap-2"
+          >
+            <h2 className="font-medium text-muted-foreground text-sm">
+              Vecka {isoWeek(week[0])}
+            </h2>
+            <ol className="grid gap-2 md:grid-cols-7">
+              {week.map((date) => {
+                const day = byDate.get(date)
+                return day ? (
+                  <DayCell
+                    key={date}
+                    planId={plan.id}
+                    confirmed={plan.status === 'active'}
+                    day={day}
+                    recipes={recipes}
+                    isToday={date === today}
+                    events={eventsOn(date)}
+                    onAddEvent={
+                      onAddEvent && date >= today
+                        ? () => onAddEvent(date)
+                        : undefined
+                    }
+                    onEditEvent={date >= today ? onEditEvent : undefined}
+                    onPickRecipe={
+                      onPickRecipe && date >= today
+                        ? () => onPickRecipe(date)
+                        : undefined
+                    }
+                    highlighted={date === highlightDay}
+                    onOpenRecipe={
+                      onOpenRecipe
+                        ? (recipeId, servings) =>
+                            onOpenRecipe(recipeId, date, servings)
+                        : undefined
+                    }
+                    names={{
+                      ingredients,
+                      proteinFamilies
+                    }}
+                    move={
+                      onSwap && canMove(day)
+                        ? {
+                            targets: plan.days.filter(
+                              (other) =>
+                                other.date !== date && canReceive(other)
+                            ),
+                            onSwap: (to) => onSwap(date, to)
+                          }
+                        : undefined
+                    }
+                    onReroll={
+                      onReroll && canMove(day)
+                        ? () => onReroll(date)
+                        : undefined
+                    }
+                    receive={
+                      canReceive(day) &&
+                      dragging !== undefined &&
+                      dragging !== date
+                    }
+                  />
+                ) : (
+                  <li
+                    key={date}
+                    aria-hidden="true"
+                    className="hidden min-h-24 rounded-lg border border-dashed p-2 text-muted-foreground/60 text-xs md:block"
+                  >
+                    {formatDay(date)}
+                  </li>
+                )
+              })}
+            </ol>
+          </section>
         ))}
       </div>
-      {weeks.map((week) => (
-        <section
-          key={week[0]}
-          aria-label={`Vecka ${isoWeek(week[0])}`}
-          className="grid gap-2"
-        >
-          <h2 className="font-medium text-muted-foreground text-sm">
-            Vecka {isoWeek(week[0])}
-          </h2>
-          <ol className="grid gap-2 md:grid-cols-7">
-            {week.map((date) => {
-              const day = byDate.get(date)
-              return day ? (
-                <DayCell
-                  key={date}
-                  day={day}
-                  recipes={recipes}
-                  isToday={date === today}
-                  events={sortEvents(events.filter((e) => e.date === date))}
-                  onAddEvent={
-                    onAddEvent && date >= today
-                      ? () => onAddEvent(date)
-                      : undefined
-                  }
-                  onEditEvent={date >= today ? onEditEvent : undefined}
-                  onPickRecipe={
-                    onPickRecipe && date >= today
-                      ? () => onPickRecipe(date)
-                      : undefined
-                  }
-                  highlighted={date === highlightDay}
-                />
-              ) : (
-                <li
-                  key={date}
-                  aria-hidden="true"
-                  className="hidden min-h-24 rounded-lg border border-dashed p-2 text-muted-foreground/60 text-xs md:block"
-                >
-                  {formatDay(date)}
-                </li>
-              )
-            })}
-          </ol>
-        </section>
-      ))}
-    </div>
+      {/* No drop animation: it would fly back before the days swap. */}
+      <DragOverlay dropAnimation={null}>
+        {dragging ? (
+          <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2 font-medium text-sm shadow-lg">
+            <GripVerticalIcon className="size-4 text-muted-foreground" />
+            {draggedRecipe?.name ?? 'Borttaget recept'}
+          </div>
+        ) : null}
+      </DragOverlay>
+    </DndContext>
   )
+}
+
+type DayMove =
+  | {
+      /** The days the dinner can move to. */
+      targets: PlanDay[]
+      onSwap: (to: string) => void
+    }
+  | undefined
+
+/** The grip that drags a day's dinner to another day (#67). */
+function DragGrip({ date }: { date: string }) {
+  const { setNodeRef, attributes, listeners } = useDraggable({
+    id: date
+  })
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      {...attributes}
+      {...listeners}
+      aria-label={`Flytta middagen ${dayText(date)}`}
+      title="Dra till en annan dag för att byta"
+      className={cn(
+        iconButton,
+        '-ml-1 cursor-grab touch-none active:cursor-grabbing'
+      )}
+    >
+      <GripVerticalIcon />
+    </button>
+  )
+}
+
+const iconButton =
+  'flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4'
+
+/** Everything a day can do, in one menu (#67). */
+function DayMenu({
+  planId,
+  date,
+  current,
+  recipes,
+  move,
+  onReroll,
+  onPickRecipe,
+  onAddEvent,
+  editEvents
+}: {
+  planId: string
+  date: string
+  /** The recipe the day cooks now. */
+  current?: string
+  recipes: Recipe[]
+  move?: DayMove
+  onReroll?: () => void
+  onPickRecipe?: () => void
+  onAddEvent?: () => void
+  /** The day's conditions, to edit from the menu. */
+  editEvents?: {
+    events: PlanEvent[]
+    onEdit: (event: PlanEvent) => void
+  }
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Fler val ${dayText(date)}`}
+        className={cn(iconButton, '-mr-1 cursor-pointer')}
+      >
+        <EllipsisIcon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {onReroll ? (
+          <RerollItem
+            planId={planId}
+            date={date}
+            current={current}
+            onReroll={onReroll}
+          />
+        ) : null}
+        {onPickRecipe ? (
+          <DropdownMenuItem onSelect={onPickRecipe}>
+            <PlusIcon />
+            Välj recept
+          </DropdownMenuItem>
+        ) : null}
+        {move ? (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger disabled={move.targets.length === 0}>
+              <ArrowRightLeftIcon />
+              Flytta till
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="max-h-72">
+              {move.targets.map((target) => {
+                const name = target.dinner
+                  ? (recipes.find((r) => r.id === target.dinner?.recipeId)
+                      ?.name ?? 'Borttaget recept')
+                  : 'tom dag'
+                return (
+                  <DropdownMenuItem
+                    key={target.date}
+                    onSelect={() => move.onSwap(target.date)}
+                  >
+                    <span className="w-20 shrink-0">
+                      {dayText(target.date)}
+                    </span>
+                    <span className="truncate text-muted-foreground">
+                      {name}
+                    </span>
+                  </DropdownMenuItem>
+                )
+              })}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        ) : null}
+        {editEvents ? (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <CalendarPlusIcon />
+              Editera villkor
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {editEvents.events.map((event) => (
+                <DropdownMenuItem
+                  key={event.id}
+                  onSelect={() => editEvents.onEdit(event)}
+                >
+                  {KIND_ICONS[event.kind]}
+                  <span className="truncate">
+                    {EVENT_KIND_LABELS[event.kind]}: {eventSummary(event)}
+                  </span>
+                </DropdownMenuItem>
+              ))}
+              {onAddEvent ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={onAddEvent}>
+                    <PlusIcon />
+                    Lägg till villkor
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        ) : onAddEvent ? (
+          <DropdownMenuItem onSelect={onAddEvent}>
+            <CalendarPlusIcon />
+            Lägg till villkor
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * Nytt förslag, disabled when no other recipe passes the day's rules. It
+ * mounts with the open menu, so the candidates (#65) are read only then.
+ */
+function RerollItem({
+  planId,
+  date,
+  current,
+  onReroll
+}: {
+  planId: string
+  date: string
+  current?: string
+  onReroll: () => void
+}) {
+  const candidates = useQuery(slotCandidatesQueryOptions(planId, date))
+  // Until the candidates are in, the item stays usable; a failed re-roll
+  // shows an alert instead.
+  const none =
+    candidates.isSuccess &&
+    !candidates.isFetching &&
+    !candidates.data.some(
+      (c) => c.recipeId !== current && c.brokenRules.length === 0
+    )
+  const item = (
+    <DropdownMenuItem
+      disabled={none}
+      onSelect={onReroll}
+    >
+      <ShuffleIcon />
+      Nytt förslag
+      {none ? <span className="sr-only">, {NO_OTHER_RECIPE}</span> : null}
+    </DropdownMenuItem>
+  )
+  return none ? (
+    <Tooltip>
+      {/* A disabled item takes no pointer events, so the wrapper does. */}
+      <TooltipTrigger asChild>
+        <div>{item}</div>
+      </TooltipTrigger>
+      <TooltipContent side="left">{NO_OTHER_RECIPE}</TooltipContent>
+    </Tooltip>
+  ) : (
+    item
+  )
+}
+
+const NO_OTHER_RECIPE = 'Inget annat recept passar dagens regler.'
+
+/** A recipe's name: opens it in a drawer, or links to its page. */
+function RecipeName({
+  recipe,
+  onOpen
+}: {
+  recipe: Recipe
+  onOpen?: () => void
+}) {
+  return onOpen ? (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="cursor-pointer break-words rounded-sm text-left outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    >
+      {recipe.name}
+    </button>
+  ) : (
+    <Link
+      to="/recipes/$recipeId"
+      params={{
+        recipeId: recipe.id
+      }}
+      className="hover:underline"
+    >
+      {recipe.name}
+    </Link>
+  )
+}
+
+/** A footer line that opens a popover with a list, e.g. broken rules. */
+function ListPopover({
+  label,
+  title,
+  lines,
+  className
+}: {
+  label: ReactNode
+  title: string
+  lines: string[]
+  className: string
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        className={cn(
+          'inline-flex w-fit max-w-full cursor-pointer items-center gap-1 rounded-sm text-left font-medium text-xs outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-3.5 [&_svg]:shrink-0',
+          className
+        )}
+      >
+        {label}
+      </PopoverTrigger>
+      <PopoverContent className="grid gap-2">
+        <p className="font-medium">{title}</p>
+        <ul className="grid list-disc gap-1 pl-5 text-sm">
+          {lines.map((line) => (
+            <li
+              key={line}
+              className="break-words"
+            >
+              {line}
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/**
+ * A confirmed plan's condition as a short footer line (#67). The servings
+ * are already in the body, and a special day's tag says enough.
+ */
+function footerText(event: PlanEvent): string {
+  switch (event.kind) {
+    case 'limitedTime':
+      return `Max ${event.maxMinutes} min`
+    // The comment, e.g. "Mormor fyller 80", says more than the tag.
+    case 'special':
+      return event.note ?? event.tag
+    default:
+      return EVENT_KIND_LABELS[event.kind]
+  }
 }
 
 const KIND_ICONS: Record<PlanEventKind, ReactNode> = {
@@ -138,9 +615,9 @@ function EventChip({
 }) {
   const className = cn(
     'inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs [&_svg]:size-3 [&_svg]:shrink-0',
-    event.kind === 'special'
-      ? 'bg-violet-500/10 text-violet-800 dark:text-violet-300'
-      : 'bg-amber-500/15 text-amber-900 dark:text-amber-200'
+    // Neutral, so they don't compete with the day's coloured edge; the
+    // icon tells the kinds apart.
+    'bg-muted text-foreground'
   )
   const label = `${EVENT_KIND_LABELS[event.kind]}: ${eventSummary(event)}${event.note ? `, ${event.note}` : ''}`
   const content = (
@@ -174,6 +651,8 @@ function EventChip({
 }
 
 function DayCell({
+  planId,
+  confirmed = false,
   day,
   recipes,
   isToday,
@@ -181,8 +660,16 @@ function DayCell({
   onAddEvent,
   onEditEvent,
   onPickRecipe,
-  highlighted = false
+  onOpenRecipe,
+  highlighted = false,
+  names,
+  move,
+  onReroll,
+  receive = false
 }: {
+  planId: string
+  /** A confirmed plan shows its conditions as footer lines (#67). */
+  confirmed?: boolean
   day: PlanDay
   recipes: Recipe[]
   isToday: boolean
@@ -190,9 +677,20 @@ function DayCell({
   onAddEvent?: () => void
   onEditEvent?: (event: PlanEvent) => void
   onPickRecipe?: () => void
+  onOpenRecipe?: (recipeId: string, servings: number) => void
   highlighted?: boolean
+  names?: Parameters<typeof candidateRuleLabel>[2]
+  /** Set when the day's dinner can be moved to another day. */
+  move?: DayMove
+  onReroll?: () => void
+  /** Whether a dinner being dragged can be dropped here. */
+  receive?: boolean
 }) {
   const ref = useRef<HTMLLIElement>(null)
+  const { setNodeRef: setDropRef, isOver } = useDroppable({
+    id: day.date,
+    disabled: !receive
+  })
   useEffect(() => {
     if (highlighted) {
       ref.current?.scrollIntoView?.({
@@ -216,45 +714,294 @@ function DayCell({
   // The planner found no recipe for the day (#63).
   const flagged = !noDinner && day.dinner === null && !!day.noSuitableOption
   const dayLabel = `${weekdayShort(day.date)} ${formatDay(day.date)}`
+  // A plan cached before #67 has no broken rules yet.
+  const brokenRules = day.brokenRules ?? []
+  // The picker (#65) fills an empty day, or replaces the dinner of a day
+  // that cooks its own recipe (#67). Leftovers and no-dinner days change
+  // through their condition.
+  const emptyDay = day.dinner === null && !noDinner && !leftovers
+  const pick =
+    onPickRecipe && (emptyDay || cooksOwn(day, events))
+      ? onPickRecipe
+      : undefined
+  const addEvent = noDinner ? undefined : onAddEvent
+  // A confirmed plan's conditions are edited from the menu (#67).
+  const editEvents =
+    confirmed && onEditEvent && events.length > 0
+      ? {
+          events: sortEvents(events),
+          onEdit: onEditEvent
+        }
+      : undefined
+  const chips = events.filter((e) => e.kind !== 'needLeftovers')
+  // On a confirmed plan a special day's comment replaces its tag in the
+  // footer, so it isn't repeated as a note.
   const notes = events.flatMap((e) =>
-    e.note
+    e.note && !(confirmed && e.kind === 'special')
       ? [
           e.note
         ]
       : []
   )
 
+  // The day's state, as the colour of its left edge (#67): amber for broken
+  // rules (a warning, not blocking), violet for no suitable recipe (only
+  // information), sky for leftovers.
+  const state = noDinner
+    ? 'none'
+    : brokenRules.length > 0
+      ? 'broken'
+      : flagged
+        ? 'flagged'
+        : leftovers || leftoversOf || fromFreezer.length > 0
+          ? 'leftovers'
+          : 'normal'
+  const edge = {
+    none: 'bg-muted-foreground/20',
+    broken: 'bg-amber-500',
+    flagged: 'bg-violet-500',
+    leftovers: 'bg-sky-500',
+    normal: 'bg-muted-foreground/30'
+  }[state]
+  const leftoversText = 'text-sky-700 dark:text-sky-300'
+
+  const footer = [
+    brokenRules.length > 0 ? (
+      <ListPopover
+        key="broken"
+        className="text-amber-700 dark:text-amber-300"
+        label={
+          <>
+            <TriangleAlertIcon aria-hidden="true" />
+            Bryter mot {brokenRules.length}{' '}
+            {brokenRules.length === 1 ? 'regel' : 'regler'}
+          </>
+        }
+        title="Middagen bryter mot"
+        lines={brokenRules.map((rule) =>
+          candidateRuleLabel(rule, day.date, names)
+        )}
+      />
+    ) : null,
+    flagged && day.noSuitableOption ? (
+      <ListPopover
+        key="why"
+        className="text-violet-700 dark:text-violet-300"
+        label="Varför?"
+        title="Därför blev dagen tom"
+        lines={noSuitableOptionLines(day.noSuitableOption, day.date, names)}
+      />
+    ) : null,
+    // The leftovers condition shows here, where it says where the food
+    // comes from, instead of as a chip in the header.
+    leftovers?.kind === 'needLeftovers'
+      ? (() => {
+          const text =
+            leftovers.source.from === 'day'
+              ? `Rester från ${weekdayShort(leftovers.source.date).toLowerCase()} ${Number(leftovers.source.date.slice(8))}`
+              : 'Från frysen'
+          const className = cn(
+            'flex w-fit items-center gap-1 text-left [&_svg]:size-3.5 [&_svg]:shrink-0',
+            leftoversText
+          )
+          return onEditEvent && !confirmed ? (
+            <button
+              key="leftovers"
+              type="button"
+              aria-label={`Ändra villkor: ${EVENT_KIND_LABELS.needLeftovers}: ${text}`}
+              onClick={() => onEditEvent(leftovers)}
+              className={cn(
+                className,
+                'cursor-pointer rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50'
+              )}
+            >
+              <RepeatIcon aria-hidden="true" />
+              {text}
+            </button>
+          ) : (
+            <p
+              key="leftovers"
+              className={className}
+            >
+              <RepeatIcon aria-hidden="true" />
+              {text}
+            </p>
+          )
+        })()
+      : null,
+    // A confirmed plan's conditions, as information. Ingen middag already
+    // says so in the body, and leftovers have their own line.
+    ...(confirmed
+      ? chips
+          .filter((event) => event.kind !== 'noDinner')
+          .map((event) => (
+            <p
+              key={event.id}
+              className="flex items-center gap-1 text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0"
+            >
+              {KIND_ICONS[event.kind]}
+              <span className="break-words">{footerText(event)}</span>
+            </p>
+          ))
+      : []),
+    ...notes.map((note) => (
+      <p
+        key={`note-${note}`}
+        className="break-words text-muted-foreground italic"
+      >
+        {note}
+      </p>
+    ))
+  ].filter(Boolean)
+
   return (
     <li
-      ref={ref}
+      ref={(node) => {
+        ref.current = node
+        setDropRef(node)
+      }}
       aria-current={highlighted ? 'date' : undefined}
       className={cn(
-        'flex min-h-24 gap-3 rounded-lg border bg-card p-2 md:flex-col md:gap-1',
+        'relative flex flex-col md:min-h-28 overflow-hidden rounded-lg border bg-card text-xs transition-colors',
         isToday && 'border-primary ring-1 ring-primary',
         noDinner && 'bg-muted/50',
-        flagged && 'border-amber-500/60 border-dashed bg-amber-500/10',
-        highlighted && 'border-primary bg-primary/10 ring-2 ring-primary'
+        highlighted && 'border-primary bg-primary/10 ring-2 ring-primary',
+        receive && 'border-primary/60 border-dashed',
+        receive && isOver && 'border-primary bg-accent'
       )}
     >
-      <div className="flex w-16 shrink-0 flex-col text-xs md:w-auto md:flex-row md:items-center md:justify-between">
-        <span
-          aria-hidden="true"
-          className="font-medium md:hidden"
-        >
-          {weekdayShort(day.date)}
-        </span>
-        <span className="text-muted-foreground">
-          {formatDay(day.date)}
-          <span className="sr-only">, {weekdayShort(day.date)}</span>
-        </span>
-        {isToday ? (
-          <span className="font-medium text-primary">Idag</span>
-        ) : null}
+      <span
+        aria-hidden="true"
+        className={cn('absolute inset-y-0 left-0 w-1', edge)}
+      />
+      <div className="grid gap-1 border-b py-1 pr-2 pl-3">
+        <div className="flex min-h-6 items-center gap-1">
+          {move ? <DragGrip date={day.date} /> : null}
+          <span className="truncate text-muted-foreground">{dayLabel}</span>
+          {isToday ? (
+            <span className="font-medium text-primary">Idag</span>
+          ) : null}
+          <span className="flex-1" />
+          {onReroll || pick || move || addEvent || editEvents ? (
+            <DayMenu
+              editEvents={editEvents}
+              planId={planId}
+              date={day.date}
+              current={day.dinner?.recipeId}
+              recipes={recipes}
+              move={move}
+              onReroll={onReroll}
+              onPickRecipe={pick}
+              onAddEvent={addEvent}
+            />
+          ) : null}
+        </div>
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {events.length > 0 ? (
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 py-2 pr-2 pl-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          {noDinner ? (
+            <p className="text-muted-foreground text-sm">Ingen middag</p>
+          ) : day.dinner === null ? (
+            <>
+              <p
+                className={cn(
+                  'text-sm',
+                  flagged
+                    ? 'font-medium text-violet-700 dark:text-violet-300'
+                    : 'text-muted-foreground italic'
+                )}
+              >
+                {flagged
+                  ? 'Inget passande recept'
+                  : leftovers?.kind !== 'needLeftovers'
+                    ? 'Inget förslag'
+                    : leftovers.source.from === 'freezer'
+                      ? 'Matlådorna finns inte kvar i frysen'
+                      : `Inga rester från ${dayName(leftovers.source.date)}`}
+              </p>
+              {pick && emptyDay ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={cn(
+                    'mt-1 w-fit',
+                    flagged &&
+                      'border-violet-500/60 text-violet-700 hover:bg-violet-500/10 hover:text-violet-800 dark:text-violet-300 dark:hover:text-violet-200'
+                  )}
+                  aria-label={`Välj recept ${dayLabel}`}
+                  onClick={pick}
+                >
+                  <PlusIcon />
+                  Välj recept
+                </Button>
+              ) : null}
+            </>
+          ) : fromFreezer.length > 0 ? (
+            <>
+              <p className="break-words font-medium text-sm leading-snug">
+                {freezerRecipes.map((id, index) => {
+                  const meal = recipes.find((r) => r.id === id)
+                  return (
+                    <span key={id}>
+                      {index > 0 ? ' + ' : null}
+                      {meal ? (
+                        <RecipeName
+                          recipe={meal}
+                          onOpen={
+                            onOpenRecipe
+                              ? () =>
+                                  onOpenRecipe(
+                                    meal.id,
+                                    fromFreezer
+                                      .filter((p) => p.recipeId === meal.id)
+                                      .reduce((sum, p) => sum + p.servings, 0)
+                                  )
+                              : undefined
+                          }
+                        />
+                      ) : (
+                        'Borttaget recept'
+                      )}
+                    </span>
+                  )
+                })}
+              </p>
+              <p className="text-muted-foreground">
+                {day.dinner.servings} port
+              </p>
+            </>
+          ) : (
+            <>
+              {recipe ? (
+                <p className="break-words font-medium text-sm leading-snug">
+                  <RecipeName
+                    recipe={recipe}
+                    onOpen={
+                      onOpenRecipe
+                        ? () =>
+                            onOpenRecipe(recipe.id, day.dinner?.servings ?? 0)
+                        : undefined
+                    }
+                  />
+                </p>
+              ) : (
+                <p className="text-muted-foreground text-sm">
+                  Borttaget recept
+                </p>
+              )}
+              <p className="text-muted-foreground">
+                {recipe && !leftoversOf
+                  ? `${day.dinner.servings} port · ${recipe.cookingMinutes} min`
+                  : `${day.dinner.servings} port`}
+              </p>
+            </>
+          )}
+        </div>
+        {/* In a draft the conditions are chips to click; in a confirmed
+            plan they're lines in the footer, edited from the menu. */}
+        {!confirmed && chips.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1">
-            {events.map((event) => (
+            {chips.map((event) => (
               <EventChip
                 key={event.id}
                 event={event}
@@ -263,117 +1010,10 @@ function DayCell({
             ))}
           </div>
         ) : null}
-        {noDinner ? (
-          <p className="text-muted-foreground text-sm">Ingen middag</p>
-        ) : flagged ? (
-          <p className="font-medium text-amber-900 text-sm dark:text-amber-200">
-            Inget passande recept
-          </p>
-        ) : day.dinner === null ? (
-          <p className="text-muted-foreground text-sm italic">
-            {leftovers?.kind !== 'needLeftovers'
-              ? 'Inget förslag'
-              : leftovers.source.from === 'freezer'
-                ? 'Matlådorna finns inte kvar i frysen'
-                : `Inga rester från ${dayName(leftovers.source.date)}`}
-          </p>
-        ) : fromFreezer.length > 0 ? (
-          <>
-            <p className="break-words font-medium text-sm leading-snug">
-              {freezerRecipes.map((id, index) => {
-                const meal = recipes.find((r) => r.id === id)
-                return (
-                  <span key={id}>
-                    {index > 0 ? ' + ' : null}
-                    {meal ? (
-                      <Link
-                        to="/recipes/$recipeId"
-                        params={{
-                          recipeId: meal.id
-                        }}
-                        className="hover:underline"
-                      >
-                        {meal.name}
-                      </Link>
-                    ) : (
-                      'Borttaget recept'
-                    )}
-                  </span>
-                )
-              })}
-            </p>
-            <p className="text-muted-foreground text-xs">
-              Från frysen · {day.dinner.servings} port
-            </p>
-          </>
-        ) : recipe ? (
-          <>
-            <Link
-              to="/recipes/$recipeId"
-              params={{
-                recipeId: recipe.id
-              }}
-              className="break-words font-medium text-sm leading-snug hover:underline"
-            >
-              {recipe.name}
-            </Link>
-            <p className="text-muted-foreground text-xs">
-              {leftoversOf
-                ? `Rester från ${dayName(leftoversOf)} · ${day.dinner.servings} port`
-                : `${day.dinner.servings} port · ${recipe.cookingMinutes} min`}
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="text-muted-foreground text-sm">Borttaget recept</p>
-            <p className="text-muted-foreground text-xs">
-              {day.dinner.servings} port
-            </p>
-          </>
-        )}
-        {notes.map((note) => (
-          <p
-            key={note}
-            className="break-words text-muted-foreground text-xs italic"
-          >
-            {note}
-          </p>
-        ))}
-        {(onPickRecipe && day.dinner === null && !noDinner && !leftovers) ||
-        (onAddEvent && !noDinner) ? (
-          <div className="mt-auto grid gap-1 pt-1">
-            {onPickRecipe && day.dinner === null && !noDinner && !leftovers ? (
-              <Button
-                size="sm"
-                className="w-full"
-                aria-label={`Välj recept ${dayLabel}`}
-                onClick={onPickRecipe}
-              >
-                <PlusIcon />
-                Välj recept
-              </Button>
-            ) : null}
-            {onAddEvent && !noDinner ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className={cn(
-                  'w-full',
-                  // Muted grey looks faded on the amber day.
-                  flagged
-                    ? 'text-amber-900 hover:bg-amber-500/20 hover:text-amber-950 dark:text-amber-200 dark:hover:bg-amber-500/20 dark:hover:text-amber-100'
-                    : 'text-muted-foreground'
-                )}
-                aria-label={`Lägg till villkor ${dayLabel}`}
-                onClick={onAddEvent}
-              >
-                <PlusIcon />
-                Villkor
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
       </div>
+      {footer.length > 0 ? (
+        <div className="grid gap-0.5 border-t py-1.5 pr-2 pl-3">{footer}</div>
+      ) : null}
     </li>
   )
 }

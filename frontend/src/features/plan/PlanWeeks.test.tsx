@@ -35,6 +35,7 @@ const plan: Plan = {
     {
       date: '2026-12-19',
       noSuitableOption: null,
+      brokenRules: [],
       dinner: {
         recipeId: 'rec-wraps',
         servings: 4,
@@ -45,11 +46,13 @@ const plan: Plan = {
     {
       date: '2026-12-20',
       noSuitableOption: null,
+      brokenRules: [],
       dinner: null
     },
     {
       date: '2026-12-21',
       noSuitableOption: null,
+      brokenRules: [],
       dinner: {
         recipeId: 'rec-gone',
         servings: 4,
@@ -60,6 +63,7 @@ const plan: Plan = {
     {
       date: '2026-12-22',
       noSuitableOption: null,
+      brokenRules: [],
       dinner: {
         recipeId: 'rec-kottfarssas',
         servings: 6,
@@ -81,6 +85,7 @@ describe('PlanWeeks with events', () => {
           ? {
               date: day.date,
               noSuitableOption: null,
+              brokenRules: [],
               dinner: {
                 recipeId: 'rec-wraps',
                 servings: 4,
@@ -134,7 +139,7 @@ describe('PlanWeeks with events', () => {
     ).toBeNull()
     expect(
       screen.queryByRole('button', {
-        name: 'Lägg till villkor Lör 19 dec'
+        name: 'Fler val lör 19 dec'
       })
     ).toBeNull()
 
@@ -155,11 +160,24 @@ describe('PlanWeeks with events', () => {
       })
     )
 
-    expect(screen.getByText('Rester från lör 19 dec · 4 port')).toBeTruthy()
-    expect(screen.getByText('Från lör')).toBeTruthy()
-    fireEvent.click(
+    // The leftovers day says where they come from, in its footer.
+    expect(
       screen.getByRole('button', {
-        name: 'Lägg till villkor Mån 21 dec'
+        name: 'Ändra villkor: Rester: Rester från lör 19'
+      })
+    ).toBeTruthy()
+    expect(screen.queryByText('Från lör')).toBeNull()
+    fireEvent.keyDown(
+      screen.getByRole('button', {
+        name: 'Fler val mån 21 dec'
+      }),
+      {
+        key: 'Enter'
+      }
+    )
+    fireEvent.click(
+      screen.getByRole('menuitem', {
+        name: 'Lägg till villkor'
       })
     )
     expect(onAddEvent).toHaveBeenCalledWith('2026-12-21')
@@ -176,6 +194,7 @@ describe('PlanWeeks with freezer leftovers', () => {
             {
               date: '2026-12-21',
               noSuitableOption: null,
+              brokenRules: [],
               dinner: {
                 recipeId: 'rec-kottfarssas',
                 servings: 6,
@@ -220,7 +239,8 @@ describe('PlanWeeks with freezer leftovers', () => {
         name: 'Köttfärssås'
       })
     ).toHaveLength(1)
-    expect(screen.getByText('Från frysen · 6 port')).toBeTruthy()
+    expect(screen.getByText('Från frysen')).toBeTruthy()
+    expect(screen.getByText('6 port')).toBeTruthy()
   })
 })
 
@@ -277,6 +297,7 @@ describe('PlanWeeks', () => {
             ),
             {
               date: '2026-12-23',
+              brokenRules: [],
               dinner: null,
               noSuitableOption: null
             }
@@ -289,10 +310,20 @@ describe('PlanWeeks', () => {
         onAddEvent={onAddEvent}
       />
     )
-    // The flagged day is amber, with the text only.
+    // The flagged day has a violet edge, and its reasons behind Varför?.
     const flagged = screen.getByText('Inget passande recept').closest('li')
-    expect(flagged?.className).toContain('bg-amber-500/10')
+    expect(flagged?.querySelector('.bg-violet-500')).toBeTruthy()
     expect(screen.queryByText('Därför blev dagen tom')).toBeNull()
+    fireEvent.click(
+      within(flagged as HTMLElement).getByRole('button', {
+        name: 'Varför?'
+      })
+    )
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        'Receptbanken har inga huvudrätter'
+      )
+    ).toBeTruthy()
     fireEvent.click(
       within(flagged as HTMLElement).getByRole('button', {
         name: 'Välj recept Sön 20 dec'
@@ -308,15 +339,23 @@ describe('PlanWeeks', () => {
     )
     expect(onPickRecipe).toHaveBeenLastCalledWith('2026-12-23')
 
-    // A day with a dinner gets no picker, only the condition button.
+    // A day with a dinner gets no picker; conditions are in its menu.
     expect(
       screen.queryByRole('button', {
         name: 'Välj recept Tis 22 dec'
       })
     ).toBeNull()
-    fireEvent.click(
+    fireEvent.keyDown(
       screen.getByRole('button', {
-        name: 'Lägg till villkor Tis 22 dec'
+        name: 'Fler val tis 22 dec'
+      }),
+      {
+        key: 'Enter'
+      }
+    )
+    fireEvent.click(
+      screen.getByRole('menuitem', {
+        name: 'Lägg till villkor'
       })
     )
     expect(onAddEvent).toHaveBeenLastCalledWith('2026-12-22')
