@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { createPushSubscription, getHealth, getSettings, getStatus, type Options, sendTestPush, updateSettings } from '../sdk.gen';
-import type { CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, GetHealthData, GetHealthResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse } from '../types.gen';
+import { createIngredient, createPushSubscription, createStoreCategory, deleteIngredient, getHealth, getSettings, getStatus, listIngredients, listStoreCategories, type Options, sendTestPush, updateIngredient, updateSettings, updateStoreCategory } from '../sdk.gen';
+import type { CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, GetHealthData, GetHealthResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -142,6 +142,131 @@ export const updateSettingsMutation = (options?: Partial<Options<UpdateSettingsD
     const mutationOptions: UseMutationOptions<UpdateSettingsResponse, UpdateSettingsError, Options<UpdateSettingsData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await updateSettings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listStoreCategoriesQueryKey = (options?: Options<ListStoreCategoriesData>) => createQueryKey('listStoreCategories', options);
+
+/**
+ * List the household's store categories, sorted by name A–Ö.
+ */
+export const listStoreCategoriesOptions = (options?: Options<ListStoreCategoriesData>) => queryOptions<ListStoreCategoriesResponse, ListStoreCategoriesError, ListStoreCategoriesResponse, ReturnType<typeof listStoreCategoriesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listStoreCategories({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listStoreCategoriesQueryKey(options)
+});
+
+/**
+ * Add a store category to the household.
+ */
+export const createStoreCategoryMutation = (options?: Partial<Options<CreateStoreCategoryData>>): UseMutationOptions<CreateStoreCategoryResponse, CreateStoreCategoryError, Options<CreateStoreCategoryData>> => {
+    const mutationOptions: UseMutationOptions<CreateStoreCategoryResponse, CreateStoreCategoryError, Options<CreateStoreCategoryData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createStoreCategory({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Rename a store category. Its ingredients stay in it.
+ */
+export const updateStoreCategoryMutation = (options?: Partial<Options<UpdateStoreCategoryData>>): UseMutationOptions<UpdateStoreCategoryResponse, UpdateStoreCategoryError, Options<UpdateStoreCategoryData>> => {
+    const mutationOptions: UseMutationOptions<UpdateStoreCategoryResponse, UpdateStoreCategoryError, Options<UpdateStoreCategoryData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateStoreCategory({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listIngredientsQueryKey = (options?: Options<ListIngredientsData>) => createQueryKey('listIngredients', options);
+
+/**
+ * List the household's ingredients, sorted by name A–Ö.
+ */
+export const listIngredientsOptions = (options?: Options<ListIngredientsData>) => queryOptions<ListIngredientsResponse, ListIngredientsError, ListIngredientsResponse, ReturnType<typeof listIngredientsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listIngredients({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listIngredientsQueryKey(options)
+});
+
+/**
+ * Add an ingredient to the household's list.
+ */
+export const createIngredientMutation = (options?: Partial<Options<CreateIngredientData>>): UseMutationOptions<CreateIngredientResponse, CreateIngredientError, Options<CreateIngredientData>> => {
+    const mutationOptions: UseMutationOptions<CreateIngredientResponse, CreateIngredientError, Options<CreateIngredientData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createIngredient({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove an ingredient from the household's list.
+ *
+ * An ingredient that something in the household still uses can't be removed, and gives `409`. Nothing uses ingredients yet, so for now every ingredient the household has can be removed.
+ */
+export const deleteIngredientMutation = (options?: Partial<Options<DeleteIngredientData>>): UseMutationOptions<DeleteIngredientResponse, DeleteIngredientError, Options<DeleteIngredientData>> => {
+    const mutationOptions: UseMutationOptions<DeleteIngredientResponse, DeleteIngredientError, Options<DeleteIngredientData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteIngredient({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Replace an ingredient, for example to move it to another store category.
+ *
+ * Every field is replaced, so the whole ingredient is sent even when only one field changes.
+ */
+export const updateIngredientMutation = (options?: Partial<Options<UpdateIngredientData>>): UseMutationOptions<UpdateIngredientResponse, UpdateIngredientError, Options<UpdateIngredientData>> => {
+    const mutationOptions: UseMutationOptions<UpdateIngredientResponse, UpdateIngredientError, Options<UpdateIngredientData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateIngredient({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

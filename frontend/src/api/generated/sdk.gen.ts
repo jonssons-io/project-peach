@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, GetHealthData, GetHealthResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses } from './types.gen';
+import type { CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, GetHealthData, GetHealthResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -77,6 +77,89 @@ export const getSettings = <ThrowOnError extends boolean = false>(options?: Opti
 export const updateSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateSettingsData, ThrowOnError>): RequestResult<UpdateSettingsResponses, UpdateSettingsErrors, ThrowOnError> => (options.client ?? client).put<UpdateSettingsResponses, UpdateSettingsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/settings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List the household's store categories, sorted by name A–Ö.
+ */
+export const listStoreCategories = <ThrowOnError extends boolean = false>(options?: Options<ListStoreCategoriesData, ThrowOnError>): RequestResult<ListStoreCategoriesResponses, ListStoreCategoriesErrors, ThrowOnError> => (options?.client ?? client).get<ListStoreCategoriesResponses, ListStoreCategoriesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/store-categories',
+    ...options
+});
+
+/**
+ * Add a store category to the household.
+ */
+export const createStoreCategory = <ThrowOnError extends boolean = false>(options: Options<CreateStoreCategoryData, ThrowOnError>): RequestResult<CreateStoreCategoryResponses, CreateStoreCategoryErrors, ThrowOnError> => (options.client ?? client).post<CreateStoreCategoryResponses, CreateStoreCategoryErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/store-categories',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Rename a store category. Its ingredients stay in it.
+ */
+export const updateStoreCategory = <ThrowOnError extends boolean = false>(options: Options<UpdateStoreCategoryData, ThrowOnError>): RequestResult<UpdateStoreCategoryResponses, UpdateStoreCategoryErrors, ThrowOnError> => (options.client ?? client).put<UpdateStoreCategoryResponses, UpdateStoreCategoryErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/store-categories/{storeCategoryId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List the household's ingredients, sorted by name A–Ö.
+ */
+export const listIngredients = <ThrowOnError extends boolean = false>(options?: Options<ListIngredientsData, ThrowOnError>): RequestResult<ListIngredientsResponses, ListIngredientsErrors, ThrowOnError> => (options?.client ?? client).get<ListIngredientsResponses, ListIngredientsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/ingredients',
+    ...options
+});
+
+/**
+ * Add an ingredient to the household's list.
+ */
+export const createIngredient = <ThrowOnError extends boolean = false>(options: Options<CreateIngredientData, ThrowOnError>): RequestResult<CreateIngredientResponses, CreateIngredientErrors, ThrowOnError> => (options.client ?? client).post<CreateIngredientResponses, CreateIngredientErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/ingredients',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove an ingredient from the household's list.
+ *
+ * An ingredient that something in the household still uses can't be removed, and gives `409`. Nothing uses ingredients yet, so for now every ingredient the household has can be removed.
+ */
+export const deleteIngredient = <ThrowOnError extends boolean = false>(options: Options<DeleteIngredientData, ThrowOnError>): RequestResult<DeleteIngredientResponses, DeleteIngredientErrors, ThrowOnError> => (options.client ?? client).delete<DeleteIngredientResponses, DeleteIngredientErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/ingredients/{ingredientId}',
+    ...options
+});
+
+/**
+ * Replace an ingredient, for example to move it to another store category.
+ *
+ * Every field is replaced, so the whole ingredient is sent even when only one field changes.
+ */
+export const updateIngredient = <ThrowOnError extends boolean = false>(options: Options<UpdateIngredientData, ThrowOnError>): RequestResult<UpdateIngredientResponses, UpdateIngredientErrors, ThrowOnError> => (options.client ?? client).put<UpdateIngredientResponses, UpdateIngredientErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/ingredients/{ingredientId}',
     ...options,
     headers: {
         'Content-Type': 'application/json',
