@@ -5,18 +5,84 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import and_, delete, func, insert, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Household, Plan, PlanDay, Recipe
-from app.repositories.protocols import PlanDayFields, PlanDinnerFields, StoredPlan
+from app.db.models import Household, Ingredient, Plan, PlanDay, ProteinFamily, Recipe
+from app.repositories.protocols import (
+    LimitedTimeReason,
+    PlanDayFields,
+    PlanDinnerFields,
+    ProteinFamilyGapReason,
+    ProteinGapReason,
+    RecipeGapReason,
+    SlotReason,
+    SpecialReason,
+    StoredPlan,
+    WeekdayTimeReason,
+)
 
 DRAFT = "draft"
 ACTIVE = "active"
 
 _PLAN_COLUMNS = (Plan.id, Plan.status, Plan.first_day, Plan.last_day)
+
+
+def _reason_json(reason: SlotReason) -> dict[str, Any]:
+    """A reason as stored in plan_days.no_suitable_reasons: the API's SlotRule (016)."""
+    match reason:
+        case LimitedTimeReason(max_minutes=minutes):
+            return {"rule": "limitedTime", "maxMinutes": minutes}
+        case WeekdayTimeReason(max_minutes=minutes):
+            return {"rule": "weekdayTime", "maxMinutes": minutes}
+        case SpecialReason(tag=tag):
+            return {"rule": "special", "tag": tag}
+        case ProteinGapReason(ingredient_ids=ids):
+            return {"rule": "proteinGap", "ingredientIds": [str(i) for i in ids]}
+        case ProteinFamilyGapReason(protein_family_ids=ids):
+            return {"rule": "proteinFamilyGap", "proteinFamilyIds": [str(i) for i in ids]}
+        case RecipeGapReason():
+            return {"rule": "recipeGap"}
+
+
+def _reason(stored: dict[str, Any]) -> SlotReason:
+    match stored["rule"]:
+        case "limitedTime":
+            return LimitedTimeReason(max_minutes=stored["maxMinutes"])
+        case "weekdayTime":
+            return WeekdayTimeReason(max_minutes=stored["maxMinutes"])
+        case "special":
+            return SpecialReason(tag=stored["tag"])
+        case "proteinGap":
+            return ProteinGapReason(ingredient_ids=tuple(UUID(i) for i in stored["ingredientIds"]))
+        case "proteinFamilyGap":
+            return ProteinFamilyGapReason(protein_family_ids=tuple(UUID(i) for i in stored["proteinFamilyIds"]))
+        case "recipeGap":
+            return RecipeGapReason()
+    raise ValueError(f"Unknown stored slot rule {stored['rule']!r}.")
+
+
+def _without_deleted(
+    reasons: tuple[SlotReason, ...], ingredients: set[UUID], families: set[UUID]
+) -> tuple[SlotReason, ...]:
+    """The reasons without the ingredients and families that are gone, and without a gap that has none left."""
+    kept: list[SlotReason] = []
+    for reason in reasons:
+        match reason:
+            case ProteinGapReason(ingredient_ids=ids):
+                ids = tuple(i for i in ids if i in ingredients)
+                if ids:
+                    kept.append(ProteinGapReason(ingredient_ids=ids))
+            case ProteinFamilyGapReason(protein_family_ids=ids):
+                ids = tuple(i for i in ids if i in families)
+                if ids:
+                    kept.append(ProteinFamilyGapReason(protein_family_ids=ids))
+            case _:
+                kept.append(reason)
+    return tuple(kept)
 
 
 class PlanRepository:
@@ -88,6 +154,9 @@ class PlanRepository:
                     "recipe_id": day.dinner.recipe_id if day.dinner else None,
                     "recipe_name": day.dinner.recipe_name if day.dinner else None,
                     "servings": day.dinner.servings if day.dinner else None,
+                    "no_suitable_reasons": None
+                    if day.no_suitable_option is None
+                    else [_reason_json(reason) for reason in day.no_suitable_option],
                 }
                 for day in days
             ],
@@ -134,6 +203,7 @@ class PlanRepository:
                 PlanDay.recipe_id,
                 func.coalesce(Recipe.name, PlanDay.recipe_name).label("recipe_name"),
                 PlanDay.servings,
+                PlanDay.no_suitable_reasons,
             )
             .outerjoin(Recipe, and_(Recipe.id == PlanDay.recipe_id, Recipe.household_id == PlanDay.household_id))
             .where(PlanDay.household_id == household_id, PlanDay.plan_id.in_([row.id for row in rows]))
@@ -146,10 +216,43 @@ class PlanRepository:
                 if row.recipe_name is None
                 else PlanDinnerFields(recipe_id=row.recipe_id, recipe_name=row.recipe_name, servings=row.servings)
             )
-            days[row.plan_id].append(PlanDayFields(day=row.day, dinner=dinner))
+            reasons = None if row.no_suitable_reasons is None else tuple(map(_reason, row.no_suitable_reasons))
+            days[row.plan_id].append(PlanDayFields(day=row.day, dinner=dinner, no_suitable_option=reasons))
+        await self._drop_deleted_from_reasons(household_id, days)
         return [
             StoredPlan(
                 id=row.id, status=row.status, first_day=row.first_day, last_day=row.last_day, days=tuple(days[row.id])
             )
             for row in rows
         ]
+
+    async def _drop_deleted_from_reasons(self, household_id: str, days: dict[UUID, list[PlanDayFields]]) -> None:
+        """Leave out of the gap reasons the ingredients and protein families the household has deleted since."""
+        ingredient_ids: set[UUID] = set()
+        family_ids: set[UUID] = set()
+        for day in (day for plan_days in days.values() for day in plan_days):
+            for reason in day.no_suitable_option or ():
+                match reason:
+                    case ProteinGapReason(ingredient_ids=ids):
+                        ingredient_ids.update(ids)
+                    case ProteinFamilyGapReason(protein_family_ids=ids):
+                        family_ids.update(ids)
+        if not ingredient_ids and not family_ids:
+            return
+        ingredients = set(
+            await self._session.scalars(
+                select(Ingredient.id).where(Ingredient.household_id == household_id, Ingredient.id.in_(ingredient_ids))
+            )
+        )
+        families = set(
+            await self._session.scalars(
+                select(ProteinFamily.id).where(
+                    ProteinFamily.household_id == household_id, ProteinFamily.id.in_(family_ids)
+                )
+            )
+        )
+        for plan_days in days.values():
+            for index, day in enumerate(plan_days):
+                if day.no_suitable_option:
+                    reasons = _without_deleted(day.no_suitable_option, ingredients, families)
+                    plan_days[index] = PlanDayFields(day=day.day, dinner=day.dinner, no_suitable_option=reasons)

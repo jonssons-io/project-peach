@@ -162,6 +162,7 @@ def get_plan_service(
     plan_repo: Annotated[PlanRepositoryProtocol, Depends(get_plan_repository)],
     recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
     settings_repo: Annotated[SettingsRepositoryProtocol, Depends(get_settings_repository)],
+    ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
 ) -> PlanService:
     """Return PlanService with its repositories bound to the request session."""
-    return PlanService(plan_repo, recipe_repo, settings_repo)
+    return PlanService(plan_repo, recipe_repo, settings_repo, ingredient_repo)

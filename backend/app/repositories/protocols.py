@@ -199,6 +199,10 @@ class IngredientRepositoryProtocol(Protocol):
         """Every ingredient in the household, sorted by name A–Ö."""
         ...
 
+    async def protein_families(self, household_id: str) -> dict[UUID, UUID]:
+        """Each of the household's protein ingredients, by id, with its protein family's id."""
+        ...
+
     async def create(self, household_id: str, fields: IngredientFields) -> StoredIngredient:
         """Add an ingredient. Raises DuplicateNameError if the household has one with the same name.
 
@@ -507,9 +511,59 @@ class PlanDinnerFields:
 
 
 @dataclass(frozen=True)
+class LimitedTimeReason:
+    """The day's limited-time event ruled recipes out."""
+
+    max_minutes: int
+
+
+@dataclass(frozen=True)
+class WeekdayTimeReason:
+    """The weekday's longest cooking time ruled recipes out."""
+
+    max_minutes: int
+
+
+@dataclass(frozen=True)
+class SpecialReason:
+    """The day is special, and no main recipe has its tag."""
+
+    tag: str
+
+
+@dataclass(frozen=True)
+class ProteinGapReason:
+    """The exact-protein gap ruled out recipes with these main proteins."""
+
+    ingredient_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True)
+class ProteinFamilyGapReason:
+    """The protein-family gap ruled out recipes whose main proteins have these families."""
+
+    protein_family_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True)
+class RecipeGapReason:
+    """The recipe gap ruled recipes out."""
+
+
+# A rule that ruled out some of a day's candidates, the API's SlotRule.
+SlotReason = (
+    LimitedTimeReason | WeekdayTimeReason | SpecialReason | ProteinGapReason | ProteinFamilyGapReason | RecipeGapReason
+)
+
+
+@dataclass(frozen=True)
 class PlanDayFields:
+    """A day of a plan. `no_suitable_option` is the planner's flag, set only on a day it couldn't fill: the rules that
+    ruled the candidates out, in the API's order, or empty when there were none."""
+
     day: date
     dinner: PlanDinnerFields | None
+    no_suitable_option: tuple[SlotReason, ...] | None = None
 
 
 @dataclass(frozen=True)

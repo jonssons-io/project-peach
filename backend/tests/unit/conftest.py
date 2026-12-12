@@ -78,6 +78,7 @@ def mock_ingredient_repository() -> MagicMock:
     """A mock that implements IngredientRepositoryProtocol, with no ingredients stored."""
     repo = MagicMock()
     repo.list_for_household = AsyncMock(return_value=[])
+    repo.protein_families = AsyncMock(return_value={})
     repo.create = AsyncMock()
     repo.get_locked = AsyncMock(return_value=None)
     repo.update = AsyncMock(return_value=None)
