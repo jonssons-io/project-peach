@@ -14,6 +14,7 @@
 // An ingredient that can't be frozen is refused with 422. The server sets
 // `addedOn` when a pack is created; the request bodies don't carry it.
 import {
+  type QueryClient,
   queryOptions,
   useMutation,
   useQueryClient
@@ -136,6 +137,24 @@ export const freezerStashQueryOptions = () =>
     queryFn: listFreezerStash
   })
 
+/**
+ * Re-reads the stash, and the plans: the planner assigns packs to the
+ * dinners (#69), so a pack change can change them. The plans' key is
+ * written out to avoid importing the plan feature here.
+ */
+function refreshAfterPackChange(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: freezerStashQueryOptions().queryKey
+    }),
+    queryClient.invalidateQueries({
+      queryKey: [
+        'plans'
+      ]
+    })
+  ])
+}
+
 type SaveVariables =
   | {
       /** Adds `count` identical packs. */
@@ -174,10 +193,7 @@ export function useSaveFreezerPack() {
       )
     },
     // Refetch even when only some of several packs were added.
-    onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey: freezerStashQueryOptions().queryKey
-      })
+    onSettled: () => refreshAfterPackChange(queryClient)
   })
 }
 
@@ -185,9 +201,6 @@ export function useDeleteFreezerPack() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (pack: FreezerPack) => deleteFreezerPack(pack.id),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: freezerStashQueryOptions().queryKey
-      })
+    onSuccess: () => refreshAfterPackChange(queryClient)
   })
 }

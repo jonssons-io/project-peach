@@ -144,7 +144,12 @@ describe('generateDays with events', () => {
       recipeId: 'rec-flaskfile',
       servings: 8,
       leftoversOf: null,
-      fromFreezer: []
+      fromFreezer: [],
+      packs: [],
+      side: {
+        kind: 'recipe',
+        recipeId: 'rec-rostad-broccoli'
+      }
     })
     expect(days[1].dinner).toBeNull()
   })
@@ -174,13 +179,19 @@ describe('generateDays with events', () => {
       recipeId: cooked?.recipeId,
       servings: 4,
       leftoversOf: '2026-12-14',
-      fromFreezer: []
+      fromFreezer: [],
+      packs: [],
+      // The cooking day's side (#73).
+      side: cooked?.side
     })
     expect(days[2].dinner).toEqual({
       recipeId: cooked?.recipeId,
       servings: 2,
       leftoversOf: '2026-12-14',
-      fromFreezer: []
+      fromFreezer: [],
+      packs: [],
+      // The cooking day's side (#73).
+      side: cooked?.side
     })
   })
 
@@ -225,7 +236,9 @@ describe('generateDays with events', () => {
           recipeId: 'rec-kottfarssas',
           servings: 3
         }
-      ]
+      ],
+      packs: [],
+      side: null
     })
     expect(days[0].dinner?.servings).toBe(4)
   })

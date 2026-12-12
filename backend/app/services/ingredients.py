@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from app.generated.models import Ingredient, IngredientInput
+from app.generated.models import Ingredient, IngredientInput, ProblemCode
 from app.repositories.protocols import (
     FreezerPackRepositoryProtocol,
     IngredientFields,
     IngredientRepositoryProtocol,
     InUseError,
     ProteinFamilyRepositoryProtocol,
+    RecipeRepositoryProtocol,
     StoreCategoryRepositoryProtocol,
     StoredIngredient,
     UnknownProteinFamilyError,
@@ -20,6 +21,7 @@ from app.services.household import Household
 
 NOT_FOUND = "Ingredient not found."
 UNKNOWN_FAMILY = "proteinFamilyId is not one of the household's protein families."
+IN_USE = "Ingredient is still used by something in the household."
 
 
 def _model(stored: StoredIngredient) -> Ingredient:
@@ -61,6 +63,16 @@ def check_protein_settings(body: IngredientInput) -> None:
         raise unprocessable("proteinFamilyId must be null when isProtein is false.")
 
 
+def _uses(recipes: list[str], packs: int) -> str:
+    """What uses an ingredient, for a 409 detail: "recipes: Baconwraps, Köttfärssås; freezer packs: 2", or ""."""
+    uses = []
+    if recipes:
+        uses.append(f"recipes: {', '.join(recipes)}")
+    if packs:
+        uses.append(f"freezer packs: {packs}")
+    return "; ".join(uses)
+
+
 class IngredientService:
     def __init__(
         self,
@@ -68,11 +80,13 @@ class IngredientService:
         store_category_repo: StoreCategoryRepositoryProtocol,
         protein_family_repo: ProteinFamilyRepositoryProtocol,
         freezer_pack_repo: FreezerPackRepositoryProtocol,
+        recipe_repo: RecipeRepositoryProtocol,
     ) -> None:
         self._ingredients = ingredient_repo
         self._store_categories = store_category_repo
         self._protein_families = protein_family_repo
         self._freezer_packs = freezer_pack_repo
+        self._recipes = recipe_repo
 
     async def list(self, household: Household) -> list[Ingredient]:
         return [_model(stored) for stored in await self._ingredients.list_for_household(household.id)]
@@ -103,33 +117,43 @@ class IngredientService:
 
     async def delete(self, household: Household, ingredient_id: UUID) -> None:
         # The foreign keys decide whether something uses it (see IngredientRepository.delete), so a use saved at the
-        # same moment is still a 409. The count only words the answer.
+        # same moment is still a 409. The counts only word the answer.
         try:
             deleted = await self._ingredients.delete(household.id, ingredient_id)
         except InUseError:
-            raise conflict(await self._in_use(household, ingredient_id)) from None
+            raise conflict(await self._in_use(household, ingredient_id), code=ProblemCode.IN_USE) from None
         if not deleted:
             raise not_found(NOT_FOUND)
 
     async def _in_use(self, household: Household, ingredient_id: UUID) -> str:
-        """The 409 detail for a delete. Recipes, plans and shopping lists add what of theirs uses it."""
+        """The 409 detail for a delete. Plans and shopping lists add what of theirs uses it."""
+        recipes = await self._recipes.names_using_ingredient(household.id, ingredient_id)
         packs = await self._freezer_packs.count_for_ingredient(household.id, ingredient_id)
-        return f"Ingredient is still used by freezer packs: {packs}."
+        if uses := _uses(recipes, packs):
+            return f"Ingredient is still used by {uses}."
+        return IN_USE
 
     async def _check_uses(self, household: Household, current: StoredIngredient, fields: IngredientFields) -> None:
-        """409 if what uses the ingredient rules out the change. Recipes (#48) add their baseUnit check here.
+        """409 if what uses the ingredient rules out the change. Amounts and sizes aren't converted between units.
 
-        The caller has locked the ingredient FOR UPDATE, and adding a pack locks it FOR SHARE, so no pack can be added
-        between this count and the save.
+        The caller has locked the ingredient FOR UPDATE, and saving a pack or a recipe line locks it FOR SHARE, so no
+        use can be added between these counts and the save.
         """
         if fields.can_be_frozen and fields.base_unit == current.base_unit:
             return
         packs = await self._freezer_packs.count_for_ingredient(household.id, current.id)
-        if not packs:
+        if not fields.can_be_frozen and packs:
+            raise conflict(
+                f"canBeFrozen can't become false while the ingredient is used by freezer packs: {packs}.",
+                code=ProblemCode.FROZEN_IN_USE,
+            )
+        if fields.base_unit == current.base_unit:
             return
-        if not fields.can_be_frozen:
-            raise conflict(f"canBeFrozen can't become false while the ingredient is used by freezer packs: {packs}.")
-        raise conflict(f"baseUnit can't change while the ingredient is used by freezer packs: {packs}.")
+        recipes = await self._recipes.names_using_ingredient(household.id, current.id)
+        if uses := _uses(recipes, packs):
+            raise conflict(
+                f"baseUnit can't change while the ingredient is used by {uses}.", code=ProblemCode.UNIT_IN_USE
+            )
 
     async def _fields(self, household: Household, body: IngredientInput) -> IngredientFields:
         check_freezer_settings(body)

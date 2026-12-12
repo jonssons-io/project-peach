@@ -13,7 +13,10 @@
 //   fresh goods for the dinners up to the next one.
 // - The same ingredient is added up, scaled to each dinner's servings.
 // Changes follow the rules in ops.ts. Lists are never removed.
-// The mock doesn't take the freezer stash or sides into account.
+// - A side recipe's ingredients are added for its dinner, scaled to the
+//   dinner's servings (#73). An ingredient side has no amount, so the mock
+//   leaves it out.
+// The mock doesn't take the freezer stash into account.
 //
 // When the active plan changes (#81), the lists are built again and matched
 // to the ones in use by the rules in mock-rebuild.ts, and `sync()` says what
@@ -113,14 +116,20 @@ export function buildShoppingLists({
       // Leftovers are bought on their cooking day, and freezer meals not at
       // all (#61).
       if (day.dinner.leftoversOf || day.dinner.fromFreezer.length > 0) continue
-      const recipe = recipeById.get(day.dinner.recipeId)
-      if (!recipe) continue
-      const scale = day.dinner.servings / recipe.servings
-      for (const line of recipe.lines) {
-        amounts.set(
-          line.ingredientId,
-          (amounts.get(line.ingredientId) ?? 0) + line.amount * scale
-        )
+      const side = day.dinner.side
+      const cooked = [
+        recipeById.get(day.dinner.recipeId),
+        side?.kind === 'recipe' ? recipeById.get(side.recipeId) : undefined
+      ]
+      for (const recipe of cooked) {
+        if (!recipe) continue
+        const scale = day.dinner.servings / recipe.servings
+        for (const line of recipe.lines) {
+          amounts.set(
+            line.ingredientId,
+            (amounts.get(line.ingredientId) ?? 0) + line.amount * scale
+          )
+        }
       }
     }
     return amounts
@@ -497,7 +506,9 @@ function dinnersOf(plan: Plan): string {
       day.dinner?.recipeId,
       day.dinner?.servings,
       day.dinner?.leftoversOf,
-      day.dinner?.fromFreezer.length
+      day.dinner?.fromFreezer.length,
+      // A side recipe's ingredients are on the lists too (#73).
+      day.dinner?.side ?? null
     ])
   )
 }

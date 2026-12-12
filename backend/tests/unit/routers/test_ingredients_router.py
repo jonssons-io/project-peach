@@ -244,6 +244,7 @@ def test_create_ingredient_with_a_taken_name_is_409(client, mock_ingredient_repo
     resp = client.post("/api/v1/ingredients", json=bacon_body(name="bacon"), headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "duplicateName"
     assert resp.headers["content-type"] == "application/problem+json"
     assert resp.json()["detail"] == "An ingredient named bacon already exists."
 
@@ -256,6 +257,7 @@ def test_update_ingredient_replaces_it(client, mock_ingredient_repository, local
 
     assert resp.status_code == 200
     assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body()}
+    mock_ingredient_repository.get_locked.assert_awaited_once_with(local_org_id, INGREDIENT_ID, for_change=True)
     mock_ingredient_repository.update.assert_awaited_once_with(local_org_id, INGREDIENT_ID, BACON_FIELDS)
 
 
@@ -273,6 +275,7 @@ def test_update_ingredient_to_a_taken_name_is_409(client, mock_ingredient_reposi
     resp = client.put(f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(), headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "duplicateName"
 
 
 def test_update_ingredient_breaking_the_protein_rules_is_422(client, mock_ingredient_repository, local_auth_header):
@@ -313,6 +316,7 @@ def test_delete_ingredient_with_freezer_packs_is_409(
     resp = client.delete(f"/api/v1/ingredients/{INGREDIENT_ID}", headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "inUse"
     assert resp.headers["content-type"] == "application/problem+json"
     assert resp.json()["detail"] == "Ingredient is still used by freezer packs: 3."
     mock_freezer_pack_repository.count_for_ingredient.assert_awaited_once_with(local_org_id, INGREDIENT_ID)
@@ -366,19 +370,31 @@ NOT_FROZEN = {"canBeFrozen": False, "freezerMode": None, "thawDaysAhead": None}
 
 
 @pytest.mark.parametrize(
-    ("changes", "detail"),
+    ("changes", "detail", "code"),
     [
-        (NOT_FROZEN, "canBeFrozen can't become false while the ingredient is used by freezer packs: 2."),
-        ({"baseUnit": "pieces"}, "baseUnit can't change while the ingredient is used by freezer packs: 2."),
+        (NOT_FROZEN, "canBeFrozen can't become false while the ingredient is used by freezer packs: 2.", "frozenInUse"),
+        (
+            {"baseUnit": "pieces"},
+            "baseUnit can't change while the ingredient is used by freezer packs: 2.",
+            "unitInUse",
+        ),
         # Both at once: the freezer one is reported.
         (
             {**NOT_FROZEN, "baseUnit": "ml"},
             "canBeFrozen can't become false while the ingredient is used by freezer packs: 2.",
+            "frozenInUse",
         ),
     ],
 )
 def test_update_ingredient_that_its_freezer_packs_rule_out_is_409(
-    client, mock_ingredient_repository, mock_freezer_pack_repository, local_auth_header, local_org_id, changes, detail
+    client,
+    mock_ingredient_repository,
+    mock_freezer_pack_repository,
+    local_auth_header,
+    local_org_id,
+    changes,
+    detail,
+    code,
 ):
     mock_ingredient_repository.get_locked.return_value = BACON
     mock_freezer_pack_repository.count_for_ingredient.return_value = 2
@@ -388,6 +404,7 @@ def test_update_ingredient_that_its_freezer_packs_rule_out_is_409(
     assert resp.status_code == 409
     assert resp.headers["content-type"] == "application/problem+json"
     assert resp.json()["detail"] == detail
+    assert resp.json()["code"] == code
     mock_ingredient_repository.get_locked.assert_awaited_once_with(local_org_id, INGREDIENT_ID, for_change=True)
     mock_ingredient_repository.update.assert_not_awaited()
 
@@ -421,3 +438,125 @@ def test_update_ingredient_with_freezer_packs_keeps_other_changes_allowed(
 
     assert resp.status_code == 200
     mock_freezer_pack_repository.count_for_ingredient.assert_not_awaited()
+
+
+def test_update_ingredient_base_unit_is_allowed_when_no_recipe_uses_it(
+    client, mock_ingredient_repository, mock_recipe_repository, local_auth_header, local_org_id
+):
+    mock_ingredient_repository.get_locked.return_value = BACON
+    fields = replace(BACON_FIELDS, base_unit=BaseUnit.PIECES)
+    mock_ingredient_repository.update.return_value = StoredIngredient(**vars(fields), id=INGREDIENT_ID)
+
+    resp = client.put(
+        f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(baseUnit="pieces"), headers=local_auth_header
+    )
+
+    assert resp.status_code == 200
+    mock_recipe_repository.names_using_ingredient.assert_awaited_once_with(local_org_id, INGREDIENT_ID)
+    mock_ingredient_repository.update.assert_awaited_once_with(local_org_id, INGREDIENT_ID, fields)
+
+
+def test_update_ingredient_base_unit_while_recipes_use_it_is_409(
+    client, mock_ingredient_repository, mock_recipe_repository, local_auth_header
+):
+    mock_ingredient_repository.get_locked.return_value = BACON
+    mock_recipe_repository.names_using_ingredient.return_value = ["Baconwraps", "Köttfärssås"]
+
+    resp = client.put(
+        f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(baseUnit="pieces"), headers=local_auth_header
+    )
+
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "unitInUse"
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json()["detail"] == (
+        "baseUnit can't change while the ingredient is used by recipes: Baconwraps, Köttfärssås."
+    )
+    mock_ingredient_repository.update.assert_not_awaited()
+
+
+def test_update_ingredient_used_by_recipes_keeping_its_base_unit_is_200(
+    client, mock_ingredient_repository, mock_recipe_repository, local_auth_header
+):
+    mock_ingredient_repository.get_locked.return_value = BACON
+    mock_ingredient_repository.update.return_value = BACON
+    mock_recipe_repository.names_using_ingredient.return_value = ["Baconwraps"]
+
+    resp = client.put(f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(fresh=False), headers=local_auth_header)
+
+    assert resp.status_code == 200
+    mock_recipe_repository.names_using_ingredient.assert_not_awaited()
+
+
+def test_delete_ingredient_used_by_recipes_is_409(
+    client, mock_ingredient_repository, mock_recipe_repository, local_auth_header, local_org_id
+):
+    # The foreign key refuses the delete. The names only word the answer.
+    mock_ingredient_repository.delete.side_effect = InUseError
+    mock_recipe_repository.names_using_ingredient.return_value = ["Baconwraps", "Köttfärssås"]
+
+    resp = client.delete(f"/api/v1/ingredients/{INGREDIENT_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "inUse"
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json()["detail"] == "Ingredient is still used by recipes: Baconwraps, Köttfärssås."
+    mock_recipe_repository.names_using_ingredient.assert_awaited_once_with(local_org_id, INGREDIENT_ID)
+
+
+def test_delete_ingredient_used_by_recipes_and_freezer_packs_names_both(
+    client, mock_ingredient_repository, mock_recipe_repository, mock_freezer_pack_repository, local_auth_header
+):
+    mock_ingredient_repository.delete.side_effect = InUseError
+    mock_recipe_repository.names_using_ingredient.return_value = ["Baconwraps"]
+    mock_freezer_pack_repository.count_for_ingredient.return_value = 2
+
+    resp = client.delete(f"/api/v1/ingredients/{INGREDIENT_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "inUse"
+    assert resp.json()["detail"] == "Ingredient is still used by recipes: Baconwraps; freezer packs: 2."
+
+
+def test_delete_ingredient_whose_use_is_gone_by_the_count_is_still_409(
+    client, mock_ingredient_repository, local_auth_header
+):
+    # The foreign key refused the delete, but the counts find nothing (another kind of use, or one just removed).
+    mock_ingredient_repository.delete.side_effect = InUseError
+
+    resp = client.delete(f"/api/v1/ingredients/{INGREDIENT_ID}", headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "inUse"
+    assert resp.json()["detail"] == "Ingredient is still used by something in the household."
+
+
+def test_update_ingredient_base_unit_while_recipes_and_freezer_packs_use_it_names_both(
+    client, mock_ingredient_repository, mock_recipe_repository, mock_freezer_pack_repository, local_auth_header
+):
+    mock_ingredient_repository.get_locked.return_value = BACON
+    mock_recipe_repository.names_using_ingredient.return_value = ["Baconwraps", "Köttfärssås"]
+    mock_freezer_pack_repository.count_for_ingredient.return_value = 2
+
+    resp = client.put(f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(baseUnit="ml"), headers=local_auth_header)
+
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "unitInUse"
+    assert resp.json()["detail"] == (
+        "baseUnit can't change while the ingredient is used by recipes: Baconwraps, Köttfärssås; freezer packs: 2."
+    )
+    mock_ingredient_repository.update.assert_not_awaited()
+
+
+def test_update_ingredient_used_by_recipes_can_stop_being_freezable(
+    client, mock_ingredient_repository, mock_recipe_repository, local_auth_header
+):
+    # Recipes only care about the unit.
+    mock_ingredient_repository.get_locked.return_value = BACON
+    mock_ingredient_repository.update.return_value = BACON
+    mock_recipe_repository.names_using_ingredient.return_value = ["Baconwraps"]
+
+    resp = client.put(f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(**NOT_FROZEN), headers=local_auth_header)
+
+    assert resp.status_code == 200
+    mock_recipe_repository.names_using_ingredient.assert_not_awaited()

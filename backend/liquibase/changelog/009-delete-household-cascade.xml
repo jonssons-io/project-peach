@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="009-delete-household-cascade" author="project-peach">
+        <comment>
+            Issue #147: deleting a household's row deletes everything it owns. The Clerk webhook deletes the row when
+            the household's organization is deleted in Clerk.
+
+            Every foreign key to households (id) becomes ON DELETE CASCADE. recipe_lines had no foreign key of its
+            own to households (its lines went with their recipe), so it gets one, and every table with a
+            household_id now references households directly. From now on every household-owned table has
+            household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE; an integration test
+            (test_household_delete_flow.py) fails on a table that doesn't.
+
+            The composite foreign keys between household tables, such as freezer_packs (ingredient_id,
+            household_id) to ingredients, keep NO ACTION: they are what answers 409 when something still uses a
+            row. They don't block a household delete, because NO ACTION is checked at the end of the statement,
+            after the cascade has deleted both sides.
+        </comment>
+        <sql>
+            ALTER TABLE push_subscriptions
+                DROP CONSTRAINT push_subscriptions_household_id_fkey,
+                ADD CONSTRAINT push_subscriptions_household_id_fkey
+                    FOREIGN KEY (household_id) REFERENCES households (id) ON DELETE CASCADE;
+            ALTER TABLE household_settings
+                DROP CONSTRAINT household_settings_household_id_fkey,
+                ADD CONSTRAINT household_settings_household_id_fkey
+                    FOREIGN KEY (household_id) REFERENCES households (id) ON DELETE CASCADE;
+            ALTER TABLE store_categories
+                DROP CONSTRAINT store_categories_household_id_fkey,
+                ADD CONSTRAINT store_categories_household_id_fkey
+                    FOREIGN KEY (household_id) REFERENCES households (id) ON DELETE CASCADE;
+            ALTER TABLE ingredients
+                DROP CONSTRAINT ingredients_household_id_fkey,
+                ADD CONSTRAINT ingredients_household_id_fkey
+                    FOREIGN KEY (household_id) REFERENCES households (id) ON DELETE CASCADE;
+            ALTER TABLE protein_families
+                DROP CONSTRAINT protein_families_household_id_fkey,
+                ADD CONSTRAINT protein_families_household_id_fkey
+                    FOREIGN KEY (household_id) REFERENCES households (id) ON DELETE CASCADE;
+            ALTER TABLE recipes
+                DROP CONSTRAINT recipes_household_id_fkey,
+                ADD CONSTRAINT recipes_household_id_fkey
+                    FOREIGN KEY (household_id) REFERENCES households (id) ON DELETE CASCADE;
+            ALTER TABLE recipe_lines
+                ADD CONSTRAINT recipe_lines_household_id_fkey
+                    FOREIGN KEY (household_id) REFERENCES households (id) ON DELETE CASCADE;
+            CREATE INDEX recipe_lines_household_id_idx ON recipe_lines (household_id);
+            ALTER TABLE freezer_packs
+                DROP CONSTRAINT freezer_packs_household_id_fkey,
+                ADD CONSTRAINT freezer_packs_household_id_fkey
+                    FOREIGN KEY (household_id) REFERENCES households (id) ON DELETE CASCADE;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

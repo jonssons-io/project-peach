@@ -13,6 +13,7 @@ REQUIRED = {
     "app_env": "prod",
     "clerk_secret_key": "sk_live_x",
     "clerk_issuer": "https://clerk.example.com/",
+    "clerk_webhook_signing_secret": "whsec_dW5pdC10ZXN0LXdlYmhvb2stc2VjcmV0",
     "cors_allow_origins": "https://peach.example.com",
     "vapid_private_key": VAPID_PRIVATE_KEY,
     "vapid_public_key": VAPID_PUBLIC_KEY,
@@ -37,6 +38,7 @@ def test_local_jwt_secret_is_refused_outside_local():
         "app_env",
         "clerk_secret_key",
         "clerk_issuer",
+        "clerk_webhook_signing_secret",
         "vapid_private_key",
         "vapid_public_key",
         "vapid_subject",
@@ -122,3 +124,15 @@ def test_local_push_service_origins_are_a_list_locally():
     settings = _settings(app_env="local", local_push_service_origins="http://fake-push:8080/, http://other:1")
 
     assert settings.local_push_service_origins_list == ["http://fake-push:8080", "http://other:1"]
+
+
+@pytest.mark.parametrize("secret", ["dW5pdC10ZXN0", "whsec_====", "whsec_not base64!", "sk_live_x"])
+def test_clerk_webhook_signing_secret_must_be_a_whsec_key_and_is_never_echoed(secret):
+    with pytest.raises(ValidationError, match="CLERK_WEBHOOK_SIGNING_SECRET must") as raised:
+        _settings(clerk_webhook_signing_secret=secret)
+
+    assert secret not in str(raised.value)
+
+
+def test_clerk_webhook_signing_key_is_the_decoded_secret():
+    assert _settings().clerk_webhook_signing_key == b"unit-test-webhook-secret"

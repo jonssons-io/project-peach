@@ -13,6 +13,7 @@ from app.repositories.deps import (
     get_ingredient_repository,
     get_protein_family_repository,
     get_push_subscription_repository,
+    get_recipe_repository,
     get_settings_repository,
     get_status_repository,
     get_store_category_repository,
@@ -33,6 +34,7 @@ def mock_household_repository() -> MagicMock:
     """A mock that implements HouseholdRepositoryProtocol."""
     repo = MagicMock()
     repo.ensure = AsyncMock(return_value=None)
+    repo.delete = AsyncMock(return_value=True)
     return repo
 
 
@@ -72,6 +74,7 @@ def mock_ingredient_repository() -> MagicMock:
     repo = MagicMock()
     repo.list_for_household = AsyncMock(return_value=[])
     repo.create = AsyncMock()
+    repo.get_locked = AsyncMock(return_value=None)
     repo.update = AsyncMock(return_value=None)
     repo.get_locked = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
@@ -103,6 +106,19 @@ def mock_protein_family_repository() -> MagicMock:
 
 
 @pytest.fixture
+def mock_recipe_repository() -> MagicMock:
+    """A mock that implements RecipeRepositoryProtocol, with no recipes stored and no ingredient used."""
+    repo = MagicMock()
+    repo.list_for_household = AsyncMock(return_value=[])
+    repo.get = AsyncMock(return_value=None)
+    repo.create = AsyncMock()
+    repo.update = AsyncMock(return_value=None)
+    repo.delete = AsyncMock(return_value=False)
+    repo.names_using_ingredient = AsyncMock(return_value=[])
+    return repo
+
+
+@pytest.fixture
 def mock_push_sender() -> MagicMock:
     """A mock that implements PushSenderProtocol. Nothing reaches a push service in unit tests."""
     sender = MagicMock()
@@ -121,6 +137,7 @@ def client(
     mock_ingredient_repository: MagicMock,
     mock_protein_family_repository: MagicMock,
     mock_freezer_pack_repository: MagicMock,
+    mock_recipe_repository: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -133,6 +150,7 @@ def client(
         get_ingredient_repository: lambda: mock_ingredient_repository,
         get_protein_family_repository: lambda: mock_protein_family_repository,
         get_freezer_pack_repository: lambda: mock_freezer_pack_repository,
+        get_recipe_repository: lambda: mock_recipe_repository,
     }
     app.dependency_overrides.update(overrides)
     try:

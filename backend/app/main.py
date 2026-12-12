@@ -13,8 +13,18 @@ from starlette.responses import Response
 from app.config import settings
 from app.db import engine
 from app.household import get_current_household
-from app.problems import problem_response, validation_detail
-from app.routers import freezer_packs, health, ingredients, protein_families, push, status, store_categories
+from app.problems import ProblemError, problem_response, validation_detail
+from app.routers import (
+    freezer_packs,
+    health,
+    ingredients,
+    protein_families,
+    push,
+    recipes,
+    status,
+    store_categories,
+    webhooks,
+)
 from app.routers import settings as settings_router
 
 LOG_FORMAT = "%(asctime)s.%(msecs)03d | %(levelname)-8s | %(name)s | %(message)s"
@@ -70,7 +80,8 @@ app = FastAPI(
 async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> Response:
     """HTTPExceptions raised by our code, plus Starlette's own 404 and 405."""
     detail = exc.detail if isinstance(exc.detail, str) else "Request failed."
-    return problem_response(exc.status_code, detail, headers=getattr(exc, "headers", None))
+    code = exc.code if isinstance(exc, ProblemError) else None
+    return problem_response(exc.status_code, detail, headers=getattr(exc, "headers", None), code=code)
 
 
 @app.exception_handler(RequestValidationError)
@@ -104,8 +115,10 @@ app.add_middleware(
 )
 
 # ── Routes ──────────────────────────────────────────────
-# Open: /health only, outside the versioned API.
+# Outside the versioned API and without a session token: /health, which is open, and /webhooks/clerk, which only
+# Clerk calls and which checks its Svix signature instead (app/clerk_webhook.py). Nothing else is added here.
 app.include_router(health.router)
+app.include_router(webhooks.router)
 
 # Everything under /api/v1 requires sign-in with an active household (401 without a valid token, 403 without
 # an active Clerk organization), enforced here once for every router included below. It also creates the
@@ -118,5 +131,6 @@ api_v1.include_router(store_categories.router)
 api_v1.include_router(ingredients.router)
 api_v1.include_router(protein_families.router)
 api_v1.include_router(freezer_packs.router)
+api_v1.include_router(recipes.router)
 
 app.include_router(api_v1)

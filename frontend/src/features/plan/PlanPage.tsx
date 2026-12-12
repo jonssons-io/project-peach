@@ -15,7 +15,11 @@ import {
   ingredientsQueryOptions,
   proteinFamiliesQueryOptions
 } from '@/features/ingredients/api'
-import { type Recipe, recipesQueryOptions } from '@/features/recipes/api'
+import {
+  type PreferredSide,
+  type Recipe,
+  recipesQueryOptions
+} from '@/features/recipes/api'
 import {
   currentPlansQueryOptions,
   type Plan,
@@ -23,6 +27,7 @@ import {
   useConfirmPlan,
   useDiscardPlan,
   useRerollPlanDay,
+  useSetPlanDaySide,
   useSwapPlanDays
 } from './api'
 import {
@@ -243,9 +248,11 @@ function PlanDays({
   // Plan editing (#67), on the draft and the active plan alike.
   const swap = useSwapPlanDays()
   const reroll = useRerollPlanDay()
+  const setSide = useSetPlanDaySide()
   const startEdit = () => {
     swap.reset()
     reroll.reset()
+    setSide.reset()
   }
   const onSwap = (from: string, to: string) => {
     startEdit()
@@ -260,6 +267,15 @@ function PlanDays({
     reroll.mutate({
       plan,
       date
+    })
+  }
+
+  const onSetSide = (date: string, side: PreferredSide | null) => {
+    startEdit()
+    setSide.mutate({
+      plan,
+      date,
+      side
     })
   }
 
@@ -296,11 +312,20 @@ function PlanDays({
           Det gick inte att ta fram ett nytt förslag. Försök igen.
         </p>
       ) : null}
+      {setSide.isError ? (
+        <p
+          role="alert"
+          className="text-destructive text-sm"
+        >
+          Det gick inte att byta tillbehör. Försök igen.
+        </p>
+      ) : null}
       <PlanWeeks
         plan={plan}
         onSwap={onSwap}
         onReroll={onReroll}
-        busy={swap.isPending || reroll.isPending}
+        onSetSide={onSetSide}
+        busy={swap.isPending || reroll.isPending || setSide.isPending}
         ingredients={ingredients.data}
         proteinFamilies={proteinFamilies.data}
         recipes={recipes}
@@ -329,7 +354,10 @@ function PlanDays({
             target: {
               recipeId,
               servings,
-              description: `${weekdayShort(date)} ${formatDay(date)}`
+              // A side opened from its dinner (#73) says so.
+              description: recipes.find((r) => r.id === recipeId)?.isSide
+                ? `Tillbehör · ${weekdayShort(date).toLowerCase()} ${formatDay(date)}`
+                : `${weekdayShort(date)} ${formatDay(date)}`
             }
           })
         }

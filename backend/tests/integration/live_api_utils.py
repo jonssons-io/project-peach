@@ -105,8 +105,9 @@ def request(
     headers: dict[str, str] | None = None,
     json: dict[str, Any] | None = None,
     params: dict[str, Any] | None = None,
+    content: bytes | None = None,
 ) -> httpx.Response:
-    """Send a request and check the response against the contract, whatever its status."""
-    resp = client.request(method, url, headers=headers, json=json, params=params)
+    """Send a request and check the response against the contract, whatever its status. `content` sends raw bytes."""
+    resp = client.request(method, url, headers=headers, json=json, params=params, content=content)
     validate_against_contract(resp)
     return resp

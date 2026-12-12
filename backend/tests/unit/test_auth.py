@@ -148,6 +148,13 @@ def test_unreachable_jwks_is_500_problem_json(client, clerk_jwks, rsa_key):
 # ── Every /api/v1 route requires sign-in ────────────────
 
 
+def test_only_health_and_the_clerk_webhook_are_outside_api_v1():
+    # Both are open to the network: /health has no data, and the webhook checks its Svix signature instead of a token.
+    # Anything else outside /api/v1 would skip the sign-in and household checks.
+    outside = {path for path in app.openapi()["paths"] if not path.startswith(API_PREFIX)}
+    assert outside == {"/health", "/webhooks/clerk"}
+
+
 def test_every_api_v1_route_requires_sign_in(client):
     # Read from the generated OpenAPI document, which lists every route however routers are nested.
     paths = {path: ops for path, ops in app.openapi()["paths"].items() if path.startswith(API_PREFIX)}

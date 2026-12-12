@@ -12,6 +12,7 @@ from app.repositories.deps import (
     get_ingredient_repository,
     get_protein_family_repository,
     get_push_subscription_repository,
+    get_recipe_repository,
     get_settings_repository,
     get_status_repository,
     get_store_category_repository,
@@ -22,15 +23,18 @@ from app.repositories.protocols import (
     IngredientRepositoryProtocol,
     ProteinFamilyRepositoryProtocol,
     PushSubscriptionRepositoryProtocol,
+    RecipeRepositoryProtocol,
     SettingsRepositoryProtocol,
     StatusRepositoryProtocol,
     StoreCategoryRepositoryProtocol,
 )
+from app.services.clerk_webhooks import ClerkWebhookService
 from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
 from app.services.ingredients import IngredientService
 from app.services.protein_families import ProteinFamilyService
 from app.services.push import PushService
+from app.services.recipes import RecipeService
 from app.services.settings import SettingsService
 from app.services.status import StatusService
 from app.services.store_categories import StoreCategoryService
@@ -49,6 +53,13 @@ def get_household_service(
 ) -> HouseholdService:
     """Return HouseholdService with its repository bound to the request session."""
     return HouseholdService(household_repo)
+
+
+def get_clerk_webhook_service(
+    household_service: Annotated[HouseholdService, Depends(get_household_service)],
+) -> ClerkWebhookService:
+    """Return ClerkWebhookService, deleting households through the request session."""
+    return ClerkWebhookService(household_service)
 
 
 @lru_cache(maxsize=1)
@@ -84,9 +95,10 @@ def get_ingredient_service(
     store_category_repo: Annotated[StoreCategoryRepositoryProtocol, Depends(get_store_category_repository)],
     protein_family_repo: Annotated[ProteinFamilyRepositoryProtocol, Depends(get_protein_family_repository)],
     freezer_pack_repo: Annotated[FreezerPackRepositoryProtocol, Depends(get_freezer_pack_repository)],
+    recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
 ) -> IngredientService:
     """Return IngredientService with its repositories bound to the request session."""
-    return IngredientService(ingredient_repo, store_category_repo, protein_family_repo, freezer_pack_repo)
+    return IngredientService(ingredient_repo, store_category_repo, protein_family_repo, freezer_pack_repo, recipe_repo)
 
 
 def get_protein_family_service(
@@ -102,3 +114,11 @@ def get_freezer_pack_service(
 ) -> FreezerPackService:
     """Return FreezerPackService with its repositories bound to the request session."""
     return FreezerPackService(freezer_pack_repo, ingredient_repo)
+
+
+def get_recipe_service(
+    recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
+    ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
+) -> RecipeService:
+    """Return RecipeService with its repositories bound to the request session."""
+    return RecipeService(recipe_repo, ingredient_repo)

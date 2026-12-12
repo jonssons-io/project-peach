@@ -8,6 +8,8 @@ import {
 } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ING_BACON, ING_NOTFARS } from '@/api/mock-ids'
+import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import type { Plan } from './api'
 import { PlanWeeks } from './PlanWeeks'
@@ -40,7 +42,9 @@ const plan: Plan = {
         recipeId: 'rec-wraps',
         servings: 4,
         leftoversOf: null,
-        fromFreezer: []
+        fromFreezer: [],
+        packs: [],
+        side: null
       }
     },
     {
@@ -57,7 +61,9 @@ const plan: Plan = {
         recipeId: 'rec-gone',
         servings: 4,
         leftoversOf: null,
-        fromFreezer: []
+        fromFreezer: [],
+        packs: [],
+        side: null
       }
     },
     {
@@ -68,7 +74,9 @@ const plan: Plan = {
         recipeId: 'rec-kottfarssas',
         servings: 6,
         leftoversOf: null,
-        fromFreezer: []
+        fromFreezer: [],
+        packs: [],
+        side: null
       }
     }
   ]
@@ -90,7 +98,9 @@ describe('PlanWeeks with events', () => {
                 recipeId: 'rec-wraps',
                 servings: 4,
                 leftoversOf: '2026-12-19',
-                fromFreezer: []
+                fromFreezer: [],
+                packs: [],
+                side: null
               }
             }
           : day
@@ -210,7 +220,9 @@ describe('PlanWeeks with freezer leftovers', () => {
                     recipeId: 'rec-kottfarssas',
                     servings: 4
                   }
-                ]
+                ],
+                packs: [],
+                side: null
               }
             }
           ]
@@ -375,5 +387,77 @@ describe('PlanWeeks', () => {
         name: /Välj recept/
       })
     ).toBeNull()
+  })
+})
+
+describe('PlanWeeks with freezer packs (#69)', () => {
+  it('sums up a dinner’s packs and lists them in a popover', async () => {
+    const { ingredients } = seedData()
+    render(
+      <PlanWeeks
+        plan={{
+          ...plan,
+          days: [
+            {
+              ...plan.days[3],
+              dinner: {
+                recipeId: 'rec-kottfarssas',
+                servings: 6,
+                leftoversOf: null,
+                fromFreezer: [],
+                packs: [
+                  {
+                    packId: 'p1',
+                    ingredientId: ING_NOTFARS,
+                    size: 400,
+                    amount: 400
+                  },
+                  {
+                    packId: 'p2',
+                    ingredientId: ING_NOTFARS,
+                    size: 400,
+                    amount: 400
+                  },
+                  {
+                    packId: 'p3',
+                    ingredientId: ING_BACON,
+                    size: 140,
+                    amount: 140
+                  }
+                ],
+                side: null
+              }
+            }
+          ]
+        }}
+        recipes={seedRecipes()}
+        ingredients={ingredients}
+        today="2026-12-20"
+      />
+    )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: '3 förp. från frysen'
+      })
+    )
+    const popover = await screen.findByText('Från frysen')
+    const list = within(popover.parentElement as HTMLElement)
+    expect(
+      list.getAllByRole('listitem').map((item) => item.textContent)
+    ).toEqual([
+      '2 × Nötfärs 400 g',
+      'Bacon 140 g'
+    ])
+  })
+
+  it('shows nothing for a dinner without packs', () => {
+    render(
+      <PlanWeeks
+        plan={plan}
+        recipes={seedRecipes()}
+        today="2026-12-20"
+      />
+    )
+    expect(screen.queryByText(/från frysen/)).toBeNull()
   })
 })

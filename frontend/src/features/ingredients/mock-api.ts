@@ -1,6 +1,5 @@
-// PROVISIONAL (#45, #47): an in-memory stand-in for the ingredient, store
-// category and protein family endpoints until the backend (#44, #46) serves
-// them. It is loaded only
+// An in-memory stand-in for the ingredient, store category and protein family
+// endpoints (#44's and #46's contracts). It is loaded only
 // when VITE_MOCK_API=true (see src/api/mocks.ts). Data lives for the page's
 // lifetime and resets on reload.
 
@@ -267,6 +266,37 @@ export function createMockHandler(
           status: 201
         })
       }
+    }
+
+    const categoryMatch = pathname.match(
+      /^\/api\/v1\/store-categories\/([^/]+)$/
+    )
+    if (categoryMatch && method === 'PUT') {
+      const id = decodeURIComponent(categoryMatch[1])
+      const index = data.storeCategories.findIndex((c) => c.id === id)
+      if (index === -1) {
+        return problem(404, 'Not Found', `No store category ${id}`)
+      }
+      const body = (await request.json()) as StoreCategoryInput
+      const name = body.name?.trim() ?? ''
+      if (!name) {
+        return problem(422, 'Unprocessable Entity', 'name is required')
+      }
+      if (
+        data.storeCategories.some((c) => c.id !== id && sameName(c.name, name))
+      ) {
+        return problem(
+          409,
+          'Conflict',
+          `A store category named ${name} already exists`
+        )
+      }
+      const category = {
+        id,
+        name
+      }
+      data.storeCategories[index] = category
+      return Response.json(category)
     }
 
     if (pathname === '/api/v1/protein-families') {

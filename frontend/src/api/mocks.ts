@@ -64,6 +64,8 @@ export async function enableApiMocks(): Promise<void> {
   const planHandler = createPlanMockHandler({
     recipes: () => recipes,
     ingredients: () => ingredientData.ingredients,
+    // Packs are assigned to the dinners from the freezer's stock (#69).
+    packs: () => packs,
     events: () => events.events(),
     meals: () => meals.meals()
   })

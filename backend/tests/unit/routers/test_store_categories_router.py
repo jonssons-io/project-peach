@@ -51,7 +51,12 @@ def test_create_store_category_with_a_taken_name_is_409(client, mock_store_categ
 
     assert resp.status_code == 409
     assert resp.headers["content-type"] == "application/problem+json"
-    assert resp.json() == {"status": 409, "title": "Conflict", "detail": "A store category named chark already exists."}
+    assert resp.json() == {
+        "status": 409,
+        "title": "Conflict",
+        "detail": "A store category named chark already exists.",
+        "code": "duplicateName",
+    }
 
 
 def test_update_store_category_renames_it(client, mock_store_category_repository, local_auth_header, local_org_id):
@@ -79,6 +84,7 @@ def test_update_store_category_to_a_taken_name_is_409(client, mock_store_categor
     resp = client.put(f"/api/v1/store-categories/{CATEGORY_ID}", json={"name": "Mejeri"}, headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "duplicateName"
 
 
 def test_update_store_category_with_an_id_that_is_not_a_uuid_is_422(

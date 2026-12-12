@@ -15,14 +15,25 @@
 //   POST   /api/v1/plans/{planId}/swap      PlanSwap -> Plan
 //   POST   /api/v1/plans/{planId}/days/{date}/reroll -> Plan
 // PROVISIONAL (#81): a change to the active plan's dinners (swap, re-roll,
-// confirm) also answers with `unusedBought`, see unused-bought.ts.
+// confirm, a day's side) also answers with `unusedBought`, see
+// unused-bought.ts.
 // Both work on the draft and the active plan, from today on. A swap moves
 // the recipes between two cooking days, or moves a dinner to an empty day;
 // events stay on their dates. 422 for a past or locked day (no dinner,
 // leftovers), 409 for a re-roll when no other recipe passes the day's rules.
+// PROVISIONAL (#73): sides in the plan, until #72 publishes them:
+//   PUT    /api/v1/plans/{planId}/days/{date}/side  PlanDaySide -> Plan
+// Each cooking day's dinner gets one of its recipe's preferred sides, or
+// none when it has none. The day's side can be changed to another of them
+// or removed, from today on, on days that cook their own recipe; 422 for a
+// past or locked day, or a side that isn't one of the recipe's.
 // Starting a plan replaces the household's draft, if it has one. It's refused
 // with 422 when the period is invalid: the first day before today, the last
 // day before the first, or more than 42 days.
+//
+// PROVISIONAL (#69): every dinner lists the freezer packs it uses
+// (`PlanDinner.packs`), assigned for the whole plan at once. The freezer's
+// stock is the stash minus what the plans have claimed.
 //
 // PROVISIONAL (#85): a draft can be started while a plan is confirmed, and
 // may overlap it (see the comment on #84). The household has one confirmed
@@ -40,6 +51,7 @@ import {
 import { client } from '@/api/generated/client.gen'
 import { freezerStashQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
+import type { PreferredSide } from '@/features/recipes/api'
 import {
   SHOPPING_QUEUE,
   shoppingListsQueryOptions
@@ -67,7 +79,45 @@ export type PlanDinner = {
    * their total. PROVISIONAL (#61): assumed, see #58 and #60.
    */
   fromFreezer: FreezerPortion[]
+  /**
+   * The freezer packs the dinner uses, as the planner assigned them for the
+   * whole plan; empty when it uses none. Always empty on a leftovers day
+   * (the cooking day has them) and on a day that eats ready-made meals.
+   * PROVISIONAL (#69): assumed, see the comment on #68.
+   */
+  packs: PlannedPack[]
+  /**
+   * The side served with the dinner: one of the recipe's preferred sides,
+   * picked by the planner (preferring one that reuses an ingredient already
+   * needed in the plan) or by hand. Null when the recipe has no sides, the
+   * side was removed, or the day eats from the freezer. A leftovers day has
+   * its cooking day's side. PROVISIONAL (#73): assumed, see the comment on
+   * #72.
+   */
+  side: PreferredSide | null
 }
+
+/**
+ * A freezer pack a dinner uses. A pack is claimed by one dinner of the
+ * plan, confirmed or not, and no other dinner can use it (#19).
+ */
+export type PlannedPack = {
+  packId: string
+  ingredientId: string
+  /** The pack's size, in the ingredient's base unit. */
+  size: number
+  /**
+   * How much the dinner takes from it, in the same unit: the whole pack,
+   * except a loose pack the dinner only takes part of (#19).
+   */
+  amount: number
+}
+
+/**
+ * How well the freezer covers a recipe, from the stock the plan hasn't
+ * claimed: every freezable ingredient (`full`), some (`partial`), or none.
+ */
+export type FreezerCoverage = 'full' | 'partial' | 'none'
 
 /** A ready-made meal planned for a day, as it was when planned. */
 export type FreezerPortion = {
@@ -179,6 +229,11 @@ export type StartPlanBody = PlanPeriod & {
 export type PlanSwap = {
   from: string
   to: string
+}
+
+/** A day's new side: one of its recipe's preferred sides, or none (#73). */
+export type PlanDaySide = {
+  side: PreferredSide | null
 }
 
 /**
@@ -316,6 +371,33 @@ export async function rerollPlanDay(
   return data
 }
 
+export async function setPlanDaySide(
+  planId: string,
+  date: string,
+  body: PlanDaySide
+): Promise<WithUnusedBought<Plan>> {
+  const { data } = await client.put<
+    {
+      200: WithUnusedBought<Plan>
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/{planId}/days/{date}/side',
+    path: {
+      planId,
+      date
+    },
+    body,
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    throwOnError: true
+  })
+  return data
+}
+
 export const currentPlansQueryOptions = () =>
   queryOptions({
     queryKey: [
@@ -394,6 +476,26 @@ export function useRerollPlanDay() {
   return useMutation({
     mutationFn: ({ plan, date }: { plan: Plan; date: string }) =>
       rerollPlanDay(plan.id, date),
+    scope: SHOPPING_QUEUE,
+    onSuccess: edited
+  })
+}
+
+/** Changes or removes a day's side (#73). */
+export function useSetPlanDaySide() {
+  const edited = useEditedPlan()
+  return useMutation({
+    mutationFn: ({
+      plan,
+      date,
+      side
+    }: PlanDaySide & {
+      plan: Plan
+      date: string
+    }) =>
+      setPlanDaySide(plan.id, date, {
+        side
+      }),
     scope: SHOPPING_QUEUE,
     onSuccess: edited
   })

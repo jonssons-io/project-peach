@@ -142,14 +142,17 @@ def test_an_ingredient_with_packs_cant_be_deleted_stop_being_freezable_or_change
 
     resp = request(client, "DELETE", path, headers=headers)
     assert resp.status_code == 409
+    assert resp.json()["code"] == "inUse"
     assert resp.json()["detail"] == "Ingredient is still used by freezer packs: 2."
 
     resp = request(client, "PUT", path, headers=headers, json=_without_id(_not_frozen(tenderloin)))
     assert resp.status_code == 409
+    assert resp.json()["code"] == "frozenInUse"
     assert resp.json()["detail"] == "canBeFrozen can't become false while the ingredient is used by freezer packs: 2."
 
     resp = request(client, "PUT", path, headers=headers, json={**_without_id(tenderloin), "baseUnit": "pieces"})
     assert resp.status_code == 409
+    assert resp.json()["code"] == "unitInUse"
     assert resp.json()["detail"] == "baseUnit can't change while the ingredient is used by freezer packs: 2."
 
     # Other changes are fine while it has packs.

@@ -6,13 +6,22 @@
 // these types and request functions with the generated ones. The assumed
 // contract is posted on #64.
 //
-//   GET /api/v1/plans/{planId}/days/{date}/candidates[?protein=<id>|none]
+//   GET /api/v1/plans/{planId}/days/{date}/candidates[?protein=<id>|none|unclaimed]
 //       -> SlotCandidate[]
+// PROVISIONAL (#69): each candidate has its freezer coverage and the packs
+// it would use, from the stock the plan's other days haven't claimed, and
+// candidates breaking equally few rules list better coverage first.
 //   PUT /api/v1/plans/{planId}/days/{date}/dinner   PlaceDinner -> Plan
 import { queryOptions, useMutation } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
 import { SHOPPING_QUEUE } from '@/features/shopping/api'
-import { type Plan, type SlotRule, useEditedPlan } from './api'
+import {
+  type FreezerCoverage,
+  type Plan,
+  type PlannedPack,
+  type SlotRule,
+  useEditedPlan
+} from './api'
 import type { WithUnusedBought } from './unused-bought'
 
 /**
@@ -43,6 +52,13 @@ export type SlotCandidate = {
   recipeId: string
   /** In the order of `CandidateRule`; empty when the recipe passes. */
   brokenRules: CandidateRule[]
+  /**
+   * How well the freezer's unclaimed stock covers the recipe at the day's
+   * servings (#69).
+   */
+  coverage: FreezerCoverage
+  /** The unclaimed packs the recipe would use on the day (#69). */
+  packs: PlannedPack[]
 }
 
 /** The body of placing a recipe on a day. */
@@ -58,9 +74,10 @@ const bearer = [
 ] as const
 
 /**
- * Every main recipe for the day, fewest broken rules first, then by name.
- * `protein` keeps only recipes with that main protein ingredient, or `none`
- * for recipes without one.
+ * Every main recipe for the day, fewest broken rules first, then the best
+ * freezer coverage (#69), then by name. `protein` keeps only recipes with
+ * that main protein ingredient, `none` for recipes without one, or
+ * `unclaimed` for recipes whose main protein has an unclaimed pack (#69).
  */
 export async function getSlotCandidates(
   planId: string,
