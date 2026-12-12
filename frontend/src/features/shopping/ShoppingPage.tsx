@@ -11,6 +11,7 @@ import {
   PackageOpenIcon,
   PlusIcon,
   ReceiptTextIcon,
+  RefreshCwIcon,
   ShoppingCartIcon,
   Trash2Icon
 } from 'lucide-react'
@@ -81,6 +82,11 @@ type ShoppingPageProps = {
   /** The list picked in the URL, if any. */
   listId?: string
   onSelectList: (listId: string) => void
+  /**
+   * Set when the app started offline (#106): tries to connect again, for a
+   * weak signal the phone doesn't notice.
+   */
+  onRetry?: () => void
 }
 
 /**
@@ -90,7 +96,11 @@ type ShoppingPageProps = {
  * some for next time, and finish the shop. Works offline: the lists and
  * unsent changes are kept on the phone.
  */
-export function ShoppingPage({ listId, onSelectList }: ShoppingPageProps) {
+export function ShoppingPage({
+  listId,
+  onSelectList,
+  onRetry
+}: ShoppingPageProps) {
   const lists = useQuery(shoppingListsQueryOptions())
   const categories = useQuery({
     ...storeCategoriesQueryOptions(),
@@ -127,9 +137,22 @@ export function ShoppingPage({ listId, onSelectList }: ShoppingPageProps) {
           className="flex items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm"
         >
           <CloudOffIcon className="mt-0.5 size-4 shrink-0" />
-          {pending.length > 0
-            ? `Ingen uppkoppling. ${changes(pending.length)} på telefonen och skickas när ni är online igen.`
-            : 'Ingen uppkoppling. Ni kan bocka av ändå: det sparas på telefonen och skickas när ni är online igen.'}
+          <span className="flex-1">
+            {pending.length > 0
+              ? `Ingen uppkoppling. ${changes(pending.length)} på telefonen och skickas när ni är online igen.`
+              : 'Ingen uppkoppling. Ni kan bocka av ändå: det sparas på telefonen och skickas när ni är online igen.'}
+          </span>
+          {onRetry ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="-my-1 shrink-0"
+              onClick={onRetry}
+            >
+              <RefreshCwIcon />
+              Försök igen
+            </Button>
+          ) : null}
         </p>
       ) : null}
 

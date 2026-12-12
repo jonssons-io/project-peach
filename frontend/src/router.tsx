@@ -11,7 +11,8 @@ export const getRouter = () => {
     context: {
       ...rqContext,
       // Set by <RouterProvider context> once Clerk has loaded (see main.tsx).
-      clerk: undefined as unknown as RouterContext['clerk']
+      clerk: undefined as unknown as RouterContext['clerk'],
+      offline: false
     },
     defaultPreload: 'intent'
   })

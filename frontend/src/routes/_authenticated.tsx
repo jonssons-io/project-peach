@@ -26,6 +26,9 @@ export const Route = createFileRoute('/_authenticated')({
         }
       : {},
   beforeLoad: ({ context }) => {
+    // Offline from a cold start, Clerk can't tell yet (#106). The saved lists
+    // are only kept for someone who was signed in, and forgotten on sign-out.
+    if (context.offline) return
     if (!context.clerk.isSignedIn) {
       throw redirect({
         to: '/sign-in'
@@ -37,6 +40,20 @@ export const Route = createFileRoute('/_authenticated')({
 
 function AuthenticatedLayout() {
   const { isSignedIn } = useAuth()
+  const offline = Route.useRouteContext({
+    select: (context) => context.offline
+  })
+
+  if (offline) {
+    return (
+      <div className="min-h-dvh">
+        <TopBar offline />
+        <main className="mx-auto max-w-5xl px-4 py-6">
+          <Outlet />
+        </main>
+      </div>
+    )
+  }
 
   // The guard above runs on navigation; this catches signing out (or the
   // session ending) while already on a page.

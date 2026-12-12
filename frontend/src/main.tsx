@@ -1,11 +1,17 @@
 import { svSE } from '@clerk/localizations'
-import { ClerkLoaded, ClerkProvider, useClerk } from '@clerk/react'
+import { ClerkProvider, useClerk } from '@clerk/react'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { RouterProvider } from '@tanstack/react-router'
-import { StrictMode } from 'react'
+import { StrictMode, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { configureApiClient } from './api/client-config'
 import { enableApiMocks } from './api/mocks'
+import {
+  ConnectionFailed,
+  OfflineMode,
+  OfflineSessionSync,
+  useStartMode
+} from './features/offline/OfflineStart'
 import { registerServiceWorker } from './features/push/push'
 import { registerShoppingMutations } from './features/shopping/api'
 import { ThemeProvider } from './features/theme/theme'
@@ -23,16 +29,40 @@ registerShoppingMutations(queryClient)
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 
-/** Renders the router once Clerk has loaded, so route guards can trust it. */
+/**
+ * Renders the router once Clerk has loaded, so route guards can trust it.
+ * With no signal it renders the saved shopping list instead (#106), and
+ * switches to normal once Clerk is ready.
+ */
 function App() {
   const clerk = useClerk()
+  const mode = useStartMode(clerk)
+  const wasOffline = useRef(false)
+
+  useEffect(() => {
+    if (mode === 'offline') wasOffline.current = true
+    // Run the route guards again, now with Clerk.
+    if (mode === 'clerk' && wasOffline.current) {
+      wasOffline.current = false
+      void router.invalidate()
+    }
+  }, [
+    mode
+  ])
+
+  if (mode === 'waiting') return null
+  if (mode === 'failed') return <ConnectionFailed />
   return (
-    <RouterProvider
-      router={router}
-      context={{
-        clerk
-      }}
-    />
+    <>
+      {mode === 'offline' ? <OfflineMode /> : <OfflineSessionSync />}
+      <RouterProvider
+        router={router}
+        context={{
+          clerk,
+          offline: mode === 'offline'
+        }}
+      />
+    </>
   )
 }
 
@@ -80,9 +110,7 @@ createRoot(rootElement).render(
             persistOptions={persistOptions}
             onSuccess={() => queryClient.resumePausedMutations()}
           >
-            <ClerkLoaded>
-              <App />
-            </ClerkLoaded>
+            <App />
           </PersistQueryClientProvider>
         </ClerkProvider>
       ) : (
