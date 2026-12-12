@@ -7,6 +7,7 @@ from fastapi import Depends
 
 from app.config import settings
 from app.repositories.deps import (
+    get_freezer_pack_repository,
     get_household_repository,
     get_ingredient_repository,
     get_protein_family_repository,
@@ -16,6 +17,7 @@ from app.repositories.deps import (
     get_store_category_repository,
 )
 from app.repositories.protocols import (
+    FreezerPackRepositoryProtocol,
     HouseholdRepositoryProtocol,
     IngredientRepositoryProtocol,
     ProteinFamilyRepositoryProtocol,
@@ -24,6 +26,7 @@ from app.repositories.protocols import (
     StatusRepositoryProtocol,
     StoreCategoryRepositoryProtocol,
 )
+from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
 from app.services.ingredients import IngredientService
 from app.services.protein_families import ProteinFamilyService
@@ -80,9 +83,10 @@ def get_ingredient_service(
     ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
     store_category_repo: Annotated[StoreCategoryRepositoryProtocol, Depends(get_store_category_repository)],
     protein_family_repo: Annotated[ProteinFamilyRepositoryProtocol, Depends(get_protein_family_repository)],
+    freezer_pack_repo: Annotated[FreezerPackRepositoryProtocol, Depends(get_freezer_pack_repository)],
 ) -> IngredientService:
     """Return IngredientService with its repositories bound to the request session."""
-    return IngredientService(ingredient_repo, store_category_repo, protein_family_repo)
+    return IngredientService(ingredient_repo, store_category_repo, protein_family_repo, freezer_pack_repo)
 
 
 def get_protein_family_service(
@@ -90,3 +94,11 @@ def get_protein_family_service(
 ) -> ProteinFamilyService:
     """Return ProteinFamilyService with its repository bound to the request session."""
     return ProteinFamilyService(protein_family_repo)
+
+
+def get_freezer_pack_service(
+    freezer_pack_repo: Annotated[FreezerPackRepositoryProtocol, Depends(get_freezer_pack_repository)],
+    ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
+) -> FreezerPackService:
+    """Return FreezerPackService with its repositories bound to the request session."""
+    return FreezerPackService(freezer_pack_repo, ingredient_repo)

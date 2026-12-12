@@ -6,14 +6,16 @@ from uuid import UUID
 
 from app.generated.models import Ingredient, IngredientInput
 from app.repositories.protocols import (
+    FreezerPackRepositoryProtocol,
     IngredientFields,
     IngredientRepositoryProtocol,
+    InUseError,
     ProteinFamilyRepositoryProtocol,
     StoreCategoryRepositoryProtocol,
     StoredIngredient,
     UnknownProteinFamilyError,
 )
-from app.services.errors import not_found, save_named, unprocessable
+from app.services.errors import conflict, not_found, save_named, unprocessable
 from app.services.household import Household
 
 NOT_FOUND = "Ingredient not found."
@@ -65,10 +67,12 @@ class IngredientService:
         ingredient_repo: IngredientRepositoryProtocol,
         store_category_repo: StoreCategoryRepositoryProtocol,
         protein_family_repo: ProteinFamilyRepositoryProtocol,
+        freezer_pack_repo: FreezerPackRepositoryProtocol,
     ) -> None:
         self._ingredients = ingredient_repo
         self._store_categories = store_category_repo
         self._protein_families = protein_family_repo
+        self._freezer_packs = freezer_pack_repo
 
     async def list(self, household: Household) -> list[Ingredient]:
         return [_model(stored) for stored in await self._ingredients.list_for_household(household.id)]
@@ -83,6 +87,10 @@ class IngredientService:
 
     async def update(self, household: Household, ingredient_id: UUID, body: IngredientInput) -> Ingredient:
         fields = await self._fields(household, body)
+        current = await self._ingredients.get_locked(household.id, ingredient_id, for_change=True)
+        if current is None:
+            raise not_found(NOT_FOUND)
+        await self._check_uses(household, current, fields)
         try:
             stored = await save_named(
                 self._ingredients.update(household.id, ingredient_id, fields),
@@ -94,10 +102,34 @@ class IngredientService:
         return _model(stored)
 
     async def delete(self, household: Household, ingredient_id: UUID) -> None:
-        # Nothing refers to ingredients yet. Once recipes, the freezer stash, plans or shopping lists do, an ingredient
-        # that something in the household still uses is 409.
-        if not await self._ingredients.delete(household.id, ingredient_id):
+        # The foreign keys decide whether something uses it (see IngredientRepository.delete), so a use saved at the
+        # same moment is still a 409. The count only words the answer.
+        try:
+            deleted = await self._ingredients.delete(household.id, ingredient_id)
+        except InUseError:
+            raise conflict(await self._in_use(household, ingredient_id)) from None
+        if not deleted:
             raise not_found(NOT_FOUND)
+
+    async def _in_use(self, household: Household, ingredient_id: UUID) -> str:
+        """The 409 detail for a delete. Recipes, plans and shopping lists add what of theirs uses it."""
+        packs = await self._freezer_packs.count_for_ingredient(household.id, ingredient_id)
+        return f"Ingredient is still used by freezer packs: {packs}."
+
+    async def _check_uses(self, household: Household, current: StoredIngredient, fields: IngredientFields) -> None:
+        """409 if what uses the ingredient rules out the change. Recipes (#48) add their baseUnit check here.
+
+        The caller has locked the ingredient FOR UPDATE, and adding a pack locks it FOR SHARE, so no pack can be added
+        between this count and the save.
+        """
+        if fields.can_be_frozen and fields.base_unit == current.base_unit:
+            return
+        packs = await self._freezer_packs.count_for_ingredient(household.id, current.id)
+        if not packs:
+            return
+        if not fields.can_be_frozen:
+            raise conflict(f"canBeFrozen can't become false while the ingredient is used by freezer packs: {packs}.")
+        raise conflict(f"baseUnit can't change while the ingredient is used by freezer packs: {packs}.")
 
     async def _fields(self, household: Household, body: IngredientInput) -> IngredientFields:
         check_freezer_settings(body)
