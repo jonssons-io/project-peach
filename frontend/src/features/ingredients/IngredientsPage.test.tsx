@@ -14,6 +14,7 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
 import {
+  CAT_CHARK,
   CAT_MEJERI,
   CAT_SKAFFERI,
   ING_BROCCOLI,
@@ -326,6 +327,143 @@ describe('IngredientsPage', () => {
     ).toBeTruthy()
     expect(data.ingredients.find((i) => i.id === ING_GRADDE)?.name).toBe(
       'Grädde'
+    )
+  })
+  it('renames a store category, and its ingredients show the new name', async () => {
+    const data = mockBackend()
+    renderPage()
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Byt namn på Chark'
+      })
+    )
+    const drawer = await screen.findByRole('dialog', {
+      name: 'Byt namn på kategori'
+    })
+    fireEvent.change(within(drawer).getByLabelText(/^Namn/), {
+      target: {
+        value: '  Kött och chark '
+      }
+    })
+    fireEvent.click(
+      within(drawer).getByRole('button', {
+        name: 'Spara'
+      })
+    )
+
+    expect(await row('Kött och chark', 'Bacon')).toBeTruthy()
+    expect(
+      screen.queryByRole('region', {
+        name: 'Chark'
+      })
+    ).toBeNull()
+    expect(data.storeCategories.find((c) => c.id === CAT_CHARK)?.name).toBe(
+      'Kött och chark'
+    )
+  })
+
+  it('has no rename for ingredients without a category', async () => {
+    const data = mockBackend()
+    data.ingredients[0].storeCategoryId = crypto.randomUUID()
+    renderPage()
+
+    expect(
+      await screen.findByRole('region', {
+        name: 'Utan kategori'
+      })
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('button', {
+        name: 'Byt namn på Utan kategori'
+      })
+    ).toBeNull()
+  })
+
+  it('catches a duplicate category name before saving, but allows a change of case', async () => {
+    const data = mockBackend()
+    renderPage()
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Byt namn på Chark'
+      })
+    )
+    const drawer = await screen.findByRole('dialog', {
+      name: 'Byt namn på kategori'
+    })
+    const name = within(drawer).getByLabelText(/^Namn/)
+    fireEvent.change(name, {
+      target: {
+        value: 'mejeri'
+      }
+    })
+    expect(
+      await within(drawer).findByText(
+        'Det finns redan en kategori som heter mejeri. Välj ett annat namn.'
+      )
+    ).toBeTruthy()
+    expect(
+      (
+        within(drawer).getByRole('button', {
+          name: 'Spara'
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true)
+
+    fireEvent.change(name, {
+      target: {
+        value: 'CHARK'
+      }
+    })
+    fireEvent.click(
+      within(drawer).getByRole('button', {
+        name: 'Spara'
+      })
+    )
+    await waitFor(() =>
+      expect(data.storeCategories.find((c) => c.id === CAT_CHARK)?.name).toBe(
+        'CHARK'
+      )
+    )
+  })
+
+  it('says the category name is taken when the API answers 409', async () => {
+    const data = mockBackend()
+    renderPage()
+    expect(await screen.findByText('Bacon')).toBeTruthy()
+    // Another member adds it after the list was loaded.
+    data.storeCategories.push({
+      id: crypto.randomUUID(),
+      name: 'Kött'
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Byt namn på Chark'
+      })
+    )
+    const drawer = await screen.findByRole('dialog', {
+      name: 'Byt namn på kategori'
+    })
+    fireEvent.change(within(drawer).getByLabelText(/^Namn/), {
+      target: {
+        value: 'kött'
+      }
+    })
+    fireEvent.click(
+      within(drawer).getByRole('button', {
+        name: 'Spara'
+      })
+    )
+
+    expect(
+      await within(drawer).findByText(
+        'Det finns redan en kategori som heter kött. Välj ett annat namn.'
+      )
+    ).toBeTruthy()
+    expect(data.storeCategories.find((c) => c.id === CAT_CHARK)?.name).toBe(
+      'Chark'
     )
   })
 })

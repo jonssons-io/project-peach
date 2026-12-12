@@ -81,6 +81,20 @@ export async function createStoreCategory(body: StoreCategoryInput) {
   return data
 }
 
+export async function renameStoreCategory(
+  storeCategoryId: string,
+  body: StoreCategoryInput
+) {
+  const { data } = await sdk.updateStoreCategory({
+    path: {
+      storeCategoryId
+    },
+    body,
+    throwOnError: true
+  })
+  return data
+}
+
 export async function listProteinFamilies() {
   const { data } = await sdk.listProteinFamilies({
     throwOnError: true
@@ -245,6 +259,30 @@ export function useCreateStoreCategory() {
         queryKey: storeCategoriesQueryOptions().queryKey
       })
     }
+  })
+}
+
+/**
+ * Renames a store category. Ingredients point at it by id, so they show the
+ * new name as soon as the category list has it.
+ */
+export function useRenameStoreCategory() {
+  const queryClient = useQueryClient()
+  const { queryKey } = storeCategoriesQueryOptions()
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      renameStoreCategory(id, {
+        name
+      }),
+    onSuccess: (category) =>
+      queryClient.setQueryData(queryKey, (old) =>
+        old?.map((c) => (c.id === category.id ? category : c))
+      ),
+    // On a 409 too: the name is taken by a category the list lacks.
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey
+      })
   })
 }
 
