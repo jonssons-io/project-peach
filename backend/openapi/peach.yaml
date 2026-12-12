@@ -68,6 +68,11 @@ tags:
       The household's own protein families, such as Fläsk for bacon and pork tenderloin. Each protein ingredient
       belongs to one. The planner spaces dinners by family, and a family's emoji is the default emoji of every
       recipe whose main protein is in it.
+  - name: FreezerPacks
+    description: >-
+      The ingredients in the household's freezer, tracked per pack: each pack has its own size and the day it was
+      added, so several packs of one ingredient can differ (pork tenderloins of 1.2 kg and 800 g, tortilla packs of
+      8 and 5).
 
 components:
   securitySchemes:
@@ -514,6 +519,73 @@ components:
           required: [id]
         - $ref: '#/components/schemas/ProteinFamilyInput'
 
+    # ───────── Freezer packs ─────────
+    PackSize:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 100000
+      description: >-
+        How much a pack holds, as a whole number in its ingredient's base unit: grams, millilitres or pieces.
+      examples: [600]
+
+    FreezerPackInput:
+      type: object
+      description: >-
+        The body of create and update. The ingredient must be one of the household's ingredients and have
+        `canBeFrozen`, otherwise the answer is `422`. The day the pack was added (`addedOn`) is set by the backend,
+        so it isn't part of the body and is ignored if sent, like any property the body doesn't define.
+      properties:
+        ingredientId:
+          type: string
+          format: uuid
+          description: The ingredient in the pack. It must be one of the household's ingredients and have `canBeFrozen`.
+        size:
+          $ref: '#/components/schemas/PackSize'
+      required: [ingredientId, size]
+
+    FreezerPack:
+      description: One pack in the household's freezer.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Assigned by the backend.
+              examples: [5d0e8f3a-2b4c-4d6e-8f1a-3b5c7d9e1f20]
+          required: [id]
+        - $ref: '#/components/schemas/FreezerPackInput'
+        - type: object
+          properties:
+            addedOn:
+              type: string
+              format: date
+              description: >-
+                The day the pack was added in the app, as `YYYY-MM-DD` in Swedish time (Europe/Stockholm). Set by
+                the backend when the pack is created, and kept when it is updated. Packs aren't dated in the
+                freezer, so this is how the planner tells older packs from newer ones.
+              examples: ['2026-12-12']
+          required: [addedOn]
+
+    FreezerPackGroup:
+      type: object
+      description: One ingredient's packs in the freezer.
+      properties:
+        ingredientId:
+          type: string
+          format: uuid
+          description: The ingredient all of these packs hold.
+        packs:
+          type: array
+          minItems: 1
+          description: >-
+            The ingredient's packs, oldest first: by `addedOn`, and packs added the same day in the order they
+            were added.
+          items:
+            $ref: '#/components/schemas/FreezerPack'
+      required: [ingredientId, packs]
+
   # ───────── Reusable Responses ─────────
   responses:
     Unauthorized:
@@ -864,7 +936,13 @@ paths:
     put:
       operationId: updateIngredient
       summary: Replace an ingredient, for example to move it to another store category.
-      description: Every field is replaced, so the whole ingredient is sent even when only one field changes.
+      description: >-
+        Every field is replaced, so the whole ingredient is sent even when only one field changes.
+
+
+        While something in the household still uses the ingredient, some changes are `409`: `canBeFrozen` can't
+        become false while it has packs in the freezer, and `baseUnit` can't change while it has packs, because
+        their sizes are in the old unit. Remove the packs first.
       tags: [Ingredients]
       requestBody:
         required: true
@@ -895,8 +973,8 @@ paths:
       operationId: deleteIngredient
       summary: Remove an ingredient from the household's list.
       description: >-
-        An ingredient that something in the household still uses can't be removed, and gives `409`. Nothing
-        uses ingredients yet, so for now every ingredient the household has can be removed.
+        An ingredient that something in the household still uses can't be removed, and gives `409`. For now that
+        means packs in the freezer.
       tags: [Ingredients]
       responses:
         '204':
@@ -1021,6 +1099,116 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # FREEZER PACKS
+  # ─────────────────────────
+  /api/v1/freezer-packs:
+    get:
+      operationId: listFreezerPacks
+      summary: List the packs in the household's freezer, grouped per ingredient.
+      description: >-
+        One group per ingredient that has at least one pack, sorted by ingredient name A–Ö. Within a group the
+        packs are oldest first.
+      tags: [FreezerPacks]
+      responses:
+        '200':
+          description: Every pack in the household's freezer, grouped per ingredient. Empty when the freezer is empty.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FreezerPackGroup'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createFreezerPack
+      summary: Add one pack to the household's freezer, dated today.
+      description: >-
+        Adds a single pack. Several packs of the same size are several calls. The ingredient must have
+        `canBeFrozen`, otherwise the answer is `422`.
+      tags: [FreezerPacks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezerPackInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreezerPack'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/freezer-packs/{freezerPackId}:
+    parameters:
+      - name: freezerPackId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateFreezerPack
+      summary: Change a pack's size or ingredient. The day it was added stays.
+      description: >-
+        Both fields are replaced. The ingredient must have `canBeFrozen`, otherwise the answer is `422`.
+      tags: [FreezerPacks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezerPackInput'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreezerPack'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteFreezerPack
+      summary: Remove a pack from the household's freezer.
+      tags: [FreezerPacks]
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
