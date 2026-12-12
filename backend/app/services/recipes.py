@@ -33,6 +33,13 @@ def _model(stored: StoredRecipe) -> Recipe:
             "lines": [{"ingredientId": line.ingredient_id, "amount": float(line.amount)} for line in stored.lines],
             "instructions": stored.instructions,
             "sourceUrl": stored.source_url,
+            # TODO(#50): the contract has these fields, and the implementation stores them. Until then they are
+            # ignored on save and answered with their empty values.
+            "leftoverFriendly": False,
+            "freezable": False,
+            "specialTags": [],
+            "mainProteinIngredientId": None,
+            "emoji": None,
         }
     )
 

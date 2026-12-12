@@ -140,6 +140,11 @@ def _fill(client, headers) -> None:
             "lines": [{"ingredientId": bacon_id, "amount": 140}],
             "instructions": None,
             "sourceUrl": None,
+            "leftoverFriendly": False,
+            "freezable": False,
+            "specialTags": [],
+            "mainProteinIngredientId": bacon_id,
+            "emoji": None,
         },
     )
     assert recipe.status_code == 201, recipe.text
