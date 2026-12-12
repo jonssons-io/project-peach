@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Ingredient } from './api'
 import {
   groupIngredients,
+  isDuplicateNameConflict,
   sameName,
   thawPhrase,
   thawShort,
@@ -141,5 +142,50 @@ describe('thaw labels', () => {
     expect(thawPhrase(0)).toBe('tina samma dag')
     expect(thawPhrase(3)).toBe('tina 3 dagar innan')
     expect(thawPhrase(null)).toBeUndefined()
+  })
+})
+
+describe('isDuplicateNameConflict', () => {
+  const tortilla: Ingredient = {
+    id: '9f0b9b8e-2f5a-4c55-9d43-6c5b0e1f3a21',
+    name: 'Tortillabröd',
+    storeCategoryId: '36f3b7ed-0809-4d65-806c-a69e3a209cc2',
+    baseUnit: 'pieces',
+    fresh: false,
+    canBeFrozen: true,
+    freezerMode: 'loose',
+    thawDaysAhead: null,
+    isProtein: false,
+    proteinFamilyId: null
+  }
+  const { id: _, ...input } = tortilla
+
+  it('is a duplicate name when creating', () => {
+    expect(isDuplicateNameConflict(undefined, input)).toBe(true)
+  })
+
+  it('is a duplicate name when an edit keeps the unit and stays freezable', () => {
+    expect(
+      isDuplicateNameConflict(tortilla, {
+        ...input,
+        name: 'Tacobröd'
+      })
+    ).toBe(true)
+  })
+
+  it('may be a use of the ingredient when the unit or freezing changes', () => {
+    expect(
+      isDuplicateNameConflict(tortilla, {
+        ...input,
+        baseUnit: 'g'
+      })
+    ).toBe(false)
+    expect(
+      isDuplicateNameConflict(tortilla, {
+        ...input,
+        canBeFrozen: false,
+        freezerMode: null
+      })
+    ).toBe(false)
   })
 })

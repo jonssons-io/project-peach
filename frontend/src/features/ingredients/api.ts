@@ -18,6 +18,7 @@ import type {
   Ingredient as ContractIngredient,
   StoreCategoryInput
 } from '@/api/generated/types.gen'
+import { isConflict } from '@/api/problem'
 
 export type {
   BaseUnit,
@@ -214,7 +215,8 @@ export function useSaveIngredient() {
   return useMutation({
     mutationFn: ({ id, input }: { id?: string; input: IngredientInput }) =>
       id ? updateIngredient(id, input) : createIngredient(input),
-    onSuccess: () =>
+    // On a 409 too: the name is taken by an ingredient the list lacks.
+    onSettled: () =>
       queryClient.invalidateQueries({
         queryKey: ingredientsQueryOptions().queryKey
       })
@@ -297,6 +299,14 @@ export function useCreateStoreCategory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: createStoreCategory,
+    // A 409 means another member added it: refetch, so it can be picked.
+    onError: (error) => {
+      if (isConflict(error)) {
+        return queryClient.invalidateQueries({
+          queryKey: storeCategoriesQueryOptions().queryKey
+        })
+      }
+    },
     onSuccess: (category) => {
       // Add it right away so the picker can select it before the refetch.
       queryClient.setQueryData(

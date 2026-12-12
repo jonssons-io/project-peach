@@ -21,6 +21,7 @@ import {
   Trash2Icon
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { isConflict } from '@/api/problem'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -42,7 +43,12 @@ import {
 } from './api'
 import { IngredientDetails } from './IngredientDetails'
 import { IngredientDrawer } from './IngredientDrawer'
-import { groupIngredients, type IngredientGroup, unitShort } from './labels'
+import {
+  groupIngredients,
+  type IngredientGroup,
+  ingredientInUseMessage,
+  unitShort
+} from './labels'
 
 /** The ingredient stays set while the drawer animates closed. */
 type DrawerState = {
@@ -165,9 +171,11 @@ export function IngredientsPage() {
         destructive
         pending={remove.isPending}
         error={
-          remove.isError
-            ? 'Det gick inte att ta bort ingrediensen. Försök igen.'
-            : undefined
+          !remove.isError
+            ? undefined
+            : isConflict(remove.error)
+              ? ingredientInUseMessage(remove.variables.name)
+              : 'Det gick inte att ta bort ingrediensen. Försök igen.'
         }
         onConfirm={() => {
           if (!deleting) return

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ING_BROCCOLI, ING_GRADDE, ING_TORTILLA } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import type { Plan } from '@/features/plan/api'
 import { daysOf } from '@/features/plan/dates'
@@ -36,21 +37,21 @@ function recipe(id: string, lines: Recipe['lines']): Recipe {
 const recipes = [
   recipe('tacos', [
     {
-      ingredientId: 'ing-tortilla',
+      ingredientId: ING_TORTILLA,
       amount: 8
     },
     {
-      ingredientId: 'ing-broccoli',
+      ingredientId: ING_BROCCOLI,
       amount: 200
     }
   ]),
   recipe('soup', [
     {
-      ingredientId: 'ing-gradde',
+      ingredientId: ING_GRADDE,
       amount: 300
     },
     {
-      ingredientId: 'ing-broccoli',
+      ingredientId: ING_BROCCOLI,
       amount: 400
     }
   ])
@@ -153,15 +154,15 @@ describe('buildShoppingLists', () => {
     const [big, week2] = build()
     // Week one is 20–25 Dec: tacos on 20 (8 servings), 22, 24; soup on 21, 23, 25.
     expect(amounts(big)).toEqual({
-      'ing-broccoli': 400 + 200 + 200 + 3 * 400,
-      'ing-gradde': 3 * 300,
+      [ING_BROCCOLI]: 400 + 200 + 200 + 3 * 400,
+      [ING_GRADDE]: 3 * 300,
       // Tacos on 7 of 13 days, the first at double servings.
-      'ing-tortilla': 16 + 6 * 8
+      [ING_TORTILLA]: 16 + 6 * 8
     })
     // Week two is 26 Dec – 1 Jan: tacos on 26, 28, 30, 1; soup on 27, 29, 31.
     expect(amounts(week2)).toEqual({
-      'ing-broccoli': 4 * 200 + 3 * 400,
-      'ing-gradde': 3 * 300
+      [ING_BROCCOLI]: 4 * 200 + 3 * 400,
+      [ING_GRADDE]: 3 * 300
     })
     expect(big.items.every((item) => item.status === 'toBuy')).toBe(true)
   })

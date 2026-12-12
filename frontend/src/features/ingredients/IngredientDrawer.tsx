@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { isConflict } from '@/api/problem'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,6 +12,7 @@ import {
   useSaveProteinFamily
 } from './api'
 import { IngredientForm } from './IngredientForm'
+import { duplicateIngredientMessage, isDuplicateNameConflict } from './labels'
 
 type IngredientDrawerProps = {
   open: boolean
@@ -103,7 +105,14 @@ function IngredientPanel({
       initialName={initialName}
       categories={categories.data}
       existingNames={ingredients.data.map((i) => i.name)}
-      saveFailed={save.isError}
+      saveError={
+        save.isError
+          ? isConflict(save.error) &&
+            isDuplicateNameConflict(ingredient, save.variables.input)
+            ? duplicateIngredientMessage(save.variables.input.name)
+            : 'Det gick inte att spara. Försök igen.'
+          : undefined
+      }
       onCancel={onClose}
       onCreateCategory={(name) =>
         createCategory.mutateAsync({

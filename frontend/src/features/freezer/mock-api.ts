@@ -2,6 +2,8 @@
 // until the backend (#54) serves them. It is loaded only when
 // VITE_MOCK_API=true (see src/api/mocks.ts). Data lives for the page's
 // lifetime and resets on reload.
+
+import { ING_BACON, ING_FLASKFILE, ING_TORTILLA } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { FreezerPack, FreezerPackInput, FreezerStashGroup } from './api'
 import { daysAgoIso, todayIso } from './labels'
@@ -10,43 +12,43 @@ export function seedPacks(today = new Date()): FreezerPack[] {
   return [
     {
       id: 'pack-flaskfile-1',
-      ingredientId: 'ing-flaskfile',
+      ingredientId: ING_FLASKFILE,
       size: 600,
       addedOn: daysAgoIso(38, today)
     },
     {
       id: 'pack-flaskfile-2',
-      ingredientId: 'ing-flaskfile',
+      ingredientId: ING_FLASKFILE,
       size: 450,
       addedOn: daysAgoIso(9, today)
     },
     {
       id: 'pack-bacon-1',
-      ingredientId: 'ing-bacon',
+      ingredientId: ING_BACON,
       size: 140,
       addedOn: daysAgoIso(3, today)
     },
     {
       id: 'pack-bacon-2',
-      ingredientId: 'ing-bacon',
+      ingredientId: ING_BACON,
       size: 140,
       addedOn: daysAgoIso(20, today)
     },
     {
       id: 'pack-bacon-3',
-      ingredientId: 'ing-bacon',
+      ingredientId: ING_BACON,
       size: 140,
       addedOn: daysAgoIso(1, today)
     },
     {
       id: 'pack-tortilla-2',
-      ingredientId: 'ing-tortilla',
+      ingredientId: ING_TORTILLA,
       size: 6,
       addedOn: daysAgoIso(12, today)
     },
     {
       id: 'pack-tortilla-1',
-      ingredientId: 'ing-tortilla',
+      ingredientId: ING_TORTILLA,
       size: 8,
       addedOn: daysAgoIso(70, today)
     }

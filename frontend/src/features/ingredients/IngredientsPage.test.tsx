@@ -14,6 +14,13 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
 import {
+  CAT_MEJERI,
+  CAT_SKAFFERI,
+  ING_BROCCOLI,
+  ING_GRADDE,
+  ING_TORTILLA
+} from '@/api/mock-ids'
+import {
   type Ingredient,
   ingredientsQueryOptions,
   useMoveIngredient
@@ -23,8 +30,14 @@ import { createMockHandler, seedData } from './mock-api'
 
 // The page is tested against the provisional mock backend, which also checks
 // that the request paths and bodies in api.ts match what the mock serves.
-function mockBackend(data = seedData(), fail = false) {
-  const handle = createMockHandler(data)
+function mockBackend(
+  data = seedData(),
+  fail = false,
+  inUse?: (ingredientId: string) => boolean
+) {
+  const handle = createMockHandler(data, {
+    inUse
+  })
   client.setConfig({
     baseUrl: 'https://api.test',
     fetch: vi.fn<typeof fetch>(async (input) => {
@@ -179,7 +192,7 @@ describe('IngredientsPage', () => {
     )
     const family = data.proteinFamilies.find((f) => f.name === 'Mejeri')
     expect(family?.emoji).toBe('🧀')
-    expect(data.ingredients.find((i) => i.id === 'ing-gradde')).toMatchObject({
+    expect(data.ingredients.find((i) => i.id === ING_GRADDE)).toMatchObject({
       isProtein: true,
       proteinFamilyId: family?.id
     })
@@ -235,7 +248,7 @@ describe('IngredientsPage', () => {
     )
 
     expect(await screen.findByText('Broccolibuketter')).toBeTruthy()
-    expect(data.ingredients.find((i) => i.id === 'ing-broccoli')?.name).toBe(
+    expect(data.ingredients.find((i) => i.id === ING_BROCCOLI)?.name).toBe(
       'Broccolibuketter'
     )
   })
@@ -255,7 +268,65 @@ describe('IngredientsPage', () => {
     )
 
     await waitFor(() => expect(screen.queryByText('Grädde')).toBeNull())
-    expect(data.ingredients.some((i) => i.id === 'ing-gradde')).toBe(false)
+    expect(data.ingredients.some((i) => i.id === ING_GRADDE)).toBe(false)
+  })
+
+  it('explains that an ingredient in use cannot be deleted', async () => {
+    const data = mockBackend(seedData(), false, (id) => id === ING_GRADDE)
+    renderPage()
+
+    await pickFromMenu('Grädde', 'Ta bort')
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Ta bort Grädde?'
+    })
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Ta bort'
+      })
+    )
+
+    expect(
+      await within(dialog).findByText(
+        'Det går inte att ta bort Grädde eftersom den används, till exempel i ett recept eller i frysen.'
+      )
+    ).toBeTruthy()
+    expect(data.ingredients.some((i) => i.id === ING_GRADDE)).toBe(true)
+  })
+
+  it('says the name is taken when the API answers 409', async () => {
+    const data = mockBackend()
+    renderPage()
+    expect(await screen.findByText('Grädde')).toBeTruthy()
+    // Another member adds it after the list was loaded.
+    data.ingredients.push({
+      ...data.ingredients[0],
+      id: crypto.randomUUID(),
+      name: 'Gräddfil'
+    })
+
+    await pickFromMenu('Grädde', 'Redigera')
+    const drawer = await screen.findByRole('dialog', {
+      name: 'Redigera ingrediens'
+    })
+    fireEvent.change(await within(drawer).findByLabelText(/^Namn/), {
+      target: {
+        value: 'gräddfil'
+      }
+    })
+    fireEvent.click(
+      within(drawer).getByRole('button', {
+        name: 'Spara'
+      })
+    )
+
+    expect(
+      await within(drawer).findByText(
+        'Det finns redan en ingrediens som heter gräddfil. Välj ett annat namn.'
+      )
+    ).toBeTruthy()
+    expect(data.ingredients.find((i) => i.id === ING_GRADDE)?.name).toBe(
+      'Grädde'
+    )
   })
 })
 
@@ -277,7 +348,7 @@ describe('useMoveIngredient', () => {
   }
 
   const tortilla = () =>
-    seedData().ingredients.find((i) => i.id === 'ing-tortilla') as Ingredient
+    seedData().ingredients.find((i) => i.id === ING_TORTILLA) as Ingredient
 
   it('moves the ingredient to the new category, keeping its other fields', async () => {
     const { data, queryClient, result } = setup()
@@ -286,7 +357,7 @@ describe('useMoveIngredient', () => {
     act(() =>
       result.current.mutate({
         ingredient: tortilla(),
-        storeCategoryId: 'cat-mejeri'
+        storeCategoryId: CAT_MEJERI
       })
     )
 
@@ -295,13 +366,13 @@ describe('useMoveIngredient', () => {
       expect(
         queryClient
           .getQueryData(ingredientsQueryOptions().queryKey)
-          ?.find((i) => i.id === 'ing-tortilla')?.storeCategoryId
-      ).toBe('cat-mejeri')
+          ?.find((i) => i.id === ING_TORTILLA)?.storeCategoryId
+      ).toBe(CAT_MEJERI)
     )
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(data.ingredients.find((i) => i.id === 'ing-tortilla')).toEqual({
+    expect(data.ingredients.find((i) => i.id === ING_TORTILLA)).toEqual({
       ...tortilla(),
-      storeCategoryId: 'cat-mejeri'
+      storeCategoryId: CAT_MEJERI
     })
   })
 
@@ -312,7 +383,7 @@ describe('useMoveIngredient', () => {
     act(() =>
       result.current.mutate({
         ingredient: tortilla(),
-        storeCategoryId: 'cat-mejeri'
+        storeCategoryId: CAT_MEJERI
       })
     )
 
@@ -320,7 +391,7 @@ describe('useMoveIngredient', () => {
     expect(
       queryClient
         .getQueryData(ingredientsQueryOptions().queryKey)
-        ?.find((i) => i.id === 'ing-tortilla')?.storeCategoryId
-    ).toBe('cat-skafferi')
+        ?.find((i) => i.id === ING_TORTILLA)?.storeCategoryId
+    ).toBe(CAT_SKAFFERI)
   })
 })

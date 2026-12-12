@@ -8,6 +8,7 @@ import {
 } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ING_BACON, ING_GRADDE, ING_TORTILLA } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { FreezerPack } from './api'
 import { PackForm, type PackFormProps, type PackFormValues } from './PackForm'
@@ -29,7 +30,7 @@ const base = {
 const ingredients: Ingredient[] = [
   {
     ...base,
-    id: 'ing-tortilla',
+    id: ING_TORTILLA,
     name: 'Tortillabröd',
     baseUnit: 'pieces',
     canBeFrozen: true,
@@ -37,7 +38,7 @@ const ingredients: Ingredient[] = [
   },
   {
     ...base,
-    id: 'ing-bacon',
+    id: ING_BACON,
     name: 'Bacon',
     baseUnit: 'g',
     canBeFrozen: true,
@@ -45,7 +46,7 @@ const ingredients: Ingredient[] = [
   },
   {
     ...base,
-    id: 'ing-gradde',
+    id: ING_GRADDE,
     name: 'Grädde',
     baseUnit: 'ml',
     canBeFrozen: false,
@@ -96,7 +97,7 @@ describe('PackForm', () => {
 
   it('adds several identical packs', async () => {
     const { onSubmit } = renderForm({
-      initialIngredientId: 'ing-bacon'
+      initialIngredientId: ING_BACON
     })
     expect(screen.getByText('g')).toBeTruthy()
     change(/^Storlek/, '500')
@@ -109,7 +110,7 @@ describe('PackForm', () => {
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         input: {
-          ingredientId: 'ing-bacon',
+          ingredientId: ING_BACON,
           size: 500
         },
         count: 3
@@ -139,7 +140,7 @@ describe('PackForm', () => {
   it('edits one pack, without a count', async () => {
     const pack: FreezerPack = {
       id: 'p1',
-      ingredientId: 'ing-tortilla',
+      ingredientId: ING_TORTILLA,
       size: 8,
       addedOn: '2026-11-01'
     }
@@ -157,7 +158,7 @@ describe('PackForm', () => {
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         input: {
-          ingredientId: 'ing-tortilla',
+          ingredientId: ING_TORTILLA,
           size: 6
         },
         count: 1
