@@ -151,7 +151,7 @@ describe('createPlanMockHandler', () => {
     }
   }
 
-  it('starts a draft, confirms it and then refuses a second plan', async () => {
+  it('starts a draft and confirms it', async () => {
     const call = mock()
     const period = {
       firstDay: today(),
@@ -172,9 +172,67 @@ describe('createPlanMockHandler', () => {
     ).json()) as CurrentPlans
     expect(current.draft).toBeNull()
     expect(current.active?.id).toBe(draft.id)
+  })
 
-    const again = await call('/api/v1/plans', 'POST', period)
-    expect(again.status).toBe(409)
+  async function confirmPlan(
+    call: ReturnType<typeof mock>,
+    firstDay: string,
+    lastDay: string,
+    keepLaterDinners = true
+  ) {
+    const started = await call('/api/v1/plans', 'POST', {
+      firstDay,
+      lastDay,
+      keepLaterDinners
+    })
+    expect(started.status).toBe(201)
+    const draft = (await started.json()) as Plan
+    const confirmed = await call(`/api/v1/plans/${draft.id}/confirm`, 'POST')
+    expect(confirmed.status).toBe(200)
+    return (await (await call('/api/v1/plans/current')).json()) as CurrentPlans
+  }
+
+  it('merges the next plan into the current one (#85)', async () => {
+    const call = mock()
+    const first = await confirmPlan(call, today(), addDays(today(), 6))
+    const current = await confirmPlan(
+      call,
+      addDays(today(), 7),
+      addDays(today(), 13)
+    )
+    expect(current.active).toMatchObject({
+      id: first.active?.id,
+      firstDay: today(),
+      lastDay: addDays(today(), 13)
+    })
+    expect(current.active?.days).toHaveLength(14)
+  })
+
+  it('keeps later dinners around an overlapping plan by default (#85)', async () => {
+    const call = mock()
+    const first = await confirmPlan(call, today(), addDays(today(), 13))
+    const later = first.active?.days.slice(9)
+    const current = await confirmPlan(
+      call,
+      addDays(today(), 5),
+      addDays(today(), 8)
+    )
+    expect(current.active?.firstDay).toBe(today())
+    expect(current.active?.lastDay).toBe(addDays(today(), 13))
+    expect(current.active?.days.slice(9)).toEqual(later)
+  })
+
+  it('removes later dinners when they are not kept (#85)', async () => {
+    const call = mock()
+    await confirmPlan(call, today(), addDays(today(), 13))
+    const current = await confirmPlan(
+      call,
+      addDays(today(), 5),
+      addDays(today(), 8),
+      false
+    )
+    expect(current.active?.lastDay).toBe(addDays(today(), 8))
+    expect(current.active?.days).toHaveLength(9)
   })
 
   it('discards a draft', async () => {

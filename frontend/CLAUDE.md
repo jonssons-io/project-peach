@@ -25,3 +25,11 @@ assistive text, or the validation error
 - **Tooltip (`info`, the info icon next to the label)** is background you can skip: how the app uses the value, edge cases, a longer example. Never put anything needed to fill in the field there, because it's hidden and awkward to open on a phone. If it would only repeat the assistive text, leave it out.
 - **Section description**: anything true for every field in a section goes there once, not on each field.
 - **Validation error**: it replaces the assistive text, so the message must say on its own how to fix the value.
+
+## Dates: today is the starting point
+
+What happened in the app before today doesn't matter when talking to the user (decided 12 Dec 2026, #85).
+
+- Texts about a plan or period count from **today**, not from the plan's first day. A plan for all of 2026 is described from today on (`fromToday` in `features/plan/dates.ts`).
+- Days before today can't be edited.
+- A calendar opens on the **current month**, with past dates dimmed.
