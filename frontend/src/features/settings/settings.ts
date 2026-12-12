@@ -1,21 +1,16 @@
 import { queryOptions } from '@tanstack/react-query'
-import type { DinnerCalendar } from '@/features/calendar/api'
+import { getSettings, updateSettings } from '@/api/generated/sdk.gen'
+import type {
+  HouseholdSettings,
+  HouseholdSettingsInput,
+  Weekday
+} from '@/api/generated/types.gen'
 
-/*
- * TODO(#42): provisional. The settings endpoints aren't in
- * backend/openapi/peach.yaml yet, so these types and the mocked
- * fetchSettings/saveSettings stand in for the generated client. When #42's
- * contract merges, replace them with the generated `HouseholdSettings` type
- * and `getSettingsOptions` / `updateSettingsMutation`, and delete the mock.
- *
- * The shape assumed here (camelCase, as the contract's naming rules say):
- *   GET /api/v1/settings  -> HouseholdSettings
- *   PUT /api/v1/settings  HouseholdSettings -> HouseholdSettings (422 on invalid)
- *
- * `dinnerCalendar` is assumed from #83 (see features/calendar/api.ts): its
- * `calendarName` and `connectedByUserId` are read-only, filled in by the
- * backend (TODO(#82)).
- */
+export type {
+  HouseholdSettings,
+  HouseholdSettingsInput,
+  Weekday
+} from '@/api/generated/types.gen'
 
 export const WEEKDAYS = [
   'monday',
@@ -25,9 +20,7 @@ export const WEEKDAYS = [
   'friday',
   'saturday',
   'sunday'
-] as const
-
-export type Weekday = (typeof WEEKDAYS)[number]
+] as const satisfies readonly Weekday[]
 
 export const WEEKDAY_LABELS: Record<Weekday, string> = {
   monday: 'Måndag',
@@ -39,29 +32,7 @@ export const WEEKDAY_LABELS: Record<Weekday, string> = {
   sunday: 'Söndag'
 }
 
-export type HouseholdSettings = {
-  /** Longest cooking time per weekday in minutes; `null` means no limit. */
-  maxCookingMinutes: Record<Weekday, number | null>
-  /** Days before the same exact protein (bacon) may come back. */
-  proteinGapDays: number
-  /** Days before the same protein family (pork) may come back. */
-  proteinFamilyGapDays: number
-  /** Days before the same recipe may come back. */
-  recipeGapDays: number
-  /** The big shop: the last of this weekday before a plan starts. */
-  bigShoppingDay: Weekday
-  /** The weekly shop for perishables. */
-  weeklyShoppingDay: Weekday
-  /** Plan the next day as leftovers when a recipe is leftover friendly. */
-  alwaysMakeLeftovers: boolean
-  /** How far a whole pack may differ from the need before servings change. */
-  packTolerancePercent: number
-  /** Servings for a normal dinner. */
-  defaultServings: number
-  /** The Google calendar dinners are written to; `null` means no sync. */
-  dinnerCalendar: DinnerCalendar | null
-}
-
+/** What `getSettings` returns for a household that has never saved any. */
 export const DEFAULT_SETTINGS: HouseholdSettings = {
   maxCookingMinutes: {
     monday: null,
@@ -103,49 +74,33 @@ export const LIMITS = {
   }
 } as const
 
-// --- Mock backend (TODO(#42): delete) ---------------------------------------
-
-const MOCK_STORAGE_PREFIX = 'peach.mock.settings.'
-const MOCK_DELAY_MS = 300
-
-function delay() {
-  return new Promise((resolve) => setTimeout(resolve, MOCK_DELAY_MS))
-}
-
 /** Reads the household's settings, or the defaults if none are saved. */
-export async function fetchSettings(
-  householdId: string
-): Promise<HouseholdSettings> {
-  await delay()
-  try {
-    const stored = localStorage.getItem(MOCK_STORAGE_PREFIX + householdId)
-    if (stored) {
-      return {
-        ...DEFAULT_SETTINGS,
-        ...(JSON.parse(stored) as Partial<HouseholdSettings>)
-      }
-    }
-  } catch {
-    // Fall through to the defaults.
-  }
-  return DEFAULT_SETTINGS
+export async function fetchSettings(): Promise<HouseholdSettings> {
+  const { data } = await getSettings({
+    throwOnError: true
+  })
+  return data
 }
 
-/** Saves the household's settings and returns them as stored. */
+/**
+ * Saves the household's whole settings and returns them as saved. A
+ * `HouseholdSettings` can be sent as it is: the backend ignores the dinner
+ * calendar's read-only fields.
+ */
 export async function saveSettings(
-  householdId: string,
-  settings: HouseholdSettings
+  settings: HouseholdSettingsInput
 ): Promise<HouseholdSettings> {
-  await delay()
-  localStorage.setItem(
-    MOCK_STORAGE_PREFIX + householdId,
-    JSON.stringify(settings)
-  )
-  return settings
+  const { data } = await updateSettings({
+    body: settings,
+    throwOnError: true
+  })
+  return data
 }
 
-// ---------------------------------------------------------------------------
-
+/**
+ * The household is in the key, although the request doesn't carry it (the
+ * backend reads it from the token), so switching household refetches.
+ */
 export function settingsQueryKey(householdId: string) {
   return [
     'settings',
@@ -156,6 +111,6 @@ export function settingsQueryKey(householdId: string) {
 export function settingsQueryOptions(householdId: string) {
   return queryOptions({
     queryKey: settingsQueryKey(householdId),
-    queryFn: () => fetchSettings(householdId)
+    queryFn: fetchSettings
   })
 }

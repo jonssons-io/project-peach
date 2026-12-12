@@ -5,41 +5,304 @@ export type ClientOptions = {
 };
 
 /**
- * The browser's PushSubscription, as PushSubscription.toJSON() returns it
+ * Problem JSON (RFC 9457) error body.
  */
-export type PushSubscription = {
-    endpoint: string;
-    expirationTime?: number | null;
-    keys: {
-        p256dh: string;
-        auth: string;
-    };
-};
-
-export type TestPushResult = {
+export type ProblemDetails = {
     /**
-     * How many subscriptions the push was sent to
+     * The HTTP status code.
      */
-    sent: number;
+    status: number;
+    /**
+     * The standard phrase for the status code.
+     */
+    title: string;
+    /**
+     * A human-readable explanation of this occurrence.
+     */
+    detail: string;
 };
 
 export type Health = {
-    status: string;
+    status: 'ok';
 };
 
 export type Status = {
     /**
-     * A value read from the database
+     * A value read from the database.
      */
     value: string;
 };
 
-export type Problem = {
-    type?: string;
-    title?: string;
-    status?: number;
-    detail?: string;
+/**
+ * A device's web push subscription, exactly as the browser's `PushSubscription.toJSON()` returns it. Push services only hand out `https` endpoints, and the backend accepts only `https` endpoints on known push services (Apple, Google, Mozilla, Microsoft), and keys of the right length; anything else is `422`.
+ */
+export type PushSubscription = {
+    /**
+     * The push service URL for this device. It identifies the subscription. It must be an `https` URL on a known push service.
+     */
+    endpoint: string;
+    /**
+     * When the subscription expires, in milliseconds since the epoch, or null. Browsers almost always send null. Accepted but not stored.
+     */
+    expirationTime?: number | null;
+    keys: PushSubscriptionKeys;
 };
+
+/**
+ * The keys the backend encrypts each push with, base64url-encoded as the browser gives them.
+ */
+export type PushSubscriptionKeys = {
+    /**
+     * The device's P-256 public key.
+     */
+    p256dh: string;
+    /**
+     * The device's authentication secret.
+     */
+    auth: string;
+};
+
+/**
+ * The outcome of a test push. The push is sent before the response, so the counts are final; `sent + removed + failed` is the number of subscriptions it was sent to.
+ */
+export type TestPushResult = {
+    /**
+     * Subscriptions the push service accepted the push for.
+     */
+    sent: number;
+    /**
+     * Subscriptions the push service said no longer exist (404 or 410). They have been deleted, and that device has to turn notifications on again.
+     */
+    removed: number;
+    /**
+     * Subscriptions the push could not be delivered to for another reason. They are kept.
+     */
+    failed: number;
+};
+
+export const Weekday = {
+    MONDAY: 'monday',
+    TUESDAY: 'tuesday',
+    WEDNESDAY: 'wednesday',
+    THURSDAY: 'thursday',
+    FRIDAY: 'friday',
+    SATURDAY: 'saturday',
+    SUNDAY: 'sunday'
+} as const;
+
+export type Weekday = typeof Weekday[keyof typeof Weekday];
+
+/**
+ * The longest cooking time that day, in minutes, or null for no limit.
+ */
+export type CookingMinutes = number | null;
+
+/**
+ * The longest cooking time per weekday. Every weekday is present; null means no limit.
+ */
+export type MaxCookingMinutes = {
+    monday: CookingMinutes;
+    tuesday: CookingMinutes;
+    wednesday: CookingMinutes;
+    thursday: CookingMinutes;
+    friday: CookingMinutes;
+    saturday: CookingMinutes;
+    sunday: CookingMinutes;
+};
+
+export type GapDays = number;
+
+export type Percent = number;
+
+export type Servings = number;
+
+/**
+ * One of Google Calendar's 11 event colours, by Google's `colorId`. `6` is Mandarin, the default for a new dinner calendar.
+ */
+export const EventColorId = {
+    1: '1',
+    2: '2',
+    3: '3',
+    4: '4',
+    5: '5',
+    6: '6',
+    7: '7',
+    8: '8',
+    9: '9',
+    10: '10',
+    11: '11'
+} as const;
+
+/**
+ * One of Google Calendar's 11 event colours, by Google's `colorId`. `6` is Mandarin, the default for a new dinner calendar.
+ */
+export type EventColorId = typeof EventColorId[keyof typeof EventColorId];
+
+/**
+ * The dinner calendar to save, in the body of `updateSettings`.
+ */
+export type DinnerCalendarInput = {
+    /**
+     * Google's calendar id.
+     */
+    calendarId: string;
+    colorId: EventColorId;
+};
+
+/**
+ * The Google calendar the household's dinners are written to.
+ */
+export type DinnerCalendar = DinnerCalendarInput & {
+    /**
+     * The calendar's name in Google. Set by the backend.
+     */
+    calendarName: string;
+    /**
+     * The Clerk user id of the member whose Google account writes the entries: whoever last saved a new `calendarId`. Set by the backend.
+     */
+    connectedByUserId: string;
+};
+
+/**
+ * The body of `updateSettings`: the household's whole settings, replacing what is saved. Every field is required. The default on each field is what `getSettings` returns for a household that has never saved its settings. A `HouseholdSettings` can be changed and sent back as it is: its dinner calendar's `calendarName` and `connectedByUserId` are ignored, as is any property a request body doesn't define.
+ */
+export type HouseholdSettingsInput = {
+    maxCookingMinutes: MaxCookingMinutes;
+    /**
+     * Days before the same exact protein (bacon) may come back. Default 7.
+     */
+    proteinGapDays: GapDays;
+    /**
+     * Days before the same protein family (pork) may come back. Default 2.
+     */
+    proteinFamilyGapDays: GapDays;
+    /**
+     * Days before the same recipe may come back. Default 14.
+     */
+    recipeGapDays: GapDays;
+    /**
+     * The big shop for the whole plan, on the last of this weekday before the plan starts. Default saturday.
+     */
+    bigShoppingDay: Weekday;
+    /**
+     * The weekly shop for perishables. Default saturday.
+     */
+    weeklyShoppingDay: Weekday;
+    /**
+     * Cook a leftover-friendly recipe bigger and plan the next day as leftovers. Default false.
+     */
+    alwaysMakeLeftovers: boolean;
+    /**
+     * How far a whole pack may differ from the need, in percent, before the servings change. Default 20.
+     */
+    packTolerancePercent: Percent;
+    /**
+     * Servings for a normal dinner. Default 4.
+     */
+    defaultServings: Servings;
+    /**
+     * The Google calendar dinners are written to, or null to turn the sync off.
+     */
+    dinnerCalendar: DinnerCalendarInput | null;
+};
+
+/**
+ * The household's settings, with the dinner calendar as saved.
+ */
+export type HouseholdSettings = HouseholdSettingsInput & {
+    /**
+     * The Google calendar dinners are written to, or null for no sync. Default null.
+     */
+    dinnerCalendar: DinnerCalendar | null;
+};
+
+/**
+ * A name the household types in, such as a store category's or an ingredient's. Leading and trailing whitespace is removed before it is checked and stored, and a name that is blank after that is `422`. Inside the name, the text is stored as typed.
+ *
+ * Names are unique within the household among things of the same kind, and a duplicate is `409`. They are compared with Swedish rules: case is ignored (Bacon and bacon are the same name), accents count (Fläskfile and Fläskfilé are different names), and å, ä and ö are letters of their own (Ost and Öst are different names). Lists are sorted by name A–Ö with the same rules, so å, ä and ö come after z.
+ */
+export type Name = string;
+
+/**
+ * The body of create and update.
+ */
+export type StoreCategoryInput = {
+    name: Name;
+};
+
+/**
+ * A store category (aisle) owned by the household, such as Chark or Mejeri.
+ */
+export type StoreCategory = {
+    /**
+     * Assigned by the backend.
+     */
+    id: string;
+} & StoreCategoryInput;
+
+/**
+ * The one unit the ingredient is measured in everywhere in the app (recipes, freezer packs and shopping lists): grams, millilitres or pieces.
+ */
+export const BaseUnit = {
+    G: 'g',
+    ML: 'ml',
+    PIECES: 'pieces'
+} as const;
+
+/**
+ * The one unit the ingredient is measured in everywhere in the app (recipes, freezer packs and shopping lists): grams, millilitres or pieces.
+ */
+export type BaseUnit = typeof BaseUnit[keyof typeof BaseUnit];
+
+/**
+ * How a freezable ingredient comes out of the freezer. `wholePack`: a pack is thawed whole (pork tenderloin, mince). `loose`: the amount needed is taken from a pack (tortillas, peas).
+ */
+export const FreezerMode = { WHOLE_PACK: 'wholePack', LOOSE: 'loose' } as const;
+
+/**
+ * How a freezable ingredient comes out of the freezer. `wholePack`: a pack is thawed whole (pork tenderloin, mince). `loose`: the amount needed is taken from a pack (tortillas, peas).
+ */
+export type FreezerMode = typeof FreezerMode[keyof typeof FreezerMode];
+
+/**
+ * The body of create and update: every field of the ingredient except `id`. Update replaces the whole ingredient, so every field is sent each time.
+ *
+ * Freezer rules (`422` when broken): when `canBeFrozen` is false, `freezerMode` and `thawDaysAhead` are both null. When it is true, `freezerMode` is set, and `thawDaysAhead` is 0–7 or null. The schema keeps the fields flat, so the backend checks these rules rather than the schema.
+ */
+export type IngredientInput = {
+    name: Name;
+    /**
+     * One of the household's store categories. An id the household doesn't have is `422`.
+     */
+    storeCategoryId: string;
+    baseUnit: BaseUnit;
+    /**
+     * Fresh or perishable, so it is bought close to when it is cooked.
+     */
+    fresh: boolean;
+    /**
+     * Whether it can be kept in the freezer stash.
+     */
+    canBeFrozen: boolean;
+    /**
+     * How it comes out of the freezer. Set when `canBeFrozen`, otherwise null.
+     */
+    freezerMode: FreezerMode | null;
+    /**
+     * When to take it out of the freezer, which is also when the thaw reminder comes: 1–7 days before the cooking day, 0 for the morning of the cooking day ("Samma dag"), or null when it needs no thawing ahead ("Behöver inte tinas", such as peas). Always null unless `canBeFrozen`.
+     */
+    thawDaysAhead: number | null;
+};
+
+/**
+ * An ingredient on the household's list.
+ */
+export type Ingredient = {
+    /**
+     * Assigned by the backend.
+     */
+    id: string;
+} & IngredientInput;
 
 export type GetHealthData = {
     body?: never;
@@ -50,7 +313,7 @@ export type GetHealthData = {
 
 export type GetHealthResponses = {
     /**
-     * The API is up
+     * The service is running
      */
     200: Health;
 };
@@ -66,9 +329,17 @@ export type GetStatusData = {
 
 export type GetStatusErrors = {
     /**
-     * Error
+     * Missing or invalid Bearer token
      */
-    default: Problem;
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
 };
 
 export type GetStatusError = GetStatusErrors[keyof GetStatusErrors];
@@ -91,16 +362,28 @@ export type CreatePushSubscriptionData = {
 
 export type CreatePushSubscriptionErrors = {
     /**
-     * Error
+     * Missing or invalid Bearer token
      */
-    default: Problem;
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
 };
 
 export type CreatePushSubscriptionError = CreatePushSubscriptionErrors[keyof CreatePushSubscriptionErrors];
 
 export type CreatePushSubscriptionResponses = {
     /**
-     * Stored (storing the same endpoint again is a no-op)
+     * Stored
      */
     204: void;
 };
@@ -116,18 +399,385 @@ export type SendTestPushData = {
 
 export type SendTestPushErrors = {
     /**
-     * Error
+     * Missing or invalid Bearer token
      */
-    default: Problem;
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
 };
 
 export type SendTestPushError = SendTestPushErrors[keyof SendTestPushErrors];
 
 export type SendTestPushResponses = {
     /**
-     * Test push queued
+     * The test push was sent. The counts say to how many devices.
      */
-    202: TestPushResult;
+    200: TestPushResult;
 };
 
 export type SendTestPushResponse = SendTestPushResponses[keyof SendTestPushResponses];
+
+export type GetSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/settings';
+};
+
+export type GetSettingsErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetSettingsError = GetSettingsErrors[keyof GetSettingsErrors];
+
+export type GetSettingsResponses = {
+    /**
+     * The household's settings
+     */
+    200: HouseholdSettings;
+};
+
+export type GetSettingsResponse = GetSettingsResponses[keyof GetSettingsResponses];
+
+export type UpdateSettingsData = {
+    body: HouseholdSettingsInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/settings';
+};
+
+export type UpdateSettingsErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateSettingsError = UpdateSettingsErrors[keyof UpdateSettingsErrors];
+
+export type UpdateSettingsResponses = {
+    /**
+     * The settings as saved
+     */
+    200: HouseholdSettings;
+};
+
+export type UpdateSettingsResponse = UpdateSettingsResponses[keyof UpdateSettingsResponses];
+
+export type ListStoreCategoriesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/store-categories';
+};
+
+export type ListStoreCategoriesErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListStoreCategoriesError = ListStoreCategoriesErrors[keyof ListStoreCategoriesErrors];
+
+export type ListStoreCategoriesResponses = {
+    /**
+     * Every store category the household has. Empty when it has none.
+     */
+    200: Array<StoreCategory>;
+};
+
+export type ListStoreCategoriesResponse = ListStoreCategoriesResponses[keyof ListStoreCategoriesResponses];
+
+export type CreateStoreCategoryData = {
+    body: StoreCategoryInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/store-categories';
+};
+
+export type CreateStoreCategoryErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type CreateStoreCategoryError = CreateStoreCategoryErrors[keyof CreateStoreCategoryErrors];
+
+export type CreateStoreCategoryResponses = {
+    /**
+     * Created
+     */
+    201: StoreCategory;
+};
+
+export type CreateStoreCategoryResponse = CreateStoreCategoryResponses[keyof CreateStoreCategoryResponses];
+
+export type UpdateStoreCategoryData = {
+    body: StoreCategoryInput;
+    path: {
+        storeCategoryId: string;
+    };
+    query?: never;
+    url: '/api/v1/store-categories/{storeCategoryId}';
+};
+
+export type UpdateStoreCategoryErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateStoreCategoryError = UpdateStoreCategoryErrors[keyof UpdateStoreCategoryErrors];
+
+export type UpdateStoreCategoryResponses = {
+    /**
+     * Updated
+     */
+    200: StoreCategory;
+};
+
+export type UpdateStoreCategoryResponse = UpdateStoreCategoryResponses[keyof UpdateStoreCategoryResponses];
+
+export type ListIngredientsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ingredients';
+};
+
+export type ListIngredientsErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListIngredientsError = ListIngredientsErrors[keyof ListIngredientsErrors];
+
+export type ListIngredientsResponses = {
+    /**
+     * Every ingredient the household has. Empty when it has none.
+     */
+    200: Array<Ingredient>;
+};
+
+export type ListIngredientsResponse = ListIngredientsResponses[keyof ListIngredientsResponses];
+
+export type CreateIngredientData = {
+    body: IngredientInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ingredients';
+};
+
+export type CreateIngredientErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type CreateIngredientError = CreateIngredientErrors[keyof CreateIngredientErrors];
+
+export type CreateIngredientResponses = {
+    /**
+     * Created
+     */
+    201: Ingredient;
+};
+
+export type CreateIngredientResponse = CreateIngredientResponses[keyof CreateIngredientResponses];
+
+export type DeleteIngredientData = {
+    body?: never;
+    path: {
+        ingredientId: string;
+    };
+    query?: never;
+    url: '/api/v1/ingredients/{ingredientId}';
+};
+
+export type DeleteIngredientErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type DeleteIngredientError = DeleteIngredientErrors[keyof DeleteIngredientErrors];
+
+export type DeleteIngredientResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteIngredientResponse = DeleteIngredientResponses[keyof DeleteIngredientResponses];
+
+export type UpdateIngredientData = {
+    body: IngredientInput;
+    path: {
+        ingredientId: string;
+    };
+    query?: never;
+    url: '/api/v1/ingredients/{ingredientId}';
+};
+
+export type UpdateIngredientErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateIngredientError = UpdateIngredientErrors[keyof UpdateIngredientErrors];
+
+export type UpdateIngredientResponses = {
+    /**
+     * Updated
+     */
+    200: Ingredient;
+};
+
+export type UpdateIngredientResponse = UpdateIngredientResponses[keyof UpdateIngredientResponses];

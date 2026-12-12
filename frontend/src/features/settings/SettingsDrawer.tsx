@@ -91,8 +91,7 @@ function LoadedSettings({
   const settings = useQuery(settingsQueryOptions(householdId))
   const calendar = useCalendarContext()
   const save = useMutation({
-    mutationFn: (values: HouseholdSettings) =>
-      saveSettings(householdId, values),
+    mutationFn: saveSettings,
     onSuccess: (saved) => {
       queryClient.setQueryData(settingsQueryKey(householdId), saved)
       onDone()

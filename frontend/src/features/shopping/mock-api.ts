@@ -17,8 +17,8 @@
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Plan } from '@/features/plan/api'
 import { addDays, today, weekdayIndex } from '@/features/plan/dates'
-import { readMockSettings } from '@/features/plan/mock-api'
 import type { Recipe } from '@/features/recipes/api'
+import { readMockSettings } from '@/features/settings/mock-api'
 import {
   type HouseholdSettings,
   WEEKDAYS,

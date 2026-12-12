@@ -7,8 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.repositories.household import HouseholdRepository
+from app.repositories.ingredients import IngredientRepository
 from app.repositories.push_subscriptions import PushSubscriptionRepository
+from app.repositories.settings import SettingsRepository
 from app.repositories.status import StatusRepository
+from app.repositories.store_categories import StoreCategoryRepository
 
 
 def get_status_repository(
@@ -30,3 +33,24 @@ def get_push_subscription_repository(
 ) -> PushSubscriptionRepository:
     """Return a PushSubscriptionRepository using the request's database session."""
     return PushSubscriptionRepository(session)
+
+
+def get_settings_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> SettingsRepository:
+    """Return a SettingsRepository using the request's database session."""
+    return SettingsRepository(session)
+
+
+def get_store_category_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> StoreCategoryRepository:
+    """Return a StoreCategoryRepository using the request's database session."""
+    return StoreCategoryRepository(session)
+
+
+def get_ingredient_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> IngredientRepository:
+    """Return an IngredientRepository using the request's database session."""
+    return IngredientRepository(session)

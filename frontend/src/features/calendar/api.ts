@@ -2,8 +2,8 @@
 // yet (#82 publishes it). These hand-written types and calls follow the
 // contract's conventions from #90 (kebab-case plural paths under /api/v1,
 // camelCase JSON, bearer auth, ProblemDetails errors). TODO(#82): once the
-// contract is merged, regenerate the client and replace this file's types and
-// request functions with the generated ones; the query options below are the
+// contract is merged, regenerate the client and replace `GoogleCalendar` and
+// `getCalendars` with the generated ones; the query options below are the
 // only thing the UI imports.
 //
 // The shape assumed here:
@@ -12,9 +12,16 @@
 // (Google's calendarList with accessRole writer or owner), read with the
 // member's Google token from Clerk. It answers 403 when the member hasn't
 // granted the calendar scopes. The chosen calendar and its colour are stored
-// in the household settings as `dinnerCalendar` (see features/settings).
+// in the household settings as `dinnerCalendar`, whose types do come from the
+// contract (#42).
 import { queryOptions } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
+import type { EventColorId } from '@/api/generated/types.gen'
+
+export type {
+  DinnerCalendar,
+  EventColorId
+} from '@/api/generated/types.gen'
 
 /**
  * The Google scopes Foodie asks for, on demand in the settings. Foodie only
@@ -97,31 +104,17 @@ export const EVENT_COLORS = [
     name: 'Tomat',
     hex: '#d50000'
   }
-] as const
-
-export type EventColorId = (typeof EVENT_COLORS)[number]['id']
+] as const satisfies readonly {
+  id: EventColorId
+  name: string
+  hex: string
+}[]
 
 /** New dinner calendars get Mandarin. */
 export const DEFAULT_EVENT_COLOR: EventColorId = '6'
 
 export function isEventColorId(value: string): value is EventColorId {
   return EVENT_COLORS.some((color) => color.id === value)
-}
-
-/**
- * The household's dinner calendar, stored in the settings. `null` there
- * means nothing is synced.
- */
-export type DinnerCalendar = {
-  calendarId: string
-  /** Read-only: the backend fills it in from Google. */
-  calendarName: string
-  colorId: EventColorId
-  /**
-   * Read-only: the Clerk user id of the member whose Google account writes
-   * the entries. The backend sets it to whoever saves a new `calendarId`.
-   */
-  connectedByUserId: string
 }
 
 const bearer = [

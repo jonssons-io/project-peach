@@ -17,11 +17,8 @@ import {
   proteinIngredients,
   sameTag
 } from '@/features/recipes/protein'
-import {
-  DEFAULT_SETTINGS,
-  type HouseholdSettings,
-  WEEKDAYS
-} from '@/features/settings/settings'
+import { readMockSettings } from '@/features/settings/mock-api'
+import { type HouseholdSettings, WEEKDAYS } from '@/features/settings/settings'
 import {
   type CurrentPlans,
   MAX_PLAN_DAYS,
@@ -45,27 +42,6 @@ import type {
   PlaceDinner,
   SlotCandidate
 } from './slot-picker-api'
-
-/**
- * The settings mock (#43) keeps each household's settings in localStorage.
- * The plan mock can't see the household, so it takes the first saved ones.
- */
-export function readMockSettings(): HouseholdSettings {
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)
-      if (key?.startsWith('peach.mock.settings.')) {
-        return {
-          ...DEFAULT_SETTINGS,
-          ...(JSON.parse(localStorage.getItem(key) ?? '{}') as object)
-        }
-      }
-    }
-  } catch {
-    // Fall through to the defaults.
-  }
-  return DEFAULT_SETTINGS
-}
 
 function problem(status: number, title: string, detail: string) {
   return Response.json(

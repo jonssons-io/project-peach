@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { createPushSubscription, getHealth, getStatus, type Options, sendTestPush } from '../sdk.gen';
-import type { CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, GetHealthData, GetHealthResponse, GetStatusData, GetStatusError, GetStatusResponse, SendTestPushData, SendTestPushError, SendTestPushResponse } from '../types.gen';
+import { createIngredient, createPushSubscription, createStoreCategory, deleteIngredient, getHealth, getSettings, getStatus, listIngredients, listStoreCategories, type Options, sendTestPush, updateIngredient, updateSettings, updateStoreCategory } from '../sdk.gen';
+import type { CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, GetHealthData, GetHealthResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -42,7 +42,7 @@ const createQueryKey = <TOptions extends Options>(id: string, options?: TOptions
 export const getHealthQueryKey = (options?: Options<GetHealthData>) => createQueryKey('getHealth', options);
 
 /**
- * Liveness check, no sign-in needed
+ * Check that the service is running. No sign-in needed.
  */
 export const getHealthOptions = (options?: Options<GetHealthData>) => queryOptions<GetHealthResponse, DefaultError, GetHealthResponse, ReturnType<typeof getHealthQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -60,7 +60,7 @@ export const getHealthOptions = (options?: Options<GetHealthData>) => queryOptio
 export const getStatusQueryKey = (options?: Options<GetStatusData>) => createQueryKey('getStatus', options);
 
 /**
- * A value read from the database through the backend
+ * Get a value read from the database, proving every layer is connected.
  */
 export const getStatusOptions = (options?: Options<GetStatusData>) => queryOptions<GetStatusResponse, GetStatusError, GetStatusResponse, ReturnType<typeof getStatusQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -76,7 +76,9 @@ export const getStatusOptions = (options?: Options<GetStatusData>) => queryOptio
 });
 
 /**
- * Store this device's push subscription
+ * Store this device's push subscription for the signed-in user.
+ *
+ * Idempotent on `endpoint`: sending a subscription whose endpoint is already stored replaces its keys and owner instead of adding a second row, so a device can send its subscription every time notifications are turned on.
  */
 export const createPushSubscriptionMutation = (options?: Partial<Options<CreatePushSubscriptionData>>): UseMutationOptions<CreatePushSubscriptionResponse, CreatePushSubscriptionError, Options<CreatePushSubscriptionData>> => {
     const mutationOptions: UseMutationOptions<CreatePushSubscriptionResponse, CreatePushSubscriptionError, Options<CreatePushSubscriptionData>> = {
@@ -93,12 +95,178 @@ export const createPushSubscriptionMutation = (options?: Partial<Options<CreateP
 };
 
 /**
- * Send a test push to every stored subscription
+ * Send a test notification to every subscribed device in the household, and report the outcome.
+ *
+ * Sends synchronously, so the response reports what each push service answered. Subscriptions the push service reports as gone (404 or 410) are deleted.
  */
 export const sendTestPushMutation = (options?: Partial<Options<SendTestPushData>>): UseMutationOptions<SendTestPushResponse, SendTestPushError, Options<SendTestPushData>> => {
     const mutationOptions: UseMutationOptions<SendTestPushResponse, SendTestPushError, Options<SendTestPushData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await sendTestPush({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getSettingsQueryKey = (options?: Options<GetSettingsData>) => createQueryKey('getSettings', options);
+
+/**
+ * Get the household's settings, or the defaults if it has never saved any.
+ */
+export const getSettingsOptions = (options?: Options<GetSettingsData>) => queryOptions<GetSettingsResponse, GetSettingsError, GetSettingsResponse, ReturnType<typeof getSettingsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getSettings({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getSettingsQueryKey(options)
+});
+
+/**
+ * Save the household's settings, replacing what was saved before.
+ *
+ * Every member of the household can change every setting. The response is the settings as saved.
+ *
+ * The dinner calendar: keeping the same `calendarId` keeps its writer (`connectedByUserId`) and only changes the colour. A new `calendarId` makes the caller the writer. The backend then checks with Google, using the caller's Google token from Clerk, that the caller can add events to that calendar, and fills in `calendarName`. The answer is `422` if the caller hasn't granted the calendar scopes or can't add events to that calendar. It is not `403`, which on every `/api/v1` operation means no active household. How a client tells those two `422`s apart without reading `detail` is decided in #82. If Google can't be reached during the check, the answer is `500`, the only server error this operation lists. Sending null turns the sync off.
+ */
+export const updateSettingsMutation = (options?: Partial<Options<UpdateSettingsData>>): UseMutationOptions<UpdateSettingsResponse, UpdateSettingsError, Options<UpdateSettingsData>> => {
+    const mutationOptions: UseMutationOptions<UpdateSettingsResponse, UpdateSettingsError, Options<UpdateSettingsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateSettings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listStoreCategoriesQueryKey = (options?: Options<ListStoreCategoriesData>) => createQueryKey('listStoreCategories', options);
+
+/**
+ * List the household's store categories, sorted by name A–Ö.
+ */
+export const listStoreCategoriesOptions = (options?: Options<ListStoreCategoriesData>) => queryOptions<ListStoreCategoriesResponse, ListStoreCategoriesError, ListStoreCategoriesResponse, ReturnType<typeof listStoreCategoriesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listStoreCategories({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listStoreCategoriesQueryKey(options)
+});
+
+/**
+ * Add a store category to the household.
+ */
+export const createStoreCategoryMutation = (options?: Partial<Options<CreateStoreCategoryData>>): UseMutationOptions<CreateStoreCategoryResponse, CreateStoreCategoryError, Options<CreateStoreCategoryData>> => {
+    const mutationOptions: UseMutationOptions<CreateStoreCategoryResponse, CreateStoreCategoryError, Options<CreateStoreCategoryData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createStoreCategory({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Rename a store category. Its ingredients stay in it.
+ */
+export const updateStoreCategoryMutation = (options?: Partial<Options<UpdateStoreCategoryData>>): UseMutationOptions<UpdateStoreCategoryResponse, UpdateStoreCategoryError, Options<UpdateStoreCategoryData>> => {
+    const mutationOptions: UseMutationOptions<UpdateStoreCategoryResponse, UpdateStoreCategoryError, Options<UpdateStoreCategoryData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateStoreCategory({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listIngredientsQueryKey = (options?: Options<ListIngredientsData>) => createQueryKey('listIngredients', options);
+
+/**
+ * List the household's ingredients, sorted by name A–Ö.
+ */
+export const listIngredientsOptions = (options?: Options<ListIngredientsData>) => queryOptions<ListIngredientsResponse, ListIngredientsError, ListIngredientsResponse, ReturnType<typeof listIngredientsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listIngredients({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listIngredientsQueryKey(options)
+});
+
+/**
+ * Add an ingredient to the household's list.
+ */
+export const createIngredientMutation = (options?: Partial<Options<CreateIngredientData>>): UseMutationOptions<CreateIngredientResponse, CreateIngredientError, Options<CreateIngredientData>> => {
+    const mutationOptions: UseMutationOptions<CreateIngredientResponse, CreateIngredientError, Options<CreateIngredientData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createIngredient({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove an ingredient from the household's list.
+ *
+ * An ingredient that something in the household still uses can't be removed, and gives `409`. Nothing uses ingredients yet, so for now every ingredient the household has can be removed.
+ */
+export const deleteIngredientMutation = (options?: Partial<Options<DeleteIngredientData>>): UseMutationOptions<DeleteIngredientResponse, DeleteIngredientError, Options<DeleteIngredientData>> => {
+    const mutationOptions: UseMutationOptions<DeleteIngredientResponse, DeleteIngredientError, Options<DeleteIngredientData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteIngredient({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Replace an ingredient, for example to move it to another store category.
+ *
+ * Every field is replaced, so the whole ingredient is sent even when only one field changes.
+ */
+export const updateIngredientMutation = (options?: Partial<Options<UpdateIngredientData>>): UseMutationOptions<UpdateIngredientResponse, UpdateIngredientError, Options<UpdateIngredientData>> => {
+    const mutationOptions: UseMutationOptions<UpdateIngredientResponse, UpdateIngredientError, Options<UpdateIngredientData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateIngredient({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

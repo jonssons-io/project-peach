@@ -1,0 +1,19 @@
+"""
+Request bodies whose names are trimmed before they are checked.
+
+The contract's `Name` removes leading and trailing whitespace before the length is checked, but the generated
+models check `minLength` and `maxLength` against the raw string. These subclasses strip it first, so a padded
+100-character name is accepted and a blank one is 422. Routers take these. Services take the generated models.
+"""
+
+from pydantic import ConfigDict
+
+from app.generated.models import IngredientInput, StoreCategoryInput
+
+
+class StoreCategoryBody(StoreCategoryInput):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class IngredientBody(IngredientInput):
+    model_config = ConfigDict(str_strip_whitespace=True)

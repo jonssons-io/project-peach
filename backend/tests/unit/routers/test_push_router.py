@@ -45,6 +45,9 @@ def test_create_push_subscription_accepts_a_body_without_expiration_time(
         (lambda b: b.pop("keys"), "keys"),
         (lambda b: b["keys"].pop("auth"), "keys.auth"),
         (lambda b: b.update(endpoint="https://fcm.googleapis.com/" + "x" * 2048), "endpoint"),
+        (lambda b: b.update(expirationTime="1700000000000"), "expirationTime"),
+        (lambda b: b.update(expirationTime=True), "expirationTime"),
+        (lambda b: b["keys"].update(auth=12345), "keys.auth"),
     ],
 )
 def test_create_push_subscription_with_invalid_body_is_422_problem_json(

@@ -1,8 +1,20 @@
 """SQLAlchemy ORM models. The schema itself is owned by Liquibase (liquibase/changelog/)."""
 
 from datetime import datetime
+from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, SmallInteger, Text, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    SmallInteger,
+    Text,
+    Uuid,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -39,5 +51,69 @@ class PushSubscription(Base):
     endpoint: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     p256dh: Mapped[str] = mapped_column(Text, nullable=False)
     auth: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class HouseholdSettings(Base):
+    """A household's global settings (004-global-settings). One row per household, written whole by the API."""
+
+    __tablename__ = "household_settings"
+
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id"), primary_key=True)
+    max_cooking_minutes_monday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_tuesday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_wednesday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_thursday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_friday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_saturday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_sunday: Mapped[int | None] = mapped_column(Integer)
+    protein_gap_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    protein_family_gap_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    recipe_gap_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    big_shopping_day: Mapped[str] = mapped_column(Text, nullable=False)
+    weekly_shopping_day: Mapped[str] = mapped_column(Text, nullable=False)
+    always_make_leftovers: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    pack_tolerance_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    default_servings: Mapped[int] = mapped_column(Integer, nullable=False)
+    dinner_calendar_id: Mapped[str | None] = mapped_column(Text)
+    dinner_calendar_name: Mapped[str | None] = mapped_column(Text)
+    dinner_calendar_color_id: Mapped[str | None] = mapped_column(Text)
+    dinner_calendar_connected_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class StoreCategory(Base):
+    """A household's store category, such as Chark (005-ingredients). Names are unique per household (swedish_ci)."""
+
+    __tablename__ = "store_categories"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class Ingredient(Base):
+    """An ingredient on a household's list (005-ingredients). Names are unique per household (swedish_ci)."""
+
+    __tablename__ = "ingredients"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["store_category_id", "household_id"], ["store_categories.id", "store_categories.household_id"]
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    store_category_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    base_unit: Mapped[str] = mapped_column(Text, nullable=False)
+    fresh: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    can_be_frozen: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    freezer_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
+    thaw_days_ahead: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
