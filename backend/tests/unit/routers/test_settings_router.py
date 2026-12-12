@@ -65,6 +65,7 @@ def test_get_settings_returns_the_saved_settings(client, mock_settings_repositor
             "calendarName": "Familjen",
             "colorId": "6",
             "connectedByUserId": "user_writer",
+            "problem": None,
         },
     }
 
@@ -161,6 +162,7 @@ def test_update_settings_keeps_the_calendar_and_its_writer_when_only_the_colour_
         "calendarName": "Familjen",
         "colorId": "11",
         "connectedByUserId": "user_writer",
+        "problem": None,
     }
 
 
