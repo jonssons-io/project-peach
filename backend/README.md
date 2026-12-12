@@ -97,6 +97,50 @@ with the household's Clerk organization id in `o.id` (default `org_local_123`). 
 
 Real Clerk tokens from the frontend work too, once `CLERK_ISSUER` is your Clerk development instance's Frontend API URL.
 
+## Production smoke checks
+
+After a release, `scripts/smoke_prod.py` checks the live API as a dedicated smoke-test user:
+
+```bash
+python3 scripts/smoke_prod.py                       # https://peach-api.jonssons.io, ~/.config/peach/smoke-token
+python3 scripts/smoke_prod.py --base-url http://localhost:8008 --token-file /path/to/token
+```
+
+It prints one line per check, PASS, FAIL or SKIP, and exits 1 if any check fails (2 when the token file can't be
+used). It checks that `/health` answers, that a missing, invalid or forged token is 401, that an unsigned Clerk webhook
+is 400, that the smoke token reads `/api/v1/settings` and every resource's list, and that a duplicate ingredient name
+is 409 `duplicateName`. Standard library only, so any Python 3.11+ runs it, without `uv`.
+
+- **The token is never printed**, not in a check line or an error, and the script has no debug mode that shows headers.
+  Don't add one. An expired token stops the run with "token expired, mint a new one".
+- **It cleans up after itself.** What it creates is named `smoke-<timestamp>-…` and deleted in the same run, and the
+  next run deletes any `smoke-` ingredient an interrupted run left behind. The one row it keeps is the store category
+  `smoke`, because store categories can't be deleted; it is created once and reused.
+- **It only touches the smoke household**, because the household always comes from the token.
+
+### The smoke-test user
+
+The production Clerk instance has a dedicated smoke-test user with its own household, never a member of the real one,
+and a JWT template `smoke` with a longer lifetime and the claim `"o": {"id": "{{org.id}}"}`, so the token names the
+household like a v2 session token does. To mint a new token when it expires:
+
+1. Sign in to https://peach.jonssons.io as the smoke user, with its household active.
+2. In the browser console, run `await Clerk.session.getToken({ template: 'smoke' })` and copy the token.
+3. Save it outside the repo, readable only by you: run
+   `mkdir -p ~/.config/peach && (umask 077 && cat > ~/.config/peach/smoke-token)`, paste the token, press Enter and
+   then Ctrl-D. The script warns if the file can be read by anyone else.
+
+Never put the token in the repo, a PR, an issue, CI or a chat. Locally, a token from `./scripts/mint_local_jwt.sh`
+works the same way, and the forged-signature check is skipped because local tokens aren't signed by Clerk.
+
+### Adding a check
+
+Every new resource gets a check in the same PR that makes it live. A read is one line: add its list path to
+`READ_PATHS`. A rule worth checking with a write follows `check_duplicate_ingredient`: create with a `smoke-` name
+built from `run_id`, append its delete to `cleanup` straight after it is created, then check. Extend
+`check_nothing_left` when the new resource can be left behind, and never call anything that reaches outside the
+household (no real pushes, no signed webhooks). `tests/unit/test_smoke_prod.py` runs the script against a fake API.
+
 ## Tests
 
 ```bash
