@@ -15,6 +15,7 @@ from app.db import engine
 from app.household import get_current_household
 from app.problems import ProblemError, problem_response, validation_detail
 from app.routers import (
+    freezer_meals,
     freezer_packs,
     health,
     ingredients,
@@ -132,5 +133,6 @@ api_v1.include_router(ingredients.router)
 api_v1.include_router(protein_families.router)
 api_v1.include_router(freezer_packs.router)
 api_v1.include_router(recipes.router)
+api_v1.include_router(freezer_meals.router)
 
 app.include_router(api_v1)
