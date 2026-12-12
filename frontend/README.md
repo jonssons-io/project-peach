@@ -28,7 +28,8 @@ The workflow needs, under Settings > Secrets and variables > Actions:
   Account Settings > Tokens). It can deploy and read the project's environment variables, so keep it
   only in that secret and a password manager. Never commit it or paste it into an issue or chat. If it
   leaks, delete it in Vercel and create a new one.
-- variable `VERCEL_ORG_ID`: the team ID (Vercel > Team Settings > General).
+- variable `VERCEL_ORG_ID`: the team ID (Vercel > Team Settings > General). It is set as an
+  organization variable on jonssons-io, so it must stay available to this repository.
 - variable `VERCEL_PROJECT_ID`: the project ID (Vercel > project-peach > Settings > General).
 
 The workflow's Node version should match Vercel > project-peach > Settings > Build and Deployment >

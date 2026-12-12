@@ -11,7 +11,7 @@
 #
 # Settings > Secrets and variables > Actions:
 #   secret   VERCEL_TOKEN       a Vercel access token scoped to the jonssons-projects team
-#   variable VERCEL_ORG_ID      the team ID (Vercel > Team Settings > General)
+#   variable VERCEL_ORG_ID      the team ID (Vercel > Team Settings > General); set on the jonssons-io org
 #   variable VERCEL_PROJECT_ID  project-peach's ID (Vercel > project-peach > Settings > General)
 name: frontend-deploy
 
@@ -48,7 +48,7 @@ jobs:
       # Keep in step with Vercel > project-peach > Settings > Build and Deployment > Node.js Version.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
 
       - name: Check the settings
         env:
