@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { FAM_FLASK, FAM_NOT } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import { seedRecipes } from './mock-api'
 import {
@@ -25,10 +26,10 @@ const ingredient = (
   proteinFamilyId
 })
 
-const bacon = ingredient('bacon', 'fam-flask')
-const mince = ingredient('mince', 'fam-not')
+const bacon = ingredient('bacon', FAM_FLASK)
+const mince = ingredient('mince', FAM_NOT)
 const family = {
-  id: 'fam-flask',
+  id: FAM_FLASK,
   name: 'Fläsk',
   emoji: '🐷'
 }

@@ -8,6 +8,7 @@ import {
   within
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ING_BACON, ING_FLASKFILE } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import type { Plan } from './api'
@@ -84,7 +85,7 @@ const plan: Plan = {
           {
             rule: 'proteinGap',
             ingredientIds: [
-              'ing-bacon'
+              ING_BACON
             ]
           }
         ]
@@ -175,7 +176,7 @@ describe('SlotPickerDrawer (#65)', () => {
     })
     fireEvent.change(screen.getByLabelText('Protein'), {
       target: {
-        value: 'ing-flaskfile'
+        value: ING_FLASKFILE
       }
     })
     expect(recipeNames()).toHaveLength(1)

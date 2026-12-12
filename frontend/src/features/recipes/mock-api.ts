@@ -4,6 +4,15 @@
 // lives for the page's lifetime and resets on reload. The seed recipes use
 // the ingredient mock's seed ids. The sides (#53) are PROVISIONAL until
 // #52 publishes their contract.
+
+import {
+  ING_BACON,
+  ING_BROCCOLI,
+  ING_FLASKFILE,
+  ING_GRADDE,
+  ING_NOTFARS,
+  ING_TORTILLA
+} from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import { isSingleEmoji } from '@/features/ingredients/ProteinFamilyField'
 import { type Recipe, type RecipeInput, sideKey } from './api'
@@ -18,15 +27,15 @@ export function seedRecipes(): Recipe[] {
       cookingMinutes: 40,
       lines: [
         {
-          ingredientId: 'ing-flaskfile',
+          ingredientId: ING_FLASKFILE,
           amount: 600
         },
         {
-          ingredientId: 'ing-gradde',
+          ingredientId: ING_GRADDE,
           amount: 300
         },
         {
-          ingredientId: 'ing-broccoli',
+          ingredientId: ING_BROCCOLI,
           amount: 400
         }
       ],
@@ -43,7 +52,7 @@ export function seedRecipes(): Recipe[] {
         }
       ],
       specialTags: [],
-      mainProteinIngredientId: 'ing-flaskfile',
+      mainProteinIngredientId: ING_FLASKFILE,
       emoji: null
     },
     {
@@ -53,11 +62,11 @@ export function seedRecipes(): Recipe[] {
       cookingMinutes: 20,
       lines: [
         {
-          ingredientId: 'ing-tortilla',
+          ingredientId: ING_TORTILLA,
           amount: 4
         },
         {
-          ingredientId: 'ing-bacon',
+          ingredientId: ING_BACON,
           amount: 140
         }
       ],
@@ -70,7 +79,7 @@ export function seedRecipes(): Recipe[] {
       specialTags: [
         'Fest'
       ],
-      mainProteinIngredientId: 'ing-bacon',
+      mainProteinIngredientId: ING_BACON,
       emoji: '🌯'
     },
     {
@@ -80,15 +89,15 @@ export function seedRecipes(): Recipe[] {
       cookingMinutes: 45,
       lines: [
         {
-          ingredientId: 'ing-notfars',
+          ingredientId: ING_NOTFARS,
           amount: 800
         },
         {
-          ingredientId: 'ing-bacon',
+          ingredientId: ING_BACON,
           amount: 140
         },
         {
-          ingredientId: 'ing-gradde',
+          ingredientId: ING_GRADDE,
           amount: 100
         }
       ],
@@ -100,12 +109,12 @@ export function seedRecipes(): Recipe[] {
       sides: [
         {
           kind: 'ingredient',
-          ingredientId: 'ing-broccoli'
+          ingredientId: ING_BROCCOLI
         }
       ],
       specialTags: [],
       // Bacon is only for flavour here: the mince is what's spaced.
-      mainProteinIngredientId: 'ing-notfars',
+      mainProteinIngredientId: ING_NOTFARS,
       emoji: '🍝'
     },
     {
@@ -115,7 +124,7 @@ export function seedRecipes(): Recipe[] {
       cookingMinutes: 20,
       lines: [
         {
-          ingredientId: 'ing-broccoli',
+          ingredientId: ING_BROCCOLI,
           amount: 500
         }
       ],

@@ -126,6 +126,27 @@ export function sortCategories(categories: StoreCategory[]): StoreCategory[] {
   ].sort((a, b) => collator.compare(a.name, b.name))
 }
 
+/**
+ * A duplicate ingredient name, from the form's own check or a 409 from the
+ * API (another member added it meanwhile).
+ */
+export function duplicateIngredientMessage(name: string): string {
+  return `Det finns redan en ingrediens som heter ${name.trim()}. Välj ett annat namn.`
+}
+
+/** A 409 from removing an ingredient that a recipe or the freezer uses. */
+export function ingredientInUseMessage(name: string): string {
+  return `Det går inte att ta bort ${name} eftersom den används, till exempel i ett recept eller i frysen.`
+}
+
+/**
+ * A duplicate store category name: a 409 from the API, when another member
+ * added it after the list was loaded.
+ */
+export function duplicateCategoryMessage(name: string): string {
+  return `Det finns redan en kategori som heter ${name.trim()}. Välj den i listan.`
+}
+
 /** Case-insensitive name match, the way the household thinks of duplicates. */
 export function sameName(a: string, b: string): boolean {
   return (

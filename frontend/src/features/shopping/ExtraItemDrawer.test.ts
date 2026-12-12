@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { CAT_1 } from '@/api/mock-ids'
 import { amountError, toExtraItem } from './ExtraItemDrawer'
 
 describe('toExtraItem', () => {
@@ -29,14 +30,14 @@ describe('toExtraItem', () => {
           name: 'Kaffe',
           amount: '1,5',
           unit: 'g',
-          storeCategoryId: 'cat-1'
+          storeCategoryId: CAT_1
         },
         'x2'
       )
     ).toMatchObject({
       amount: 1.5,
       unit: 'g',
-      storeCategoryId: 'cat-1'
+      storeCategoryId: CAT_1
     })
   })
 })

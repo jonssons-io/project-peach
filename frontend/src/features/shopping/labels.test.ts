@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ING_PASTA, ING_SALT } from '@/api/mock-ids'
 import type { ShoppingItem, ShoppingList } from './api'
 import {
   defaultList,
@@ -187,7 +188,7 @@ describe('inventory', () => {
   const pasta = (id: string, amount: number) =>
     item({
       id,
-      ingredientId: 'ing-pasta',
+      ingredientId: ING_PASTA,
       name: 'Pasta',
       amount,
       unit: 'g',
@@ -200,7 +201,7 @@ describe('inventory', () => {
         pasta('p1', 600),
         item({
           id: 's1',
-          ingredientId: 'ing-salt',
+          ingredientId: ING_SALT,
           name: 'Salt',
           status: 'haveAtHome'
         })

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ING_B, ING_GONE, ING_O } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
 import {
@@ -89,36 +90,36 @@ describe('formatSize', () => {
 
 describe('groupStash', () => {
   const ingredients = [
-    ingredient('ing-o', 'Ölkorv'),
-    ingredient('ing-b', 'Bacon')
+    ingredient(ING_O, 'Ölkorv'),
+    ingredient(ING_B, 'Bacon')
   ]
 
   it('groups A–Ö with totals and the oldest pack first', () => {
     const groups = groupStash(
       [
         {
-          ingredientId: 'ing-o',
+          ingredientId: ING_O,
           packs: [
             {
               id: 'p1',
-              ingredientId: 'ing-o',
+              ingredientId: ING_O,
               size: 300,
               addedOn: '2026-12-01'
             }
           ]
         },
         {
-          ingredientId: 'ing-b',
+          ingredientId: ING_B,
           packs: [
             {
               id: 'p2',
-              ingredientId: 'ing-b',
+              ingredientId: ING_B,
               size: 140,
               addedOn: '2026-12-05'
             },
             {
               id: 'p3',
-              ingredientId: 'ing-b',
+              ingredientId: ING_B,
               size: 200,
               addedOn: '2026-11-01'
             }
@@ -142,15 +143,15 @@ describe('groupStash', () => {
     const groups = groupStash(
       [
         {
-          ingredientId: 'ing-b',
+          ingredientId: ING_B,
           packs: []
         },
         {
-          ingredientId: 'ing-gone',
+          ingredientId: ING_GONE,
           packs: [
             {
               id: 'p1',
-              ingredientId: 'ing-gone',
+              ingredientId: ING_GONE,
               size: 1,
               addedOn: '2026-12-01'
             }

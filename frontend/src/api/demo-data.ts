@@ -14,21 +14,63 @@ import type {
   StoreCategory
 } from '@/features/ingredients/api'
 import type { Recipe, RecipeLine } from '@/features/recipes/api'
+import {
+  CAT_BROD,
+  CAT_CHARK,
+  CAT_FRUKT,
+  CAT_FRYS,
+  CAT_MEJERI,
+  CAT_SKAFFERI,
+  FAM_FISK,
+  FAM_FLASK,
+  FAM_KYCKLING,
+  ING_AGG,
+  ING_ARTOR,
+  ING_AVOKADO,
+  ING_BACON,
+  ING_BULJONG,
+  ING_CITRON,
+  ING_CREME,
+  ING_FALUKORV,
+  ING_GURKA,
+  ING_HAMBURGERBROD,
+  ING_KOKOS,
+  ING_KROSSADE,
+  ING_KYCKLING,
+  ING_LAX,
+  ING_LOK,
+  ING_MJOLK,
+  ING_MOROT,
+  ING_NOTFARS,
+  ING_OST,
+  ING_PAPRIKA,
+  ING_PASTA,
+  ING_POTATIS,
+  ING_PURJO,
+  ING_RIS,
+  ING_SALLAD,
+  ING_SMOR,
+  ING_SOJA,
+  ING_TACOKRYDDA,
+  ING_TOMAT,
+  ING_TORTILLA,
+  ING_VITLOK
+} from './mock-ids'
 
 export const demoStoreCategories: StoreCategory[] = [
   {
-    id: 'cat-brod',
+    id: CAT_BROD,
     name: 'Bröd'
   },
   {
-    id: 'cat-frys',
+    id: CAT_FRYS,
     name: 'Frys'
   }
 ]
 
 export const demoProteinFamilies: ProteinFamily[] = [
   {
-    id: 'fam-fisk',
+    id: FAM_FISK,
     name: 'Fisk',
     emoji: '🐟'
   }
@@ -58,194 +100,194 @@ const protein = (
 
 const INGREDIENTS: IngredientSeed[] = [
   [
-    'ing-kyckling',
+    ING_KYCKLING,
     'Kycklingfilé',
-    'cat-chark',
+    CAT_CHARK,
     'g',
     true,
-    protein('fam-kyckling')
+    protein(FAM_KYCKLING)
   ],
   [
-    'ing-falukorv',
+    ING_FALUKORV,
     'Falukorv',
-    'cat-chark',
+    CAT_CHARK,
     'g',
     true,
-    protein('fam-flask', {})
+    protein(FAM_FLASK, {})
   ],
   [
-    'ing-lax',
+    ING_LAX,
     'Laxfilé',
-    'cat-chark',
+    CAT_CHARK,
     'g',
     true,
-    protein('fam-fisk')
+    protein(FAM_FISK)
   ],
   [
-    'ing-lok',
+    ING_LOK,
     'Gul lök',
-    'cat-frukt',
+    CAT_FRUKT,
     'g',
     false
   ],
   [
-    'ing-vitlok',
+    ING_VITLOK,
     'Vitlök',
-    'cat-frukt',
+    CAT_FRUKT,
     'g',
     false
   ],
   [
-    'ing-potatis',
+    ING_POTATIS,
     'Potatis',
-    'cat-frukt',
+    CAT_FRUKT,
     'g',
     false
   ],
   [
-    'ing-morot',
+    ING_MOROT,
     'Morötter',
-    'cat-frukt',
+    CAT_FRUKT,
     'g',
     true
   ],
   [
-    'ing-paprika',
+    ING_PAPRIKA,
     'Paprika',
-    'cat-frukt',
+    CAT_FRUKT,
     'g',
     true
   ],
   [
-    'ing-tomat',
+    ING_TOMAT,
     'Tomater',
-    'cat-frukt',
+    CAT_FRUKT,
     'g',
     true
   ],
   [
-    'ing-gurka',
+    ING_GURKA,
     'Gurka',
-    'cat-frukt',
+    CAT_FRUKT,
     'g',
     true
   ],
   [
-    'ing-sallad',
+    ING_SALLAD,
     'Isbergssallad',
-    'cat-frukt',
+    CAT_FRUKT,
     'g',
     true
   ],
   [
-    'ing-citron',
+    ING_CITRON,
     'Citron',
-    'cat-frukt',
+    CAT_FRUKT,
     'pieces',
     true
   ],
   [
-    'ing-purjo',
+    ING_PURJO,
     'Purjolök',
-    'cat-frukt',
+    CAT_FRUKT,
     'g',
     true
   ],
   [
-    'ing-avokado',
+    ING_AVOKADO,
     'Avokado',
-    'cat-frukt',
+    CAT_FRUKT,
     'pieces',
     true
   ],
   [
-    'ing-mjolk',
+    ING_MJOLK,
     'Mjölk',
-    'cat-mejeri',
+    CAT_MEJERI,
     'ml',
     true
   ],
   [
-    'ing-smor',
+    ING_SMOR,
     'Smör',
-    'cat-mejeri',
+    CAT_MEJERI,
     'g',
     false
   ],
   [
-    'ing-ost',
+    ING_OST,
     'Riven ost',
-    'cat-mejeri',
+    CAT_MEJERI,
     'g',
     false
   ],
   [
-    'ing-creme',
+    ING_CREME,
     'Crème fraiche',
-    'cat-mejeri',
+    CAT_MEJERI,
     'ml',
     true
   ],
   [
-    'ing-agg',
+    ING_AGG,
     'Ägg',
-    'cat-mejeri',
+    CAT_MEJERI,
     'pieces',
     false
   ],
   [
-    'ing-pasta',
+    ING_PASTA,
     'Pasta',
-    'cat-skafferi',
+    CAT_SKAFFERI,
     'g',
     false
   ],
   [
-    'ing-ris',
+    ING_RIS,
     'Ris',
-    'cat-skafferi',
+    CAT_SKAFFERI,
     'g',
     false
   ],
   [
-    'ing-krossade',
+    ING_KROSSADE,
     'Krossade tomater',
-    'cat-skafferi',
+    CAT_SKAFFERI,
     'g',
     false
   ],
   [
-    'ing-kokos',
+    ING_KOKOS,
     'Kokosmjölk',
-    'cat-skafferi',
+    CAT_SKAFFERI,
     'ml',
     false
   ],
   [
-    'ing-buljong',
+    ING_BULJONG,
     'Buljongtärning',
-    'cat-skafferi',
+    CAT_SKAFFERI,
     'pieces',
     false
   ],
   [
-    'ing-tacokrydda',
+    ING_TACOKRYDDA,
     'Tacokrydda',
-    'cat-skafferi',
+    CAT_SKAFFERI,
     'g',
     false
   ],
   [
-    'ing-soja',
+    ING_SOJA,
     'Soja',
-    'cat-skafferi',
+    CAT_SKAFFERI,
     'ml',
     false
   ],
   [
-    'ing-artor',
+    ING_ARTOR,
     'Gröna ärtor',
-    'cat-frys',
+    CAT_FRYS,
     'g',
     false,
     {
@@ -255,9 +297,9 @@ const INGREDIENTS: IngredientSeed[] = [
     }
   ],
   [
-    'ing-hamburgerbrod',
+    ING_HAMBURGERBROD,
     'Hamburgerbröd',
-    'cat-brod',
+    CAT_BROD,
     'pieces',
     true,
     {
@@ -307,27 +349,27 @@ const RECIPES: RecipeSeed[] = [
     minutes: 35,
     lines: [
       [
-        'ing-kyckling',
+        ING_KYCKLING,
         600
       ],
       [
-        'ing-kokos',
+        ING_KOKOS,
         400
       ],
       [
-        'ing-paprika',
+        ING_PAPRIKA,
         200
       ],
       [
-        'ing-lok',
+        ING_LOK,
         150
       ],
       [
-        'ing-ris',
+        ING_RIS,
         300
       ]
     ],
-    protein: 'ing-kyckling',
+    protein: ING_KYCKLING,
     freezable: true
   },
   {
@@ -336,23 +378,23 @@ const RECIPES: RecipeSeed[] = [
     minutes: 40,
     lines: [
       [
-        'ing-lax',
+        ING_LAX,
         500
       ],
       [
-        'ing-potatis',
+        ING_POTATIS,
         800
       ],
       [
-        'ing-citron',
+        ING_CITRON,
         1
       ],
       [
-        'ing-creme',
+        ING_CREME,
         200
       ]
     ],
-    protein: 'ing-lax'
+    protein: ING_LAX
   },
   {
     id: 'rec-carbonara',
@@ -360,23 +402,23 @@ const RECIPES: RecipeSeed[] = [
     minutes: 20,
     lines: [
       [
-        'ing-pasta',
+        ING_PASTA,
         400
       ],
       [
-        'ing-bacon',
+        ING_BACON,
         140
       ],
       [
-        'ing-agg',
+        ING_AGG,
         4
       ],
       [
-        'ing-ost',
+        ING_OST,
         100
       ]
     ],
-    protein: 'ing-bacon'
+    protein: ING_BACON
   },
   {
     id: 'rec-tacos',
@@ -384,39 +426,39 @@ const RECIPES: RecipeSeed[] = [
     minutes: 30,
     lines: [
       [
-        'ing-notfars',
+        ING_NOTFARS,
         500
       ],
       [
-        'ing-tacokrydda',
+        ING_TACOKRYDDA,
         28
       ],
       [
-        'ing-tortilla',
+        ING_TORTILLA,
         8
       ],
       [
-        'ing-tomat',
+        ING_TOMAT,
         200
       ],
       [
-        'ing-gurka',
+        ING_GURKA,
         150
       ],
       [
-        'ing-sallad',
+        ING_SALLAD,
         100
       ],
       [
-        'ing-ost',
+        ING_OST,
         100
       ],
       [
-        'ing-avokado',
+        ING_AVOKADO,
         2
       ]
     ],
-    protein: 'ing-notfars',
+    protein: ING_NOTFARS,
     emoji: '🌮'
   },
   {
@@ -425,23 +467,23 @@ const RECIPES: RecipeSeed[] = [
     minutes: 30,
     lines: [
       [
-        'ing-falukorv',
+        ING_FALUKORV,
         600
       ],
       [
-        'ing-potatis',
+        ING_POTATIS,
         800
       ],
       [
-        'ing-mjolk',
+        ING_MJOLK,
         200
       ],
       [
-        'ing-smor',
+        ING_SMOR,
         30
       ]
     ],
-    protein: 'ing-falukorv'
+    protein: ING_FALUKORV
   },
   {
     id: 'rec-hamburgare',
@@ -449,27 +491,27 @@ const RECIPES: RecipeSeed[] = [
     minutes: 30,
     lines: [
       [
-        'ing-notfars',
+        ING_NOTFARS,
         500
       ],
       [
-        'ing-hamburgerbrod',
+        ING_HAMBURGERBROD,
         4
       ],
       [
-        'ing-sallad',
+        ING_SALLAD,
         100
       ],
       [
-        'ing-tomat',
+        ING_TOMAT,
         150
       ],
       [
-        'ing-lok',
+        ING_LOK,
         100
       ]
     ],
-    protein: 'ing-notfars',
+    protein: ING_NOTFARS,
     emoji: '🍔'
   },
   {
@@ -478,31 +520,31 @@ const RECIPES: RecipeSeed[] = [
     minutes: 25,
     lines: [
       [
-        'ing-kyckling',
+        ING_KYCKLING,
         500
       ],
       [
-        'ing-ris',
+        ING_RIS,
         300
       ],
       [
-        'ing-paprika',
+        ING_PAPRIKA,
         200
       ],
       [
-        'ing-morot',
+        ING_MOROT,
         200
       ],
       [
-        'ing-soja',
+        ING_SOJA,
         50
       ],
       [
-        'ing-vitlok',
+        ING_VITLOK,
         10
       ]
     ],
-    protein: 'ing-kyckling'
+    protein: ING_KYCKLING
   },
   {
     id: 'rec-laxpasta',
@@ -510,23 +552,23 @@ const RECIPES: RecipeSeed[] = [
     minutes: 25,
     lines: [
       [
-        'ing-lax',
+        ING_LAX,
         300
       ],
       [
-        'ing-pasta',
+        ING_PASTA,
         400
       ],
       [
-        'ing-creme',
+        ING_CREME,
         200
       ],
       [
-        'ing-citron',
+        ING_CITRON,
         1
       ]
     ],
-    protein: 'ing-lax'
+    protein: ING_LAX
   },
   {
     id: 'rec-soppa',
@@ -534,23 +576,23 @@ const RECIPES: RecipeSeed[] = [
     minutes: 40,
     lines: [
       [
-        'ing-morot',
+        ING_MOROT,
         300
       ],
       [
-        'ing-potatis',
+        ING_POTATIS,
         400
       ],
       [
-        'ing-purjo',
+        ING_PURJO,
         200
       ],
       [
-        'ing-buljong',
+        ING_BULJONG,
         2
       ],
       [
-        'ing-creme',
+        ING_CREME,
         100
       ]
     ],
@@ -565,31 +607,31 @@ const RECIPES: RecipeSeed[] = [
     minutes: 50,
     lines: [
       [
-        'ing-notfars',
+        ING_NOTFARS,
         500
       ],
       [
-        'ing-krossade',
+        ING_KROSSADE,
         800
       ],
       [
-        'ing-paprika',
+        ING_PAPRIKA,
         200
       ],
       [
-        'ing-lok',
+        ING_LOK,
         150
       ],
       [
-        'ing-vitlok',
+        ING_VITLOK,
         10
       ],
       [
-        'ing-ris',
+        ING_RIS,
         400
       ]
     ],
-    protein: 'ing-notfars',
+    protein: ING_NOTFARS,
     leftoverFriendly: true,
     freezable: true,
     emoji: '🌶️'
@@ -600,23 +642,23 @@ const RECIPES: RecipeSeed[] = [
     minutes: 55,
     lines: [
       [
-        'ing-kyckling',
+        ING_KYCKLING,
         600
       ],
       [
-        'ing-potatis',
+        ING_POTATIS,
         600
       ],
       [
-        'ing-morot',
+        ING_MOROT,
         300
       ],
       [
-        'ing-lok',
+        ING_LOK,
         150
       ]
     ],
-    protein: 'ing-kyckling'
+    protein: ING_KYCKLING
   },
   {
     id: 'rec-pyttipanna',
@@ -624,23 +666,23 @@ const RECIPES: RecipeSeed[] = [
     minutes: 30,
     lines: [
       [
-        'ing-potatis',
+        ING_POTATIS,
         800
       ],
       [
-        'ing-falukorv',
+        ING_FALUKORV,
         300
       ],
       [
-        'ing-lok',
+        ING_LOK,
         150
       ],
       [
-        'ing-agg',
+        ING_AGG,
         4
       ]
     ],
-    protein: 'ing-falukorv'
+    protein: ING_FALUKORV
   },
   {
     id: 'rec-tomatpasta',
@@ -648,19 +690,19 @@ const RECIPES: RecipeSeed[] = [
     minutes: 25,
     lines: [
       [
-        'ing-pasta',
+        ING_PASTA,
         400
       ],
       [
-        'ing-krossade',
+        ING_KROSSADE,
         400
       ],
       [
-        'ing-vitlok',
+        ING_VITLOK,
         10
       ],
       [
-        'ing-ost',
+        ING_OST,
         100
       ]
     ],
@@ -672,23 +714,23 @@ const RECIPES: RecipeSeed[] = [
     minutes: 45,
     lines: [
       [
-        'ing-lax',
+        ING_LAX,
         400
       ],
       [
-        'ing-potatis',
+        ING_POTATIS,
         600
       ],
       [
-        'ing-creme',
+        ING_CREME,
         300
       ],
       [
-        'ing-artor',
+        ING_ARTOR,
         200
       ]
     ],
-    protein: 'ing-lax'
+    protein: ING_LAX
   },
   {
     id: 'rec-gronsallad',
@@ -696,15 +738,15 @@ const RECIPES: RecipeSeed[] = [
     minutes: 10,
     lines: [
       [
-        'ing-sallad',
+        ING_SALLAD,
         150
       ],
       [
-        'ing-gurka',
+        ING_GURKA,
         150
       ],
       [
-        'ing-tomat',
+        ING_TOMAT,
         150
       ]
     ],
@@ -741,37 +783,37 @@ export function demoPacks(today = new Date()): FreezerPack[] {
     number
   ][] = [
     [
-      'ing-kyckling',
+      ING_KYCKLING,
       600,
       14
     ],
     [
-      'ing-kyckling',
+      ING_KYCKLING,
       500,
       30
     ],
     [
-      'ing-lax',
+      ING_LAX,
       400,
       6
     ],
     [
-      'ing-notfars',
+      ING_NOTFARS,
       500,
       25
     ],
     [
-      'ing-notfars',
+      ING_NOTFARS,
       500,
       4
     ],
     [
-      'ing-artor',
+      ING_ARTOR,
       450,
       40
     ],
     [
-      'ing-hamburgerbrod',
+      ING_HAMBURGERBROD,
       8,
       10
     ]

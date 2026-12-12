@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ING_FLASKFILE } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
@@ -130,7 +131,7 @@ describe('rankCandidates (#65)', () => {
     }
     const flaskfile = rankCandidates(days, '2026-12-15', {
       ...options,
-      protein: 'ing-flaskfile'
+      protein: ING_FLASKFILE
     })
     expect(flaskfile.map((c) => c.recipeId)).toEqual([
       'rec-flaskfile'
@@ -138,7 +139,7 @@ describe('rankCandidates (#65)', () => {
     expect(flaskfile[0].brokenRules).toContainEqual({
       rule: 'proteinGap',
       ingredientIds: [
-        'ing-flaskfile'
+        ING_FLASKFILE
       ]
     })
     expect(

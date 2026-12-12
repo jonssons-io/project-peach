@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { CAT_HYGIENE } from '@/api/mock-ids'
 import type { ItemStatus, ShoppingItem, ShoppingList } from './api'
 import { amountToBuy, applyOp, applyOps } from './ops'
 
@@ -162,7 +163,7 @@ describe('applyOp', () => {
     name: 'Tandkräm',
     amount: null,
     unit: null,
-    storeCategoryId: 'cat-hygiene'
+    storeCategoryId: CAT_HYGIENE
   }
 
   it('adds an extra item to buy, once even when sent twice', () => {

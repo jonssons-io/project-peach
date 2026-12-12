@@ -1,4 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import {
+  FAM_CHICKEN,
+  FAM_PORK,
+  ING_BACON,
+  ING_KOTLETT,
+  ING_KYCKLING
+} from '@/api/mock-ids'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
 import {
@@ -16,12 +23,12 @@ import {
 
 const families: ProteinFamily[] = [
   {
-    id: 'fam-pork',
+    id: FAM_PORK,
     name: 'Fläsk',
     emoji: '🐷'
   } as ProteinFamily,
   {
-    id: 'fam-chicken',
+    id: FAM_CHICKEN,
     name: 'Kyckling',
     emoji: '🐔'
   } as ProteinFamily
@@ -41,9 +48,9 @@ const protein = (id: string, name: string, familyId: string): Ingredient => ({
 })
 
 const ingredients: Ingredient[] = [
-  protein('ing-bacon', 'Bacon', 'fam-pork'),
-  protein('ing-kotlett', 'Kotlett', 'fam-pork'),
-  protein('ing-kyckling', 'Kycklingfilé', 'fam-chicken')
+  protein(ING_BACON, 'Bacon', FAM_PORK),
+  protein(ING_KOTLETT, 'Kotlett', FAM_PORK),
+  protein(ING_KYCKLING, 'Kycklingfilé', FAM_CHICKEN)
 ]
 
 function recipe(
@@ -159,7 +166,7 @@ describe('the slot-emptying rules', () => {
   it('keeps the exact-protein gap and names the protein', () => {
     const days = generate(
       [
-        recipe('bacon', 20, 'ing-bacon')
+        recipe('bacon', 20, ING_BACON)
       ],
       {
         lastDay: '2026-12-15',
@@ -172,7 +179,7 @@ describe('the slot-emptying rules', () => {
       {
         rule: 'proteinGap',
         ingredientIds: [
-          'ing-bacon'
+          ING_BACON
         ]
       }
     ])
@@ -181,8 +188,8 @@ describe('the slot-emptying rules', () => {
   it('keeps the protein-family gap across different proteins', () => {
     const days = generate(
       [
-        recipe('bacon', 20, 'ing-bacon'),
-        recipe('kotlett', 20, 'ing-kotlett')
+        recipe('bacon', 20, ING_BACON),
+        recipe('kotlett', 20, ING_KOTLETT)
       ],
       {
         lastDay: '2026-12-15',
@@ -196,7 +203,7 @@ describe('the slot-emptying rules', () => {
       {
         rule: 'proteinFamilyGap',
         proteinFamilyIds: [
-          'fam-pork'
+          FAM_PORK
         ]
       }
     ])
@@ -225,8 +232,8 @@ describe('the slot-emptying rules', () => {
   it('looks back into the previous plan', () => {
     const days = generate(
       [
-        recipe('bacon', 20, 'ing-bacon'),
-        recipe('kyckling', 20, 'ing-kyckling')
+        recipe('bacon', 20, ING_BACON),
+        recipe('kyckling', 20, ING_KYCKLING)
       ],
       {
         settings: {
@@ -243,8 +250,8 @@ describe('the slot-emptying rules', () => {
       {
         rule: 'proteinFamilyGap',
         proteinFamilyIds: [
-          'fam-pork',
-          'fam-chicken'
+          FAM_PORK,
+          FAM_CHICKEN
         ]
       },
       {
@@ -257,7 +264,7 @@ describe('the slot-emptying rules', () => {
     const days = generate(
       [
         recipe('slow', 60, null),
-        recipe('bacon', 20, 'ing-bacon')
+        recipe('bacon', 20, ING_BACON)
       ],
       {
         settings: {
@@ -364,14 +371,14 @@ describe('slotRuleLabel', () => {
       {
         rule: 'proteinGap',
         ingredientIds: [
-          'ing-bacon',
-          'ing-kyckling'
+          ING_BACON,
+          ING_KYCKLING
         ]
       },
       {
         rule: 'proteinFamilyGap',
         proteinFamilyIds: [
-          'fam-pork'
+          FAM_PORK
         ]
       },
       {

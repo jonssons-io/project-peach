@@ -7,6 +7,16 @@ import {
   waitFor
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  CAT_CHARK,
+  CAT_MEJERI,
+  CAT_NEW,
+  FAM_FLASK,
+  FAM_NEW,
+  FAM_NOT,
+  ING_BACON,
+  ING_GRADDE
+} from '@/api/mock-ids'
 import type {
   Ingredient,
   IngredientInput,
@@ -18,45 +28,45 @@ import { IngredientForm, type IngredientFormProps } from './IngredientForm'
 
 const categories: StoreCategory[] = [
   {
-    id: 'cat-chark',
+    id: CAT_CHARK,
     name: 'Chark'
   },
   {
-    id: 'cat-mejeri',
+    id: CAT_MEJERI,
     name: 'Mejeri'
   }
 ]
 
 const families: ProteinFamily[] = [
   {
-    id: 'fam-flask',
+    id: FAM_FLASK,
     name: 'Fläsk',
     emoji: '🐷'
   },
   {
-    id: 'fam-not',
+    id: FAM_NOT,
     name: 'Nöt',
     emoji: '🐮'
   }
 ]
 
 const bacon: Ingredient = {
-  id: 'ing-bacon',
+  id: ING_BACON,
   name: 'Bacon',
-  storeCategoryId: 'cat-chark',
+  storeCategoryId: CAT_CHARK,
   baseUnit: 'g',
   fresh: true,
   canBeFrozen: true,
   freezerMode: 'wholePack',
   thawDaysAhead: 1,
   isProtein: true,
-  proteinFamilyId: 'fam-flask'
+  proteinFamilyId: FAM_FLASK
 }
 
 const gradde: Ingredient = {
-  id: 'ing-gradde',
+  id: ING_GRADDE,
   name: 'Grädde',
-  storeCategoryId: 'cat-mejeri',
+  storeCategoryId: CAT_MEJERI,
   baseUnit: 'ml',
   fresh: true,
   canBeFrozen: false,
@@ -73,13 +83,13 @@ function renderForm(props: Partial<IngredientFormProps> = {}) {
   const onCreateCategory = vi
     .fn<(name: string) => Promise<StoreCategory>>()
     .mockImplementation(async (name) => ({
-      id: 'cat-new',
+      id: CAT_NEW,
       name
     }))
   const onSaveFamily = vi
     .fn<(input: ProteinFamilyInput, id?: string) => Promise<ProteinFamily>>()
     .mockImplementation(async (input, id) => ({
-      id: id ?? 'fam-new',
+      id: id ?? FAM_NEW,
       ...input
     }))
   render(
@@ -160,7 +170,7 @@ describe('IngredientForm', () => {
     type('Namn', 'Tortillabröd')
     fireEvent.change(control<HTMLSelectElement>('Butikskategori'), {
       target: {
-        value: 'cat-mejeri'
+        value: CAT_MEJERI
       }
     })
     fireEvent.click(screen.getByLabelText('Styck (st)'))
@@ -172,7 +182,7 @@ describe('IngredientForm', () => {
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         name: 'Tortillabröd',
-        storeCategoryId: 'cat-mejeri',
+        storeCategoryId: CAT_MEJERI,
         baseUnit: 'pieces',
         fresh: false,
         canBeFrozen: true,
@@ -235,7 +245,7 @@ describe('IngredientForm', () => {
     type('Namn', 'Kycklingfilé')
     fireEvent.change(control<HTMLSelectElement>('Butikskategori'), {
       target: {
-        value: 'cat-chark'
+        value: CAT_CHARK
       }
     })
     fireEvent.click(screen.getByLabelText('Kan frysas'))
@@ -315,7 +325,48 @@ describe('IngredientForm', () => {
     await waitFor(() =>
       expect(screen.queryByLabelText('Ny kategori')).toBeNull()
     )
-    expect(control<HTMLSelectElement>('Butikskategori').value).toBe('cat-new')
+    expect(control<HTMLSelectElement>('Butikskategori').value).toBe(CAT_NEW)
+  })
+
+  it('says the category exists when the API answers 409', async () => {
+    renderForm({
+      onCreateCategory: vi.fn().mockRejectedValue({
+        status: 409,
+        title: 'Conflict',
+        detail: 'A store category named Frukt och grönt already exists'
+      })
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Ny kategori'
+      })
+    )
+    const input = control('Ny kategori')
+    fireEvent.change(input, {
+      target: {
+        value: 'Frukt och grönt'
+      }
+    })
+    fireEvent.keyDown(input, {
+      key: 'Enter'
+    })
+
+    expect(
+      await screen.findByText(
+        'Det finns redan en kategori som heter Frukt och grönt. Välj den i listan.'
+      )
+    ).toBeTruthy()
+  })
+
+  it('shows why the last save failed', () => {
+    renderForm({
+      saveError: 'Det gick inte att spara. Försök igen.'
+    })
+
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Det gick inte att spara. Försök igen.'
+    )
   })
 
   it('picks an existing category instead of adding a duplicate', async () => {
@@ -335,7 +386,7 @@ describe('IngredientForm', () => {
 
     await waitFor(() =>
       expect(control<HTMLSelectElement>('Butikskategori').value).toBe(
-        'cat-mejeri'
+        CAT_MEJERI
       )
     )
     expect(onCreateCategory).not.toHaveBeenCalled()
@@ -357,7 +408,7 @@ describe('IngredientForm', () => {
 
     fireEvent.change(control<HTMLSelectElement>('Proteinfamilj'), {
       target: {
-        value: 'fam-not'
+        value: FAM_NOT
       }
     })
     save()
@@ -366,7 +417,7 @@ describe('IngredientForm', () => {
       expect(onSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
           isProtein: true,
-          proteinFamilyId: 'fam-not'
+          proteinFamilyId: FAM_NOT
         })
       )
     )
@@ -377,7 +428,7 @@ describe('IngredientForm', () => {
       ingredient: bacon
     })
 
-    expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe('fam-flask')
+    expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe(FAM_FLASK)
     fireEvent.click(screen.getByLabelText('Protein'))
     save()
 
@@ -427,7 +478,7 @@ describe('IngredientForm', () => {
       )
     )
     await waitFor(() =>
-      expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe('fam-new')
+      expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe(FAM_NEW)
     )
   })
 
@@ -492,7 +543,7 @@ describe('IngredientForm', () => {
           name: 'Gris',
           emoji: '🦌'
         },
-        'fam-flask'
+        FAM_FLASK
       )
     )
     expect(
@@ -526,7 +577,7 @@ describe('IngredientForm', () => {
     )
 
     await waitFor(() =>
-      expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe('fam-not')
+      expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe(FAM_NOT)
     )
     expect(onSaveFamily).not.toHaveBeenCalled()
   })

@@ -1,6 +1,7 @@
 import { type AnyFieldApi, useForm, useStore } from '@tanstack/react-form'
 import { PlusIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import { isConflict } from '@/api/problem'
 import { CheckboxField } from '@/components/form/CheckboxField'
 import { Field, fieldError } from '@/components/form/Field'
 import { NumberField } from '@/components/form/NumberField'
@@ -18,7 +19,14 @@ import type {
   StoreCategory
 } from './api'
 import { FreshIcon, FrozenIcon, ProteinIcon, ThawIcon } from './icons'
-import { BASE_UNITS, FREEZER_MODES, sameName, sortCategories } from './labels'
+import {
+  BASE_UNITS,
+  duplicateCategoryMessage,
+  duplicateIngredientMessage,
+  FREEZER_MODES,
+  sameName,
+  sortCategories
+} from './labels'
 import { ProteinFamilyField } from './ProteinFamilyField'
 
 export const MAX_THAW_DAYS = 7
@@ -137,7 +145,8 @@ export type IngredientFormProps = {
     input: ProteinFamilyInput,
     id?: string
   ) => Promise<ProteinFamily>
-  saveFailed?: boolean
+  /** Why the last save failed, shown above the buttons. */
+  saveError?: string
 }
 
 /**
@@ -155,7 +164,7 @@ export function IngredientForm({
   onCreateCategory,
   families,
   onSaveFamily,
-  saveFailed = false
+  saveError
 }: IngredientFormProps) {
   const form = useForm({
     defaultValues: toFormValues(ingredient, initialName),
@@ -189,7 +198,7 @@ export function IngredientForm({
                   !(ingredient && sameName(ingredient.name, name))
               )
               if (taken) {
-                return `Det finns redan en ingrediens som heter ${name}. Välj ett annat namn.`
+                return duplicateIngredientMessage(name)
               }
               return undefined
             }
@@ -376,12 +385,12 @@ export function IngredientForm({
       </div>
 
       <div className="grid shrink-0 gap-3 border-t p-4">
-        {saveFailed ? (
+        {saveError ? (
           <p
             role="alert"
             className="text-destructive text-sm"
           >
-            Det gick inte att spara. Försök igen.
+            {saveError}
           </p>
         ) : null}
         <form.Subscribe
@@ -465,8 +474,12 @@ function CategoryField({
         category
       ])
       select(category.id)
-    } catch {
-      setAddError('Det gick inte att lägga till kategorin. Försök igen.')
+    } catch (error) {
+      setAddError(
+        isConflict(error)
+          ? duplicateCategoryMessage(trimmed)
+          : 'Det gick inte att lägga till kategorin. Försök igen.'
+      )
     } finally {
       setPending(false)
     }

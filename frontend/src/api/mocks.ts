@@ -43,6 +43,20 @@ export async function enableApiMocks(): Promise<void> {
     ...seedRecipes(),
     ...demo.demoRecipes
   ]
+  const packs = [
+    ...seedPacks(),
+    ...demo.demoPacks()
+  ]
+  // Like the real API, an ingredient a recipe or a freezer pack uses can't
+  // be removed (409).
+  const ingredientInUse = (id: string) =>
+    packs.some((p) => p.ingredientId === id) ||
+    recipes.some(
+      (r) =>
+        r.mainProteinIngredientId === id ||
+        r.lines.some((l) => l.ingredientId === id) ||
+        r.sides.some((s) => s.kind === 'ingredient' && s.ingredientId === id)
+    )
   // The planner reads the events and the freezer's meals, and a change to
   // either re-proposes the days it touches. Events reserve freezer meals.
   // The ingredients give each recipe's main protein, for the gaps.
@@ -76,15 +90,11 @@ export async function enableApiMocks(): Promise<void> {
     }
   )
   const handlers = [
-    createMockHandler(ingredientData),
+    createMockHandler(ingredientData, {
+      inUse: ingredientInUse
+    }),
     // The freezer checks packs against the ingredients' current list.
-    createFreezerMockHandler(
-      () => ingredientData.ingredients,
-      [
-        ...seedPacks(),
-        ...demo.demoPacks()
-      ]
-    ),
+    createFreezerMockHandler(() => ingredientData.ingredients, packs),
     // Recipes check their main protein against the ingredients' list.
     createRecipeMockHandler(recipes, () => ingredientData.ingredients),
     meals,

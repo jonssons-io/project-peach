@@ -9,6 +9,14 @@ import {
   within
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  FAM_FLASK,
+  FAM_NOT,
+  ING_BACON,
+  ING_GRADDE,
+  ING_NOTFARS,
+  ING_TORTILLA
+} from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe, RecipeInput } from './api'
 import { RecipeForm, type RecipeFormProps } from './RecipeForm'
@@ -31,9 +39,9 @@ const ingredient = (
 })
 
 const ingredients = [
-  ingredient('ing-bacon', 'Bacon', 'g'),
-  ingredient('ing-gradde', 'Grädde', 'ml'),
-  ingredient('ing-tortilla', 'Tortillabröd', 'pieces')
+  ingredient(ING_BACON, 'Bacon', 'g'),
+  ingredient(ING_GRADDE, 'Grädde', 'ml'),
+  ingredient(ING_TORTILLA, 'Tortillabröd', 'pieces')
 ]
 
 const recipe = (
@@ -47,7 +55,7 @@ const recipe = (
   cookingMinutes: 20,
   lines: [
     {
-      ingredientId: 'ing-gradde',
+      ingredientId: ING_GRADDE,
       amount: 100
     }
   ],
@@ -178,7 +186,7 @@ describe('RecipeForm', () => {
       cookingMinutes: 25,
       lines: [
         {
-          ingredientId: 'ing-bacon',
+          ingredientId: ING_BACON,
           amount: 1.5
         }
       ],
@@ -216,7 +224,7 @@ describe('RecipeForm', () => {
         cookingMinutes: 20,
         lines: [
           {
-            ingredientId: 'ing-bacon',
+            ingredientId: ING_BACON,
             amount: 140
           }
         ],
@@ -254,7 +262,7 @@ describe('RecipeForm', () => {
       cookingMinutes: 10,
       lines: [
         {
-          ingredientId: 'ing-gradde',
+          ingredientId: ING_GRADDE,
           amount: 2.5
         }
       ],
@@ -335,7 +343,7 @@ describe('RecipeForm', () => {
         },
         {
           kind: 'ingredient',
-          ingredientId: 'ing-gradde'
+          ingredientId: ING_GRADDE
         }
       ]
     })
@@ -347,7 +355,7 @@ describe('RecipeForm', () => {
         sides: [
           {
             kind: 'ingredient',
-            ingredientId: 'ing-bacon'
+            ingredientId: ING_BACON
           }
         ]
       })
@@ -414,20 +422,20 @@ describe('RecipeForm', () => {
     })
     const families = [
       {
-        id: 'fam-flask',
+        id: FAM_FLASK,
         name: 'Fläsk',
         emoji: '🐷'
       },
       {
-        id: 'fam-not',
+        id: FAM_NOT,
         name: 'Nöt',
         emoji: '🐮'
       }
     ]
     const proteinIngredients = [
-      protein('ing-bacon', 'Bacon', 'fam-flask'),
-      protein('ing-notfars', 'Nötfärs', 'fam-not'),
-      ingredient('ing-gradde', 'Grädde', 'ml')
+      protein(ING_BACON, 'Bacon', FAM_FLASK),
+      protein(ING_NOTFARS, 'Nötfärs', FAM_NOT),
+      ingredient(ING_GRADDE, 'Grädde', 'ml')
     ]
     const sauce: Recipe = {
       id: 'rec',
@@ -436,11 +444,11 @@ describe('RecipeForm', () => {
       cookingMinutes: 30,
       lines: [
         {
-          ingredientId: 'ing-notfars',
+          ingredientId: ING_NOTFARS,
           amount: 500
         },
         {
-          ingredientId: 'ing-gradde',
+          ingredientId: ING_GRADDE,
           amount: 100
         }
       ],
@@ -451,7 +459,7 @@ describe('RecipeForm', () => {
       isSide: false,
       sides: [],
       specialTags: [],
-      mainProteinIngredientId: 'ing-notfars',
+      mainProteinIngredientId: ING_NOTFARS,
       emoji: null
     }
 
@@ -470,7 +478,7 @@ describe('RecipeForm', () => {
       save()
       await waitFor(() => expect(onSubmit).toHaveBeenCalled())
       expect(onSubmit.mock.calls[0][0].mainProteinIngredientId).toBe(
-        'ing-notfars'
+        ING_NOTFARS
       )
     })
 
@@ -481,7 +489,7 @@ describe('RecipeForm', () => {
           lines: [
             ...sauce.lines,
             {
-              ingredientId: 'ing-bacon',
+              ingredientId: ING_BACON,
               amount: 140
             }
           ],
@@ -511,7 +519,7 @@ describe('RecipeForm', () => {
       save()
       await waitFor(() => expect(onSubmit).toHaveBeenCalled())
       expect(onSubmit.mock.calls[0][0].mainProteinIngredientId).toBe(
-        'ing-notfars'
+        ING_NOTFARS
       )
     })
 

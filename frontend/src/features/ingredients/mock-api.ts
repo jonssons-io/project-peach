@@ -3,6 +3,22 @@
 // them. It is loaded only
 // when VITE_MOCK_API=true (see src/api/mocks.ts). Data lives for the page's
 // lifetime and resets on reload.
+
+import {
+  CAT_CHARK,
+  CAT_FRUKT,
+  CAT_MEJERI,
+  CAT_SKAFFERI,
+  FAM_FLASK,
+  FAM_KYCKLING,
+  FAM_NOT,
+  ING_BACON,
+  ING_BROCCOLI,
+  ING_FLASKFILE,
+  ING_GRADDE,
+  ING_NOTFARS,
+  ING_TORTILLA
+} from '@/api/mock-ids'
 import type {
   Ingredient,
   IngredientInput,
@@ -21,80 +37,80 @@ type MockData = {
 export function seedData(): MockData {
   const storeCategories: StoreCategory[] = [
     {
-      id: 'cat-chark',
+      id: CAT_CHARK,
       name: 'Chark'
     },
     {
-      id: 'cat-frukt',
+      id: CAT_FRUKT,
       name: 'Frukt och grönt'
     },
     {
-      id: 'cat-mejeri',
+      id: CAT_MEJERI,
       name: 'Mejeri'
     },
     {
-      id: 'cat-skafferi',
+      id: CAT_SKAFFERI,
       name: 'Skafferi'
     }
   ]
   const proteinFamilies: ProteinFamily[] = [
     {
-      id: 'fam-flask',
+      id: FAM_FLASK,
       name: 'Fläsk',
       emoji: '🐷'
     },
     {
-      id: 'fam-kyckling',
+      id: FAM_KYCKLING,
       name: 'Kyckling',
       emoji: '🐔'
     },
     {
-      id: 'fam-not',
+      id: FAM_NOT,
       name: 'Nöt',
       emoji: '🐮'
     }
   ]
   const ingredients: Ingredient[] = [
     {
-      id: 'ing-bacon',
+      id: ING_BACON,
       name: 'Bacon',
-      storeCategoryId: 'cat-chark',
+      storeCategoryId: CAT_CHARK,
       baseUnit: 'g',
       fresh: true,
       canBeFrozen: true,
       freezerMode: 'wholePack',
       thawDaysAhead: 1,
       isProtein: true,
-      proteinFamilyId: 'fam-flask'
+      proteinFamilyId: FAM_FLASK
     },
     {
-      id: 'ing-flaskfile',
+      id: ING_FLASKFILE,
       name: 'Fläskfilé',
-      storeCategoryId: 'cat-chark',
+      storeCategoryId: CAT_CHARK,
       baseUnit: 'g',
       fresh: true,
       canBeFrozen: true,
       freezerMode: 'wholePack',
       thawDaysAhead: 1,
       isProtein: true,
-      proteinFamilyId: 'fam-flask'
+      proteinFamilyId: FAM_FLASK
     },
     {
-      id: 'ing-notfars',
+      id: ING_NOTFARS,
       name: 'Nötfärs',
-      storeCategoryId: 'cat-chark',
+      storeCategoryId: CAT_CHARK,
       baseUnit: 'g',
       fresh: true,
       canBeFrozen: true,
       freezerMode: 'wholePack',
       thawDaysAhead: 1,
       isProtein: true,
-      proteinFamilyId: 'fam-not'
+      proteinFamilyId: FAM_NOT
     },
     {
-      id: 'ing-broccoli',
+      id: ING_BROCCOLI,
       name: 'Broccoli',
-      storeCategoryId: 'cat-frukt',
+      storeCategoryId: CAT_FRUKT,
       baseUnit: 'g',
       fresh: true,
       canBeFrozen: false,
@@ -104,9 +120,9 @@ export function seedData(): MockData {
       proteinFamilyId: null
     },
     {
-      id: 'ing-gradde',
+      id: ING_GRADDE,
       name: 'Grädde',
-      storeCategoryId: 'cat-mejeri',
+      storeCategoryId: CAT_MEJERI,
       baseUnit: 'ml',
       fresh: true,
       canBeFrozen: false,
@@ -116,9 +132,9 @@ export function seedData(): MockData {
       proteinFamilyId: null
     },
     {
-      id: 'ing-tortilla',
+      id: ING_TORTILLA,
       name: 'Tortillabröd',
-      storeCategoryId: 'cat-skafferi',
+      storeCategoryId: CAT_SKAFFERI,
       baseUnit: 'pieces',
       fresh: false,
       canBeFrozen: true,
@@ -204,14 +220,24 @@ function invalidFamily(
   return undefined
 }
 
+type MockOptions = {
+  /**
+   * True when something in the household uses the ingredient (a recipe or a
+   * freezer pack), so removing it answers 409 like the real API.
+   */
+  inUse?: (ingredientId: string) => boolean
+}
+
 /**
  * Answers the ingredient, store category and protein family requests from
- * memory. Returns
- * undefined for any other request, so the caller can pass it on.
+ * memory. New records get UUIDs, like the real API's. Returns undefined for
+ * any other request, so the caller can pass it on.
  */
-export function createMockHandler(data: MockData = seedData()) {
-  let nextId = 1
-  const newId = (prefix: string) => `${prefix}-mock-${nextId++}`
+export function createMockHandler(
+  data: MockData = seedData(),
+  { inUse = () => false }: MockOptions = {}
+) {
+  const newId = () => crypto.randomUUID()
 
   return async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
@@ -233,7 +259,7 @@ export function createMockHandler(data: MockData = seedData()) {
           )
         }
         const category = {
-          id: newId('cat'),
+          id: newId(),
           name
         }
         data.storeCategories.push(category)
@@ -250,7 +276,7 @@ export function createMockHandler(data: MockData = seedData()) {
         const invalid = invalidFamily(body, data.proteinFamilies)
         if (invalid) return invalid
         const family = {
-          id: newId('fam'),
+          id: newId(),
           name: body.name.trim(),
           emoji: body.emoji.trim()
         }
@@ -295,7 +321,7 @@ export function createMockHandler(data: MockData = seedData()) {
         }
         const ingredient = {
           ...body,
-          id: newId('ing')
+          id: newId()
         }
         data.ingredients.push(ingredient)
         return Response.json(ingredient, {
@@ -310,6 +336,13 @@ export function createMockHandler(data: MockData = seedData()) {
       const index = data.ingredients.findIndex((i) => i.id === id)
       if (index === -1) {
         return problem(404, 'Not Found', `No ingredient ${id}`)
+      }
+      if (inUse(id)) {
+        return problem(
+          409,
+          'Conflict',
+          `${data.ingredients[index].name} is in use and can't be removed`
+        )
       }
       data.ingredients.splice(index, 1)
       return new Response(null, {
