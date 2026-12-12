@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
+import { REC_FLASKFILE } from '@/api/mock-ids'
 import { createMockHandler } from '@/features/ingredients/mock-api'
 import { createRecipeMockHandler } from '@/features/recipes/mock-api'
 import { RecipeDrawer } from './RecipeDrawer'
@@ -41,7 +43,7 @@ function renderDrawer() {
       <RecipeDrawer
         open
         target={{
-          recipeId: 'rec-flaskfile',
+          recipeId: REC_FLASKFILE,
           servings: 6,
           description: 'Tis 15 dec'
         }}

@@ -26,6 +26,7 @@ import {
 import { FrozenIcon } from '@/features/ingredients/icons'
 import { cn } from '@/lib/utils'
 import { type Recipe, recipesQueryOptions, useDeleteRecipe } from './api'
+import { recipeDeleteErrorMessage } from './labels'
 import { recipeEmoji, recipeProtein } from './protein'
 import { LeftoverIcon, RecipeEmoji, SpecialTagChips } from './RecipeDetails'
 import { NewRecipePane, RecipePane } from './RecipePane'
@@ -216,14 +217,17 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
           if (!isOpen) setDeleting(undefined)
         }}
         title={`Ta bort ${deleting?.name ?? 'receptet'}?`}
-        description="Receptet tas bort för hela hushållet. Det går inte att ångra."
+        description="Receptet tas bort för hela hushållet, och planerade middagar med det från i dag tas bort ur planen. Det går inte att ångra."
         confirmLabel="Ta bort"
         pendingLabel="Tar bort…"
         destructive
         pending={remove.isPending}
         error={
           remove.isError
-            ? 'Det gick inte att ta bort receptet. Försök igen.'
+            ? recipeDeleteErrorMessage(
+                remove.error,
+                deleting?.name ?? 'receptet'
+              )
             : undefined
         }
         onConfirm={() => {

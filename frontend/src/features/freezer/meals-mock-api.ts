@@ -3,6 +3,7 @@
 // provisional meals-api.ts. It is loaded only when VITE_MOCK_API=true (see
 // src/api/mocks.ts). Data lives for the page's lifetime and resets on
 // reload. The seed meals use the recipe mock's seed ids.
+import { REC_KOTTFARSSAS } from '@/api/mock-ids'
 import type { Recipe } from '@/features/recipes/api'
 import { daysAgoIso, todayIso } from './labels'
 import type {
@@ -15,21 +16,21 @@ export function seedMeals(today = new Date()): FreezerMeal[] {
   return [
     {
       id: 'meal-kottfarssas-1',
-      recipeId: 'rec-kottfarssas',
+      recipeId: REC_KOTTFARSSAS,
       servings: 2,
       addedOn: daysAgoIso(21, today),
       plannedFor: null
     },
     {
       id: 'meal-kottfarssas-2',
-      recipeId: 'rec-kottfarssas',
+      recipeId: REC_KOTTFARSSAS,
       servings: 2,
       addedOn: daysAgoIso(21, today),
       plannedFor: null
     },
     {
       id: 'meal-kottfarssas-3',
-      recipeId: 'rec-kottfarssas',
+      recipeId: REC_KOTTFARSSAS,
       servings: 4,
       addedOn: daysAgoIso(5, today),
       plannedFor: null

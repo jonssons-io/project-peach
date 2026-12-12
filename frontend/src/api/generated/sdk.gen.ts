@@ -171,7 +171,7 @@ export const createIngredient = <ThrowOnError extends boolean = false>(options: 
 /**
  * Remove an ingredient from the household's list.
  *
- * An ingredient that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a recipe line or a pack in the freezer.
+ * An ingredient that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a recipe line, a main's preferred side or a pack in the freezer.
  */
 export const deleteIngredient = <ThrowOnError extends boolean = false>(options: Options<DeleteIngredientData, ThrowOnError>): RequestResult<DeleteIngredientResponses, DeleteIngredientErrors, ThrowOnError> => (options.client ?? client).delete<DeleteIngredientResponses, DeleteIngredientErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -185,6 +185,8 @@ export const deleteIngredient = <ThrowOnError extends boolean = false>(options: 
  * Every field is replaced, so the whole ingredient is sent even when only one field changes.
  *
  * While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code` `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A duplicate name (`duplicateName`) is reported only when neither rule is broken.
+ *
+ * `isProtein` and `proteinFamilyId` can always change. Recipes follow the ingredient: their protein family is read from it, and a recipe whose main protein stops being a protein gets another main protein (see `mainProteinIngredientId` on `RecipeInput`).
  */
 export const updateIngredient = <ThrowOnError extends boolean = false>(options: Options<UpdateIngredientData, ThrowOnError>): RequestResult<UpdateIngredientResponses, UpdateIngredientErrors, ThrowOnError> => (options.client ?? client).put<UpdateIngredientResponses, UpdateIngredientErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -321,7 +323,7 @@ export const createRecipe = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Remove a recipe from the household.
  *
- * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a recipe can always be removed even when plan days have it.
+ * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. Nothing blocks it yet, so for now every recipe the household has can be removed. A side recipe is taken off every main's `sides` when it is removed, with no `409`. Planned dinners never block it: a recipe can always be removed even when plan days have it.
  */
 export const deleteRecipe = <ThrowOnError extends boolean = false>(options: Options<DeleteRecipeData, ThrowOnError>): RequestResult<DeleteRecipeResponses, DeleteRecipeErrors, ThrowOnError> => (options.client ?? client).delete<DeleteRecipeResponses, DeleteRecipeErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

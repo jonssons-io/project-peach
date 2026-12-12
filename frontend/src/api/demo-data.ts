@@ -4,6 +4,23 @@
 // src/api/mocks.ts, on top of each feature's own small seed, which the tests
 // use. TODO: delete with the mocks once the backend serves everything.
 
+import {
+  REC_CARBONARA,
+  REC_CHILI,
+  REC_FALUKORV,
+  REC_FISKGRATANG,
+  REC_GRONSALLAD,
+  REC_HAMBURGARE,
+  REC_KOKOSKYCKLING,
+  REC_LAXPASTA,
+  REC_PYTTIPANNA,
+  REC_SOPPA,
+  REC_TACOS,
+  REC_TOMATPASTA,
+  REC_UGNSKYCKLING,
+  REC_UGNSLAX,
+  REC_WOK
+} from '@/api/mock-ids'
 import type { FreezerPack } from '@/features/freezer/api'
 import { daysAgoIso } from '@/features/freezer/labels'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
@@ -351,7 +368,7 @@ type RecipeSeed = {
 
 const RECIPES: RecipeSeed[] = [
   {
-    id: 'rec-kokoskyckling',
+    id: REC_KOKOSKYCKLING,
     name: 'Kycklinggryta med kokos',
     minutes: 35,
     lines: [
@@ -380,7 +397,7 @@ const RECIPES: RecipeSeed[] = [
     freezable: true
   },
   {
-    id: 'rec-ugnslax',
+    id: REC_UGNSLAX,
     name: 'Ugnsbakad lax med potatis',
     minutes: 40,
     lines: [
@@ -404,7 +421,7 @@ const RECIPES: RecipeSeed[] = [
     protein: ING_LAX
   },
   {
-    id: 'rec-carbonara',
+    id: REC_CARBONARA,
     name: 'Pasta carbonara',
     minutes: 20,
     lines: [
@@ -428,7 +445,7 @@ const RECIPES: RecipeSeed[] = [
     protein: ING_BACON
   },
   {
-    id: 'rec-tacos',
+    id: REC_TACOS,
     name: 'Tacos',
     minutes: 30,
     lines: [
@@ -469,7 +486,7 @@ const RECIPES: RecipeSeed[] = [
     emoji: '🌮'
   },
   {
-    id: 'rec-falukorv',
+    id: REC_FALUKORV,
     name: 'Falukorv med potatismos',
     minutes: 30,
     lines: [
@@ -493,7 +510,7 @@ const RECIPES: RecipeSeed[] = [
     protein: ING_FALUKORV
   },
   {
-    id: 'rec-hamburgare',
+    id: REC_HAMBURGARE,
     name: 'Hamburgare',
     minutes: 30,
     lines: [
@@ -522,7 +539,7 @@ const RECIPES: RecipeSeed[] = [
     emoji: '🍔'
   },
   {
-    id: 'rec-wok',
+    id: REC_WOK,
     name: 'Kycklingwok',
     minutes: 25,
     lines: [
@@ -554,7 +571,7 @@ const RECIPES: RecipeSeed[] = [
     protein: ING_KYCKLING
   },
   {
-    id: 'rec-laxpasta',
+    id: REC_LAXPASTA,
     name: 'Laxpasta med citron',
     minutes: 25,
     lines: [
@@ -578,7 +595,7 @@ const RECIPES: RecipeSeed[] = [
     protein: ING_LAX
   },
   {
-    id: 'rec-soppa',
+    id: REC_SOPPA,
     name: 'Grönsakssoppa',
     minutes: 40,
     lines: [
@@ -608,7 +625,7 @@ const RECIPES: RecipeSeed[] = [
     emoji: '🥕'
   },
   {
-    id: 'rec-chili',
+    id: REC_CHILI,
     name: 'Chili con carne',
     servings: 6,
     minutes: 50,
@@ -644,7 +661,7 @@ const RECIPES: RecipeSeed[] = [
     emoji: '🌶️'
   },
   {
-    id: 'rec-ugnskyckling',
+    id: REC_UGNSKYCKLING,
     name: 'Ugnskyckling med rotfrukter',
     minutes: 55,
     lines: [
@@ -668,7 +685,7 @@ const RECIPES: RecipeSeed[] = [
     protein: ING_KYCKLING
   },
   {
-    id: 'rec-pyttipanna',
+    id: REC_PYTTIPANNA,
     name: 'Pyttipanna',
     minutes: 30,
     lines: [
@@ -692,7 +709,7 @@ const RECIPES: RecipeSeed[] = [
     protein: ING_FALUKORV
   },
   {
-    id: 'rec-tomatpasta',
+    id: REC_TOMATPASTA,
     name: 'Spaghetti med tomatsås',
     minutes: 25,
     lines: [
@@ -716,7 +733,7 @@ const RECIPES: RecipeSeed[] = [
     emoji: '🍝'
   },
   {
-    id: 'rec-fiskgratang',
+    id: REC_FISKGRATANG,
     name: 'Fiskgratäng med ärtor',
     minutes: 45,
     lines: [
@@ -740,7 +757,7 @@ const RECIPES: RecipeSeed[] = [
     protein: ING_LAX
   },
   {
-    id: 'rec-gronsallad',
+    id: REC_GRONSALLAD,
     name: 'Grönsallad',
     minutes: 10,
     lines: [
@@ -767,42 +784,42 @@ const ingredientSide = (ingredientId: string): PreferredSide => ({
 })
 const SALLAD: PreferredSide = {
   kind: 'recipe',
-  recipeId: 'rec-gronsallad'
+  recipeId: REC_GRONSALLAD
 }
 
 /** The mains' preferred sides, so the plan shows sides (#73). */
 const SIDES: Record<string, PreferredSide[]> = {
-  'rec-kokoskyckling': [
+  [REC_KOKOSKYCKLING]: [
     ingredientSide(ING_RIS)
   ],
-  'rec-ugnslax': [
+  [REC_UGNSLAX]: [
     SALLAD,
     ingredientSide(ING_POTATIS)
   ],
-  'rec-tacos': [
+  [REC_TACOS]: [
     SALLAD
   ],
-  'rec-falukorv': [
+  [REC_FALUKORV]: [
     ingredientSide(ING_POTATIS),
     ingredientSide(ING_ARTOR)
   ],
-  'rec-hamburgare': [
+  [REC_HAMBURGARE]: [
     SALLAD
   ],
-  'rec-wok': [
+  [REC_WOK]: [
     ingredientSide(ING_RIS)
   ],
-  'rec-chili': [
+  [REC_CHILI]: [
     ingredientSide(ING_RIS),
     SALLAD
   ],
-  'rec-ugnskyckling': [
+  [REC_UGNSKYCKLING]: [
     SALLAD
   ],
-  'rec-pyttipanna': [
+  [REC_PYTTIPANNA]: [
     SALLAD
   ],
-  'rec-fiskgratang': [
+  [REC_FISKGRATANG]: [
     SALLAD,
     ingredientSide(ING_ARTOR)
   ]
@@ -892,14 +909,14 @@ export function demoMeals(today = new Date()): FreezerMeal[] {
   return [
     {
       id: 'meal-demo-chili',
-      recipeId: 'rec-chili',
+      recipeId: REC_CHILI,
       servings: 4,
       addedOn: daysAgoIso(16, today),
       plannedFor: null
     },
     {
       id: 'meal-demo-soppa',
-      recipeId: 'rec-soppa',
+      recipeId: REC_SOPPA,
       servings: 2,
       addedOn: daysAgoIso(8, today),
       plannedFor: null

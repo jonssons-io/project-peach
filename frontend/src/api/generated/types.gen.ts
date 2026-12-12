@@ -52,6 +52,10 @@ export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
 
 export type Health = {
     status: 'ok';
+    /**
+     * The running build: the image tag it was built from, `sha-` and the first 12 characters of its commit, the same tag as the published images. `local` for a build without one, such as local development. The release check compares it with the tag a release deploys.
+     */
+    version: string;
 };
 
 export type Status = {
@@ -449,6 +453,37 @@ export type RecipeLine = {
 };
 
 /**
+ * One of a main's preferred sides: a plain ingredient (broccoli) or a side recipe (coleslaw), told apart by `kind`.
+ */
+export type PreferredSide = ({
+    kind: 'ingredient';
+} & IngredientSide) | ({
+    kind: 'recipe';
+} & RecipeSide);
+
+/**
+ * A plain ingredient served as a side. It has no amount: how much to buy is the planner's call. While a main has it as a side, the ingredient can't be deleted (`409` with `code` `inUse`), as with a recipe line.
+ */
+export type IngredientSide = {
+    kind: 'ingredient';
+    /**
+     * One of the household's ingredients. An id the household doesn't have is `422`.
+     */
+    ingredientId: string;
+};
+
+/**
+ * A side recipe served as a side; its ingredients join the plan's shopping. Deleting the side recipe, or changing it into a main, takes it off every main's `sides`, with no `409`.
+ */
+export type RecipeSide = {
+    kind: 'recipe';
+    /**
+     * One of the household's recipes, with `isSide: true`. An id the household doesn't have, a main, or the recipe itself is `422`.
+     */
+    recipeId: string;
+};
+
+/**
  * The body of create and update: every field of the recipe except `id`. Update replaces the whole recipe, including all its lines, so every field is sent each time.
  */
 export type RecipeInput = {
@@ -473,7 +508,50 @@ export type RecipeInput = {
      * Where the recipe came from: a full `http://` or `https://` link, or null. Anything else is `422`. Leading and trailing whitespace is removed, and a blank link is stored as null.
      */
     sourceUrl: string | null;
+    /**
+     * Good eaten again the next day. The planner can cook it bigger and plan the next day as leftovers, and extra servings from an oversized freezer pack become a leftovers day.
+     */
+    leftoverFriendly: boolean;
+    /**
+     * Keeps in the freezer once cooked, so extra servings can go into the freezer as a ready-made meal. Only a freezable recipe can be added to the freezer as a ready-made meal. Turning it off later is always allowed, and meals of the recipe already in the freezer stay.
+     */
+    freezable: boolean;
+    /**
+     * The household's own tags for special dinners, such as Fest or Kräftskiva, in the order they are shown, or empty. A special dinner day takes only recipes with its tag, and the planner doesn't put a tagged recipe on an ordinary day. There is no separate list of tags: the household's tags are the ones on its recipes.
+     *
+     * Tags are compared like names: case is ignored and accents count, so Fest and fest are the same tag, on this recipe and across recipes and dinner days. The same tag twice in one recipe is `422`. Each recipe keeps its tags as typed.
+     */
+    specialTags: Array<SpecialTag>;
+    /**
+     * The main protein: the protein the planner spaces the recipe by. It is one of the recipe's lines whose ingredient has `isProtein`, and null when the recipe has no such line. The recipe's exact protein is this ingredient, and its protein family is the ingredient's `proteinFamilyId`. Neither is stored on the recipe, so both follow the ingredient when it changes.
+     *
+     * In the body (`422` when broken): with several protein lines it is required and must be one of them. With exactly one, it is that one, or null to pick it. With none, it is null.
+     *
+     * In the answer it is worked out from the ingredients as they are now, so it always meets the rules above, and a recipe can be saved back as read. The household's choice is kept while that ingredient is still a protein. When it isn't (it was made a non-protein, or the recipe had no protein line when it was saved and several lines have become proteins since), the first protein line in the recipe's order is the main protein until the recipe is saved with another.
+     */
+    mainProteinIngredientId: string | null;
+    /**
+     * The recipe's own emoji, shown for it in the plan and the calendar instead of its main protein family's, or null to use the family's. The same rules as a family's emoji.
+     */
+    emoji: Emoji | null;
+    /**
+     * `true` for a side (coleslaw), `false` for a main. A recipe is one or the other, never both. A side is only served with a main: the planner never plans it as a dinner of its own, and it has no sides of its own. It is offered as a side recipe in a main's `sides`.
+     *
+     * Changing a side into a main takes it off every main's `sides` in the same save, with no `409`. Changing a main into a side needs its `sides` to be empty in the same body.
+     */
+    isSide: boolean;
+    /**
+     * A main's preferred sides, each a plain ingredient or a side recipe. They have no order and no amounts; they are returned in the order they were sent. The planner adds one of them to each dinner. Always empty for a side: a side with sides is `422`.
+     *
+     * Each is `422` when it isn't one of the household's ingredients or recipes, when the same side is listed twice, when a recipe lists itself, or when a side recipe has `isSide: false`.
+     */
+    sides: Array<PreferredSide>;
 };
+
+/**
+ * A tag for special dinners that the household types in, such as Fest or Kräftskiva. Leading and trailing whitespace is removed before it is checked and stored, and a tag that is blank after that is `422`. Inside the tag, the text is stored as typed. Tags are compared with the same Swedish rules as names (`Name`).
+ */
+export type SpecialTag = string;
 
 /**
  * A recipe the household has.
@@ -494,7 +572,7 @@ export type GetHealthData = {
 
 export type GetHealthResponses = {
     /**
-     * The service is running
+     * The service is running, and which build it is
      */
     200: Health;
 };

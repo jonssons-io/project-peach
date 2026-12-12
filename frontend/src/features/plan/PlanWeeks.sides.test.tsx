@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
+
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ING_BROCCOLI } from '@/api/mock-ids'
+import {
+  ING_BROCCOLI,
+  REC_FLASKFILE,
+  REC_KOTTFARSSAS,
+  REC_ROSTAD_BROCCOLI,
+  REC_WRAPS
+} from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import type { PreferredSide } from '@/features/recipes/api'
 import { seedRecipes } from '@/features/recipes/mock-api'
@@ -29,7 +36,7 @@ const broccoli: PreferredSide = {
 }
 const rostad: PreferredSide = {
   kind: 'recipe',
-  recipeId: 'rec-rostad-broccoli'
+  recipeId: REC_ROSTAD_BROCCOLI
 }
 
 const day = (
@@ -60,17 +67,17 @@ const plan: Plan = {
   lastDay: '2026-12-25',
   status: 'draft',
   days: [
-    day('2026-12-21', 'rec-flaskfile', rostad),
-    day('2026-12-22', 'rec-kottfarssas', broccoli),
-    day('2026-12-23', 'rec-kottfarssas', broccoli, {
+    day('2026-12-21', REC_FLASKFILE, rostad),
+    day('2026-12-22', REC_KOTTFARSSAS, broccoli),
+    day('2026-12-23', REC_KOTTFARSSAS, broccoli, {
       leftoversOf: '2026-12-22'
     }),
-    day('2026-12-24', 'rec-wraps', null),
-    day('2026-12-25', 'rec-flaskfile', null, {
+    day('2026-12-24', REC_WRAPS, null),
+    day('2026-12-25', REC_FLASKFILE, null, {
       fromFreezer: [
         {
           mealId: 'm1',
-          recipeId: 'rec-flaskfile',
+          recipeId: REC_FLASKFILE,
           servings: 4
         }
       ]
@@ -140,7 +147,7 @@ describe('PlanWeeks sides (#73)', () => {
       })
     )
     expect(onOpenRecipe).toHaveBeenCalledWith(
-      'rec-rostad-broccoli',
+      REC_ROSTAD_BROCCOLI,
       '2026-12-21',
       4
     )
@@ -159,7 +166,7 @@ describe('PlanWeeks sides (#73)', () => {
           name: /^Tillbehör: ?Ugnsrostad broccoli$/
         })
         .getAttribute('href')
-    ).toBe('/recipes/rec-rostad-broccoli')
+    ).toBe(`/recipes/${REC_ROSTAD_BROCCOLI}`)
   })
 
   it('changes or removes a side from the day’s menu', () => {

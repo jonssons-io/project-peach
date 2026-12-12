@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import type { Ingredient } from '@/features/ingredients/api'
 import { sameName } from '@/features/ingredients/labels'
 import { cn } from '@/lib/utils'
-import { type PreferredSide, type Recipe, sideKey } from './api'
+import { type PreferredSide, RECIPE_LIMITS, type Recipe, sideKey } from './api'
 import { SideIcon } from './RecipeDetails'
 
 const MAX_OPTIONS = 8
@@ -108,17 +108,21 @@ export function SidePicker({
     })
     .slice(0, MAX_OPTIONS)
   const exact = ingredients.some((i) => sameName(i.name, query))
-  const options: Option[] = [
-    ...matches,
-    ...(exact
-      ? []
-      : [
-          {
-            kind: 'add' as const,
-            name: query.trim()
-          }
-        ])
-  ]
+  // The contract's cap: with that many sides, one must go first.
+  const full = value.length >= RECIPE_LIMITS.sides
+  const options: Option[] = full
+    ? []
+    : [
+        ...matches,
+        ...(exact
+          ? []
+          : [
+              {
+                kind: 'add' as const,
+                name: query.trim()
+              }
+            ])
+      ]
   const activeIndex = Math.min(active, options.length - 1)
   const optionId = (index: number) => `${listId}-${index}`
 
@@ -150,7 +154,11 @@ export function SidePicker({
           aria-controls={listId}
           aria-activedescendant={open ? optionId(activeIndex) : undefined}
           autoComplete="off"
-          placeholder="Sök ingrediens eller recept"
+          placeholder={
+            full
+              ? `Högst ${RECIPE_LIMITS.sides} tillbehör`
+              : 'Sök ingrediens eller recept'
+          }
           value={query}
           onFocus={() => setOpen(true)}
           onClick={() => setOpen(true)}

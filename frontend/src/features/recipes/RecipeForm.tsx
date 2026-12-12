@@ -11,14 +11,20 @@ import { Button } from '@/components/ui/button'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import { IngredientDrawer } from '@/features/ingredients/IngredientDrawer'
 import { FrozenIcon } from '@/features/ingredients/icons'
-import { unitShort } from '@/features/ingredients/labels'
+import { sameName, unitShort } from '@/features/ingredients/labels'
 import {
   familyLabel,
   isSingleEmoji
 } from '@/features/ingredients/ProteinFamilyField'
 import { LIMITS } from '@/features/settings/settings'
-import type { PreferredSide, Recipe, RecipeInput } from './api'
+import {
+  type PreferredSide,
+  RECIPE_LIMITS,
+  type Recipe,
+  type RecipeInput
+} from './api'
 import { IngredientPicker } from './IngredientPicker'
+import { duplicateRecipeMessage } from './labels'
 import { PLATE_EMOJI, pickMainProtein, proteinIngredients } from './protein'
 import { LeftoverIcon } from './RecipeDetails'
 import { RecipeEmojiField } from './RecipeEmojiField'
@@ -193,7 +199,8 @@ export type RecipeFormProps = {
   defaultServings: number
   onSubmit: (input: RecipeInput) => Promise<void>
   onCancel: () => void
-  saveFailed?: boolean
+  /** Why the last save failed, shown above the buttons. */
+  saveError?: string
 }
 
 /**
@@ -226,7 +233,7 @@ export function RecipeForm({
   defaultServings,
   onSubmit,
   onCancel,
-  saveFailed = false
+  saveError
 }: RecipeFormProps) {
   // Made once: the form resets whenever its defaults change, and each call
   // makes new line keys.
@@ -280,8 +287,15 @@ export function RecipeForm({
               onChange: ({ value }) => {
                 const name = value.trim()
                 if (!name) return 'Fyll i ett namn.'
-                if (name.length > 100)
-                  return 'Korta namnet till högst 100 tecken.'
+                if (name.length > RECIPE_LIMITS.name)
+                  return `Korta namnet till högst ${RECIPE_LIMITS.name} tecken.`
+                // Names are unique in the household, compared like the
+                // backend does; keeping the recipe's own name is fine.
+                const taken = recipes.some(
+                  (other) =>
+                    other.id !== recipe?.id && sameName(other.name, name)
+                )
+                if (taken) return duplicateRecipeMessage(name)
                 return undefined
               }
             }}
@@ -655,7 +669,15 @@ export function RecipeForm({
             )}
           </form.Field>
 
-          <form.Field name="instructions">
+          <form.Field
+            name="instructions"
+            validators={{
+              onChange: ({ value }) =>
+                value.trim().length > RECIPE_LIMITS.instructions
+                  ? 'Korta texten till högst 10 000 tecken.'
+                  : undefined
+            }}
+          >
             {(field) => (
               <TextareaField
                 field={field}
@@ -669,10 +691,14 @@ export function RecipeForm({
           <form.Field
             name="sourceUrl"
             validators={{
-              onChange: ({ value }) =>
-                value.trim() && !isHttpUrl(value.trim())
+              onChange: ({ value }) => {
+                const url = value.trim()
+                if (url.length > RECIPE_LIMITS.sourceUrl)
+                  return `Korta länken till högst ${RECIPE_LIMITS.sourceUrl} tecken.`
+                return url && !isHttpUrl(url)
                   ? 'Ange en hel länk som börjar med https://, eller lämna tomt.'
                   : undefined
+              }
             }}
           >
             {(field) => (
@@ -688,12 +714,12 @@ export function RecipeForm({
         </div>
 
         <div className="grid shrink-0 gap-3 border-t p-4">
-          {saveFailed ? (
+          {saveError ? (
             <p
               role="alert"
               className="text-destructive text-sm"
             >
-              Det gick inte att spara. Försök igen.
+              {saveError}
             </p>
           ) : null}
           <form.Subscribe

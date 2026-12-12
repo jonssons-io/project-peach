@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import {
   cleanup,
   fireEvent,
@@ -8,7 +9,13 @@ import {
 } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ING_BACON, ING_NOTFARS } from '@/api/mock-ids'
+import {
+  ING_BACON,
+  ING_NOTFARS,
+  REC_GONE,
+  REC_KOTTFARSSAS,
+  REC_WRAPS
+} from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import type { Plan } from './api'
@@ -39,7 +46,7 @@ const plan: Plan = {
       noSuitableOption: null,
       brokenRules: [],
       dinner: {
-        recipeId: 'rec-wraps',
+        recipeId: REC_WRAPS,
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
@@ -58,7 +65,7 @@ const plan: Plan = {
       noSuitableOption: null,
       brokenRules: [],
       dinner: {
-        recipeId: 'rec-gone',
+        recipeId: REC_GONE,
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
@@ -71,7 +78,7 @@ const plan: Plan = {
       noSuitableOption: null,
       brokenRules: [],
       dinner: {
-        recipeId: 'rec-kottfarssas',
+        recipeId: REC_KOTTFARSSAS,
         servings: 6,
         leftoversOf: null,
         fromFreezer: [],
@@ -95,7 +102,7 @@ describe('PlanWeeks with events', () => {
               noSuitableOption: null,
               brokenRules: [],
               dinner: {
-                recipeId: 'rec-wraps',
+                recipeId: REC_WRAPS,
                 servings: 4,
                 leftoversOf: '2026-12-19',
                 fromFreezer: [],
@@ -206,18 +213,18 @@ describe('PlanWeeks with freezer leftovers', () => {
               noSuitableOption: null,
               brokenRules: [],
               dinner: {
-                recipeId: 'rec-kottfarssas',
+                recipeId: REC_KOTTFARSSAS,
                 servings: 6,
                 leftoversOf: null,
                 fromFreezer: [
                   {
                     mealId: 'm1',
-                    recipeId: 'rec-kottfarssas',
+                    recipeId: REC_KOTTFARSSAS,
                     servings: 2
                   },
                   {
                     mealId: 'm2',
-                    recipeId: 'rec-kottfarssas',
+                    recipeId: REC_KOTTFARSSAS,
                     servings: 4
                   }
                 ],
@@ -278,7 +285,7 @@ describe('PlanWeeks', () => {
           name: 'Baconwraps'
         })
         .getAttribute('href')
-    ).toBe('/recipes/rec-wraps')
+    ).toBe(`/recipes/${REC_WRAPS}`)
     expect(within(week51).getByText('4 port · 20 min')).toBeTruthy()
     expect(within(week51).getByText('Inget förslag')).toBeTruthy()
     expect(within(week51).getByText('Idag')).toBeTruthy()
@@ -401,7 +408,7 @@ describe('PlanWeeks with freezer packs (#69)', () => {
             {
               ...plan.days[3],
               dinner: {
-                recipeId: 'rec-kottfarssas',
+                recipeId: REC_KOTTFARSSAS,
                 servings: 6,
                 leftoversOf: null,
                 fromFreezer: [],

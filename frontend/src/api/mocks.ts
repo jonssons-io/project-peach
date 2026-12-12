@@ -134,8 +134,12 @@ export async function enableApiMocks(): Promise<void> {
     }),
     // The freezer checks packs against the ingredients' current list.
     createFreezerMockHandler(() => ingredientData.ingredients, packs),
-    // Recipes check their main protein against the ingredients' list.
-    createRecipeMockHandler(recipes, () => ingredientData.ingredients),
+    // Recipes check their main protein against the ingredients' list. Like
+    // the real API, a recipe with ready-made meals in the freezer can't be
+    // removed (409).
+    createRecipeMockHandler(recipes, () => ingredientData.ingredients, {
+      inUse: (id) => meals.meals().some((meal) => meal.recipeId === id)
+    }),
     meals,
     // The planner picks from the recipe bank as it is now.
     planHandler,

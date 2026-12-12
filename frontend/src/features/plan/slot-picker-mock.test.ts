@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { ING_BACON, ING_FLASKFILE } from '@/api/mock-ids'
+import {
+  ING_BACON,
+  ING_FLASKFILE,
+  REC_FLASKFILE,
+  REC_KOTTFARSSAS,
+  REC_ROSTAD_BROCCOLI,
+  REC_WRAPS
+} from '@/api/mock-ids'
 import type { FreezerPack } from '@/features/freezer/api'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
@@ -26,7 +33,7 @@ const days: PlanDay[] = [
     date: '2026-12-14',
     brokenRules: [],
     dinner: {
-      recipeId: 'rec-flaskfile',
+      recipeId: REC_FLASKFILE,
       servings: 3,
       leftoversOf: null,
       fromFreezer: [],
@@ -55,7 +62,7 @@ describe('rankCandidates (#65)', () => {
       })
     ).toEqual([
       {
-        recipeId: 'rec-wraps',
+        recipeId: REC_WRAPS,
         coverage: 'none',
         packs: [],
         brokenRules: [
@@ -68,7 +75,7 @@ describe('rankCandidates (#65)', () => {
         ]
       },
       {
-        recipeId: 'rec-kottfarssas',
+        recipeId: REC_KOTTFARSSAS,
         coverage: 'none',
         packs: [],
         brokenRules: [
@@ -79,7 +86,7 @@ describe('rankCandidates (#65)', () => {
         ]
       },
       {
-        recipeId: 'rec-flaskfile',
+        recipeId: REC_FLASKFILE,
         coverage: 'none',
         packs: [],
         brokenRules: [
@@ -112,7 +119,7 @@ describe('rankCandidates (#65)', () => {
       events
     })
     expect(ranked[0]).toEqual({
-      recipeId: 'rec-wraps',
+      recipeId: REC_WRAPS,
       coverage: 'none',
       packs: [],
       brokenRules: []
@@ -147,7 +154,7 @@ describe('rankCandidates (#65)', () => {
       protein: ING_FLASKFILE
     })
     expect(flaskfile.map((c) => c.recipeId)).toEqual([
-      'rec-flaskfile'
+      REC_FLASKFILE
     ])
     expect(flaskfile[0].brokenRules).toContainEqual({
       rule: 'proteinGap',
@@ -195,17 +202,19 @@ describe('the plan mock’s picker routes (#65)', () => {
     const listed = (await (
       await call(`/api/v1/plans/${draft.id}/days/${date}/candidates`)
     ).json()) as SlotCandidate[]
-    expect(listed.map((c) => c.recipeId).sort()).toEqual([
-      'rec-flaskfile',
-      'rec-kottfarssas',
-      'rec-wraps'
-    ])
+    expect(listed.map((c) => c.recipeId).sort()).toEqual(
+      [
+        REC_FLASKFILE,
+        REC_KOTTFARSSAS,
+        REC_WRAPS
+      ].sort()
+    )
 
     const placed = await call(
       `/api/v1/plans/${draft.id}/days/${date}/dinner`,
       'PUT',
       {
-        recipeId: 'rec-wraps'
+        recipeId: REC_WRAPS
       }
     )
     expect(placed.status).toBe(200)
@@ -213,7 +222,7 @@ describe('the plan mock’s picker routes (#65)', () => {
       (d) => d.date === date
     )
     expect(day?.dinner).toMatchObject({
-      recipeId: 'rec-wraps',
+      recipeId: REC_WRAPS,
       servings: 3
     })
     expect(day?.noSuitableOption).toBeNull()
@@ -231,7 +240,7 @@ describe('the plan mock’s picker routes (#65)', () => {
       `/api/v1/plans/${draft.id}/days/${today()}/dinner`,
       'PUT',
       {
-        recipeId: 'rec-rostad-broccoli'
+        recipeId: REC_ROSTAD_BROCCOLI
       }
     )
     expect(side.status).toBe(422)
@@ -282,13 +291,13 @@ describe('the plan mock with freezer packs (#69)', () => {
     })
     // Fläskfilé on the first day, Köttfärssås (mince and bacon) on the next.
     await call(`/api/v1/plans/${draft.id}/days/${today()}/dinner`, 'PUT', {
-      recipeId: 'rec-flaskfile'
+      recipeId: REC_FLASKFILE
     })
     await call(
       `/api/v1/plans/${draft.id}/days/${addDays(today(), 1)}/dinner`,
       'PUT',
       {
-        recipeId: 'rec-kottfarssas'
+        recipeId: REC_KOTTFARSSAS
       }
     )
     const { draft: planned } = await call<CurrentPlans>('/api/v1/plans/current')
@@ -307,14 +316,14 @@ describe('the plan mock with freezer packs (#69)', () => {
     const second = await call<SlotCandidate[]>(
       `/api/v1/plans/${draft.id}/days/${addDays(today(), 1)}/candidates`
     )
-    expect(second.find((c) => c.recipeId === 'rec-flaskfile')?.coverage).toBe(
+    expect(second.find((c) => c.recipeId === REC_FLASKFILE)?.coverage).toBe(
       'none'
     )
     // On the first day the day's own pack is back in the stock.
     const first = await call<SlotCandidate[]>(
       `/api/v1/plans/${draft.id}/days/${today()}/candidates`
     )
-    expect(first.find((c) => c.recipeId === 'rec-flaskfile')).toMatchObject({
+    expect(first.find((c) => c.recipeId === REC_FLASKFILE)).toMatchObject({
       coverage: 'full',
       packs: [
         {
@@ -343,7 +352,7 @@ describe('the plan mock with freezer packs (#69)', () => {
       `/api/v1/plans/${draft.id}/days/${today()}/candidates?protein=unclaimed`
     )
     expect(unclaimed.map((c) => c.recipeId)).toEqual([
-      'rec-flaskfile'
+      REC_FLASKFILE
     ])
   })
 })

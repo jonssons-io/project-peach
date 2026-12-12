@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { ING_B, ING_GONE, ING_O } from '@/api/mock-ids'
+import {
+  ING_B,
+  ING_GONE,
+  ING_O,
+  REC_A,
+  REC_B,
+  REC_EMPTY,
+  REC_GONE
+} from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
 import {
@@ -186,7 +194,7 @@ describe('freezableIngredients', () => {
 describe('ready-made meals', () => {
   const meal = (id: string, servings: number, addedOn: string) => ({
     id,
-    recipeId: 'rec-a',
+    recipeId: REC_A,
     servings,
     addedOn,
     plannedFor: null
@@ -217,32 +225,32 @@ describe('ready-made meals', () => {
     const groups = groupMeals(
       [
         {
-          recipeId: 'rec-b',
+          recipeId: REC_B,
           meals: [
             meal('x', 2, '2026-11-02'),
             meal('y', 4, '2026-11-01')
           ]
         },
         {
-          recipeId: 'rec-a',
+          recipeId: REC_A,
           meals: [
             meal('z', 3, '2026-11-01')
           ]
         },
         {
-          recipeId: 'rec-gone',
+          recipeId: REC_GONE,
           meals: [
             meal('w', 1, '2026-11-01')
           ]
         },
         {
-          recipeId: 'rec-empty',
+          recipeId: REC_EMPTY,
           meals: []
         }
       ],
       [
-        recipe('rec-a', 'Ärtsoppa'),
-        recipe('rec-b', 'Köttfärssås')
+        recipe(REC_A, 'Ärtsoppa'),
+        recipe(REC_B, 'Köttfärssås')
       ]
     )
     expect(
