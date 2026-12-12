@@ -26,7 +26,7 @@ manager. Never commit it or paste it into an issue or chat.
 
 Then watch the build under Vercel > project-peach > Deployments.
 
-**Environment variables.** `VITE_*` variables (`VITE_API_URL`, `VITE_CLERK_PUBLISHABLE_KEY`,
+**Environment variables.** `VITE_*` variables (`VITE_API_BASE_URL`, `VITE_CLERK_PUBLISHABLE_KEY`,
 `VITE_VAPID_PUBLIC_KEY`, ...) are inlined into the bundle at build time. A deploy picks up the
 Production values set in Vercel. If you changed one of them, build without the cache: append
 `?buildCache=false` to the hook URL, or in Deployments > ⋯ > Redeploy untick "Use existing Build Cache".
