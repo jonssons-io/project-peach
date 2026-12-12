@@ -37,6 +37,7 @@ import {
   ingredientsQueryOptions,
   type ProteinFamily,
   proteinFamiliesQueryOptions,
+  type StoreCategory,
   storeCategoriesQueryOptions,
   useDeleteIngredient,
   useMoveIngredient
@@ -49,6 +50,7 @@ import {
   ingredientInUseMessage,
   unitShort
 } from './labels'
+import { StoreCategoryDrawer } from './StoreCategoryDrawer'
 
 /** The ingredient stays set while the drawer animates closed. */
 type DrawerState = {
@@ -63,6 +65,12 @@ export function IngredientsPage() {
   const families = useQuery(proteinFamiliesQueryOptions())
   const [search, setSearch] = useState('')
   const [drawer, setDrawer] = useState<DrawerState>({
+    open: false
+  })
+  const [renaming, setRenaming] = useState<{
+    open: boolean
+    category?: StoreCategory
+  }>({
     open: false
   })
   const [deleting, setDeleting] = useState<Ingredient>()
@@ -144,6 +152,12 @@ export function IngredientsPage() {
             families={families.data}
             onEdit={openEdit}
             onDelete={askDelete}
+            onRenameCategory={(category) =>
+              setRenaming({
+                open: true,
+                category
+              })
+            }
           />
         </>
       )}
@@ -153,6 +167,17 @@ export function IngredientsPage() {
         ingredient={drawer.ingredient}
         onOpenChange={(open) =>
           setDrawer((current) => ({
+            ...current,
+            open
+          }))
+        }
+      />
+
+      <StoreCategoryDrawer
+        open={renaming.open}
+        category={renaming.category}
+        onOpenChange={(open) =>
+          setRenaming((current) => ({
             ...current,
             open
           }))
@@ -193,6 +218,7 @@ type GroupsProps = {
   families: ProteinFamily[]
   onEdit: (ingredient: Ingredient) => void
   onDelete: (ingredient: Ingredient) => void
+  onRenameCategory: (category: StoreCategory) => void
 }
 
 type DropData = {
@@ -235,7 +261,13 @@ const screenReaderInstructions = {
  * The categories and their ingredients. An ingredient's grip handle drags
  * it to another category, which saves its new store category.
  */
-function IngredientGroups({ groups, families, onEdit, onDelete }: GroupsProps) {
+function IngredientGroups({
+  groups,
+  families,
+  onEdit,
+  onDelete,
+  onRenameCategory
+}: GroupsProps) {
   const move = useMoveIngredient()
   const [dragging, setDragging] = useState<Ingredient>()
   const sensors = useSensors(
@@ -302,6 +334,7 @@ function IngredientGroups({ groups, families, onEdit, onDelete }: GroupsProps) {
             key={group.categoryId ?? 'uncategorised'}
             group={group}
             dragging={dragging}
+            onRename={onRenameCategory}
           >
             {group.ingredients.map((ingredient) => (
               <IngredientRow
@@ -334,10 +367,12 @@ function IngredientGroups({ groups, families, onEdit, onDelete }: GroupsProps) {
 function CategoryGroup({
   group,
   dragging,
+  onRename,
   children
 }: {
   group: IngredientGroup
   dragging?: Ingredient
+  onRename: (category: StoreCategory) => void
   children: ReactNode
 }) {
   const { setNodeRef, isOver } = useDroppable({
@@ -358,9 +393,28 @@ function CategoryGroup({
       aria-label={group.category}
       className="grid gap-2"
     >
-      <h2 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">
-        {group.category}
-      </h2>
+      <div className="flex min-h-8 items-center gap-1">
+        <h2 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">
+          {group.category}
+        </h2>
+        {/* "Utan kategori" isn't a category, so it has no name to change. */}
+        {group.categoryId === null ? null : (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 text-muted-foreground"
+            aria-label={`Byt namn på ${group.category}`}
+            onClick={() =>
+              onRename({
+                id: group.categoryId as string,
+                name: group.category
+              })
+            }
+          >
+            <PencilIcon />
+          </Button>
+        )}
+      </div>
       <div
         ref={setNodeRef}
         className={cn(

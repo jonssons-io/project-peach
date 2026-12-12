@@ -1,12 +1,13 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
 import { PencilIcon, PlusIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import { isConflict } from '@/api/problem'
 import { Field, fieldError, RequiredMark } from '@/components/form/Field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import type { ProteinFamily, ProteinFamilyInput } from './api'
-import { sameName } from './labels'
+import { duplicateFamilyMessage, sameName } from './labels'
 
 /** Emojis to tap when creating a family, with what screen readers say. */
 export const FAMILY_EMOJIS: {
@@ -299,11 +300,13 @@ function FamilyEditor({
         name: trimmed,
         emoji: emoji.trim()
       })
-    } catch {
+    } catch (error) {
       setSaveError(
-        family
-          ? 'Det gick inte att spara familjen. Försök igen.'
-          : 'Det gick inte att lägga till familjen. Försök igen.'
+        isConflict(error)
+          ? duplicateFamilyMessage(trimmed, Boolean(family))
+          : family
+            ? 'Det gick inte att spara familjen. Försök igen.'
+            : 'Det gick inte att lägga till familjen. Försök igen.'
       )
       setPending(false)
     }

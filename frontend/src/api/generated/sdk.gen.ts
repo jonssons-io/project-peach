@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, GetHealthData, GetHealthResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryResponses } from './types.gen';
+import type { CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, GetHealthData, GetHealthResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -144,7 +144,7 @@ export const createIngredient = <ThrowOnError extends boolean = false>(options: 
 /**
  * Remove an ingredient from the household's list.
  *
- * An ingredient that something in the household still uses can't be removed, and gives `409`. Nothing uses ingredients yet, so for now every ingredient the household has can be removed.
+ * An ingredient that something in the household still uses can't be removed, and gives `409`. For now that means a recipe line or a pack in the freezer.
  */
 export const deleteIngredient = <ThrowOnError extends boolean = false>(options: Options<DeleteIngredientData, ThrowOnError>): RequestResult<DeleteIngredientResponses, DeleteIngredientErrors, ThrowOnError> => (options.client ?? client).delete<DeleteIngredientResponses, DeleteIngredientErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -156,10 +156,169 @@ export const deleteIngredient = <ThrowOnError extends boolean = false>(options: 
  * Replace an ingredient, for example to move it to another store category.
  *
  * Every field is replaced, so the whole ingredient is sent even when only one field changes.
+ *
+ * While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old unit, and `canBeFrozen` can't become false while it has packs in the freezer. Remove those uses first.
  */
 export const updateIngredient = <ThrowOnError extends boolean = false>(options: Options<UpdateIngredientData, ThrowOnError>): RequestResult<UpdateIngredientResponses, UpdateIngredientErrors, ThrowOnError> => (options.client ?? client).put<UpdateIngredientResponses, UpdateIngredientErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/ingredients/{ingredientId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List the household's protein families, sorted by name A–Ö.
+ */
+export const listProteinFamilies = <ThrowOnError extends boolean = false>(options?: Options<ListProteinFamiliesData, ThrowOnError>): RequestResult<ListProteinFamiliesResponses, ListProteinFamiliesErrors, ThrowOnError> => (options?.client ?? client).get<ListProteinFamiliesResponses, ListProteinFamiliesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/protein-families',
+    ...options
+});
+
+/**
+ * Add a protein family to the household.
+ */
+export const createProteinFamily = <ThrowOnError extends boolean = false>(options: Options<CreateProteinFamilyData, ThrowOnError>): RequestResult<CreateProteinFamilyResponses, CreateProteinFamilyErrors, ThrowOnError> => (options.client ?? client).post<CreateProteinFamilyResponses, CreateProteinFamilyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/protein-families',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a protein family from the household.
+ *
+ * A family that any of the household's ingredients is in can't be removed, and gives `409`. Move those ingredients to another family first. There is no archiving.
+ */
+export const deleteProteinFamily = <ThrowOnError extends boolean = false>(options: Options<DeleteProteinFamilyData, ThrowOnError>): RequestResult<DeleteProteinFamilyResponses, DeleteProteinFamilyErrors, ThrowOnError> => (options.client ?? client).delete<DeleteProteinFamilyResponses, DeleteProteinFamilyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/protein-families/{proteinFamilyId}',
+    ...options
+});
+
+/**
+ * Rename a protein family or change its emoji. Its ingredients stay in it.
+ *
+ * Both fields are replaced, so the whole family is sent even when only one field changes.
+ */
+export const updateProteinFamily = <ThrowOnError extends boolean = false>(options: Options<UpdateProteinFamilyData, ThrowOnError>): RequestResult<UpdateProteinFamilyResponses, UpdateProteinFamilyErrors, ThrowOnError> => (options.client ?? client).put<UpdateProteinFamilyResponses, UpdateProteinFamilyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/protein-families/{proteinFamilyId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List the packs in the household's freezer, grouped per ingredient.
+ *
+ * One group per ingredient that has at least one pack, sorted by ingredient name A–Ö. Within a group the packs are oldest first.
+ */
+export const listFreezerPacks = <ThrowOnError extends boolean = false>(options?: Options<ListFreezerPacksData, ThrowOnError>): RequestResult<ListFreezerPacksResponses, ListFreezerPacksErrors, ThrowOnError> => (options?.client ?? client).get<ListFreezerPacksResponses, ListFreezerPacksErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/freezer-packs',
+    ...options
+});
+
+/**
+ * Add one pack to the household's freezer, dated today.
+ *
+ * Adds a single pack. Several packs of the same size are several calls. The ingredient must have `canBeFrozen`, otherwise the answer is `422`.
+ */
+export const createFreezerPack = <ThrowOnError extends boolean = false>(options: Options<CreateFreezerPackData, ThrowOnError>): RequestResult<CreateFreezerPackResponses, CreateFreezerPackErrors, ThrowOnError> => (options.client ?? client).post<CreateFreezerPackResponses, CreateFreezerPackErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/freezer-packs',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a pack from the household's freezer.
+ */
+export const deleteFreezerPack = <ThrowOnError extends boolean = false>(options: Options<DeleteFreezerPackData, ThrowOnError>): RequestResult<DeleteFreezerPackResponses, DeleteFreezerPackErrors, ThrowOnError> => (options.client ?? client).delete<DeleteFreezerPackResponses, DeleteFreezerPackErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/freezer-packs/{freezerPackId}',
+    ...options
+});
+
+/**
+ * Change a pack's size or ingredient. The day it was added stays.
+ *
+ * Both fields are replaced. The ingredient must have `canBeFrozen`, otherwise the answer is `422`.
+ */
+export const updateFreezerPack = <ThrowOnError extends boolean = false>(options: Options<UpdateFreezerPackData, ThrowOnError>): RequestResult<UpdateFreezerPackResponses, UpdateFreezerPackErrors, ThrowOnError> => (options.client ?? client).put<UpdateFreezerPackResponses, UpdateFreezerPackErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/freezer-packs/{freezerPackId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List the household's recipes, sorted by name A–Ö.
+ *
+ * Every recipe comes whole, with its lines.
+ */
+export const listRecipes = <ThrowOnError extends boolean = false>(options?: Options<ListRecipesData, ThrowOnError>): RequestResult<ListRecipesResponses, ListRecipesErrors, ThrowOnError> => (options?.client ?? client).get<ListRecipesResponses, ListRecipesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/recipes',
+    ...options
+});
+
+/**
+ * Add a recipe to the household.
+ */
+export const createRecipe = <ThrowOnError extends boolean = false>(options: Options<CreateRecipeData, ThrowOnError>): RequestResult<CreateRecipeResponses, CreateRecipeErrors, ThrowOnError> => (options.client ?? client).post<CreateRecipeResponses, CreateRecipeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/recipes',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a recipe from the household.
+ *
+ * A recipe that something in the household still uses can't be removed, and gives `409`. Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a recipe can always be removed even when plan days have it.
+ */
+export const deleteRecipe = <ThrowOnError extends boolean = false>(options: Options<DeleteRecipeData, ThrowOnError>): RequestResult<DeleteRecipeResponses, DeleteRecipeErrors, ThrowOnError> => (options.client ?? client).delete<DeleteRecipeResponses, DeleteRecipeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/recipes/{recipeId}',
+    ...options
+});
+
+/**
+ * Get one recipe, with its lines.
+ */
+export const getRecipe = <ThrowOnError extends boolean = false>(options: Options<GetRecipeData, ThrowOnError>): RequestResult<GetRecipeResponses, GetRecipeErrors, ThrowOnError> => (options.client ?? client).get<GetRecipeResponses, GetRecipeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/recipes/{recipeId}',
+    ...options
+});
+
+/**
+ * Replace a recipe, for example to change an amount or add an ingredient.
+ *
+ * Every field is replaced, lines included, so the whole recipe is sent even when only one field changes.
+ */
+export const updateRecipe = <ThrowOnError extends boolean = false>(options: Options<UpdateRecipeData, ThrowOnError>): RequestResult<UpdateRecipeResponses, UpdateRecipeErrors, ThrowOnError> => (options.client ?? client).put<UpdateRecipeResponses, UpdateRecipeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/recipes/{recipeId}',
     ...options,
     headers: {
         'Content-Type': 'application/json',

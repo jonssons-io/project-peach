@@ -217,7 +217,7 @@ export type HouseholdSettings = HouseholdSettingsInput & {
 };
 
 /**
- * A name the household types in, such as a store category's or an ingredient's. Leading and trailing whitespace is removed before it is checked and stored, and a name that is blank after that is `422`. Inside the name, the text is stored as typed.
+ * A name the household types in, such as a store category's, an ingredient's or a protein family's. Leading and trailing whitespace is removed before it is checked and stored, and a name that is blank after that is `422`. Inside the name, the text is stored as typed.
  *
  * Names are unique within the household among things of the same kind, and a duplicate is `409`. They are compared with Swedish rules: case is ignored (Bacon and bacon are the same name), accents count (Fläskfile and Fläskfilé are different names), and å, ä and ö are letters of their own (Ost and Öst are different names). Lists are sorted by name A–Ö with the same rules, so å, ä and ö come after z.
  */
@@ -268,6 +268,8 @@ export type FreezerMode = typeof FreezerMode[keyof typeof FreezerMode];
  * The body of create and update: every field of the ingredient except `id`. Update replaces the whole ingredient, so every field is sent each time.
  *
  * Freezer rules (`422` when broken): when `canBeFrozen` is false, `freezerMode` and `thawDaysAhead` are both null. When it is true, `freezerMode` is set, and `thawDaysAhead` is 0–7 or null. The schema keeps the fields flat, so the backend checks these rules rather than the schema.
+ *
+ * Protein rules (`422` when broken): when `isProtein` is true, `proteinFamilyId` is one of the household's protein families. When it is false, `proteinFamilyId` is null. The backend checks these rules rather than the schema, as with the freezer rules.
  */
 export type IngredientInput = {
     name: Name;
@@ -292,6 +294,14 @@ export type IngredientInput = {
      * When to take it out of the freezer, which is also when the thaw reminder comes: 1–7 days before the cooking day, 0 for the morning of the cooking day ("Samma dag"), or null when it needs no thawing ahead ("Behöver inte tinas", such as peas). Always null unless `canBeFrozen`.
      */
     thawDaysAhead: number | null;
+    /**
+     * A protein the planner spaces out, such as bacon or pork tenderloin. Recipes get their exact protein and protein family from their protein ingredients.
+     */
+    isProtein: boolean;
+    /**
+     * The protein family, such as Fläsk for bacon: one of the household's protein families when `isProtein`, otherwise null. An id the household doesn't have is `422`.
+     */
+    proteinFamilyId: string | null;
 };
 
 /**
@@ -303,6 +313,128 @@ export type Ingredient = {
      */
     id: string;
 } & IngredientInput;
+
+/**
+ * Exactly one emoji, including one joined from several code points (🧑‍🍳) or with a skin tone. Leading and trailing whitespace is removed before it is checked and stored. Anything that isn't a single emoji, such as two emojis, text, or a flag made of regional indicators, is `422`. The length limit counts code points.
+ */
+export type Emoji = string;
+
+/**
+ * The body of create and update. Update replaces both fields.
+ */
+export type ProteinFamilyInput = {
+    name: Name;
+    /**
+     * The family's default emoji, shown for its dinners in the plan and the calendar. A recipe can override it with its own.
+     */
+    emoji: Emoji;
+};
+
+/**
+ * A protein family owned by the household, such as Fläsk or Nöt.
+ */
+export type ProteinFamily = {
+    /**
+     * Assigned by the backend.
+     */
+    id: string;
+} & ProteinFamilyInput;
+
+/**
+ * How much a pack holds, as a whole number in its ingredient's base unit: grams, millilitres or pieces.
+ */
+export type PackSize = number;
+
+/**
+ * The body of create and update. The ingredient must be one of the household's ingredients and have `canBeFrozen`, otherwise the answer is `422`. The day the pack was added (`addedOn`) is set by the backend, so it isn't part of the body and is ignored if sent, like any property the body doesn't define.
+ */
+export type FreezerPackInput = {
+    /**
+     * The ingredient in the pack. It must be one of the household's ingredients and have `canBeFrozen`.
+     */
+    ingredientId: string;
+    size: PackSize;
+};
+
+/**
+ * One pack in the household's freezer.
+ */
+export type FreezerPack = {
+    /**
+     * Assigned by the backend.
+     */
+    id: string;
+} & FreezerPackInput & {
+    /**
+     * The day the pack was added in the app, as `YYYY-MM-DD` in Swedish time (Europe/Stockholm). Set by the backend when the pack is created, and kept when it is updated. Packs aren't dated in the freezer, so this is how the planner tells older packs from newer ones.
+     */
+    addedOn: string;
+};
+
+/**
+ * One ingredient's packs in the freezer.
+ */
+export type FreezerPackGroup = {
+    /**
+     * The ingredient all of these packs hold.
+     */
+    ingredientId: string;
+    /**
+     * The ingredient's packs, oldest first: by `addedOn`, and packs added the same day in the order they were added.
+     */
+    packs: Array<FreezerPack>;
+};
+
+/**
+ * One ingredient in a recipe, with the amount for the whole recipe at its base servings (not per serving), in the ingredient's base unit.
+ */
+export type RecipeLine = {
+    /**
+     * One of the household's ingredients. An id the household doesn't have is `422`.
+     */
+    ingredientId: string;
+    /**
+     * The total amount for the recipe's base servings, in the ingredient's base unit (grams, millilitres or pieces). Decimals are allowed, such as 0.5 pieces or 2.5 ml.
+     */
+    amount: number;
+};
+
+/**
+ * The body of create and update: every field of the recipe except `id`. Update replaces the whole recipe, including all its lines, so every field is sent each time.
+ */
+export type RecipeInput = {
+    name: Name;
+    /**
+     * The base servings: how many servings the amounts in `lines` are for. Viewing the recipe at another number of servings scales every amount by the same factor.
+     */
+    servings: Servings;
+    /**
+     * How long the recipe takes to cook, in minutes. The same range as a weekday's limit in the settings.
+     */
+    cookingMinutes: number;
+    /**
+     * The recipe's ingredients, at least one, in the order they are shown. Each ingredient can appear only once in a recipe; the same ingredient twice is `422`.
+     */
+    lines: Array<RecipeLine>;
+    /**
+     * How to cook it, as free text (one step per line). Leading and trailing whitespace is removed, and blank text is stored as null. Inside the text, it is stored as typed.
+     */
+    instructions: string | null;
+    /**
+     * Where the recipe came from: a full `http://` or `https://` link, or null. Anything else is `422`. Leading and trailing whitespace is removed, and a blank link is stored as null.
+     */
+    sourceUrl: string | null;
+};
+
+/**
+ * A recipe the household has.
+ */
+export type Recipe = {
+    /**
+     * Assigned by the backend.
+     */
+    id: string;
+} & RecipeInput;
 
 export type GetHealthData = {
     body?: never;
@@ -781,3 +913,538 @@ export type UpdateIngredientResponses = {
 };
 
 export type UpdateIngredientResponse = UpdateIngredientResponses[keyof UpdateIngredientResponses];
+
+export type ListProteinFamiliesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/protein-families';
+};
+
+export type ListProteinFamiliesErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListProteinFamiliesError = ListProteinFamiliesErrors[keyof ListProteinFamiliesErrors];
+
+export type ListProteinFamiliesResponses = {
+    /**
+     * Every protein family the household has. Empty when it has none.
+     */
+    200: Array<ProteinFamily>;
+};
+
+export type ListProteinFamiliesResponse = ListProteinFamiliesResponses[keyof ListProteinFamiliesResponses];
+
+export type CreateProteinFamilyData = {
+    body: ProteinFamilyInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/protein-families';
+};
+
+export type CreateProteinFamilyErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type CreateProteinFamilyError = CreateProteinFamilyErrors[keyof CreateProteinFamilyErrors];
+
+export type CreateProteinFamilyResponses = {
+    /**
+     * Created
+     */
+    201: ProteinFamily;
+};
+
+export type CreateProteinFamilyResponse = CreateProteinFamilyResponses[keyof CreateProteinFamilyResponses];
+
+export type DeleteProteinFamilyData = {
+    body?: never;
+    path: {
+        proteinFamilyId: string;
+    };
+    query?: never;
+    url: '/api/v1/protein-families/{proteinFamilyId}';
+};
+
+export type DeleteProteinFamilyErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type DeleteProteinFamilyError = DeleteProteinFamilyErrors[keyof DeleteProteinFamilyErrors];
+
+export type DeleteProteinFamilyResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteProteinFamilyResponse = DeleteProteinFamilyResponses[keyof DeleteProteinFamilyResponses];
+
+export type UpdateProteinFamilyData = {
+    body: ProteinFamilyInput;
+    path: {
+        proteinFamilyId: string;
+    };
+    query?: never;
+    url: '/api/v1/protein-families/{proteinFamilyId}';
+};
+
+export type UpdateProteinFamilyErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateProteinFamilyError = UpdateProteinFamilyErrors[keyof UpdateProteinFamilyErrors];
+
+export type UpdateProteinFamilyResponses = {
+    /**
+     * Updated
+     */
+    200: ProteinFamily;
+};
+
+export type UpdateProteinFamilyResponse = UpdateProteinFamilyResponses[keyof UpdateProteinFamilyResponses];
+
+export type ListFreezerPacksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/freezer-packs';
+};
+
+export type ListFreezerPacksErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListFreezerPacksError = ListFreezerPacksErrors[keyof ListFreezerPacksErrors];
+
+export type ListFreezerPacksResponses = {
+    /**
+     * Every pack in the household's freezer, grouped per ingredient. Empty when the freezer is empty.
+     */
+    200: Array<FreezerPackGroup>;
+};
+
+export type ListFreezerPacksResponse = ListFreezerPacksResponses[keyof ListFreezerPacksResponses];
+
+export type CreateFreezerPackData = {
+    body: FreezerPackInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/freezer-packs';
+};
+
+export type CreateFreezerPackErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type CreateFreezerPackError = CreateFreezerPackErrors[keyof CreateFreezerPackErrors];
+
+export type CreateFreezerPackResponses = {
+    /**
+     * Created
+     */
+    201: FreezerPack;
+};
+
+export type CreateFreezerPackResponse = CreateFreezerPackResponses[keyof CreateFreezerPackResponses];
+
+export type DeleteFreezerPackData = {
+    body?: never;
+    path: {
+        freezerPackId: string;
+    };
+    query?: never;
+    url: '/api/v1/freezer-packs/{freezerPackId}';
+};
+
+export type DeleteFreezerPackErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type DeleteFreezerPackError = DeleteFreezerPackErrors[keyof DeleteFreezerPackErrors];
+
+export type DeleteFreezerPackResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteFreezerPackResponse = DeleteFreezerPackResponses[keyof DeleteFreezerPackResponses];
+
+export type UpdateFreezerPackData = {
+    body: FreezerPackInput;
+    path: {
+        freezerPackId: string;
+    };
+    query?: never;
+    url: '/api/v1/freezer-packs/{freezerPackId}';
+};
+
+export type UpdateFreezerPackErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateFreezerPackError = UpdateFreezerPackErrors[keyof UpdateFreezerPackErrors];
+
+export type UpdateFreezerPackResponses = {
+    /**
+     * Updated
+     */
+    200: FreezerPack;
+};
+
+export type UpdateFreezerPackResponse = UpdateFreezerPackResponses[keyof UpdateFreezerPackResponses];
+
+export type ListRecipesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/recipes';
+};
+
+export type ListRecipesErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListRecipesError = ListRecipesErrors[keyof ListRecipesErrors];
+
+export type ListRecipesResponses = {
+    /**
+     * Every recipe the household has. Empty when it has none.
+     */
+    200: Array<Recipe>;
+};
+
+export type ListRecipesResponse = ListRecipesResponses[keyof ListRecipesResponses];
+
+export type CreateRecipeData = {
+    body: RecipeInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/recipes';
+};
+
+export type CreateRecipeErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type CreateRecipeError = CreateRecipeErrors[keyof CreateRecipeErrors];
+
+export type CreateRecipeResponses = {
+    /**
+     * Created
+     */
+    201: Recipe;
+};
+
+export type CreateRecipeResponse = CreateRecipeResponses[keyof CreateRecipeResponses];
+
+export type DeleteRecipeData = {
+    body?: never;
+    path: {
+        recipeId: string;
+    };
+    query?: never;
+    url: '/api/v1/recipes/{recipeId}';
+};
+
+export type DeleteRecipeErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type DeleteRecipeError = DeleteRecipeErrors[keyof DeleteRecipeErrors];
+
+export type DeleteRecipeResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteRecipeResponse = DeleteRecipeResponses[keyof DeleteRecipeResponses];
+
+export type GetRecipeData = {
+    body?: never;
+    path: {
+        recipeId: string;
+    };
+    query?: never;
+    url: '/api/v1/recipes/{recipeId}';
+};
+
+export type GetRecipeErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetRecipeError = GetRecipeErrors[keyof GetRecipeErrors];
+
+export type GetRecipeResponses = {
+    /**
+     * The recipe
+     */
+    200: Recipe;
+};
+
+export type GetRecipeResponse = GetRecipeResponses[keyof GetRecipeResponses];
+
+export type UpdateRecipeData = {
+    body: RecipeInput;
+    path: {
+        recipeId: string;
+    };
+    query?: never;
+    url: '/api/v1/recipes/{recipeId}';
+};
+
+export type UpdateRecipeErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateRecipeError = UpdateRecipeErrors[keyof UpdateRecipeErrors];
+
+export type UpdateRecipeResponses = {
+    /**
+     * Updated
+     */
+    200: Recipe;
+};
+
+export type UpdateRecipeResponse = UpdateRecipeResponses[keyof UpdateRecipeResponses];

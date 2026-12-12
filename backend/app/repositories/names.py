@@ -1,4 +1,4 @@
-"""Shared SQL helpers for household-unique names (store categories, ingredients and protein families)."""
+"""Shared SQL helpers for household-unique names (store categories, ingredients, protein families and recipes)."""
 
 from __future__ import annotations
 
