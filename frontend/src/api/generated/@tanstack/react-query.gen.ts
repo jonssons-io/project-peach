@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { createIngredient, createPushSubscription, createStoreCategory, deleteIngredient, getHealth, getSettings, getStatus, listIngredients, listStoreCategories, type Options, sendTestPush, updateIngredient, updateSettings, updateStoreCategory } from '../sdk.gen';
-import type { CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, GetHealthData, GetHealthResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryResponse } from '../types.gen';
+import { createFreezerPack, createIngredient, createProteinFamily, createPushSubscription, createRecipe, createStoreCategory, deleteFreezerPack, deleteIngredient, deleteProteinFamily, deleteRecipe, getHealth, getRecipe, getSettings, getStatus, listFreezerPacks, listIngredients, listProteinFamilies, listRecipes, listStoreCategories, type Options, sendTestPush, updateFreezerPack, updateIngredient, updateProteinFamily, updateRecipe, updateSettings, updateStoreCategory } from '../sdk.gen';
+import type { CreateFreezerPackData, CreateFreezerPackError, CreateFreezerPackResponse, CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreateProteinFamilyData, CreateProteinFamilyError, CreateProteinFamilyResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateRecipeData, CreateRecipeError, CreateRecipeResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, DeleteFreezerPackData, DeleteFreezerPackError, DeleteFreezerPackResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, DeleteProteinFamilyData, DeleteProteinFamilyError, DeleteProteinFamilyResponse, DeleteRecipeData, DeleteRecipeError, DeleteRecipeResponse, GetHealthData, GetHealthResponse, GetRecipeData, GetRecipeError, GetRecipeResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, ListFreezerPacksData, ListFreezerPacksError, ListFreezerPacksResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListProteinFamiliesData, ListProteinFamiliesError, ListProteinFamiliesResponse, ListRecipesData, ListRecipesError, ListRecipesResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateFreezerPackData, UpdateFreezerPackError, UpdateFreezerPackResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateProteinFamilyData, UpdateProteinFamilyError, UpdateProteinFamilyResponse, UpdateRecipeData, UpdateRecipeError, UpdateRecipeResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -242,7 +242,7 @@ export const createIngredientMutation = (options?: Partial<Options<CreateIngredi
 /**
  * Remove an ingredient from the household's list.
  *
- * An ingredient that something in the household still uses can't be removed, and gives `409`. Nothing uses ingredients yet, so for now every ingredient the household has can be removed.
+ * An ingredient that something in the household still uses can't be removed, and gives `409`. For now that means a recipe line or a pack in the freezer.
  */
 export const deleteIngredientMutation = (options?: Partial<Options<DeleteIngredientData>>): UseMutationOptions<DeleteIngredientResponse, DeleteIngredientError, Options<DeleteIngredientData>> => {
     const mutationOptions: UseMutationOptions<DeleteIngredientResponse, DeleteIngredientError, Options<DeleteIngredientData>> = {
@@ -262,11 +262,254 @@ export const deleteIngredientMutation = (options?: Partial<Options<DeleteIngredi
  * Replace an ingredient, for example to move it to another store category.
  *
  * Every field is replaced, so the whole ingredient is sent even when only one field changes.
+ *
+ * While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old unit, and `canBeFrozen` can't become false while it has packs in the freezer. Remove those uses first.
  */
 export const updateIngredientMutation = (options?: Partial<Options<UpdateIngredientData>>): UseMutationOptions<UpdateIngredientResponse, UpdateIngredientError, Options<UpdateIngredientData>> => {
     const mutationOptions: UseMutationOptions<UpdateIngredientResponse, UpdateIngredientError, Options<UpdateIngredientData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await updateIngredient({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listProteinFamiliesQueryKey = (options?: Options<ListProteinFamiliesData>) => createQueryKey('listProteinFamilies', options);
+
+/**
+ * List the household's protein families, sorted by name A–Ö.
+ */
+export const listProteinFamiliesOptions = (options?: Options<ListProteinFamiliesData>) => queryOptions<ListProteinFamiliesResponse, ListProteinFamiliesError, ListProteinFamiliesResponse, ReturnType<typeof listProteinFamiliesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listProteinFamilies({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listProteinFamiliesQueryKey(options)
+});
+
+/**
+ * Add a protein family to the household.
+ */
+export const createProteinFamilyMutation = (options?: Partial<Options<CreateProteinFamilyData>>): UseMutationOptions<CreateProteinFamilyResponse, CreateProteinFamilyError, Options<CreateProteinFamilyData>> => {
+    const mutationOptions: UseMutationOptions<CreateProteinFamilyResponse, CreateProteinFamilyError, Options<CreateProteinFamilyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createProteinFamily({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove a protein family from the household.
+ *
+ * A family that any of the household's ingredients is in can't be removed, and gives `409`. Move those ingredients to another family first. There is no archiving.
+ */
+export const deleteProteinFamilyMutation = (options?: Partial<Options<DeleteProteinFamilyData>>): UseMutationOptions<DeleteProteinFamilyResponse, DeleteProteinFamilyError, Options<DeleteProteinFamilyData>> => {
+    const mutationOptions: UseMutationOptions<DeleteProteinFamilyResponse, DeleteProteinFamilyError, Options<DeleteProteinFamilyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteProteinFamily({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Rename a protein family or change its emoji. Its ingredients stay in it.
+ *
+ * Both fields are replaced, so the whole family is sent even when only one field changes.
+ */
+export const updateProteinFamilyMutation = (options?: Partial<Options<UpdateProteinFamilyData>>): UseMutationOptions<UpdateProteinFamilyResponse, UpdateProteinFamilyError, Options<UpdateProteinFamilyData>> => {
+    const mutationOptions: UseMutationOptions<UpdateProteinFamilyResponse, UpdateProteinFamilyError, Options<UpdateProteinFamilyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateProteinFamily({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listFreezerPacksQueryKey = (options?: Options<ListFreezerPacksData>) => createQueryKey('listFreezerPacks', options);
+
+/**
+ * List the packs in the household's freezer, grouped per ingredient.
+ *
+ * One group per ingredient that has at least one pack, sorted by ingredient name A–Ö. Within a group the packs are oldest first.
+ */
+export const listFreezerPacksOptions = (options?: Options<ListFreezerPacksData>) => queryOptions<ListFreezerPacksResponse, ListFreezerPacksError, ListFreezerPacksResponse, ReturnType<typeof listFreezerPacksQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listFreezerPacks({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listFreezerPacksQueryKey(options)
+});
+
+/**
+ * Add one pack to the household's freezer, dated today.
+ *
+ * Adds a single pack. Several packs of the same size are several calls. The ingredient must have `canBeFrozen`, otherwise the answer is `422`.
+ */
+export const createFreezerPackMutation = (options?: Partial<Options<CreateFreezerPackData>>): UseMutationOptions<CreateFreezerPackResponse, CreateFreezerPackError, Options<CreateFreezerPackData>> => {
+    const mutationOptions: UseMutationOptions<CreateFreezerPackResponse, CreateFreezerPackError, Options<CreateFreezerPackData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createFreezerPack({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove a pack from the household's freezer.
+ */
+export const deleteFreezerPackMutation = (options?: Partial<Options<DeleteFreezerPackData>>): UseMutationOptions<DeleteFreezerPackResponse, DeleteFreezerPackError, Options<DeleteFreezerPackData>> => {
+    const mutationOptions: UseMutationOptions<DeleteFreezerPackResponse, DeleteFreezerPackError, Options<DeleteFreezerPackData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteFreezerPack({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Change a pack's size or ingredient. The day it was added stays.
+ *
+ * Both fields are replaced. The ingredient must have `canBeFrozen`, otherwise the answer is `422`.
+ */
+export const updateFreezerPackMutation = (options?: Partial<Options<UpdateFreezerPackData>>): UseMutationOptions<UpdateFreezerPackResponse, UpdateFreezerPackError, Options<UpdateFreezerPackData>> => {
+    const mutationOptions: UseMutationOptions<UpdateFreezerPackResponse, UpdateFreezerPackError, Options<UpdateFreezerPackData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateFreezerPack({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listRecipesQueryKey = (options?: Options<ListRecipesData>) => createQueryKey('listRecipes', options);
+
+/**
+ * List the household's recipes, sorted by name A–Ö.
+ *
+ * Every recipe comes whole, with its lines.
+ */
+export const listRecipesOptions = (options?: Options<ListRecipesData>) => queryOptions<ListRecipesResponse, ListRecipesError, ListRecipesResponse, ReturnType<typeof listRecipesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listRecipes({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listRecipesQueryKey(options)
+});
+
+/**
+ * Add a recipe to the household.
+ */
+export const createRecipeMutation = (options?: Partial<Options<CreateRecipeData>>): UseMutationOptions<CreateRecipeResponse, CreateRecipeError, Options<CreateRecipeData>> => {
+    const mutationOptions: UseMutationOptions<CreateRecipeResponse, CreateRecipeError, Options<CreateRecipeData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createRecipe({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove a recipe from the household.
+ *
+ * A recipe that something in the household still uses can't be removed, and gives `409`. Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a recipe can always be removed even when plan days have it.
+ */
+export const deleteRecipeMutation = (options?: Partial<Options<DeleteRecipeData>>): UseMutationOptions<DeleteRecipeResponse, DeleteRecipeError, Options<DeleteRecipeData>> => {
+    const mutationOptions: UseMutationOptions<DeleteRecipeResponse, DeleteRecipeError, Options<DeleteRecipeData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteRecipe({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getRecipeQueryKey = (options: Options<GetRecipeData>) => createQueryKey('getRecipe', options);
+
+/**
+ * Get one recipe, with its lines.
+ */
+export const getRecipeOptions = (options: Options<GetRecipeData>) => queryOptions<GetRecipeResponse, GetRecipeError, GetRecipeResponse, ReturnType<typeof getRecipeQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getRecipe({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getRecipeQueryKey(options)
+});
+
+/**
+ * Replace a recipe, for example to change an amount or add an ingredient.
+ *
+ * Every field is replaced, lines included, so the whole recipe is sent even when only one field changes.
+ */
+export const updateRecipeMutation = (options?: Partial<Options<UpdateRecipeData>>): UseMutationOptions<UpdateRecipeResponse, UpdateRecipeError, Options<UpdateRecipeData>> => {
+    const mutationOptions: UseMutationOptions<UpdateRecipeResponse, UpdateRecipeError, Options<UpdateRecipeData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateRecipe({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

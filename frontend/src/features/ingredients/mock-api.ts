@@ -1,6 +1,5 @@
-// PROVISIONAL (#45, #47): an in-memory stand-in for the ingredient, store
-// category and protein family endpoints until the backend (#44, #46) serves
-// them. It is loaded only
+// An in-memory stand-in for the ingredient, store category and protein family
+// endpoints (#44's and #46's contracts). It is loaded only
 // when VITE_MOCK_API=true (see src/api/mocks.ts). Data lives for the page's
 // lifetime and resets on reload.
 
