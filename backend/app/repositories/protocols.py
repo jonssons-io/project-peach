@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
@@ -29,6 +29,41 @@ class HouseholdRepositoryProtocol(Protocol):
 
     async def delete(self, household_id: str) -> bool:
         """Delete the household and everything it owns. False if there was no such household."""
+        ...
+
+
+@dataclass(frozen=True)
+class StoredJoinLink:
+    """A household's join link as stored: never the token, only its SHA-256."""
+
+    household_id: str
+    token_hash: bytes
+    expires_at: datetime
+
+
+class JoinLinkRepositoryProtocol(Protocol):
+    """Protocol for join link data access — implement or mock in tests. Every lookup counts only working links: not
+    expired (by the database's clock) and not used."""
+
+    async def replace(self, *, household_id: str, user_id: str, token_hash: bytes) -> datetime:
+        """Make the household's link, overwriting any it had, used or not. Returns when it expires (7 days)."""
+        ...
+
+    async def get_working_for_household(self, household_id: str) -> StoredJoinLink | None:
+        """The household's link if it works."""
+        ...
+
+    async def get_working(self, token_hash: bytes, *, lock: bool) -> StoredJoinLink | None:
+        """The working link with this token hash. With lock, its row stays locked FOR UPDATE until the transaction
+        ends, so a concurrent accept, replace or delete waits."""
+        ...
+
+    async def mark_used(self, *, household_id: str, user_id: str) -> None:
+        """Use the household's link up. Call with its row locked by get_working(lock=True)."""
+        ...
+
+    async def delete(self, household_id: str) -> None:
+        """Turn the household's link off. A household without one is left as is."""
         ...
 
 
