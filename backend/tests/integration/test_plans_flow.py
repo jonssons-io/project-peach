@@ -363,3 +363,16 @@ def test_two_plans_started_at_once_leave_one_draft(client, household, today):
         assert _query("SELECT count(*) FROM plans WHERE household_id = $1", org_id)[0][0] == 1
         draft = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["draft"]
         assert draft["id"] in {resp.json()["id"] for resp in responses}
+
+
+def test_a_day_can_have_more_servings_than_a_recipe(client, household, today):
+    """PlanServings has no upper limit: later tickets add a day's servings up beyond the 20 a request may set."""
+    org_id, headers = household
+    recipe_id = _recipes(client, headers, "Gryta")["Gryta"]
+    plan_id = _active_plan(org_id, {today: recipe_id})
+    _query("UPDATE plan_days SET servings = 64 WHERE plan_id = $1", plan_id)
+
+    resp = request(client, "GET", "/api/v1/plans/current", headers=headers)
+
+    assert resp.status_code == 200
+    assert _dinners(resp.json()["active"]) == [{"recipeId": recipe_id, "recipeName": "Gryta", "servings": 64}]
