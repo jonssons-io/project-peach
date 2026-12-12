@@ -42,3 +42,12 @@ async def save_named(save: Awaitable[T | None], *, duplicate: str, missing: str 
             raise AssertionError("A save without a 404 returned nothing.")
         raise not_found(missing)
     return saved
+
+
+def not_implemented() -> HTTPException:
+    """501 for a stub route: an operation the contract already has, before its implementation lands.
+
+    A contract PR that adds operations adds a stub for each on the api_v1 router, so the operation answers 401 without
+    a token (scripts/check_release.sh) and 501 with one, rather than 404. The implementation PR replaces the stub.
+    """
+    return HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Not implemented yet.")

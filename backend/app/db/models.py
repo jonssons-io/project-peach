@@ -17,6 +17,7 @@ from sqlalchemy import (
     Text,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -178,6 +179,7 @@ class Recipe(Base):
     leftover_friendly: Mapped[bool] = mapped_column(Boolean, nullable=False)
     freezable: Mapped[bool] = mapped_column(Boolean, nullable=False)
     emoji: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_side: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -226,3 +228,60 @@ class RecipeSpecialTag(Base):
     position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
     tag: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class RecipeSide(Base):
+    """One preferred side of a main: an ingredient or a side recipe (011-recipe-sides), in the order sent.
+
+    recipe_is_side and side_is_side are constants that take part in the composite foreign keys to recipes, so the
+    main is always a main and a side recipe always a side. The database fills them in.
+    """
+
+    __tablename__ = "recipe_sides"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["recipe_id", "household_id", "recipe_is_side"],
+            ["recipes.id", "recipes.household_id", "recipes.is_side"],
+            name="recipe_sides_recipe_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["ingredient_id", "household_id"],
+            ["ingredients.id", "ingredients.household_id"],
+            name="recipe_sides_ingredient_fkey",
+        ),
+        ForeignKeyConstraint(
+            ["side_recipe_id", "household_id", "side_is_side"],
+            ["recipes.id", "recipes.household_id", "recipes.is_side"],
+            name="recipe_sides_side_recipe_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+
+    recipe_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    recipe_is_side: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    ingredient_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    side_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    side_is_side: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+
+
+class FreezerMeal(Base):
+    """A ready-made meal (one box) in a household's freezer (012-freezer-meals). Its recipe is in the same household."""
+
+    __tablename__ = "freezer_meals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["recipe_id", "household_id"], ["recipes.id", "recipes.household_id"], name="freezer_meals_recipe_fkey"
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    recipe_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    servings: Mapped[int] = mapped_column(Integer, nullable=False)
+    # The day in Europe/Stockholm, set by the database's default.
+    added_on: Mapped[date] = mapped_column(Date, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
