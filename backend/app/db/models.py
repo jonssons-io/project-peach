@@ -1,6 +1,7 @@
 """SQLAlchemy ORM models. The schema itself is owned by Liquibase (liquibase/changelog/)."""
 
 from datetime import date, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -11,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    Numeric,
     SmallInteger,
     Text,
     Uuid,
@@ -156,3 +158,44 @@ class FreezerPack(Base):
     added_on: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class Recipe(Base):
+    """A household's recipe (007-recipes). Names are unique per household (swedish_ci)."""
+
+    __tablename__ = "recipes"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    servings: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    cooking_minutes: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class RecipeLine(Base):
+    """One ingredient of a recipe and its total amount for the base servings (007-recipes), in typed order."""
+
+    __tablename__ = "recipe_lines"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["recipe_id", "household_id"],
+            ["recipes.id", "recipes.household_id"],
+            name="recipe_lines_recipe_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["ingredient_id", "household_id"],
+            ["ingredients.id", "ingredients.household_id"],
+            name="recipe_lines_ingredient_fkey",
+        ),
+    )
+
+    recipe_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    household_id: Mapped[str] = mapped_column(Text, nullable=False)
+    ingredient_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric, nullable=False)

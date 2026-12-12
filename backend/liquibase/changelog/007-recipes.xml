@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="007-recipes" author="project-peach">
+        <comment>
+            Issue #48: the household's recipes, typed in by hand.
+
+            A recipe has base servings, a cooking time and ingredient lines that hold the total amount for the base
+            servings, in the ingredient's base unit. Recipe names are unique within the household, compared with
+            swedish_ci (005-ingredients).
+
+            Lines reference recipes and ingredients through composite foreign keys that include household_id, so a
+            line can never point at another household's recipe or ingredient. That needs ingredients (id,
+            household_id) to be unique. 008-freezer-packs (#54) needs the same key, so it is added with IF NOT EXISTS
+            under one shared name, and whichever changeset runs second skips it. A unique index is enough for a
+            foreign key to reference.
+
+            A line's ingredient can't be deleted while the line exists (the API answers 409). Deleting a recipe
+            deletes its lines. Each ingredient appears at most once in a recipe, and position keeps the lines in the
+            order they were typed. amount is NUMERIC without a scale, so the decimal the API was sent is stored as is.
+        </comment>
+        <sql>
+            CREATE UNIQUE INDEX IF NOT EXISTS ingredients_id_household_id_key ON ingredients (id, household_id);
+
+            CREATE TABLE recipes (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                household_id TEXT NOT NULL REFERENCES households (id),
+                name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
+                servings SMALLINT NOT NULL CHECK (servings BETWEEN 1 AND 20),
+                cooking_minutes SMALLINT NOT NULL CHECK (cooking_minutes BETWEEN 1 AND 600),
+                instructions TEXT CHECK (char_length(instructions) BETWEEN 1 AND 10000),
+                source_url TEXT CHECK (char_length(source_url) BETWEEN 1 AND 2000),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                UNIQUE (id, household_id)
+            );
+            CREATE UNIQUE INDEX recipes_household_name_key
+                ON recipes (household_id, name COLLATE swedish_ci);
+
+            CREATE TABLE recipe_lines (
+                recipe_id UUID NOT NULL,
+                household_id TEXT NOT NULL,
+                position SMALLINT NOT NULL CHECK (position BETWEEN 0 AND 99),
+                ingredient_id UUID NOT NULL,
+                amount NUMERIC NOT NULL CHECK (amount > 0 AND amount &lt;= 100000),
+                PRIMARY KEY (recipe_id, position),
+                CONSTRAINT recipe_lines_recipe_ingredient_key UNIQUE (recipe_id, ingredient_id),
+                CONSTRAINT recipe_lines_recipe_fkey FOREIGN KEY (recipe_id, household_id)
+                    REFERENCES recipes (id, household_id) ON DELETE CASCADE,
+                CONSTRAINT recipe_lines_ingredient_fkey FOREIGN KEY (ingredient_id, household_id)
+                    REFERENCES ingredients (id, household_id)
+            );
+            CREATE INDEX recipe_lines_ingredient_id_idx ON recipe_lines (ingredient_id, household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>
