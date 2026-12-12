@@ -1590,7 +1590,12 @@ paths:
     put:
       operationId: updateRecipe
       summary: Replace a recipe, for example to change an amount or add an ingredient.
-      description: Every field is replaced, lines included, so the whole recipe is sent even when only one field changes.
+      description: >-
+        Every field is replaced, lines included, so the whole recipe is sent even when only one field changes.
+
+
+        `freezable` can't become false while the freezer has ready-made meals of the recipe, and gives `409`.
+        Remove those meals first.
       tags: [Recipes]
       requestBody:
         required: true
