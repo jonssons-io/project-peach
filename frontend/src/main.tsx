@@ -14,6 +14,7 @@ import {
 } from './features/offline/OfflineStart'
 import { registerServiceWorker } from './features/push/push'
 import { registerShoppingMutations } from './features/shopping/api'
+import { registerStoreOrderMutations } from './features/shopping/store-order'
 import { ThemeProvider } from './features/theme/theme'
 import { persistOptions } from './integrations/tanstack-query/persist'
 import { getRouter } from './router'
@@ -26,6 +27,7 @@ const router = getRouter()
 const { queryClient } = router.options.context
 // Before the cache is restored, so check-offs saved offline can be sent.
 registerShoppingMutations(queryClient)
+registerStoreOrderMutations(queryClient)
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 

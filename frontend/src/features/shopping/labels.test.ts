@@ -144,7 +144,7 @@ describe('groupItems', () => {
     }
   ]
 
-  it('groups what is left by category A–Ö, unknown last, and the rest by status', () => {
+  it('groups what is left by category in the store order given (#170), unknown last, and the rest by status', () => {
     const { toBuy: groups, inBasket } = groupItems(
       [
         item({
@@ -174,15 +174,15 @@ describe('groupItems', () => {
       ])
     ).toEqual([
       [
-        'Chark',
-        [
-          'Bacon'
-        ]
-      ],
-      [
         'Mejeri',
         [
           'Grädde'
+        ]
+      ],
+      [
+        'Chark',
+        [
+          'Bacon'
         ]
       ],
       [

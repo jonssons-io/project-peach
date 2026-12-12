@@ -7,11 +7,13 @@ from uuid import UUID
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    LargeBinary,
     Numeric,
     SmallInteger,
     Text,
@@ -285,3 +287,25 @@ class FreezerMeal(Base):
     added_on: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class JoinLink(Base):
+    """
+    A household's join link (013-join-links): at most one per household. Only the SHA-256 of its token is stored. It
+    works until `expires_at`, and only until it is used (`used_at` and `used_by_user_id`, set together).
+    """
+
+    __tablename__ = "join_links"
+    __table_args__ = (
+        CheckConstraint("octet_length(token_hash) = 32", name="join_links_token_hash_check"),
+        CheckConstraint("expires_at > created_at", name="join_links_expires_after_created"),
+        CheckConstraint("(used_at IS NULL) = (used_by_user_id IS NULL)", name="join_links_used_together"),
+    )
+
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, unique=True)
+    created_by_user_id: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)

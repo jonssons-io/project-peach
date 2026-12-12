@@ -15,6 +15,9 @@
 // A recipe that isn't tagged freezable is refused with 422. The server sets
 // `addedOn` when a meal is created; the request bodies don't carry it.
 // PROVISIONAL (#61): `plannedFor` is assumed too, see the comment on #56.
+// PROVISIONAL (#71): the list also holds the boxes the plans will freeze
+// (`plannedFrom`), one per dinner whose extra servings go to the freezer.
+// They can't be edited or removed (409).
 import {
   queryOptions,
   useMutation,
@@ -42,6 +45,14 @@ export type FreezerMeal = {
    * or null when it's free. Set by the server; another day can't take it.
    */
   plannedFor: string | null
+  /**
+   * The plan day that cooks and freezes it, as YYYY-MM-DD, while it's only
+   * planned: a dinner whose extra servings go to the freezer (#71). Null
+   * once it's in the freezer. A planned box can be reserved by a Rester
+   * condition on a later day, but not edited or removed: it follows its
+   * dinner. PROVISIONAL (#71): assumed, see the comment on #70.
+   */
+  plannedFrom: string | null
 }
 
 /** The body of create and update. The server sets the other fields. */

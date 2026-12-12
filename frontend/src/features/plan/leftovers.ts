@@ -1,0 +1,40 @@
+// Leftover days (#71): where a dinner's extra servings go, and which days
+// can eat them.
+import type { PlanDay } from './api'
+import { addDays } from './dates'
+import type { PlanEvent } from './events-api'
+
+/**
+ * How many days after cooking leftovers can be eaten, kept in the fridge.
+ * A Rester condition's source day must be at most this many days before
+ * it (#71). A setting later, if needed.
+ */
+export const FRIDGE_DAYS = 2
+
+/**
+ * The days that can eat a cooking day's leftovers (#71): the next
+ * FRIDGE_DAYS days that are in the plan, from today on, have no condition
+ * and don't eat another day's leftovers. A day that cooks gets the
+ * leftovers instead of its dinner.
+ */
+export function leftoversDaysFor(
+  days: PlanDay[],
+  date: string,
+  events: PlanEvent[],
+  today: string
+): PlanDay[] {
+  const window = Array.from(
+    {
+      length: FRIDGE_DAYS
+    },
+    (_, index) => addDays(date, index + 1)
+  )
+  return days.filter(
+    (day) =>
+      window.includes(day.date) &&
+      day.date >= today &&
+      !events.some((e) => e.date === day.date) &&
+      (!day.dinner?.leftoversOf || day.dinner.leftoversOf === date) &&
+      !day.dinner?.fromFreezer.length
+  )
+}

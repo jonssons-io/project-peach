@@ -12,6 +12,7 @@ from app.repositories.deps import (
     get_freezer_pack_repository,
     get_household_repository,
     get_ingredient_repository,
+    get_join_link_repository,
     get_protein_family_repository,
     get_push_subscription_repository,
     get_recipe_repository,
@@ -19,7 +20,8 @@ from app.repositories.deps import (
     get_status_repository,
     get_store_category_repository,
 )
-from app.services.deps import get_push_sender
+from app.services.deps import get_clerk_client, get_push_sender
+from tests.clerk_helpers import FakeClerk
 
 
 @pytest.fixture
@@ -143,6 +145,24 @@ def mock_push_sender() -> MagicMock:
 
 
 @pytest.fixture
+def mock_join_link_repository() -> MagicMock:
+    """A mock that implements JoinLinkRepositoryProtocol, with no join links stored."""
+    repo = MagicMock()
+    repo.replace = AsyncMock()
+    repo.get_working_for_household = AsyncMock(return_value=None)
+    repo.get_working = AsyncMock(return_value=None)
+    repo.mark_used = AsyncMock(return_value=None)
+    repo.delete = AsyncMock(return_value=None)
+    return repo
+
+
+@pytest.fixture
+def fake_clerk() -> FakeClerk:
+    """Clerk's Backend API, in memory. Nothing reaches Clerk in unit tests."""
+    return FakeClerk()
+
+
+@pytest.fixture
 def client(
     mock_status_repository: MagicMock,
     mock_household_repository: MagicMock,
@@ -155,6 +175,8 @@ def client(
     mock_freezer_pack_repository: MagicMock,
     mock_recipe_repository: MagicMock,
     mock_freezer_meal_repository: MagicMock,
+    mock_join_link_repository: MagicMock,
+    fake_clerk: FakeClerk,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -169,6 +191,8 @@ def client(
         get_freezer_pack_repository: lambda: mock_freezer_pack_repository,
         get_recipe_repository: lambda: mock_recipe_repository,
         get_freezer_meal_repository: lambda: mock_freezer_meal_repository,
+        get_join_link_repository: lambda: mock_join_link_repository,
+        get_clerk_client: lambda: fake_clerk,
     }
     app.dependency_overrides.update(overrides)
     try:

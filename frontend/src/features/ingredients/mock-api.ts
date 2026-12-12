@@ -292,6 +292,39 @@ export function createMockHandler(
       }
     }
 
+    // PROVISIONAL (#170, until #169 publishes it): the household's store
+    // order. Every category once, or 422.
+    if (pathname === '/api/v1/store-categories/order' && method === 'PUT') {
+      const body = (await request.json()) as {
+        ids?: unknown
+      }
+      const ids = Array.isArray(body.ids) ? body.ids : []
+      const byId = new Map(
+        data.storeCategories.map((c) => [
+          c.id,
+          c
+        ])
+      )
+      if (
+        ids.length !== byId.size ||
+        new Set(ids).size !== ids.length ||
+        ids.some((id) => typeof id !== 'string' || !byId.has(id))
+      ) {
+        return problem(
+          422,
+          'Unprocessable Entity',
+          'ids must list every store category of the household once'
+        )
+      }
+      // In place: other mocks share the array.
+      data.storeCategories.splice(
+        0,
+        data.storeCategories.length,
+        ...ids.map((id) => byId.get(id) as StoreCategory)
+      )
+      return Response.json(data.storeCategories)
+    }
+
     const categoryMatch = pathname.match(
       /^\/api\/v1\/store-categories\/([^/]+)$/
     )

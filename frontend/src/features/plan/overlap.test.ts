@@ -28,7 +28,8 @@ function plan(
         leftoversOf: null,
         fromFreezer: [],
         packs: [],
-        side: null
+        side: null,
+        extra: null
       },
       noSuitableOption: null,
       brokenRules: []

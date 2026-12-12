@@ -1,5 +1,5 @@
 import type { BaseUnit, StoreCategory } from '@/features/ingredients/api'
-import { sortCategories, UNCATEGORISED } from '@/features/ingredients/labels'
+import { UNCATEGORISED } from '@/features/ingredients/labels'
 import { formatDay, isoWeek, weekdayShort } from '@/features/plan/dates'
 import type { Shopper, ShoppingItem, ShoppingList } from './api'
 
@@ -78,8 +78,9 @@ export type GroupedItems = {
 }
 
 /**
- * The items still to buy under their store category (both A–Ö, items with
- * an unknown category last), and the others by status, each A–Ö.
+ * The items still to buy under their store category (categories in the
+ * order given, the household's store order (#170); items A–Ö; items with an
+ * unknown category last), and the others by status, each A–Ö.
  */
 export function groupItems(
   items: ShoppingItem[],
@@ -92,7 +93,7 @@ export function groupItems(
     sorted.filter((item) => item.status === status)
   const toBuy = having('toBuy')
   const known = new Set(categories.map((category) => category.id))
-  const groups: ItemGroup[] = sortCategories(categories).map((category) => ({
+  const groups: ItemGroup[] = categories.map((category) => ({
     categoryId: category.id,
     category: category.name,
     items: toBuy.filter((item) => item.storeCategoryId === category.id)
@@ -207,7 +208,8 @@ function rowsOf(entries: InventoryEntry[]): InventoryRow[] {
 
 /**
  * The inventory of every list at once: what's to buy, one row per
- * ingredient under its store category, and what's all at home. Items in
+ * ingredient under its store category (in the order given), and what's all
+ * at home. Items in
  * the basket or left for next time are the shop's, not the inventory's.
  */
 export function inventoryRows(
@@ -228,13 +230,11 @@ export function inventoryRows(
     )
   const toBuy = rowsOf(entries('toBuy'))
   const known = new Set(categories.map((category) => category.id))
-  const groups: InventoryGroup[] = sortCategories(categories).map(
-    (category) => ({
-      categoryId: category.id,
-      category: category.name,
-      rows: toBuy.filter((row) => row.storeCategoryId === category.id)
-    })
-  )
+  const groups: InventoryGroup[] = categories.map((category) => ({
+    categoryId: category.id,
+    category: category.name,
+    rows: toBuy.filter((row) => row.storeCategoryId === category.id)
+  }))
   groups.push({
     categoryId: null,
     category: UNCATEGORISED,

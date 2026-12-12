@@ -52,7 +52,7 @@ function AuthenticatedLayout() {
     return (
       <div className="min-h-dvh">
         <TopBar offline />
-        <main className="mx-auto max-w-5xl px-4 py-6">
+        <main className="px-8 pt-4 pb-4">
           <Outlet />
         </main>
       </div>
@@ -68,7 +68,7 @@ function AuthenticatedLayout() {
   return (
     <div className="min-h-dvh">
       <TopBar />
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main className="px-8 pt-4 pb-4">
         <HouseholdGate />
       </main>
     </div>

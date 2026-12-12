@@ -48,7 +48,8 @@ const day = (
         leftoversOf: null,
         fromFreezer: [],
         packs: [],
-        side: null
+        side: null,
+        extra: null
       }
     : null,
   noSuitableOption: null,
@@ -85,7 +86,8 @@ const plan: Plan = {
         leftoversOf: '2026-12-22',
         fromFreezer: [],
         packs: [],
-        side: null
+        side: null,
+        extra: null
       }
     }
   ]
@@ -113,6 +115,7 @@ function renderPlan(
 ) {
   const onSwap = vi.fn()
   const onReroll = vi.fn()
+  const onClear = vi.fn()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
     Response.json(candidates)
   )
@@ -143,12 +146,14 @@ function renderPlan(
         ]}
         onSwap={onSwap}
         onReroll={onReroll}
+        onClear={onClear}
       />
     </QueryClientProvider>
   )
   return {
     onSwap,
-    onReroll
+    onReroll,
+    onClear
   }
 }
 
@@ -187,6 +192,17 @@ describe('PlanWeeks editing (#67)', () => {
       })
     )
     expect(onReroll).toHaveBeenCalledWith('2026-12-22')
+  })
+
+  it('takes a dinner away from its menu', () => {
+    const { onClear } = renderPlan()
+    openMenu(/^Fler val tis 22 dec/)
+    fireEvent.click(
+      screen.getByRole('menuitem', {
+        name: 'Ta bort middagen'
+      })
+    )
+    expect(onClear).toHaveBeenCalledWith('2026-12-22')
   })
 
   it('reads the candidates again on every open, as any edit can change them', () => {
@@ -360,14 +376,14 @@ describe('PlanWeeks editing (#67)', () => {
     openMenu(/^Fler val tis 22 dec/)
     fireEvent.click(
       screen.getByRole('menuitem', {
-        name: 'Välj recept'
+        name: 'Välj maträtt'
       })
     )
     expect(onPickRecipe).toHaveBeenCalledWith('2026-12-22')
     // Only an empty day has the button in the day itself.
     expect(
       screen.getAllByRole('button', {
-        name: /^Välj recept/
+        name: /^Välj maträtt/
       })
     ).toHaveLength(1)
   })
