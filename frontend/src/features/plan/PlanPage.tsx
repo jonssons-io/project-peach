@@ -19,13 +19,21 @@ import { type Recipe, recipesQueryOptions } from '@/features/recipes/api'
 import {
   currentPlansQueryOptions,
   type Plan,
-  type PlanPeriod,
+  type StartPlanBody,
   useConfirmPlan,
   useDiscardPlan
 } from './api'
-import { formatDay, formatPeriod, today } from './dates'
+import {
+  formatDay,
+  formatPeriod,
+  fromToday,
+  today,
+  weekdayShort
+} from './dates'
 import { EventDrawer, type EventTarget } from './EventDrawer'
 import { eventsQueryOptions } from './events-api'
+import { mergeNote } from './merge-note'
+import { mergePlans, overlapOf } from './overlap'
 import { PlanWeeks } from './PlanWeeks'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
 import { StartPlanDrawer } from './StartPlanDrawer'
@@ -33,12 +41,13 @@ import { StartPlanDrawer } from './StartPlanDrawer'
 /** The period stays set while the drawer animates closed. */
 type DrawerState = {
   open: boolean
-  period?: PlanPeriod
+  period?: StartPlanBody
 }
 
 /**
- * The planner: the draft being worked on, or else the active plan, or a
- * prompt to start one.
+ * The planner: the draft being worked on, then the confirmed plan, or a
+ * prompt to start one. A new plan can be made while one is confirmed, and
+ * confirming it merges it into the confirmed plan (#85).
  */
 export function PlanPage() {
   const plans = useQuery(currentPlansQueryOptions())
@@ -47,18 +56,20 @@ export function PlanPage() {
     open: false
   })
 
-  // A calendar entry links to its day (#83): show the plan covering it.
+  const confirmed = plans.data?.active ?? null
+  // The draft is what the household is working on, so it comes first.
+  const shown = [
+    plans.data?.draft,
+    confirmed
+  ].filter((plan) => !!plan)
+
+  // A calendar entry links to its day (#83): mark it in the plan covering it.
   const { day } = useSearch({
     from: '/_authenticated/'
   })
   const dayPlan = day
-    ? [
-        plans.data?.active,
-        plans.data?.draft
-      ].find((p) => p && p.firstDay <= day && day <= p.lastDay)
+    ? shown.find((p) => p.firstDay <= day && day <= p.lastDay)
     : undefined
-  const plan =
-    dayPlan ?? (plans.data ? (plans.data.draft ?? plans.data.active) : null)
 
   return (
     <section className="grid gap-6">
@@ -67,6 +78,20 @@ export function PlanPage() {
           <CalendarDaysIcon className="size-6" />
           Planering
         </h1>
+        {/* A new plan can be made while one is confirmed (#85). With a
+            draft, its own Ändra period button changes it instead. */}
+        {confirmed && !plans.data?.draft && recipes.isSuccess ? (
+          <Button
+            onClick={() =>
+              setDrawer({
+                open: true
+              })
+            }
+          >
+            <PlusIcon />
+            Ny plan
+          </Button>
+        ) : null}
       </div>
 
       {day && plans.data && !dayPlan ? (
@@ -97,25 +122,32 @@ export function PlanPage() {
             Försök igen
           </Button>
         </div>
-      ) : plan ? (
-        <PlanView
-          plan={plan}
-          onChangePeriod={() =>
-            setDrawer({
-              open: true,
-              period: {
-                firstDay: plan.firstDay,
-                lastDay: plan.lastDay
-              }
-            })
-          }
-        >
-          <PlanDays
+      ) : shown.length > 0 ? (
+        shown.map((plan) => (
+          <PlanView
+            key={plan.id}
             plan={plan}
+            confirmed={confirmed}
+            keepLaterDinners={plans.data.draft?.keepLaterDinners ?? true}
             recipes={recipes.data}
-            highlightDay={dayPlan ? day : undefined}
-          />
-        </PlanView>
+            onChangePeriod={() =>
+              setDrawer({
+                open: true,
+                period: {
+                  firstDay: plan.firstDay,
+                  lastDay: plan.lastDay,
+                  keepLaterDinners: plans.data.draft?.keepLaterDinners ?? true
+                }
+              })
+            }
+          >
+            <PlanDays
+              plan={plan}
+              recipes={recipes.data}
+              highlightDay={dayPlan?.id === plan.id ? day : undefined}
+            />
+          </PlanView>
+        ))
       ) : (
         <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
           <p className="font-medium">Ingen plan just nu</p>
@@ -146,6 +178,7 @@ export function PlanPage() {
       <StartPlanDrawer
         open={drawer.open}
         period={drawer.period}
+        confirmed={confirmed}
         onOpenChange={(open) =>
           setDrawer((current) => ({
             ...current,
@@ -271,24 +304,51 @@ function PlanDays({
 
 function PlanView({
   plan,
+  confirmed,
+  keepLaterDinners,
+  recipes,
   onChangePeriod,
   children
 }: {
   plan: Plan
+  /** The confirmed plan, which confirming a draft merges into (#85). */
+  confirmed: Plan | null
+  /** For a draft: whether confirming keeps the confirmed later dinners. */
+  keepLaterDinners: boolean
+  recipes: Recipe[]
   onChangePeriod: () => void
   children: ReactNode
 }) {
   const confirm = useConfirmPlan()
   const discard = useDiscardPlan()
   const [discarding, setDiscarding] = useState(false)
+  const [confirmingOverlap, setConfirmingOverlap] = useState(false)
   const isDraft = plan.status === 'draft'
+  // Confirming a draft merges it into the confirmed plan: it replaces the
+  // confirmed dinners in its period, and the later ones unless they're kept.
+  // That asks first and lists those days (#85).
+  const overlap =
+    isDraft && confirmed
+      ? overlapOf(plan, confirmed)
+      : {
+          overwritten: [],
+          later: []
+        }
+  const removedLater = keepLaterDinners ? [] : overlap.later
+  const removedCount = overlap.overwritten.length + removedLater.length
+  const merged =
+    isDraft && confirmed ? mergePlans(confirmed, plan, keepLaterDinners) : null
+  // Texts count from today; earlier days of a running plan don't matter.
+  const daysLeft = plan.days.filter((day) => day.date >= today()).length
+  const recipeName = (id: string) =>
+    recipes.find((recipe) => recipe.id === id)?.name ?? 'Okänt recept'
 
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid gap-1">
           <p className="flex flex-wrap items-center gap-2 font-medium text-lg">
-            {formatPeriod(plan.firstDay, plan.lastDay)}
+            {formatPeriod(fromToday(plan.firstDay, today()), plan.lastDay)}
             <span
               className={
                 isDraft
@@ -302,8 +362,13 @@ function PlanView({
           <p className="text-muted-foreground text-sm">
             {isDraft
               ? 'Se över förslaget och bekräfta det när det ser bra ut.'
-              : `${plan.days.length} dagar, en middag per dag.`}
+              : `${daysLeft} ${daysLeft === 1 ? 'dag' : 'dagar'}${plan.firstDay < today() ? ' kvar' : ''}, en middag per dag.`}
           </p>
+          {merged ? (
+            <p className="text-amber-900 text-sm dark:text-amber-200">
+              {mergeNote(merged, overlap.overwritten, removedLater, today())}
+            </p>
+          ) : null}
         </div>
         {isDraft ? (
           <div className="flex flex-wrap gap-2">
@@ -326,7 +391,14 @@ function PlanView({
             </Button>
             <Button
               disabled={confirm.isPending}
-              onClick={() => confirm.mutate(plan)}
+              onClick={() => {
+                if (removedCount > 0) {
+                  confirm.reset()
+                  setConfirmingOverlap(true)
+                } else {
+                  confirm.mutate(plan)
+                }
+              }}
             >
               <CheckIcon />
               {confirm.isPending ? 'Bekräftar…' : 'Bekräfta plan'}
@@ -343,7 +415,7 @@ function PlanView({
         )}
       </div>
 
-      {confirm.isError ? (
+      {confirm.isError && !confirmingOverlap ? (
         <p
           role="alert"
           className="text-destructive text-sm"
@@ -374,6 +446,68 @@ function PlanView({
           })
         }
       />
+
+      <ConfirmDialog
+        open={confirmingOverlap}
+        onOpenChange={setConfirmingOverlap}
+        title="Skriva över planerade middagar?"
+        description="De här dagarna i den bekräftade planen ändras. Frysvaror som var avsatta för dem går tillbaka till frysen, och deras kalenderhändelser tas bort."
+        confirmLabel="Bekräfta plan"
+        pendingLabel="Bekräftar…"
+        pending={confirm.isPending}
+        error={
+          confirm.isError
+            ? 'Det gick inte att bekräfta planen. Försök igen.'
+            : undefined
+        }
+        onConfirm={() =>
+          confirm.mutate(plan, {
+            onSuccess: () => setConfirmingOverlap(false)
+          })
+        }
+      >
+        <div className="grid max-h-64 gap-3 overflow-y-auto text-sm">
+          {[
+            {
+              label: 'Skrivs över av den nya planen',
+              days: overlap.overwritten
+            },
+            {
+              label: 'Tas bort',
+              days: removedLater
+            }
+          ]
+            .filter((group) => group.days.length > 0)
+            .map((group) => (
+              <div
+                key={group.label}
+                className="grid gap-1"
+              >
+                <p className="font-medium">{group.label}</p>
+                <ul className="grid gap-0.5">
+                  {group.days.map((removedDay) => (
+                    <li
+                      key={removedDay.date}
+                      className="flex gap-2"
+                    >
+                      <span className="w-24 shrink-0 whitespace-nowrap text-muted-foreground">
+                        {weekdayShort(removedDay.date)}{' '}
+                        {formatDay(removedDay.date)}
+                      </span>
+                      <span>
+                        {removedDay.dinner
+                          ? recipeName(removedDay.dinner.recipeId)
+                          : removedDay.noSuitableOption
+                            ? 'Inget passande recept'
+                            : 'Ingen middag'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+        </div>
+      </ConfirmDialog>
     </div>
   )
 }

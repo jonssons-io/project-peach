@@ -6,8 +6,10 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
+from app.repositories.freezer_packs import FreezerPackRepository
 from app.repositories.household import HouseholdRepository
 from app.repositories.ingredients import IngredientRepository
+from app.repositories.protein_families import ProteinFamilyRepository
 from app.repositories.push_subscriptions import PushSubscriptionRepository
 from app.repositories.settings import SettingsRepository
 from app.repositories.status import StatusRepository
@@ -54,3 +56,17 @@ def get_ingredient_repository(
 ) -> IngredientRepository:
     """Return an IngredientRepository using the request's database session."""
     return IngredientRepository(session)
+
+
+def get_protein_family_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> ProteinFamilyRepository:
+    """Return a ProteinFamilyRepository using the request's database session."""
+    return ProteinFamilyRepository(session)
+
+
+def get_freezer_pack_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> FreezerPackRepository:
+    """Return a FreezerPackRepository using the request's database session."""
+    return FreezerPackRepository(session)

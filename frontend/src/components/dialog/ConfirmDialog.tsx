@@ -23,6 +23,8 @@ type ConfirmDialogProps = {
   /** Shown above the buttons, e.g. when the action failed. */
   error?: string
   onConfirm: () => void
+  /** More content under the description, such as a list. */
+  children?: ReactNode
 }
 
 /**
@@ -39,7 +41,8 @@ export function ConfirmDialog({
   destructive = false,
   pending = false,
   error,
-  onConfirm
+  onConfirm,
+  children
 }: ConfirmDialogProps) {
   return (
     <Dialog
@@ -51,6 +54,7 @@ export function ConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {children}
         {error ? (
           <p
             role="alert"

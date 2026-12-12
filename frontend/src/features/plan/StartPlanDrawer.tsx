@@ -1,5 +1,5 @@
 import { DrawerShell } from '@/components/drawer/DrawerShell'
-import { type PlanPeriod, useStartPlan } from './api'
+import { type Plan, type StartPlanBody, useStartPlan } from './api'
 import { today } from './dates'
 import { StartPlanForm } from './StartPlanForm'
 
@@ -7,14 +7,17 @@ type StartPlanDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** The draft's period, to change it. Leave out to start a new plan. */
-  period?: PlanPeriod
+  period?: StartPlanBody
+  /** The confirmed plan, which a new plan is merged into (#85). */
+  confirmed: Plan | null
 }
 
 /** The start-plan flow: choose the period, and the app proposes a plan. */
 export function StartPlanDrawer({
   open,
   onOpenChange,
-  period
+  period,
+  confirmed
 }: StartPlanDrawerProps) {
   const start = useStartPlan()
   const setOpen = (next: boolean) => {
@@ -38,6 +41,7 @@ export function StartPlanDrawer({
         <StartPlanForm
           today={today()}
           period={period}
+          confirmed={confirmed}
           saveFailed={start.isError}
           onCancel={() => setOpen(false)}
           onSubmit={async (value) => {

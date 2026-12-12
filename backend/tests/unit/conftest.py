@@ -8,8 +8,10 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.repositories.deps import (
+    get_freezer_pack_repository,
     get_household_repository,
     get_ingredient_repository,
+    get_protein_family_repository,
     get_push_subscription_repository,
     get_settings_repository,
     get_status_repository,
@@ -71,6 +73,31 @@ def mock_ingredient_repository() -> MagicMock:
     repo.list_for_household = AsyncMock(return_value=[])
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
+    repo.get_locked = AsyncMock(return_value=None)
+    repo.delete = AsyncMock(return_value=False)
+    return repo
+
+
+@pytest.fixture
+def mock_freezer_pack_repository() -> MagicMock:
+    """A mock that implements FreezerPackRepositoryProtocol, with an empty freezer."""
+    repo = MagicMock()
+    repo.list_for_household = AsyncMock(return_value=[])
+    repo.count_for_ingredient = AsyncMock(return_value=0)
+    repo.create = AsyncMock()
+    repo.update = AsyncMock(return_value=None)
+    repo.delete = AsyncMock(return_value=False)
+    return repo
+
+
+@pytest.fixture
+def mock_protein_family_repository() -> MagicMock:
+    """A mock that implements ProteinFamilyRepositoryProtocol, where every family id asked about exists."""
+    repo = MagicMock()
+    repo.list_for_household = AsyncMock(return_value=[])
+    repo.exists = AsyncMock(return_value=True)
+    repo.create = AsyncMock()
+    repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
     return repo
 
@@ -92,6 +119,8 @@ def client(
     mock_push_sender: MagicMock,
     mock_store_category_repository: MagicMock,
     mock_ingredient_repository: MagicMock,
+    mock_protein_family_repository: MagicMock,
+    mock_freezer_pack_repository: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -102,6 +131,8 @@ def client(
         get_push_sender: lambda: mock_push_sender,
         get_store_category_repository: lambda: mock_store_category_repository,
         get_ingredient_repository: lambda: mock_ingredient_repository,
+        get_protein_family_repository: lambda: mock_protein_family_repository,
+        get_freezer_pack_repository: lambda: mock_freezer_pack_repository,
     }
     app.dependency_overrides.update(overrides)
     try:

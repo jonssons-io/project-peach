@@ -105,7 +105,20 @@ def test_string_rejects_other_types(client, value):
     assert_422_problem(client.post("/echo", json={"name": value}), "name")
 
 
-@pytest.mark.parametrize("value", [True, 20261212, "12/12/2026", {"year": 2026}])
+@pytest.mark.parametrize(
+    "value",
+    [
+        True,
+        20261212,
+        # Unix timestamps of 2026-12-12 at midnight UTC: lax Pydantic would read these as the date.
+        1797033600,
+        1797033600.0,
+        "1797033600",
+        "2026-12-12T00:00:00",
+        "12/12/2026",
+        {"year": 2026},
+    ],
+)
 def test_date_rejects_other_types_and_formats(client, value):
     assert_422_problem(client.post("/echo", json={"day": value}), "day")
 
