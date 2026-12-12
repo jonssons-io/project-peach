@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Button } from '@/components/ui/button'
-import { freezerStashQueryOptions } from '@/features/freezer/api'
+import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { recipesQueryOptions } from '@/features/recipes/api'
 import {
   type Ingredient,
@@ -81,7 +81,7 @@ function IngredientPanel({
     enabled: ingredient !== undefined
   })
   const freezer = useQuery({
-    ...freezerStashQueryOptions(),
+    ...freezerPacksQueryOptions(),
     enabled: ingredient !== undefined
   })
   const usage: IngredientUsage | undefined =
