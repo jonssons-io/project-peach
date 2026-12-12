@@ -9,7 +9,9 @@ info:
     ## Authentication
     Every endpoint under `/api/v1` requires a valid Bearer token (Clerk session JWT), with no exceptions.
     The signed-in user and their household are derived from the token; they are **never passed in the request**.
-    The only open endpoint is `/health`, outside the versioned API, which sets `security: []`.
+    Two endpoints sit outside the versioned API and need no token: `/health`, which is open, and
+    `/webhooks/clerk`, which Clerk calls and which is protected by its Svix signature instead. Both set
+    `security: []`. The frontend never calls the webhook.
 
     A household is a Clerk Organization, and every endpoint under `/api/v1` also requires the token to carry an
     **active organization**. All data is scoped to that household. A missing, invalid or expired token is `401`;
@@ -18,7 +20,8 @@ info:
 
     ## Paths
     API endpoints live under `/api/v1`, and the paths below include that prefix. `/health` sits at the root,
-    outside the versioned API, because it is used by the container health check and by Uptime Kuma.
+    outside the versioned API, because it is used by the container health check and by Uptime Kuma, and so does
+    `/webhooks/clerk`, which only Clerk calls.
     Clients set the server origin only (for example `http://localhost:8000`).
 
     ## Errors
@@ -53,6 +56,10 @@ tags:
     description: Liveness check for monitoring. No sign-in needed.
   - name: Status
     description: Walking-skeleton status, read from the database.
+  - name: Webhooks
+    description: >-
+      Events Clerk sends to the backend, signed with Svix instead of a session token. Only Clerk calls these; the
+      frontend never does.
   - name: Push
     description: Web push. Devices register their push subscription, and the backend sends notifications to them.
   - name: Settings
@@ -127,6 +134,31 @@ components:
           description: A value read from the database.
           examples: [Hello from Peach]
       required: [value]
+
+    # ───────── Webhooks ─────────
+    ClerkWebhookEvent:
+      type: object
+      description: >-
+        A Clerk webhook event. Only the fields the backend reads are listed; Clerk sends more (`object`,
+        `timestamp`, `instance_id`, …), and they are ignored. Its keys are Clerk's, not camelCase.
+      properties:
+        type:
+          type: string
+          description: The event type. Only `organization.deleted` is acted on; every other type is ignored.
+          examples: [organization.deleted]
+        data:
+          $ref: '#/components/schemas/ClerkWebhookEventData'
+      required: [type, data]
+    ClerkWebhookEventData:
+      type: object
+      description: The event's object. For `organization.deleted` it is the deleted organization.
+      properties:
+        id:
+          type: string
+          description: >-
+            The object's id. For `organization.deleted`, the Clerk organization id (`org_…`), which is the
+            household's id. Required for that event.
+          examples: [org_2abc]
 
     # ───────── Push ─────────
     PushSubscription:
@@ -706,6 +738,20 @@ components:
                 status: 403
                 title: Forbidden
                 detail: No active household. Select or create a household first.
+    InvalidWebhook:
+      description: >-
+        The Svix signature headers are missing, the signature doesn't match the body, the timestamp is more than
+        five minutes away from the server's clock, or the signed body isn't a Clerk event. Nothing was changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            invalidSignature:
+              value:
+                status: 400
+                title: Bad Request
+                detail: Invalid webhook signature.
     InternalServerError:
       description: Unexpected server or database error
       content:
@@ -733,6 +779,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+
+  # ─────────────────────────
+  # WEBHOOKS
+  # ─────────────────────────
+  /webhooks/clerk:
+    post:
+      operationId: receiveClerkWebhook
+      summary: Receive an event from Clerk. Only Clerk calls this; the frontend never does.
+      description: |
+        Clerk sends events here, signed with Svix (Clerk dashboard → Webhooks, subscribed to
+        `organization.deleted`). There is no Bearer token: the request is trusted only when the `svix-signature`
+        header is a valid HMAC-SHA256 of `{svix-id}.{svix-timestamp}.{body}` with the endpoint's signing secret,
+        and `svix-timestamp` is within five minutes of the server's clock. Anything else is `400` and changes
+        nothing.
+
+        - `organization.deleted`: the household with id `data.id` is deleted, with everything it owns (settings,
+          push subscriptions, store categories, protein families, ingredients, freezer packs, recipes, and every
+          later household table). It can't be undone. An id with no household, or the same event delivered again,
+          is `204` and changes nothing.
+        - Every other event type is acknowledged with `204` and ignored.
+
+        Clerk retries a delivery that isn't answered with a 2xx, so a `500` is retried later.
+      tags: [Webhooks]
+      security: []
+      parameters:
+        - name: svix-id
+          in: header
+          required: true
+          description: The message id. The same event delivered again keeps its id.
+          schema:
+            type: string
+        - name: svix-timestamp
+          in: header
+          required: true
+          description: When the message was sent, in Unix seconds.
+          schema:
+            type: string
+        - name: svix-signature
+          in: header
+          required: true
+          description: >-
+            One or more space-separated signatures, each `v1,<base64 HMAC-SHA256>`. One of them must match.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClerkWebhookEvent'
+      responses:
+        '204':
+          description: Handled, or ignored because the event type isn't acted on or there was nothing to delete.
+        '400':
+          $ref: '#/components/responses/InvalidWebhook'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   # ─────────────────────────
   # STATUS
