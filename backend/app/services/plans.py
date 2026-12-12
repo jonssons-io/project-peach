@@ -160,7 +160,8 @@ class PlanService:
     async def suggest_length(self, household: Household) -> PlanLengthSuggestion:
         """How many dinners the protein in the freezer covers at the default servings, and a plan length from it."""
         settings = await self._settings.get(household.id) or DEFAULT_SETTINGS
-        # TODO(#68): once plans claim packs, count only the packs no plan has claimed.
+        # TODO(#68): once plans claim packs, leave out the packs the active plan's dinners from today on claim (the
+        # contract's PlanLengthSuggestion says so). The draft's claims still count, since a new plan replaces it.
         totals = await self._packs.protein_totals(household.id)
         if not totals:
             return PlanLengthSuggestion(days=None, freezerDinners=0)
