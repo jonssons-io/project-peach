@@ -1,62 +1,43 @@
-// PROVISIONAL (#148): join links aren't in backend/openapi/peach.yaml yet.
-// These hand-written types and calls follow the contract assumed on #178.
-// TODO(#178): once the contract is merged, regenerate the client and replace
-// the types and calls below with the generated ones; the query options and
-// mutations are what the UI imports.
+// Join links (#148, contract in #181). A household makes a link, the partner
+// opens it and joins. A link works for 7 days and once; a new one replaces
+// the old one.
 //
-//   GET    /api/v1/household/join-link        -> 200 JoinLink | 404
-//   POST   /api/v1/household/join-link        -> 201 JoinLink (replaces it)
-//   DELETE /api/v1/household/join-link        -> 204
-//   GET    /api/v1/join-links/{token}         -> 200 JoinLinkPreview | 404
-//   POST   /api/v1/join-links/{token}/accept  -> 200 JoinedHousehold | 404
-//
-// The two /join-links/{token} calls need no active household, so someone
-// brand new can join without one. A link works for 7 days and once.
+// The token is a secret: only `createJoinLink` ever answers with it, and it
+// travels in request bodies, never in an API path. The app's own link carries
+// it in the fragment (`/join#<token>`), which browsers never send to a server.
 import { queryOptions } from '@tanstack/react-query'
-import { client } from '@/api/generated/client.gen'
+import * as sdk from '@/api/generated/sdk.gen'
+import type {
+  JoinedHousehold,
+  JoinLink,
+  JoinLinkPreview,
+  NewJoinLink
+} from '@/api/generated/types.gen'
 import { problemStatus } from '@/api/problem'
 
-export type JoinLink = {
-  token: string
-  expiresAt: string
-}
+export type { JoinedHousehold, JoinLink, JoinLinkPreview, NewJoinLink }
 
-export type JoinLinkPreview = {
-  /** The household's Clerk organization id, to spot a member's own link. */
-  organizationId: string
-  householdName: string
-  expiresAt: string
-}
-
-export type JoinedHousehold = {
-  organizationId: string
-  householdName: string
-}
-
-const bearer = [
-  {
-    scheme: 'bearer',
-    type: 'http'
-  }
-] as const
-
-/** The address to share: `<app>/join/<token>`. */
+/** The address to share: `<app>/join#<token>`. */
 export function joinUrl(token: string, origin = window.location.origin) {
-  return `${origin}/join/${encodeURIComponent(token)}`
+  return `${origin}/join#${encodeURIComponent(token)}`
 }
 
-/** The household's current link, or null when it has none that works. */
+/**
+ * Whether an error means the link doesn't work: unknown, expired, used or
+ * turned off (404), or not even shaped like a token (422, e.g. too long).
+ */
+export function isLinkGone(error: unknown): boolean {
+  const status = problemStatus(error)
+  return status === 404 || status === 422
+}
+
+/**
+ * When the household's current link stops working, or null when it has none
+ * that works. The token isn't in it: it's only shown right after creating.
+ */
 export async function getJoinLink(): Promise<JoinLink | null> {
   try {
-    const { data } = await client.get<
-      {
-        200: JoinLink
-      },
-      unknown,
-      true
-    >({
-      security: bearer,
-      url: '/api/v1/household/join-link',
+    const { data } = await sdk.getJoinLink({
       throwOnError: true
     })
     return data
@@ -66,26 +47,16 @@ export async function getJoinLink(): Promise<JoinLink | null> {
   }
 }
 
-/** A new link for the household. The old one stops working. */
-export async function createJoinLink(): Promise<JoinLink> {
-  const { data } = await client.post<
-    {
-      201: JoinLink
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/household/join-link',
+/** A new link for the household, with its token. The old one stops working. */
+export async function createJoinLink(): Promise<NewJoinLink> {
+  const { data } = await sdk.createJoinLink({
     throwOnError: true
   })
   return data
 }
 
 export async function deleteJoinLink(): Promise<void> {
-  await client.delete({
-    security: bearer,
-    url: '/api/v1/household/join-link',
+  await sdk.deleteJoinLink({
     throwOnError: true
   })
 }
@@ -95,39 +66,23 @@ export async function previewJoinLink(
   token: string
 ): Promise<JoinLinkPreview | null> {
   try {
-    const { data } = await client.get<
-      {
-        200: JoinLinkPreview
-      },
-      unknown,
-      true
-    >({
-      security: bearer,
-      url: '/api/v1/join-links/{token}',
-      path: {
+    const { data } = await sdk.previewJoinLink({
+      body: {
         token
       },
       throwOnError: true
     })
     return data
   } catch (error) {
-    if (problemStatus(error) === 404) return null
+    if (isLinkGone(error)) return null
     throw error
   }
 }
 
-/** Joins the link's household. 404 when the link doesn't work (any more). */
+/** Joins the link's household. 404 or 422 when the link doesn't work. */
 export async function acceptJoinLink(token: string): Promise<JoinedHousehold> {
-  const { data } = await client.post<
-    {
-      200: JoinedHousehold
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/join-links/{token}/accept',
-    path: {
+  const { data } = await sdk.acceptJoinLink({
+    body: {
       token
     },
     throwOnError: true
@@ -144,10 +99,21 @@ export const joinLinkQueryOptions = () =>
     queryFn: getJoinLink
   })
 
+/**
+ * The link this browser made, with its token, kept in memory only (household
+ * queries aren't saved offline). The server never sends the token again, so
+ * it's set from `createJoinLink`'s answer and never fetched.
+ */
+export const madeJoinLinkKey = [
+  'household',
+  'join-link-made'
+] as const
+
 export const joinLinkPreviewQueryOptions = (token: string) =>
   queryOptions({
     queryKey: [
       'join-links',
+      'preview',
       token
     ],
     queryFn: () => previewJoinLink(token),

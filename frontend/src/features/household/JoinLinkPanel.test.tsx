@@ -11,6 +11,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { expiresText, JoinLinkPanel } from './MembersDrawer'
 
+// What the server holds. GET answers only `expiresAt`, like the real one.
 const api = vi.hoisted(() => ({
   link: null as {
     token: string
@@ -25,7 +26,12 @@ vi.mock('./join-links-api', async (importOriginal) => ({
       'household',
       'join-link'
     ],
-    queryFn: async () => api.link
+    queryFn: async () =>
+      api.link
+        ? {
+            expiresAt: api.link.expiresAt
+          }
+        : null
   }),
   createJoinLink: async () => {
     api.link = {
@@ -39,19 +45,33 @@ vi.mock('./join-links-api', async (importOriginal) => ({
   }
 }))
 
-function renderPanel() {
-  const queryClient = new QueryClient({
+function renderPanel(
+  queryClient = new QueryClient({
     defaultOptions: {
       queries: {
         retry: false
       }
     }
   })
-  render(
+) {
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <JoinLinkPanel />
     </QueryClientProvider>
   )
+  return {
+    queryClient,
+    ...view
+  }
+}
+
+async function createLink() {
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Skapa länk'
+    })
+  )
+  return screen.findByLabelText('Inbjudningslänk')
 }
 
 afterEach(() => {
@@ -63,15 +83,9 @@ describe('JoinLinkPanel', () => {
   it('makes a link and shows it, then turns it off', async () => {
     renderPanel()
 
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: 'Skapa länk'
-      })
-    )
-
-    const field = await screen.findByLabelText('Inbjudningslänk')
+    const field = await createLink()
     expect((field as HTMLInputElement).value).toBe(
-      `${window.location.origin}/join/tok123`
+      `${window.location.origin}/join#tok123`
     )
 
     fireEvent.click(
@@ -83,14 +97,57 @@ describe('JoinLinkPanel', () => {
       expect(screen.queryByLabelText('Inbjudningslänk')).toBeNull()
     )
   })
+
+  it('keeps showing the link it made after a refetch', async () => {
+    const { queryClient } = renderPanel()
+    await createLink()
+
+    await act(() => queryClient.invalidateQueries())
+
+    expect(
+      (screen.getByLabelText('Inbjudningslänk') as HTMLInputElement).value
+    ).toBe(`${window.location.origin}/join#tok123`)
+  })
+
+  it('says a link is out when it cannot show it', async () => {
+    api.link = {
+      token: 'made-elsewhere',
+      expiresAt: '2026-12-19T12:00:00Z'
+    }
+    renderPanel()
+
+    expect(
+      await screen.findByText('Det finns en länk som gäller till 19 december.')
+    ).toBeTruthy()
+    expect(screen.queryByLabelText('Inbjudningslänk')).toBeNull()
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Skapa ny länk'
+      })
+    )
+    expect(await screen.findByLabelText('Inbjudningslänk')).toBeTruthy()
+  })
+
+  it('stops showing its link once the other member made a new one', async () => {
+    const { queryClient } = renderPanel()
+    await createLink()
+
+    api.link = {
+      token: 'theirs',
+      expiresAt: '2026-12-20T09:00:00Z'
+    }
+    await act(() => queryClient.invalidateQueries())
+
+    expect(
+      await screen.findByText('Det finns en länk som gäller till 20 december.')
+    ).toBeTruthy()
+    expect(screen.queryByLabelText('Inbjudningslänk')).toBeNull()
+  })
 })
 
 describe('JoinLinkPanel: copying', () => {
   it('shows a check mark, then the copy icon again', async () => {
-    api.link = {
-      token: 'tok123',
-      expiresAt: '2026-12-19T12:00:00Z'
-    }
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, {
       clipboard: {
@@ -98,6 +155,7 @@ describe('JoinLinkPanel: copying', () => {
       }
     })
     renderPanel()
+    await createLink()
     const copy = await screen.findByRole('button', {
       name: 'Kopiera länken'
     })
@@ -108,7 +166,7 @@ describe('JoinLinkPanel: copying', () => {
         fireEvent.click(copy)
       })
       expect(writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/join/tok123`
+        `${window.location.origin}/join#tok123`
       )
       expect(screen.getByRole('status').textContent).toBe('Länken är kopierad.')
       expect(copy.querySelector('.lucide-check')).not.toBeNull()

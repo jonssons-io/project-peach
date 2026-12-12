@@ -52,6 +52,10 @@ export type ProblemCode = typeof ProblemCode[keyof typeof ProblemCode];
 
 export type Health = {
     status: 'ok';
+    /**
+     * The running build: the image tag it was built from, `sha-` and the first 12 characters of its commit, the same tag as the published images. `local` for a build without one, such as local development. The release check compares it with the tag a release deploys.
+     */
+    version: string;
 };
 
 export type Status = {
@@ -449,6 +453,37 @@ export type RecipeLine = {
 };
 
 /**
+ * One of a main's preferred sides: a plain ingredient (broccoli) or a side recipe (coleslaw), told apart by `kind`.
+ */
+export type PreferredSide = ({
+    kind: 'ingredient';
+} & IngredientSide) | ({
+    kind: 'recipe';
+} & RecipeSide);
+
+/**
+ * A plain ingredient served as a side. It has no amount: how much to buy is the planner's call. While a main has it as a side, the ingredient can't be deleted (`409` with `code` `inUse`), as with a recipe line.
+ */
+export type IngredientSide = {
+    kind: 'ingredient';
+    /**
+     * One of the household's ingredients. An id the household doesn't have is `422`.
+     */
+    ingredientId: string;
+};
+
+/**
+ * A side recipe served as a side; its ingredients join the plan's shopping. Deleting the side recipe, or changing it into a main, takes it off every main's `sides`, with no `409`.
+ */
+export type RecipeSide = {
+    kind: 'recipe';
+    /**
+     * One of the household's recipes, with `isSide: true`. An id the household doesn't have, a main, or the recipe itself is `422`.
+     */
+    recipeId: string;
+};
+
+/**
  * The body of create and update: every field of the recipe except `id`. Update replaces the whole recipe, including all its lines, so every field is sent each time.
  */
 export type RecipeInput = {
@@ -473,7 +508,50 @@ export type RecipeInput = {
      * Where the recipe came from: a full `http://` or `https://` link, or null. Anything else is `422`. Leading and trailing whitespace is removed, and a blank link is stored as null.
      */
     sourceUrl: string | null;
+    /**
+     * Good eaten again the next day. The planner can cook it bigger and plan the next day as leftovers, and extra servings from an oversized freezer pack become a leftovers day.
+     */
+    leftoverFriendly: boolean;
+    /**
+     * Keeps in the freezer once cooked, so extra servings can go into the freezer as a ready-made meal. Only a freezable recipe can be added to the freezer as a ready-made meal. Turning it off later is always allowed, and meals of the recipe already in the freezer stay.
+     */
+    freezable: boolean;
+    /**
+     * The household's own tags for special dinners, such as Fest or Kräftskiva, in the order they are shown, or empty. A special dinner day takes only recipes with its tag, and the planner doesn't put a tagged recipe on an ordinary day. There is no separate list of tags: the household's tags are the ones on its recipes.
+     *
+     * Tags are compared like names: case is ignored and accents count, so Fest and fest are the same tag, on this recipe and across recipes and dinner days. The same tag twice in one recipe is `422`. Each recipe keeps its tags as typed.
+     */
+    specialTags: Array<SpecialTag>;
+    /**
+     * The main protein: the protein the planner spaces the recipe by. It is one of the recipe's lines whose ingredient has `isProtein`, and null when the recipe has no such line. The recipe's exact protein is this ingredient, and its protein family is the ingredient's `proteinFamilyId`. Neither is stored on the recipe, so both follow the ingredient when it changes.
+     *
+     * In the body (`422` when broken): with several protein lines it is required and must be one of them. With exactly one, it is that one, or null to pick it. With none, it is null.
+     *
+     * In the answer it is worked out from the ingredients as they are now, so it always meets the rules above, and a recipe can be saved back as read. The household's choice is kept while that ingredient is still a protein. When it isn't (it was made a non-protein, or the recipe had no protein line when it was saved and several lines have become proteins since), the first protein line in the recipe's order is the main protein until the recipe is saved with another.
+     */
+    mainProteinIngredientId: string | null;
+    /**
+     * The recipe's own emoji, shown for it in the plan and the calendar instead of its main protein family's, or null to use the family's. The same rules as a family's emoji.
+     */
+    emoji: Emoji | null;
+    /**
+     * `true` for a side (coleslaw), `false` for a main. A recipe is one or the other, never both. A side is only served with a main: the planner never plans it as a dinner of its own, and it has no sides of its own. It is offered as a side recipe in a main's `sides`.
+     *
+     * Changing a side into a main takes it off every main's `sides` in the same save, with no `409`. Changing a main into a side needs its `sides` to be empty in the same body.
+     */
+    isSide: boolean;
+    /**
+     * A main's preferred sides, each a plain ingredient or a side recipe. They have no order and no amounts; they are returned in the order they were sent. The planner adds one of them to each dinner. Always empty for a side: a side with sides is `422`.
+     *
+     * Each is `422` when it isn't one of the household's ingredients or recipes, when the same side is listed twice, when a recipe lists itself, or when a side recipe has `isSide: false`.
+     */
+    sides: Array<PreferredSide>;
 };
+
+/**
+ * A tag for special dinners that the household types in, such as Fest or Kräftskiva. Leading and trailing whitespace is removed before it is checked and stored, and a tag that is blank after that is `422`. Inside the tag, the text is stored as typed. Tags are compared with the same Swedish rules as names (`Name`).
+ */
+export type SpecialTag = string;
 
 /**
  * A recipe the household has.
@@ -485,6 +563,116 @@ export type Recipe = {
     id: string;
 } & RecipeInput;
 
+/**
+ * How many servings a ready-made meal holds, as a whole number. The same range as the servings of a day with more servings, because a day can eat its dinner from meals in the freezer.
+ */
+export type MealServings = number;
+
+/**
+ * The body of create and update. The recipe must be one of the household's recipes, otherwise the answer is `422`. It must also be tagged freezable (the recipe's `freezable` tag), except on an update that keeps the meal's recipe: a meal stays editable after its recipe loses the tag. The day the meal was added (`addedOn`) and its reservation (`plannedFor`) are set by the backend, so they aren't part of the body and are ignored if sent, like any property the body doesn't define.
+ */
+export type FreezerMealInput = {
+    /**
+     * The cooked recipe in the box. It must be one of the household's recipes and, unless an update keeps the meal's recipe, tagged freezable.
+     */
+    recipeId: string;
+    servings: MealServings;
+};
+
+/**
+ * One ready-made meal (one box or bag) in the household's freezer.
+ */
+export type FreezerMeal = {
+    /**
+     * Assigned by the backend.
+     */
+    id: string;
+} & FreezerMealInput & {
+    /**
+     * The day the meal was added in the app, as `YYYY-MM-DD` in Swedish time (Europe/Stockholm). Set by the backend when the meal is created, and kept when it is updated, so the planner can use older meals first.
+     */
+    addedOn: string;
+    /**
+     * The day of the "need leftovers" event that reserved this meal, as `YYYY-MM-DD`, or null when the meal is free. Set by the backend; another day can't take a reserved meal. A reserved meal can still be edited and removed. Always null until events can reserve meals.
+     */
+    plannedFor: string | null;
+};
+
+/**
+ * One recipe's ready-made meals in the freezer.
+ */
+export type FreezerMealGroup = {
+    /**
+     * The recipe all of these meals are.
+     */
+    recipeId: string;
+    /**
+     * The recipe's meals, oldest first: by `addedOn`, and meals added the same day in the order they were added.
+     */
+    meals: Array<FreezerMeal>;
+};
+
+/**
+ * The household's join link, without its token. The token is shown only once, when the link is made (`NewJoinLink`): the backend stores only a hash of it, so it can't be shown again. To share the link again, make a new one, which replaces this one.
+ */
+export type JoinLink = {
+    /**
+     * When the link stops working, 7 days after it was made. In UTC, with a `Z`.
+     */
+    expiresAt: string;
+};
+
+/**
+ * A join link that has just been made, with its token. The frontend builds the link to share itself, from its own origin and the token. This is the only answer that ever contains the token.
+ */
+export type NewJoinLink = JoinLink & {
+    token: JoinLinkToken;
+};
+
+/**
+ * The secret part of a join link: 43 URL-safe characters (`A–Z`, `a–z`, `0–9`, `-` and `_`) holding 256 random bits. Anyone who has it can join the household while the link works, so it is never put in an API path or query, where servers log it, only in request and response bodies. The same goes for the app's own link: a token in its path reaches the web host's logs and the `Referer` of the page's requests. Carry it in the fragment (`#…`), which browsers never send, or remove it from the address bar once read and send no `Referer` from that page (`Referrer-Policy: no-referrer`).
+ */
+export type JoinLinkToken = string;
+
+/**
+ * The token from a join link, as the partner opened it. Any string of 1 to 200 characters is accepted: one that isn't a working link's token, including one of the wrong length or with other characters, is `404`, so a mistyped or cut-off link gets the same answer as an unknown one. An empty or longer string is `422`.
+ */
+export type JoinLinkTokenInput = {
+    token: string;
+};
+
+/**
+ * What the person who opened a link is asked to confirm. Only which household it is and when the link stops working: nothing about its members or its data.
+ */
+export type JoinLinkPreview = {
+    /**
+     * The household's Clerk organization id (`org_…`), the same one `acceptJoinLink` answers with. Compare it with the caller's own memberships to tell someone already in the household (their own link, say) from someone joining.
+     */
+    organizationId: string;
+    /**
+     * The household's name, which is the Clerk organization's name.
+     */
+    householdName: string;
+    /**
+     * When the link stops working. In UTC, with a `Z`.
+     */
+    expiresAt: string;
+};
+
+/**
+ * The household the caller is now a member of.
+ */
+export type JoinedHousehold = {
+    /**
+     * The household's Clerk organization id (`org_…`). Make it the active organization next.
+     */
+    organizationId: string;
+    /**
+     * The household's name, which is the Clerk organization's name.
+     */
+    householdName: string;
+};
+
 export type GetHealthData = {
     body?: never;
     path?: never;
@@ -494,7 +682,7 @@ export type GetHealthData = {
 
 export type GetHealthResponses = {
     /**
-     * The service is running
+     * The service is running, and which build it is
      */
     200: Health;
 };
@@ -1540,3 +1728,336 @@ export type UpdateRecipeResponses = {
 };
 
 export type UpdateRecipeResponse = UpdateRecipeResponses[keyof UpdateRecipeResponses];
+
+export type ListFreezerMealsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/freezer-meals';
+};
+
+export type ListFreezerMealsErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListFreezerMealsError = ListFreezerMealsErrors[keyof ListFreezerMealsErrors];
+
+export type ListFreezerMealsResponses = {
+    /**
+     * Every ready-made meal in the household's freezer, grouped per recipe. Empty when there are none.
+     */
+    200: Array<FreezerMealGroup>;
+};
+
+export type ListFreezerMealsResponse = ListFreezerMealsResponses[keyof ListFreezerMealsResponses];
+
+export type CreateFreezerMealData = {
+    body: FreezerMealInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/freezer-meals';
+};
+
+export type CreateFreezerMealErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type CreateFreezerMealError = CreateFreezerMealErrors[keyof CreateFreezerMealErrors];
+
+export type CreateFreezerMealResponses = {
+    /**
+     * Created
+     */
+    201: FreezerMeal;
+};
+
+export type CreateFreezerMealResponse = CreateFreezerMealResponses[keyof CreateFreezerMealResponses];
+
+export type DeleteFreezerMealData = {
+    body?: never;
+    path: {
+        freezerMealId: string;
+    };
+    query?: never;
+    url: '/api/v1/freezer-meals/{freezerMealId}';
+};
+
+export type DeleteFreezerMealErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type DeleteFreezerMealError = DeleteFreezerMealErrors[keyof DeleteFreezerMealErrors];
+
+export type DeleteFreezerMealResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteFreezerMealResponse = DeleteFreezerMealResponses[keyof DeleteFreezerMealResponses];
+
+export type UpdateFreezerMealData = {
+    body: FreezerMealInput;
+    path: {
+        freezerMealId: string;
+    };
+    query?: never;
+    url: '/api/v1/freezer-meals/{freezerMealId}';
+};
+
+export type UpdateFreezerMealErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateFreezerMealError = UpdateFreezerMealErrors[keyof UpdateFreezerMealErrors];
+
+export type UpdateFreezerMealResponses = {
+    /**
+     * Updated
+     */
+    200: FreezerMeal;
+};
+
+export type UpdateFreezerMealResponse = UpdateFreezerMealResponses[keyof UpdateFreezerMealResponses];
+
+export type DeleteJoinLinkData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/household/join-link';
+};
+
+export type DeleteJoinLinkErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type DeleteJoinLinkError = DeleteJoinLinkErrors[keyof DeleteJoinLinkErrors];
+
+export type DeleteJoinLinkResponses = {
+    /**
+     * Turned off, or there was no link
+     */
+    204: void;
+};
+
+export type DeleteJoinLinkResponse = DeleteJoinLinkResponses[keyof DeleteJoinLinkResponses];
+
+export type GetJoinLinkData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/household/join-link';
+};
+
+export type GetJoinLinkErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has no working join link: it never made one, turned it off, or its link expired or was used.
+     */
+    404: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetJoinLinkError = GetJoinLinkErrors[keyof GetJoinLinkErrors];
+
+export type GetJoinLinkResponses = {
+    /**
+     * The household's working join link
+     */
+    200: JoinLink;
+};
+
+export type GetJoinLinkResponse = GetJoinLinkResponses[keyof GetJoinLinkResponses];
+
+export type CreateJoinLinkData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/household/join-link';
+};
+
+export type CreateJoinLinkErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type CreateJoinLinkError = CreateJoinLinkErrors[keyof CreateJoinLinkErrors];
+
+export type CreateJoinLinkResponses = {
+    /**
+     * Made
+     */
+    201: NewJoinLink;
+};
+
+export type CreateJoinLinkResponse = CreateJoinLinkResponses[keyof CreateJoinLinkResponses];
+
+export type PreviewJoinLinkData = {
+    body: JoinLinkTokenInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/join-links/preview';
+};
+
+export type PreviewJoinLinkErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * The token isn't a working join link. Unknown, expired, used and turned-off links all get this same answer, so it tells nothing about why.
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type PreviewJoinLinkError = PreviewJoinLinkErrors[keyof PreviewJoinLinkErrors];
+
+export type PreviewJoinLinkResponses = {
+    /**
+     * The household the link is for
+     */
+    200: JoinLinkPreview;
+};
+
+export type PreviewJoinLinkResponse = PreviewJoinLinkResponses[keyof PreviewJoinLinkResponses];
+
+export type AcceptJoinLinkData = {
+    body: JoinLinkTokenInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/join-links/accept';
+};
+
+export type AcceptJoinLinkErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * The token isn't a working join link. Unknown, expired, used and turned-off links all get this same answer, so it tells nothing about why.
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type AcceptJoinLinkError = AcceptJoinLinkErrors[keyof AcceptJoinLinkErrors];
+
+export type AcceptJoinLinkResponses = {
+    /**
+     * The caller is a member of the household, either just now or already
+     */
+    200: JoinedHousehold;
+};
+
+export type AcceptJoinLinkResponse = AcceptJoinLinkResponses[keyof AcceptJoinLinkResponses];

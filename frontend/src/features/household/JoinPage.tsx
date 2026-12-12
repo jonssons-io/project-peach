@@ -1,23 +1,59 @@
 import { useAuth, useOrganizationList, useUser } from '@clerk/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
-import { problemStatus } from '@/api/problem'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { leavingAllBut, type Membership } from './household-choice'
 import { JoinHouseholdDialog } from './JoinHouseholdDialog'
-import { acceptJoinLink, joinLinkPreviewQueryOptions } from './join-links-api'
+import {
+  acceptJoinLink,
+  isLinkGone,
+  joinLinkPreviewQueryOptions
+} from './join-links-api'
+import {
+  clearTokenFromAddress,
+  forgetJoinToken,
+  pendingJoinToken,
+  rememberJoinToken,
+  tokenFromHash
+} from './join-token'
 import { switchHousehold } from './switch-household'
 
 /**
- * Where a join link lands (#148): `/join/<token>`, signed in. Asks before
+ * Where a join link lands (#148): `/join#<token>`, signed in. Asks before
  * joining the link's household, since a household the user is alone in is
  * deleted. Declining, or closing the question, changes nothing.
  *
  * It sits outside the household gate, so someone brand new isn't given an
  * empty household first; declining sends them to the app, which makes one.
  */
-export function JoinPage({ token }: { token: string }) {
+export function JoinPage() {
+  const [token, setToken] = useState(() => pendingJoinToken())
+  // The token is kept for this tab; it needn't stay in the address bar.
+  // Another link pasted into this tab only changes the fragment.
+  useEffect(() => {
+    clearTokenFromAddress()
+    const onHashChange = () => {
+      const next = tokenFromHash(window.location.hash)
+      if (!next) return
+      rememberJoinToken(window.location.hash)
+      setToken(next)
+      clearTokenFromAddress()
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  return (
+    <JoinFlow
+      key={token}
+      token={token}
+    />
+  )
+}
+
+/** The question for one link. A new link starts it afresh. */
+function JoinFlow({ token }: { token: string | null }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { orgId } = useAuth()
@@ -27,16 +63,21 @@ export function JoinPage({ token }: { token: string }) {
       pageSize: 20
     }
   })
-  const preview = useQuery(joinLinkPreviewQueryOptions(token))
+  const preview = useQuery({
+    ...joinLinkPreviewQueryOptions(token ?? ''),
+    enabled: token !== null
+  })
 
-  const goHome = () =>
-    navigate({
+  const goHome = () => {
+    forgetJoinToken()
+    return navigate({
       to: '/'
     })
+  }
 
   const join = useMutation({
     mutationFn: async () => {
-      if (!user || !setActive) throw new Error('Clerk is not ready')
+      if (!user || !setActive || !token) throw new Error('Clerk is not ready')
       const joined = await acceptJoinLink(token)
       await switchHousehold({
         user,
@@ -50,7 +91,8 @@ export function JoinPage({ token }: { token: string }) {
     onSuccess: goHome
   })
 
-  const linkGone = preview.data === null || problemStatus(join.error) === 404
+  const linkGone =
+    token === null || preview.data === null || isLinkGone(join.error)
 
   if (linkGone) {
     return (

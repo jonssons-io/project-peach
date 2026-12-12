@@ -5,7 +5,7 @@
 // The mock can't add anyone to a Clerk organization, so accepting a link
 // answers with the household that made it and changes nothing in Clerk. That
 // lets the flow be clicked through in one browser without deleting anything.
-// `/join/demo` is a link to a made-up household, to see the join question.
+// `/join#demo` is a link to a made-up household, to see the join question.
 // The link is kept in localStorage, so every household in the browser shares
 // it, and it's stamped with the Clerk household active when it was made.
 
@@ -48,20 +48,34 @@ function readLink(): StoredLink | null {
   }
 }
 
-const notFound = () =>
+const problem = (status: 404 | 422, title: string, detail: string) =>
   Response.json(
     {
-      status: 404,
-      title: 'Not Found',
-      detail: 'No such join link.'
+      status,
+      title,
+      detail
     },
     {
-      status: 404,
+      status,
       headers: {
         'Content-Type': 'application/problem+json'
       }
     }
   )
+
+const notFound = () => problem(404, 'Not Found', 'No such join link.')
+
+/** The `{token}` body of preview and accept, or a 422 answer. */
+async function readToken(request: Request): Promise<string | Response> {
+  const body = (await request.json().catch(() => null)) as {
+    token?: unknown
+  } | null
+  const token = body?.token
+  if (typeof token !== 'string' || token.length < 1 || token.length > 200) {
+    return problem(422, 'Unprocessable Content', 'token: 1 to 200 characters.')
+  }
+  return token
+}
 
 export function createJoinLinkMockHandler() {
   return async (request: Request): Promise<Response | undefined> => {
@@ -71,9 +85,9 @@ export function createJoinLinkMockHandler() {
     if (pathname === '/api/v1/household/join-link') {
       if (method === 'GET') {
         const link = readLink()
+        // Never the token: only the answer to POST has it.
         return link
           ? Response.json({
-              token: link.token,
               expiresAt: link.expiresAt
             })
           : notFound()
@@ -104,12 +118,16 @@ export function createJoinLinkMockHandler() {
       return undefined
     }
 
-    const match = pathname.match(/^\/api\/v1\/join-links\/([^/]+)(\/accept)?$/)
-    if (!match) return undefined
-    // `/join/demo` shows the question for a household you're not in.
+    const action = pathname.match(
+      /^\/api\/v1\/join-links\/(preview|accept)$/
+    )?.[1]
+    if (!action || method !== 'POST') return undefined
+    const token = await readToken(request)
+    if (token instanceof Response) return token
+    // `/join#demo` shows the question for a household you're not in.
     // Accepting it answers 404, so nothing is ever left or deleted.
     const link: StoredLink | null =
-      match[1] === 'demo'
+      token === 'demo'
         ? {
             token: 'demo',
             expiresAt: new Date(Date.now() + DAY_MS).toISOString(),
@@ -117,21 +135,18 @@ export function createJoinLinkMockHandler() {
             householdName: 'Demohushållet'
           }
         : readLink()
-    if (!link || link.token !== decodeURIComponent(match[1])) return notFound()
-    if (!match[2] && method === 'GET') {
+    if (!link || link.token !== token) return notFound()
+    if (action === 'preview') {
       return Response.json({
         organizationId: link.organizationId,
         householdName: link.householdName,
         expiresAt: link.expiresAt
       })
     }
-    if (match[2] && method === 'POST') {
-      if (link.token === 'demo') return notFound()
-      return Response.json({
-        organizationId: link.organizationId,
-        householdName: link.householdName
-      })
-    }
-    return undefined
+    if (link.token === 'demo') return notFound()
+    return Response.json({
+      organizationId: link.organizationId,
+      householdName: link.householdName
+    })
   }
 }

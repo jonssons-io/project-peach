@@ -9,9 +9,10 @@ import { Input } from '@/components/ui/input'
 import {
   createJoinLink,
   deleteJoinLink,
-  type JoinLink,
   joinLinkQueryOptions,
-  joinUrl
+  joinUrl,
+  madeJoinLinkKey,
+  type NewJoinLink
 } from './join-links-api'
 
 type MembersDrawerProps = {
@@ -107,13 +108,17 @@ function MemberRow({ name, detail, imageUrl }: MemberRowProps) {
 /** How long the copy button shows its check mark. */
 const COPIED_MS = 2500
 
-/** "Gäller till 19 december", in Swedish. */
-export function expiresText(expiresAt: string): string {
-  const date = new Date(expiresAt).toLocaleDateString('sv-SE', {
+/** "19 december", in Swedish. */
+function expiresDate(expiresAt: string): string {
+  return new Date(expiresAt).toLocaleDateString('sv-SE', {
     day: 'numeric',
     month: 'long'
   })
-  return `Gäller till ${date}. Kan användas en gång.`
+}
+
+/** "Gäller till 19 december. Kan användas en gång." */
+export function expiresText(expiresAt: string): string {
+  return `Gäller till ${expiresDate(expiresAt)}. Kan användas en gång.`
 }
 
 /**
@@ -123,6 +128,14 @@ export function expiresText(expiresAt: string): string {
 export function JoinLinkPanel() {
   const queryClient = useQueryClient()
   const link = useQuery(joinLinkQueryOptions())
+  // The server sends the token only when the link is made, so the panel
+  // keeps it from that answer. A refetch never overwrites it.
+  const made = useQuery({
+    queryKey: madeJoinLinkKey,
+    queryFn: () =>
+      queryClient.getQueryData<NewJoinLink | null>(madeJoinLinkKey) ?? null,
+    staleTime: Number.POSITIVE_INFINITY
+  })
   const [copied, setCopied] = useState(false)
 
   // The check mark turns back into the copy icon after a moment.
@@ -134,9 +147,17 @@ export function JoinLinkPanel() {
     copied
   ])
 
-  const setLink = (value: JoinLink | null) => {
+  const setLink = (value: NewJoinLink | null) => {
     setCopied(false)
-    queryClient.setQueryData(joinLinkQueryOptions().queryKey, value)
+    queryClient.setQueryData(madeJoinLinkKey, value)
+    queryClient.setQueryData(
+      joinLinkQueryOptions().queryKey,
+      value
+        ? {
+            expiresAt: value.expiresAt
+          }
+        : null
+    )
   }
   const create = useMutation({
     mutationFn: createJoinLink,
@@ -149,7 +170,13 @@ export function JoinLinkPanel() {
   const busy = create.isPending || remove.isPending
   const failed = create.isError || remove.isError || link.isError
 
-  const url = link.data ? joinUrl(link.data.token) : null
+  // The link made here is shown only while it's still the household's link:
+  // the other member may have made a new one, or it may have been used.
+  const shown =
+    link.data && made.data && made.data.expiresAt === link.data.expiresAt
+      ? made.data
+      : null
+  const url = shown ? joinUrl(shown.token) : null
   const canShare = typeof navigator !== 'undefined' && 'share' in navigator
 
   return (
@@ -171,7 +198,7 @@ export function JoinLinkPanel() {
       </div>
       {link.isPending ? (
         <p className="text-muted-foreground text-sm">Laddar…</p>
-      ) : url && link.data ? (
+      ) : url && shown ? (
         <>
           {/*
             Phones: the link, its expiry, then "Skapa ny länk" with the icon
@@ -186,7 +213,7 @@ export function JoinLinkPanel() {
               onFocus={(event) => event.currentTarget.select()}
             />
             <p className="text-muted-foreground text-xs sm:col-start-1 sm:row-start-2">
-              {expiresText(link.data.expiresAt)}
+              {expiresText(shown.expiresAt)}
             </p>
             <div className="mt-2 flex items-center justify-between gap-2 sm:contents">
               <Button
@@ -254,6 +281,34 @@ export function JoinLinkPanel() {
             {copied ? 'Länken är kopierad.' : ''}
           </span>
         </>
+      ) : link.data ? (
+        <div className="grid gap-3">
+          <div className="grid gap-1">
+            <p className="text-sm">
+              Det finns en länk som gäller till{' '}
+              {expiresDate(link.data.expiresAt)}.
+            </p>
+            <p className="text-muted-foreground text-xs">
+              Länken visas bara när den skapas. Skapa en ny om du behöver dela
+              den igen.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => remove.mutate()}
+            >
+              {remove.isPending ? 'Tar bort…' : 'Ta bort länken'}
+            </Button>
+            <Button
+              disabled={busy}
+              onClick={() => create.mutate()}
+            >
+              {create.isPending ? 'Skapar…' : 'Skapa ny länk'}
+            </Button>
+          </div>
+        </div>
       ) : (
         <div className="flex justify-end">
           <Button
