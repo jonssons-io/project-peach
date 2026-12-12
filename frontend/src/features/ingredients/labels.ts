@@ -169,6 +169,14 @@ export function duplicateCategoryMessage(name: string): string {
   return `Det finns redan en kategori som heter ${name.trim()}. Välj den i listan.`
 }
 
+/**
+ * A store category can't be renamed to another category's name: from the
+ * rename form's own check, or a 409 from the API.
+ */
+export function categoryNameTakenMessage(name: string): string {
+  return `Det finns redan en kategori som heter ${name.trim()}. Välj ett annat namn.`
+}
+
 /** Case-insensitive name match, the way the household thinks of duplicates. */
 export function sameName(a: string, b: string): boolean {
   return (
