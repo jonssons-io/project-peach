@@ -7,7 +7,8 @@ import {
   waitFor
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { PlanPeriod } from './api'
+import type { Plan, StartPlanBody } from './api'
+import { daysOf } from './dates'
 import {
   defaultPeriod,
   firstDayError,
@@ -19,14 +20,15 @@ const TODAY = '2026-12-08'
 
 afterEach(cleanup)
 
-function renderForm(period?: PlanPeriod) {
+function renderForm(period?: StartPlanBody, confirmed?: Plan | null) {
   const onSubmit = vi
-    .fn<(value: PlanPeriod) => Promise<void>>()
+    .fn<(value: StartPlanBody) => Promise<void>>()
     .mockResolvedValue()
   render(
     <StartPlanForm
       today={TODAY}
       period={period}
+      confirmed={confirmed}
       onSubmit={onSubmit}
       onCancel={() => {}}
     />
@@ -38,7 +40,8 @@ describe('StartPlanForm', () => {
   it('defaults to two weeks from tomorrow', () => {
     expect(defaultPeriod(TODAY)).toEqual({
       firstDay: '2026-12-09',
-      lastDay: '2026-12-22'
+      lastDay: '2026-12-22',
+      keepLaterDinners: true
     })
   })
 
@@ -70,7 +73,8 @@ describe('StartPlanForm', () => {
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         firstDay: '2026-12-09',
-        lastDay: '2026-12-15'
+        lastDay: '2026-12-15',
+        keepLaterDinners: true
       })
     )
   })
@@ -78,7 +82,8 @@ describe('StartPlanForm', () => {
   it('keeps the length when the first day moves', () => {
     renderForm({
       firstDay: '2026-12-09',
-      lastDay: '2026-12-10'
+      lastDay: '2026-12-10',
+      keepLaterDinners: true
     })
     fireEvent.change(screen.getByLabelText(/Första dagen/), {
       target: {
@@ -107,5 +112,67 @@ describe('StartPlanForm', () => {
       await screen.findByText('Välj samma dag som första dagen eller senare.')
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  describe('with a confirmed plan (#85)', () => {
+    const current: Plan = {
+      id: 'current',
+      firstDay: '2026-12-01',
+      lastDay: '2026-12-22',
+      status: 'active',
+      days: daysOf('2026-12-01', '2026-12-22').map((date) => ({
+        date,
+        dinner: null,
+        noSuitableOption: null,
+        brokenRules: []
+      }))
+    }
+
+    it('starts the day after it by default, with no overlap note', () => {
+      renderForm(undefined, current)
+      expect(
+        (screen.getByLabelText(/Första dagen/) as HTMLInputElement).value
+      ).toBe('2026-12-23')
+      expect(screen.queryByRole('status')).toBeNull()
+    })
+
+    it('says what an overlapping period overwrites, keeping later dinners', () => {
+      renderForm(undefined, current)
+      fireEvent.change(screen.getByLabelText(/Första dagen/), {
+        target: {
+          value: '2026-12-18'
+        }
+      })
+      fireEvent.change(screen.getByLabelText(/Sista dagen/), {
+        target: {
+          value: '2026-12-19'
+        }
+      })
+      const keep = screen.getByLabelText(
+        'Behåll planerade middagar 20–22 dec'
+      ) as HTMLInputElement
+      expect(keep.checked).toBe(true)
+      expect(screen.getByRole('status').textContent).toBe(
+        'Perioden överlappar med en bekräftad plan. Om ni bekräftar denna plan så kommer all tidigare planering 18–19 dec att skrivas över.'
+      )
+
+      fireEvent.click(keep)
+      expect(screen.getByRole('status').textContent).toBe(
+        'Perioden överlappar med en bekräftad plan. Om ni bekräftar denna plan så kommer all tidigare planering från 18 dec att skrivas över, och planering efter 19 dec kommer att tas bort.'
+      )
+    })
+
+    it('has no checkbox when the new plan runs past the old one', () => {
+      renderForm(undefined, current)
+      fireEvent.change(screen.getByLabelText(/Första dagen/), {
+        target: {
+          value: '2026-12-20'
+        }
+      })
+      expect(screen.queryByLabelText(/Behåll planerade middagar/)).toBeNull()
+      expect(screen.getByRole('status').textContent).toBe(
+        'Perioden överlappar med en bekräftad plan. Om ni bekräftar denna plan så kommer all tidigare planering 20–22 dec att skrivas över.'
+      )
+    })
   })
 })

@@ -1,5 +1,5 @@
 """
-Request bodies whose names are trimmed before they are checked.
+Request bodies whose names (and emojis) are trimmed before they are checked.
 
 The contract's `Name` removes leading and trailing whitespace before the length is checked, but the generated
 models check `minLength` and `maxLength` against the raw string. These subclasses strip it first, so a padded
@@ -8,7 +8,7 @@ models check `minLength` and `maxLength` against the raw string. These subclasse
 
 from pydantic import ConfigDict
 
-from app.generated.models import IngredientInput, StoreCategoryInput
+from app.generated.models import IngredientInput, ProteinFamilyInput, StoreCategoryInput
 
 
 class StoreCategoryBody(StoreCategoryInput):
@@ -16,4 +16,8 @@ class StoreCategoryBody(StoreCategoryInput):
 
 
 class IngredientBody(IngredientInput):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class ProteinFamilyBody(ProteinFamilyInput):
     model_config = ConfigDict(str_strip_whitespace=True)

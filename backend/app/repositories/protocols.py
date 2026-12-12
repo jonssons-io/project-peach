@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Protocol
 from uuid import UUID
 
@@ -94,6 +95,14 @@ class DuplicateNameError(Exception):
     """The household already has a row with this name, compared ignoring case with Swedish rules (swedish_ci)."""
 
 
+class InUseError(Exception):
+    """The row can't be deleted, because another of the household's rows refers to it."""
+
+
+class UnknownProteinFamilyError(Exception):
+    """The ingredient names a protein family the household doesn't have (any more)."""
+
+
 @dataclass(frozen=True)
 class StoredStoreCategory:
     id: UUID
@@ -134,6 +143,8 @@ class IngredientFields:
     can_be_frozen: bool
     freezer_mode: FreezerMode | None
     thaw_days_ahead: int | None
+    is_protein: bool
+    protein_family_id: UUID | None
 
 
 @dataclass(frozen=True)
@@ -149,16 +160,115 @@ class IngredientRepositoryProtocol(Protocol):
         ...
 
     async def create(self, household_id: str, fields: IngredientFields) -> StoredIngredient:
-        """Add an ingredient. Raises DuplicateNameError if the household has one with the same name."""
+        """Add an ingredient. Raises DuplicateNameError if the household has one with the same name.
+
+        Raises UnknownProteinFamilyError if its protein family isn't the household's, such as one just deleted.
+        """
         ...
 
     async def update(self, household_id: str, ingredient_id: UUID, fields: IngredientFields) -> StoredIngredient | None:
         """Replace an ingredient's fields, or return None if the household has none with this id.
 
-        Raises DuplicateNameError if another of the household's ingredients has the same name.
+        Raises DuplicateNameError if another of the household's ingredients has the same name, and
+        UnknownProteinFamilyError if its protein family isn't the household's.
+        """
+        ...
+
+    async def get_locked(self, household_id: str, ingredient_id: UUID, *, for_change: bool) -> StoredIngredient | None:
+        """The ingredient, with its row locked until the transaction ends, or None if the household has none.
+
+        `for_change=True` (FOR UPDATE) before changing or deleting it. `for_change=False` (FOR SHARE) before saving
+        something that uses it, so it can't change under the save. Either way, the other kind waits for this one, so
+        a check of what uses an ingredient can't race with adding a use.
         """
         ...
 
     async def delete(self, household_id: str, ingredient_id: UUID) -> bool:
-        """Delete an ingredient. False if the household has none with this id."""
+        """Delete an ingredient. False if the household has none with this id.
+
+        Raises InUseError if anything of the household's still refers to it, such as a freezer pack.
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class ProteinFamilyFields:
+    """Everything about a protein family except its id."""
+
+    name: str
+    emoji: str
+
+
+@dataclass(frozen=True)
+class StoredProteinFamily(ProteinFamilyFields):
+    id: UUID
+
+
+class ProteinFamilyRepositoryProtocol(Protocol):
+    """Protocol for protein family data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def list_for_household(self, household_id: str) -> list[StoredProteinFamily]:
+        """Every protein family in the household, sorted by name A–Ö."""
+        ...
+
+    async def exists(self, household_id: str, protein_family_id: UUID) -> bool:
+        """Whether the household has this protein family."""
+        ...
+
+    async def create(self, household_id: str, fields: ProteinFamilyFields) -> StoredProteinFamily:
+        """Add a protein family. Raises DuplicateNameError if the household has one with the same name."""
+        ...
+
+    async def update(
+        self, household_id: str, protein_family_id: UUID, fields: ProteinFamilyFields
+    ) -> StoredProteinFamily | None:
+        """Replace a protein family's name and emoji, or return None if the household has none with this id.
+
+        Raises DuplicateNameError if another of the household's protein families has the same name.
+        """
+        ...
+
+    async def delete(self, household_id: str, protein_family_id: UUID) -> bool:
+        """Delete a protein family. False if the household has none with this id.
+
+        Raises InUseError if any of the household's ingredients is in it.
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class FreezerPackFields:
+    """What the household sets on a pack. The day it was added is set by the database."""
+
+    ingredient_id: UUID
+    size: int
+
+
+@dataclass(frozen=True)
+class StoredFreezerPack(FreezerPackFields):
+    id: UUID
+    added_on: date
+
+
+class FreezerPackRepositoryProtocol(Protocol):
+    """Protocol for freezer pack data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def list_for_household(self, household_id: str) -> list[StoredFreezerPack]:
+        """Every pack in the household, by ingredient name A–Ö, then oldest first (added_on, then when created)."""
+        ...
+
+    async def count_for_ingredient(self, household_id: str, ingredient_id: UUID) -> int:
+        """How many packs of this ingredient the household has."""
+        ...
+
+    async def create(self, household_id: str, fields: FreezerPackFields) -> StoredFreezerPack:
+        """Add a pack, dated today in Europe/Stockholm."""
+        ...
+
+    async def update(self, household_id: str, pack_id: UUID, fields: FreezerPackFields) -> StoredFreezerPack | None:
+        """Replace a pack's ingredient and size, keeping its date, or return None if the household has none."""
+        ...
+
+    async def delete(self, household_id: str, pack_id: UUID) -> bool:
+        """Delete a pack. False if the household has none with this id."""
         ...

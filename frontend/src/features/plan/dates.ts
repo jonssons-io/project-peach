@@ -117,6 +117,46 @@ export function formatDay(day: string): string {
   return `${date} ${MONTH_SHORT[month - 1]}`
 }
 
+const MONTH_LONG = [
+  'januari',
+  'februari',
+  'mars',
+  'april',
+  'maj',
+  'juni',
+  'juli',
+  'augusti',
+  'september',
+  'oktober',
+  'november',
+  'december'
+] as const
+
+/**
+ * The later of a day and today. Texts about a plan count from today: what
+ * happened before today doesn't matter to the household (#85).
+ */
+export function fromToday(day: string, todayDay: string): string {
+  return day < todayDay ? todayDay : day
+}
+
+/** "14 december", or with the year "14 december 2026". */
+export function formatLongDay(day: string, withYear = false): string {
+  const [year, month, date] = day.split('-').map(Number)
+  const text = `${date} ${MONTH_LONG[month - 1]}`
+  return withYear ? `${text} ${year}` : text
+}
+
+/**
+ * "den 14 december", "från 14 december till 27 december" or, across years,
+ * "från 28 december 2026 till 10 januari 2027".
+ */
+export function formatLongPeriod(firstDay: string, lastDay: string): string {
+  if (firstDay === lastDay) return `den ${formatLongDay(firstDay)}`
+  const withYear = firstDay.slice(0, 4) !== lastDay.slice(0, 4)
+  return `från ${formatLongDay(firstDay, withYear)} till ${formatLongDay(lastDay, withYear)}`
+}
+
 /** "14–27 dec", "28 dec – 10 jan" or, across years, "28 dec 2026 – 10 jan 2027". */
 export function formatPeriod(firstDay: string, lastDay: string): string {
   const sameYear = firstDay.slice(0, 4) === lastDay.slice(0, 4)

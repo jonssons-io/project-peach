@@ -8,7 +8,7 @@
 //
 // The shape assumed here:
 //   GET    /api/v1/plans/current            -> CurrentPlans
-//   POST   /api/v1/plans                    PlanPeriod -> 201 Plan (a draft)
+//   POST   /api/v1/plans                    StartPlanBody -> 201 Plan (a draft)
 //   POST   /api/v1/plans/{planId}/confirm   -> Plan (now active)
 //   DELETE /api/v1/plans/{planId}           -> 204 (drafts only)
 // PROVISIONAL (#67): plan editing, until #66 publishes it:
@@ -19,15 +19,25 @@
 // events stay on their dates. 422 for a past or locked day (no dinner,
 // leftovers), 409 for a re-roll when no other recipe passes the day's rules.
 // Starting a plan replaces the household's draft, if it has one. It's refused
-// with 409 while a plan is active (until #85), and with 422 when the period is
-// invalid: the first day before today, the last day before the first, or more
-// than 42 days.
+// with 422 when the period is invalid: the first day before today, the last
+// day before the first, or more than 42 days.
+//
+// PROVISIONAL (#85): a draft can be started while a plan is confirmed, and
+// may overlap it (see the comment on #84). The household has one confirmed
+// plan, and confirming the draft merges it in: the draft's days replace the
+// confirmed days in its period, the confirmed days after it are kept or
+// removed as the draft's keepLaterDinners says, and a gap between them joins
+// the plan as days without dinner. Replaced and removed days return their
+// packs to the freezer and lose their calendar entries. The draft's gaps
+// look back into the confirmed days before it starts.
 import {
   queryOptions,
   useMutation,
   useQueryClient
 } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
+import { freezerStashQueryOptions } from '@/features/freezer/api'
+import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import { shoppingListsQueryOptions } from '@/features/shopping/api'
 import type { CandidateRule } from './slot-picker-api'
 
@@ -128,7 +138,8 @@ export type SlotRule =
 
 /**
  * A draft is the app's proposal, which we adjust and then confirm. A
- * confirmed plan is active; only one can be.
+ * confirmed plan is active; there is only one, and confirming a draft
+ * merges it in (#85).
  */
 export type PlanStatus = 'draft' | 'active'
 
@@ -145,6 +156,16 @@ export type Plan = {
 
 export type PlanPeriod = Pick<Plan, 'firstDay' | 'lastDay'>
 
+/** Starting a plan: its period, and what to do with later dinners. */
+export type StartPlanBody = PlanPeriod & {
+  /**
+   * PROVISIONAL (#85): when the confirmed plan runs past the new plan's
+   * last day, whether confirming keeps those later dinners (true) or removes
+   * them. Default true.
+   */
+  keepLaterDinners: boolean
+}
+
 /**
  * Two plan days to swap, as YYYY-MM-DD. `from` cooks a recipe; `to` cooks
  * one too, or is empty, and then the dinner moves there.
@@ -160,7 +181,8 @@ export type PlanSwap = {
  */
 export type CurrentPlans = {
   active: Plan | null
-  draft: Plan | null
+  /** PROVISIONAL (#85): has `keepLaterDinners` from the start request. */
+  draft: (Plan & Pick<StartPlanBody, 'keepLaterDinners'>) | null
 }
 
 const bearer = [
@@ -185,7 +207,7 @@ export async function getCurrentPlans(): Promise<CurrentPlans> {
   return data
 }
 
-export async function startPlan(body: PlanPeriod): Promise<Plan> {
+export async function startPlan(body: StartPlanBody): Promise<Plan> {
   const { data } = await client.post<
     {
       201: Plan
@@ -362,11 +384,26 @@ export function useRerollPlanDay() {
   })
 }
 
+/**
+ * Confirms a draft. A draft that overlaps the confirmed plan replaces or
+ * removes its days, which returns packs to the freezer (#85), so the
+ * freezer is re-read too.
+ */
 export function useConfirmPlan() {
   const refresh = useRefreshPlans()
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (plan: Plan) => confirmPlan(plan.id),
-    onSuccess: refresh
+    onSuccess: () =>
+      Promise.all([
+        refresh(),
+        queryClient.invalidateQueries({
+          queryKey: freezerStashQueryOptions().queryKey
+        }),
+        queryClient.invalidateQueries({
+          queryKey: freezerMealsQueryOptions().queryKey
+        })
+      ])
   })
 }
 

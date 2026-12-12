@@ -7,8 +7,9 @@
 // random recipe that passes the day's events (#61), the weekday's longest
 // cooking time and the recipe, exact-protein and protein-family gaps, at
 // the default servings or the event's. The gaps look back into the
-// previous plan. A day where no recipe passes stays empty, flagged No
-// suitable option with the rules that ruled recipes out (#63).
+// previous plan and the confirmed days before the period. A day where no
+// recipe passes stays empty, flagged No suitable option with the rules that
+// ruled recipes out (#63).
 //
 // Plan editing (#67): a swap or a re-roll keeps every other day, and each
 // cooking day lists the rules its dinner breaks, worked out again on every
@@ -31,7 +32,8 @@ import {
   type PlanDay,
   type PlanPeriod,
   type PlanSwap,
-  type SlotRule
+  type SlotRule,
+  type StartPlanBody
 } from './api'
 import {
   daysBetween,
@@ -42,6 +44,7 @@ import {
   weekdayIndex
 } from './dates'
 import type { PlanEvent, PlanEventKind } from './events-api'
+import { mergePlans } from './overlap'
 import type {
   CandidateRule,
   PlaceDinner,
@@ -722,7 +725,7 @@ export function createPlanMockHandler({
    * Proposes the given days again in a plan, keeping every other day's
    * recipe, as the backend does when an event changes (#61).
    */
-  const repropose = (plan: Plan, dates: string[]): Plan => {
+  const repropose = <P extends Plan>(plan: P, dates: string[]): P => {
     const keep = keepAll(plan)
     for (const date of dates) keep.delete(date)
     return {
@@ -735,7 +738,7 @@ export function createPlanMockHandler({
    * The plan as it stands, with each day's broken rules worked out again:
    * a recipe, a setting or another day may have changed since (#67).
    */
-  const current = (plan: Plan | null): Plan | null =>
+  const current = <P extends Plan>(plan: P | null): P | null =>
     plan && {
       ...plan,
       days: generate(plan, keepAll(plan))
@@ -743,8 +746,12 @@ export function createPlanMockHandler({
 
   /** Stores an edited plan as the draft or the active plan. */
   const save = (plan: Plan): Plan => {
-    if (plan.status === 'draft') draft = plan
-    else active = plan
+    if (plan.status === 'draft') {
+      draft = {
+        ...plan,
+        keepLaterDinners: draft?.keepLaterDinners ?? true
+      }
+    } else active = plan
     return plan
   }
 
@@ -850,10 +857,9 @@ export function createPlanMockHandler({
     }
 
     if (pathname === '/api/v1/plans' && method === 'POST') {
-      if (active) {
-        return problem(409, 'Conflict', 'A plan is already active.')
-      }
-      const body = (await request.json()) as PlanPeriod
+      // A draft may overlap the active plan (#85): it is merged in when the
+      // draft is confirmed.
+      const body = (await request.json()) as StartPlanBody
       const error = invalidPeriod(body, today())
       if (error) return problem(422, 'Unprocessable Entity', error)
       draft = {
@@ -861,7 +867,8 @@ export function createPlanMockHandler({
         firstDay: body.firstDay,
         lastDay: body.lastDay,
         status: 'draft',
-        days: generate(body)
+        days: generate(body),
+        keepLaterDinners: body.keepLaterDinners ?? true
       }
       return Response.json(draft, {
         status: 201
@@ -927,8 +934,12 @@ export function createPlanMockHandler({
             )
           )
         }
-        if (plan === draft) draft = placed
-        else active = placed
+        if (draft && plan === draft) {
+          draft = {
+            ...draft,
+            days: placed.days
+          }
+        } else active = placed
         return Response.json(placed)
       }
       return undefined
@@ -942,13 +953,9 @@ export function createPlanMockHandler({
       if (draft?.id !== id) {
         return problem(404, 'Not Found', 'No draft plan with that id.')
       }
-      if (active) {
-        return problem(409, 'Conflict', 'A plan is already active.')
-      }
-      active = {
-        ...draft,
-        status: 'active'
-      }
+      // Confirming merges the draft into the active plan (#85).
+      const { keepLaterDinners, ...proposal } = draft
+      active = mergePlans(active, proposal, keepLaterDinners)
       draft = null
       return Response.json(active)
     }

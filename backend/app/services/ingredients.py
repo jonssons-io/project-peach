@@ -1,4 +1,4 @@
-"""Ingredient service — the household's ingredient list and its freezer rules."""
+"""Ingredient service — the household's ingredient list, with its freezer and protein rules."""
 
 from __future__ import annotations
 
@@ -6,15 +6,20 @@ from uuid import UUID
 
 from app.generated.models import Ingredient, IngredientInput
 from app.repositories.protocols import (
+    FreezerPackRepositoryProtocol,
     IngredientFields,
     IngredientRepositoryProtocol,
+    InUseError,
+    ProteinFamilyRepositoryProtocol,
     StoreCategoryRepositoryProtocol,
     StoredIngredient,
+    UnknownProteinFamilyError,
 )
-from app.services.errors import not_found, save_named, unprocessable
+from app.services.errors import conflict, not_found, save_named, unprocessable
 from app.services.household import Household
 
 NOT_FOUND = "Ingredient not found."
+UNKNOWN_FAMILY = "proteinFamilyId is not one of the household's protein families."
 
 
 def _model(stored: StoredIngredient) -> Ingredient:
@@ -28,6 +33,8 @@ def _model(stored: StoredIngredient) -> Ingredient:
             "canBeFrozen": stored.can_be_frozen,
             "freezerMode": stored.freezer_mode,
             "thawDaysAhead": stored.thaw_days_ahead,
+            "isProtein": stored.is_protein,
+            "proteinFamilyId": stored.protein_family_id,
         }
     )
 
@@ -45,42 +52,97 @@ def check_freezer_settings(body: IngredientInput) -> None:
         raise unprocessable("freezerMode and thawDaysAhead must be null when canBeFrozen is false.")
 
 
+def check_protein_settings(body: IngredientInput) -> None:
+    """A protein has a family, and anything else has none. 422 otherwise."""
+    if body.is_protein:
+        if body.protein_family_id is None:
+            raise unprocessable("proteinFamilyId must be set when isProtein is true.")
+    elif body.protein_family_id is not None:
+        raise unprocessable("proteinFamilyId must be null when isProtein is false.")
+
+
 class IngredientService:
     def __init__(
-        self, ingredient_repo: IngredientRepositoryProtocol, store_category_repo: StoreCategoryRepositoryProtocol
+        self,
+        ingredient_repo: IngredientRepositoryProtocol,
+        store_category_repo: StoreCategoryRepositoryProtocol,
+        protein_family_repo: ProteinFamilyRepositoryProtocol,
+        freezer_pack_repo: FreezerPackRepositoryProtocol,
     ) -> None:
         self._ingredients = ingredient_repo
         self._store_categories = store_category_repo
+        self._protein_families = protein_family_repo
+        self._freezer_packs = freezer_pack_repo
 
     async def list(self, household: Household) -> list[Ingredient]:
         return [_model(stored) for stored in await self._ingredients.list_for_household(household.id)]
 
     async def create(self, household: Household, body: IngredientInput) -> Ingredient:
         fields = await self._fields(household, body)
-        stored = await save_named(self._ingredients.create(household.id, fields), duplicate=_duplicate(fields.name))
+        try:
+            stored = await save_named(self._ingredients.create(household.id, fields), duplicate=_duplicate(fields.name))
+        except UnknownProteinFamilyError:
+            raise unprocessable(UNKNOWN_FAMILY) from None
         return _model(stored)
 
     async def update(self, household: Household, ingredient_id: UUID, body: IngredientInput) -> Ingredient:
         fields = await self._fields(household, body)
-        stored = await save_named(
-            self._ingredients.update(household.id, ingredient_id, fields),
-            duplicate=_duplicate(fields.name),
-            missing=NOT_FOUND,
-        )
+        current = await self._ingredients.get_locked(household.id, ingredient_id, for_change=True)
+        if current is None:
+            raise not_found(NOT_FOUND)
+        await self._check_uses(household, current, fields)
+        try:
+            stored = await save_named(
+                self._ingredients.update(household.id, ingredient_id, fields),
+                duplicate=_duplicate(fields.name),
+                missing=NOT_FOUND,
+            )
+        except UnknownProteinFamilyError:
+            raise unprocessable(UNKNOWN_FAMILY) from None
         return _model(stored)
 
     async def delete(self, household: Household, ingredient_id: UUID) -> None:
-        # Nothing refers to ingredients yet. Once recipes, the freezer stash, plans or shopping lists do, an ingredient
-        # that something in the household still uses is 409.
-        if not await self._ingredients.delete(household.id, ingredient_id):
+        # The foreign keys decide whether something uses it (see IngredientRepository.delete), so a use saved at the
+        # same moment is still a 409. The count only words the answer.
+        try:
+            deleted = await self._ingredients.delete(household.id, ingredient_id)
+        except InUseError:
+            raise conflict(await self._in_use(household, ingredient_id)) from None
+        if not deleted:
             raise not_found(NOT_FOUND)
+
+    async def _in_use(self, household: Household, ingredient_id: UUID) -> str:
+        """The 409 detail for a delete. Recipes, plans and shopping lists add what of theirs uses it."""
+        packs = await self._freezer_packs.count_for_ingredient(household.id, ingredient_id)
+        return f"Ingredient is still used by freezer packs: {packs}."
+
+    async def _check_uses(self, household: Household, current: StoredIngredient, fields: IngredientFields) -> None:
+        """409 if what uses the ingredient rules out the change. Recipes (#48) add their baseUnit check here.
+
+        The caller has locked the ingredient FOR UPDATE, and adding a pack locks it FOR SHARE, so no pack can be added
+        between this count and the save.
+        """
+        if fields.can_be_frozen and fields.base_unit == current.base_unit:
+            return
+        packs = await self._freezer_packs.count_for_ingredient(household.id, current.id)
+        if not packs:
+            return
+        if not fields.can_be_frozen:
+            raise conflict(f"canBeFrozen can't become false while the ingredient is used by freezer packs: {packs}.")
+        raise conflict(f"baseUnit can't change while the ingredient is used by freezer packs: {packs}.")
 
     async def _fields(self, household: Household, body: IngredientInput) -> IngredientFields:
         check_freezer_settings(body)
+        check_protein_settings(body)
         # Store categories can't be deleted yet, so the category can't disappear between this check and the save.
         # When deleting them is added, the save's foreign key violation should become this 422 too, not a 500.
         if not await self._store_categories.exists(household.id, body.store_category_id):
             raise unprocessable("storeCategoryId is not one of the household's store categories.")
+        # A family deleted between this check and the save is caught by the foreign key, and is this 422 too.
+        if body.protein_family_id is not None and not await self._protein_families.exists(
+            household.id, body.protein_family_id
+        ):
+            raise unprocessable(UNKNOWN_FAMILY)
         return IngredientFields(
             name=body.name,
             store_category_id=body.store_category_id,
@@ -89,4 +151,6 @@ class IngredientService:
             can_be_frozen=body.can_be_frozen,
             freezer_mode=body.freezer_mode,
             thaw_days_ahead=body.thaw_days_ahead,
+            is_protein=body.is_protein,
+            protein_family_id=body.protein_family_id,
         )
