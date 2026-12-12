@@ -348,6 +348,16 @@ class PlanDay(Base):
             ["recipes.id", "recipes.household_id"],
             name="plan_days_recipe_fkey",
         ),
+        ForeignKeyConstraint(
+            ["side_ingredient_id", "household_id"],
+            ["ingredients.id", "ingredients.household_id"],
+            name="plan_days_side_ingredient_fkey",
+        ),
+        ForeignKeyConstraint(
+            ["side_recipe_id", "household_id"],
+            ["recipes.id", "recipes.household_id"],
+            name="plan_days_side_recipe_fkey",
+        ),
     )
 
     plan_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -356,3 +366,6 @@ class PlanDay(Base):
     recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     recipe_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The side (016-plan-day-sides): at most one of these, shown only while it is one of the recipe's sides.
+    side_ingredient_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    side_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)

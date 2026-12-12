@@ -1,4 +1,4 @@
-"""Plan repository — concrete implementation (014-plans)."""
+"""Plan repository — concrete implementation (014-plans, 016-plan-day-sides)."""
 
 from __future__ import annotations
 
@@ -7,16 +7,55 @@ from collections.abc import Sequence
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, insert, select, text, update
+from sqlalchemy import and_, case, delete, exists, func, insert, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Household, Plan, PlanDay, Recipe
-from app.repositories.protocols import PlanDayFields, PlanDinnerFields, StoredPlan
+from app.db.models import Household, Plan, PlanDay, Recipe, RecipeSide
+from app.repositories.protocols import (
+    IngredientSideFields,
+    PlanDayFields,
+    PlanDinnerFields,
+    PreferredSideFields,
+    RecipeSideFields,
+    StoredPlan,
+)
 
 DRAFT = "draft"
 ACTIVE = "active"
 
 _PLAN_COLUMNS = (Plan.id, Plan.status, Plan.first_day, Plan.last_day)
+
+
+def _side_values(side: PreferredSideFields | None) -> dict:
+    match side:
+        case IngredientSideFields(ingredient_id=ingredient_id):
+            return {"side_ingredient_id": ingredient_id, "side_recipe_id": None}
+        case RecipeSideFields(recipe_id=recipe_id):
+            return {"side_ingredient_id": None, "side_recipe_id": recipe_id}
+        case None:
+            return {"side_ingredient_id": None, "side_recipe_id": None}
+
+
+def _side(ingredient_id: UUID | None, recipe_id: UUID | None) -> PreferredSideFields | None:
+    if ingredient_id is not None:
+        return IngredientSideFields(ingredient_id=ingredient_id)
+    if recipe_id is not None:
+        return RecipeSideFields(recipe_id=recipe_id)
+    return None
+
+
+def _shown_side(column, side_column):
+    """The day's stored side in `column`, or null when it isn't one of the dinner's recipe's sides any longer.
+
+    Worked out when read (016-plan-day-sides): taking a side off a recipe, deleting a side recipe or making it a main
+    never has to touch the plan days.
+    """
+    still_a_side = exists().where(
+        RecipeSide.household_id == PlanDay.household_id,
+        RecipeSide.recipe_id == PlanDay.recipe_id,
+        side_column == column,
+    )
+    return case((still_a_side, column), else_=None)
 
 
 class PlanRepository:
@@ -88,6 +127,7 @@ class PlanRepository:
                     "recipe_id": day.dinner.recipe_id if day.dinner else None,
                     "recipe_name": day.dinner.recipe_name if day.dinner else None,
                     "servings": day.dinner.servings if day.dinner else None,
+                    **_side_values(day.dinner.side if day.dinner else None),
                 }
                 for day in days
             ],
@@ -117,12 +157,19 @@ class PlanRepository:
         await self._session.execute(
             update(PlanDay)
             .where(in_household, PlanDay.day >= today)
-            .values(recipe_id=None, recipe_name=None, servings=None)
+            .values(recipe_id=None, recipe_name=None, servings=None, **_side_values(None))
         )
         current_name = (
             select(Recipe.name).where(Recipe.id == recipe_id, Recipe.household_id == household_id).scalar_subquery()
         )
         await self._session.execute(update(PlanDay).where(in_household).values(recipe_name=current_name))
+
+    async def set_side(self, household_id: str, plan_id: UUID, day: date, side: PreferredSideFields | None) -> None:
+        await self._session.execute(
+            update(PlanDay)
+            .where(PlanDay.household_id == household_id, PlanDay.plan_id == plan_id, PlanDay.day == day)
+            .values(**_side_values(side))
+        )
 
     async def _with_days(self, household_id: str, rows: Sequence) -> list[StoredPlan]:
         if not rows:
@@ -134,6 +181,8 @@ class PlanRepository:
                 PlanDay.recipe_id,
                 func.coalesce(Recipe.name, PlanDay.recipe_name).label("recipe_name"),
                 PlanDay.servings,
+                _shown_side(PlanDay.side_ingredient_id, RecipeSide.ingredient_id).label("side_ingredient_id"),
+                _shown_side(PlanDay.side_recipe_id, RecipeSide.side_recipe_id).label("side_recipe_id"),
             )
             .outerjoin(Recipe, and_(Recipe.id == PlanDay.recipe_id, Recipe.household_id == PlanDay.household_id))
             .where(PlanDay.household_id == household_id, PlanDay.plan_id.in_([row.id for row in rows]))
@@ -144,7 +193,12 @@ class PlanRepository:
             dinner = (
                 None
                 if row.recipe_name is None
-                else PlanDinnerFields(recipe_id=row.recipe_id, recipe_name=row.recipe_name, servings=row.servings)
+                else PlanDinnerFields(
+                    recipe_id=row.recipe_id,
+                    recipe_name=row.recipe_name,
+                    servings=row.servings,
+                    side=_side(row.side_ingredient_id, row.side_recipe_id),
+                )
             )
             days[row.plan_id].append(PlanDayFields(day=row.day, dinner=dinner))
         return [
