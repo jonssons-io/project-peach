@@ -10,6 +10,7 @@ from app.generated.models import StoreCategory
 from app.household import CurrentHousehold
 from app.request_bodies import StoreCategoryBody
 from app.services.deps import get_store_category_service
+from app.services.errors import not_implemented
 from app.services.store_categories import StoreCategoryService
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,13 @@ async def create_store_category(
     category = await service.create(household, body)
     logger.info("createStoreCategory | household=%s id=%s", household.id, category.id)
     return category
+
+
+# Registered before /{storeCategoryId}: routes match in order, and the literal path must win over the id.
+# TODO(#169): a stub that answers 501 until the implementation replaces it.
+@router.put("/order", operation_id="updateStoreCategoryOrder")
+async def update_store_category_order() -> None:
+    raise not_implemented()
 
 
 @router.put("/{storeCategoryId}", operation_id="updateStoreCategory", response_model=StoreCategory)
