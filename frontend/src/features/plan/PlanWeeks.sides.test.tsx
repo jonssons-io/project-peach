@@ -46,6 +46,7 @@ const day = (
     fromFreezer: [],
     packs: [],
     side,
+    extra: null,
     ...extra
   },
   noSuitableOption: null,

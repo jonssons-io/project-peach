@@ -19,6 +19,7 @@ import {
   type PlanEventInput,
   type PlanEventKind
 } from './events-api'
+import { FRIDGE_DAYS } from './leftovers'
 import { weekdayPlural } from './slot-rules'
 
 export const EVENT_LIMITS = {
@@ -346,7 +347,7 @@ export function EventForm({
                     label: 'En tidigare dag i planen',
                     description:
                       sourceDays.length === 0
-                        ? 'Planen har ingen dag från idag fram till den här'
+                        ? `Planen har ingen dag ${FRIDGE_DAYS} dagar före, från idag`
                         : 'Den dagen lagas större, med den här dagens portioner',
                     disabled:
                       sourceDays.length === 0 && leftovers?.from !== 'day'
@@ -379,7 +380,7 @@ export function EventForm({
                 field={field}
                 label="Dag"
                 required
-                assistiveText="Bara dagar i den här planen"
+                assistiveText={`Högst ${FRIDGE_DAYS} dagar före, så att resterna håller`}
                 options={sourceDays.map((day) => ({
                   value: day.date,
                   label: day.label

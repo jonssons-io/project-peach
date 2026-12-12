@@ -82,6 +82,8 @@ export async function enableApiMocks(): Promise<void> {
     ],
     {
       plannedFor: (mealId) => events.plannedFor(mealId),
+      // The boxes the plans will freeze (#71).
+      planned: () => planHandler.plannedMeals(),
       onChange: (mealId) => {
         const date = events.plannedFor(mealId)
         if (date)

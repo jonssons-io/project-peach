@@ -11,6 +11,7 @@ import {
 import { type ReactNode, useState } from 'react'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
+import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import {
   ingredientsQueryOptions,
   proteinFamiliesQueryOptions
@@ -24,9 +25,11 @@ import {
   currentPlansQueryOptions,
   type Plan,
   type StartPlanBody,
+  useClearPlanDinner,
   useConfirmPlan,
   useDiscardPlan,
   useRerollPlanDay,
+  useSetPlanDayExtra,
   useSetPlanDaySide,
   useSwapPlanDays
 } from './api'
@@ -214,6 +217,8 @@ function PlanDays({
   // proteins that left a day empty.
   const ingredients = useQuery(ingredientsQueryOptions())
   const proteinFamilies = useQuery(proteinFamiliesQueryOptions())
+  // The boxes the plans will freeze, and the days that eat them (#71).
+  const meals = useQuery(freezerMealsQueryOptions())
   const [drawer, setDrawer] = useState<{
     open: boolean
     target?: EventTarget
@@ -245,7 +250,11 @@ function PlanDays({
   const swap = useSwapPlanDays()
   const reroll = useRerollPlanDay()
   const setSide = useSetPlanDaySide()
+  const setExtra = useSetPlanDayExtra()
+  const clear = useClearPlanDinner()
   const startEdit = () => {
+    setExtra.reset()
+    clear.reset()
     swap.reset()
     reroll.reset()
     setSide.reset()
@@ -308,6 +317,22 @@ function PlanDays({
           Det gick inte att ta fram ett nytt förslag. Försök igen.
         </p>
       ) : null}
+      {setExtra.isError ? (
+        <p
+          role="alert"
+          className="text-destructive text-sm"
+        >
+          Det gick inte att ändra resterna. Försök igen.
+        </p>
+      ) : null}
+      {clear.isError ? (
+        <p
+          role="alert"
+          className="text-destructive text-sm"
+        >
+          Det gick inte att ta bort middagen. Försök igen.
+        </p>
+      ) : null}
       {setSide.isError ? (
         <p
           role="alert"
@@ -320,14 +345,38 @@ function PlanDays({
         plan={plan}
         onSwap={onSwap}
         onReroll={onReroll}
+        onClear={(date) => {
+          startEdit()
+          clear.mutate({
+            plan,
+            date
+          })
+        }}
         onSetSide={onSetSide}
-        busy={swap.isPending || reroll.isPending || setSide.isPending}
+        onSetExtra={(date, extra) => {
+          startEdit()
+          setExtra.mutate({
+            plan,
+            date,
+            extra
+          })
+        }}
+        busy={
+          swap.isPending ||
+          reroll.isPending ||
+          setSide.isPending ||
+          setExtra.isPending ||
+          clear.isPending
+        }
         ingredients={ingredients.data}
         proteinFamilies={proteinFamilies.data}
         recipes={recipes}
         today={today()}
         highlightDay={highlightDay}
         events={events.data}
+        plannedMeals={(meals.data ?? [])
+          .flatMap((group) => group.meals)
+          .filter((meal) => meal.plannedFrom !== null)}
         // Events can be added once they are loaded, so a day's other events
         // are known.
         onAddEvent={

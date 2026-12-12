@@ -154,7 +154,8 @@ describe('MealForm', () => {
       recipeId: 'rec-kottfarssas',
       servings: 4,
       addedOn: '2026-11-01',
-      plannedFor: null
+      plannedFor: null,
+      plannedFrom: null
     }
     const { onSubmit } = renderForm({
       meal
@@ -180,7 +181,8 @@ describe('MealForm', () => {
         recipeId: 'rec-wraps',
         servings: 2,
         addedOn: '2026-11-01',
-        plannedFor: null
+        plannedFor: null,
+        plannedFrom: null
       }
     })
     expect((screen.getByLabelText(/^Recept/) as HTMLSelectElement).value).toBe(

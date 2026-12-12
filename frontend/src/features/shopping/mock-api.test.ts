@@ -72,7 +72,8 @@ function plan(firstDay = '2026-12-20', lastDay = '2027-01-01'): Plan {
         leftoversOf: null,
         fromFreezer: [],
         packs: [],
-        side: null
+        side: null,
+        extra: null
       },
       noSuitableOption: null,
       brokenRules: []
