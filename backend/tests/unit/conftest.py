@@ -1,6 +1,7 @@
 """Unit-test fixtures: the app with its repositories and the push sender replaced by mocks."""
 
 from collections.abc import Iterator
+from datetime import date
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -13,6 +14,7 @@ from app.repositories.deps import (
     get_household_repository,
     get_ingredient_repository,
     get_join_link_repository,
+    get_plan_repository,
     get_protein_family_repository,
     get_push_subscription_repository,
     get_recipe_repository,
@@ -120,6 +122,7 @@ def mock_recipe_repository() -> MagicMock:
     repo.names_using_ingredient = AsyncMock(return_value=[])
     repo.names_with_ingredient_side = AsyncMock(return_value=[])
     repo.get_locked = AsyncMock(return_value=None)
+    repo.list_for_planning = AsyncMock(return_value=[])
     return repo
 
 
@@ -133,6 +136,22 @@ def mock_freezer_meal_repository() -> MagicMock:
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
+    return repo
+
+
+@pytest.fixture
+def mock_plan_repository() -> MagicMock:
+    """A mock that implements PlanRepositoryProtocol, on 14 December 2026, with no plans stored."""
+    repo = MagicMock()
+    repo.today = AsyncMock(return_value=date(2026, 12, 14))
+    repo.lock_plans = AsyncMock(return_value=None)
+    repo.get = AsyncMock(return_value=None)
+    repo.find_current = AsyncMock(return_value=None)
+    repo.last_planned = AsyncMock(return_value={})
+    repo.replace_draft = AsyncMock()
+    repo.activate = AsyncMock()
+    repo.delete = AsyncMock(return_value=False)
+    repo.release_recipe = AsyncMock(return_value=None)
     return repo
 
 
@@ -177,6 +196,7 @@ def client(
     mock_freezer_meal_repository: MagicMock,
     mock_join_link_repository: MagicMock,
     fake_clerk: FakeClerk,
+    mock_plan_repository: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -193,6 +213,7 @@ def client(
         get_freezer_meal_repository: lambda: mock_freezer_meal_repository,
         get_join_link_repository: lambda: mock_join_link_repository,
         get_clerk_client: lambda: fake_clerk,
+        get_plan_repository: lambda: mock_plan_repository,
     }
     app.dependency_overrides.update(overrides)
     try:

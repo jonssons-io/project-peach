@@ -181,6 +181,9 @@ def _fill(client, headers) -> None:
     assert meal.status_code == 201, meal.text
     join_link = request(client, "POST", "/api/v1/household/join-link", headers=headers)
     assert join_link.status_code == 201, join_link.text
+    today = _query("SELECT (now() AT TIME ZONE 'Europe/Stockholm')::date")[0][0].isoformat()
+    plan = request(client, "POST", "/api/v1/plans", headers=headers, json={"firstDay": today, "lastDay": today})
+    assert plan.status_code == 201, plan.text
 
 
 def test_every_household_table_is_deleted_with_its_household():
