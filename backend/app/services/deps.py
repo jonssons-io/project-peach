@@ -5,12 +5,14 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from app.clerk import ClerkClientProtocol, HttpClerkClient
 from app.config import settings
 from app.repositories.deps import (
     get_freezer_meal_repository,
     get_freezer_pack_repository,
     get_household_repository,
     get_ingredient_repository,
+    get_join_link_repository,
     get_protein_family_repository,
     get_push_subscription_repository,
     get_recipe_repository,
@@ -23,6 +25,7 @@ from app.repositories.protocols import (
     FreezerPackRepositoryProtocol,
     HouseholdRepositoryProtocol,
     IngredientRepositoryProtocol,
+    JoinLinkRepositoryProtocol,
     ProteinFamilyRepositoryProtocol,
     PushSubscriptionRepositoryProtocol,
     RecipeRepositoryProtocol,
@@ -35,6 +38,7 @@ from app.services.freezer_meals import FreezerMealService
 from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
 from app.services.ingredients import IngredientService
+from app.services.join_links import JoinLinkService
 from app.services.protein_families import ProteinFamilyService
 from app.services.push import PushService
 from app.services.recipes import RecipeService
@@ -134,3 +138,17 @@ def get_freezer_meal_service(
 ) -> FreezerMealService:
     """Return FreezerMealService with its repositories bound to the request session."""
     return FreezerMealService(freezer_meal_repo, recipe_repo)
+
+
+@lru_cache(maxsize=1)
+def get_clerk_client() -> ClerkClientProtocol:
+    """Clerk's Backend API, with CLERK_SECRET_KEY. One for the whole app."""
+    return HttpClerkClient(secret_key=settings.clerk_secret_key, base_url=settings.clerk_api_url)
+
+
+def get_join_link_service(
+    join_link_repo: Annotated[JoinLinkRepositoryProtocol, Depends(get_join_link_repository)],
+    clerk: Annotated[ClerkClientProtocol, Depends(get_clerk_client)],
+) -> JoinLinkService:
+    """Return JoinLinkService with its repository bound to the request session."""
+    return JoinLinkService(join_link_repo, clerk)

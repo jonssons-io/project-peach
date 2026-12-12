@@ -253,26 +253,3 @@ def test_any_organization_role_has_access(client, clerk_jwks, rsa_key):
     token = _clerk_token(rsa_key, o={"id": "org_clerk_1", "rol": "member"})
 
     assert client.get("/api/v1/status", headers={"Authorization": f"Bearer {token}"}).status_code == 200
-
-
-# TODO(#178): the join link routes are stubs until the implementation, which replaces this test with its own.
-@pytest.mark.parametrize(
-    ("method", "path", "auth"),
-    [
-        ("GET", "/api/v1/household/join-link", "with_org"),
-        ("POST", "/api/v1/household/join-link", "with_org"),
-        ("DELETE", "/api/v1/household/join-link", "with_org"),
-        ("POST", "/api/v1/join-links/preview", "without_org"),
-        ("POST", "/api/v1/join-links/accept", "without_org"),
-    ],
-)
-def test_join_link_stubs_answer_501_problem_json(
-    client, mock_household_repository, local_auth_header, local_auth_header_without_org, method, path, auth
-):
-    headers = local_auth_header if auth == "with_org" else local_auth_header_without_org
-
-    resp = client.request(method, path, headers=headers)
-
-    assert resp.status_code == 501
-    assert resp.headers["content-type"] == "application/problem+json"
-    assert resp.json() == {"status": 501, "title": "Not Implemented", "detail": "Join links aren't built yet (#178)."}
