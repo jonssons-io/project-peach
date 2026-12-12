@@ -1175,7 +1175,8 @@ components:
           format: uuid
           description: >-
             The recipe, one of the household's main recipes: the day's own, the cooking day's on a leftovers day, or
-            the first meal's on a freezer day. Null only on a day before today whose recipe has since been deleted.
+            the first meal's on a freezer day. Null only when the recipe has since been deleted: on a day before today,
+            or on a leftovers day that eats from such a day.
           examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
         recipeName:
           type: string
