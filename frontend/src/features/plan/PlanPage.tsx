@@ -48,6 +48,7 @@ import { PlanWeeks } from './PlanWeeks'
 import { RecipeDrawer, type RecipeDrawerTarget } from './RecipeDrawer'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
 import { StartPlanDrawer } from './StartPlanDrawer'
+import { UnusedBoughtAlert } from './UnusedBoughtAlert'
 
 /** The period stays set while the drawer animates closed. */
 type DrawerState = {
@@ -185,6 +186,9 @@ export function PlanPage() {
           </Button>
         </div>
       )}
+
+      {/* After a change that leaves bought ingredients unused (#81). */}
+      {recipes.isSuccess ? <UnusedBoughtAlert recipes={recipes.data} /> : null}
 
       <StartPlanDrawer
         open={drawer.open}

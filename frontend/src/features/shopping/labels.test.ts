@@ -4,13 +4,82 @@ import type { ShoppingItem, ShoppingList } from './api'
 import {
   defaultList,
   formatAmount,
+  formatNames,
   formatShoppingDay,
   groupItems,
   inventoryRows,
   listState,
   listTitle,
+  othersShopping,
   shareAtHome
 } from './labels'
+
+describe('formatNames', () => {
+  const shopper = (name: string) => ({
+    memberId: name,
+    name
+  })
+  it('joins names the Swedish way', () => {
+    expect(formatNames([])).toBe('')
+    expect(
+      formatNames([
+        shopper('Anna')
+      ])
+    ).toBe('Anna')
+    expect(
+      formatNames([
+        shopper('Anna'),
+        shopper('Erik')
+      ])
+    ).toBe('Anna och Erik')
+    expect(
+      formatNames([
+        shopper('Anna'),
+        shopper('Erik'),
+        shopper('Bo')
+      ])
+    ).toBe('Anna, Erik och Bo')
+  })
+})
+
+describe('othersShopping', () => {
+  it('leaves me out, and treats a missing list of shoppers as nobody', () => {
+    const base = {
+      id: 'l',
+      planId: 'p',
+      kind: 'big' as const,
+      shoppingDay: '2026-12-12',
+      firstDay: '2026-12-12',
+      lastDay: '2026-12-18',
+      items: [],
+      finished: false
+    }
+    expect(othersShopping(base, 'me')).toEqual([])
+    expect(
+      othersShopping(
+        {
+          ...base,
+          stillShopping: [
+            {
+              memberId: 'me',
+              name: 'Du'
+            },
+            {
+              memberId: 'anna',
+              name: 'Anna'
+            }
+          ]
+        },
+        'me'
+      )
+    ).toEqual([
+      {
+        memberId: 'anna',
+        name: 'Anna'
+      }
+    ])
+  })
+})
 
 describe('formatAmount', () => {
   it('rounds up to whole units under 100 and to tens under 1000', () => {

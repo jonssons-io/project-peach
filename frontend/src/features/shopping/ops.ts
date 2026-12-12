@@ -2,7 +2,14 @@
 // uses them to show changes that are still on their way to the server (or
 // waiting for the signal), and the provisional mock uses them as its rules.
 // TODO(#76): the backend owns these rules; keep this in step with it.
-import type { ItemStatus, ShoppingItem, ShoppingList, ShoppingOp } from './api'
+import type {
+  FinishOp,
+  ItemStatus,
+  Shopper,
+  ShoppingItem,
+  ShoppingList,
+  ShoppingOp
+} from './api'
 
 function withStatus(item: ShoppingItem, status: ItemStatus): ShoppingItem {
   return item.status === status
@@ -30,7 +37,11 @@ function addTo(list: ShoppingList, moved: ShoppingItem): ShoppingList {
       ? undefined
       : list.items.find(
           (item) =>
-            item.ingredientId === moved.ingredientId && item.unit === moved.unit
+            item.ingredientId === moved.ingredientId &&
+            item.unit === moved.unit &&
+            // A previously bought row stays its own row (#81).
+            (item.previouslyBought ?? false) ===
+              (moved.previouslyBought ?? false)
         )
   if (!same) {
     return {
@@ -93,6 +104,65 @@ function confirmInventory(list: ShoppingList): ShoppingList {
   return finishedIfEmptied(list, items)
 }
 
+/** Who is still shopping the list once `by` is done (#168). */
+function stillShoppingAfter(list: ShoppingList, by?: string): Shopper[] {
+  return (list.stillShopping ?? []).filter((shopper) => shopper.memberId !== by)
+}
+
+/**
+ * True when a Handla klart buys the basket: nobody else is still shopping
+ * the list, or it's for everyone (#168).
+ */
+export function completesShop(list: ShoppingList, op: FinishOp): boolean {
+  return op.forEveryone || stillShoppingAfter(list, op.by).length === 0
+}
+
+/** A list with `shopper` among those still shopping it (#168). */
+export function withShopper(
+  list: ShoppingList,
+  shopper: Shopper
+): ShoppingList {
+  const shopping = list.stillShopping ?? []
+  return shopping.some((other) => other.memberId === shopper.memberId)
+    ? list
+    : {
+        ...list,
+        stillShopping: [
+          ...shopping,
+          shopper
+        ]
+      }
+}
+
+/**
+ * Handla klart: the caller's basket goes in the shared basket and they're
+ * done. Once nobody is still shopping, the basket is bought (#168).
+ */
+function finish(list: ShoppingList, op: FinishOp): ShoppingList {
+  const basket = new Set(op.inBasket)
+  const items = list.items.map((item) =>
+    basket.has(item.id) ? withStatus(item, 'inBasket') : item
+  )
+  if (!completesShop(list, op)) {
+    return {
+      ...list,
+      items,
+      stillShopping: stillShoppingAfter(list, op.by)
+    }
+  }
+  return {
+    ...finishedIfEmptied(
+      list,
+      items
+        .filter((item) => item.status !== 'inBasket')
+        .map((item) =>
+          item.status === 'nextTime' ? withStatus(item, 'toBuy') : item
+        )
+    ),
+    stillShopping: []
+  }
+}
+
 function applyToList(list: ShoppingList, op: ShoppingOp): ShoppingList {
   switch (op.type) {
     case 'status':
@@ -117,14 +187,7 @@ function applyToList(list: ShoppingList, op: ShoppingOp): ShoppingList {
     case 'confirmInventory':
       return confirmInventory(list)
     case 'finish':
-      return finishedIfEmptied(
-        list,
-        list.items
-          .filter((item) => item.status !== 'inBasket')
-          .map((item) =>
-            item.status === 'nextTime' ? withStatus(item, 'toBuy') : item
-          )
-      )
+      return finish(list, op)
     case 'add':
       // The same id again (a change sent twice) changes nothing.
       return list.items.some((item) => item.id === op.item.id)

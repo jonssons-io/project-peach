@@ -24,6 +24,10 @@
 // meals are reserved by the event, so no other event can take them (409),
 // and their servings are the day's, so that source can't be combined with
 // "more servings" (409). The reservation shows as `plannedFor` on the meal.
+//
+// PROVISIONAL (#81): a change that touches the active plan answers with
+// `unusedBought` as well (see unused-bought.ts), so DELETE answers 200 with
+// `{ unusedBought }`. A 204 still works, as no warning.
 import {
   queryOptions,
   useMutation,
@@ -31,7 +35,12 @@ import {
 } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
+import {
+  SHOPPING_QUEUE,
+  shoppingListsQueryOptions
+} from '@/features/shopping/api'
 import { currentPlansQueryOptions } from './api'
+import { reportUnusedBought, type WithUnusedBought } from './unused-bought'
 
 export const EVENT_KINDS = [
   'moreServings',
@@ -134,10 +143,12 @@ export async function listEvents(from: string, to: string) {
   return data
 }
 
-export async function createEvent(body: PlanEventInput): Promise<PlanEvent> {
+export async function createEvent(
+  body: PlanEventInput
+): Promise<WithUnusedBought<PlanEvent>> {
   const { data } = await client.post<
     {
-      201: PlanEvent
+      201: WithUnusedBought<PlanEvent>
     },
     unknown,
     true
@@ -154,10 +165,10 @@ export async function createEvent(body: PlanEventInput): Promise<PlanEvent> {
 export async function updateEvent(
   eventId: string,
   body: PlanEventInput
-): Promise<PlanEvent> {
+): Promise<WithUnusedBought<PlanEvent>> {
   const { data } = await client.put<
     {
-      200: PlanEvent
+      200: WithUnusedBought<PlanEvent>
     },
     unknown,
     true
@@ -174,9 +185,12 @@ export async function updateEvent(
   return data
 }
 
-export async function deleteEvent(eventId: string): Promise<void> {
-  await client.delete<
+export async function deleteEvent(
+  eventId: string
+): Promise<WithUnusedBought<object> | undefined> {
+  const { data } = await client.delete<
     {
+      200: WithUnusedBought<object>
       204: undefined
     },
     unknown,
@@ -189,6 +203,8 @@ export async function deleteEvent(eventId: string): Promise<void> {
     },
     throwOnError: true
   })
+  // A 204 has no body; the client may give an empty object or string.
+  return typeof data === 'object' && data !== null ? data : undefined
 }
 
 export const eventsQueryOptions = (from: string, to: string) =>
@@ -203,12 +219,14 @@ export const eventsQueryOptions = (from: string, to: string) =>
 
 /**
  * Events change the plan days they touch, and leftovers reserve freezer
- * meals, so all three are fetched again.
+ * meals, so they're fetched again. A changed day in the active plan changes
+ * its shopping lists too (#81), and may leave bought ingredients unused.
  */
 function useRefresh() {
   const queryClient = useQueryClient()
-  return () =>
-    Promise.all([
+  return (answer?: WithUnusedBought<object>) => {
+    reportUnusedBought(answer)
+    return Promise.all([
       queryClient.invalidateQueries({
         queryKey: [
           'events'
@@ -219,8 +237,12 @@ function useRefresh() {
       }),
       queryClient.invalidateQueries({
         queryKey: freezerMealsQueryOptions().queryKey
+      }),
+      queryClient.invalidateQueries({
+        queryKey: shoppingListsQueryOptions().queryKey
       })
     ])
+  }
 }
 
 /** Adds the event, or changes it when `id` is given. */
@@ -229,6 +251,7 @@ export function useSaveEvent() {
   return useMutation({
     mutationFn: ({ id, input }: { id?: string; input: PlanEventInput }) =>
       id ? updateEvent(id, input) : createEvent(input),
+    scope: SHOPPING_QUEUE,
     onSuccess: refresh
   })
 }
@@ -237,6 +260,7 @@ export function useDeleteEvent() {
   const refresh = useRefresh()
   return useMutation({
     mutationFn: (event: PlanEvent) => deleteEvent(event.id),
+    scope: SHOPPING_QUEUE,
     onSuccess: refresh
   })
 }

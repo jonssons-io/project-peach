@@ -16,6 +16,10 @@
 //   POST   /api/v1/plans/{planId}/days/{date}/reroll -> Plan
 //   DELETE /api/v1/plans/{planId}/days/{date}/dinner -> Plan
 //     PROVISIONAL, asked for in #71's review: takes a day's dinner away.
+// PROVISIONAL (#81): a change to the active plan's dinners (swap, re-roll,
+// confirm, a day's side, its extra servings, taking a dinner away) also
+// answers with `unusedBought`, see
+// unused-bought.ts.
 // Both work on the draft and the active plan, from today on. A swap moves
 // the recipes between two cooking days, or moves a dinner to an empty day;
 // events stay on their dates. 422 for a past or locked day (no dinner,
@@ -59,11 +63,15 @@ import {
   useQueryClient
 } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
-import { freezerStashQueryOptions } from '@/features/freezer/api'
+import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import type { PreferredSide } from '@/features/recipes/api'
-import { shoppingListsQueryOptions } from '@/features/shopping/api'
+import {
+  SHOPPING_QUEUE,
+  shoppingListsQueryOptions
+} from '@/features/shopping/api'
 import type { CandidateRule } from './slot-picker-api'
+import { reportUnusedBought, type WithUnusedBought } from './unused-bought'
 
 /** The longest plan, in days. */
 export const MAX_PLAN_DAYS = 42
@@ -330,10 +338,12 @@ export async function startPlan(body: StartPlanBody): Promise<Plan> {
   return data
 }
 
-export async function confirmPlan(planId: string): Promise<Plan> {
+export async function confirmPlan(
+  planId: string
+): Promise<WithUnusedBought<Plan>> {
   const { data } = await client.post<
     {
-      200: Plan
+      200: WithUnusedBought<Plan>
     },
     unknown,
     true
@@ -368,10 +378,10 @@ export async function discardPlan(planId: string): Promise<void> {
 export async function swapPlanDays(
   planId: string,
   body: PlanSwap
-): Promise<Plan> {
+): Promise<WithUnusedBought<Plan>> {
   const { data } = await client.post<
     {
-      200: Plan
+      200: WithUnusedBought<Plan>
     },
     unknown,
     true
@@ -393,10 +403,10 @@ export async function swapPlanDays(
 export async function rerollPlanDay(
   planId: string,
   date: string
-): Promise<Plan> {
+): Promise<WithUnusedBought<Plan>> {
   const { data } = await client.post<
     {
-      200: Plan
+      200: WithUnusedBought<Plan>
     },
     unknown,
     true
@@ -421,10 +431,10 @@ export async function rerollPlanDay(
 export async function clearPlanDinner(
   planId: string,
   date: string
-): Promise<Plan> {
+): Promise<WithUnusedBought<Plan>> {
   const { data } = await client.delete<
     {
-      200: Plan
+      200: WithUnusedBought<Plan>
     },
     unknown,
     true
@@ -444,10 +454,10 @@ export async function setPlanDayExtra(
   planId: string,
   date: string,
   body: PlanDayExtra
-): Promise<Plan> {
+): Promise<WithUnusedBought<Plan>> {
   const { data } = await client.put<
     {
-      200: Plan
+      200: WithUnusedBought<Plan>
     },
     unknown,
     true
@@ -471,10 +481,10 @@ export async function setPlanDaySide(
   planId: string,
   date: string,
   body: PlanDaySide
-): Promise<Plan> {
+): Promise<WithUnusedBought<Plan>> {
   const { data } = await client.put<
     {
-      200: Plan
+      200: WithUnusedBought<Plan>
     },
     unknown,
     true
@@ -533,11 +543,16 @@ export function useStartPlan() {
   })
 }
 
-/** Puts an edited plan in the cache at once, then re-reads as above. */
-function useEditedPlan() {
+/**
+ * Puts an edited plan in the cache at once, then re-reads as above. An edit
+ * of the confirmed plan may leave bought ingredients unused, which shows a
+ * warning (#81).
+ */
+export function useEditedPlan() {
   const queryClient = useQueryClient()
   const refresh = useRefreshPlans()
-  return (plan: Plan) => {
+  return (plan: WithUnusedBought<Plan>) => {
+    if (plan.status === 'active') reportUnusedBought(plan)
     queryClient.setQueryData<CurrentPlans>(
       currentPlansQueryOptions().queryKey,
       (current) =>
@@ -560,6 +575,7 @@ export function useSwapPlanDays() {
     }: PlanSwap & {
       plan: Plan
     }) => swapPlanDays(plan.id, body),
+    scope: SHOPPING_QUEUE,
     onSuccess: edited
   })
 }
@@ -570,6 +586,7 @@ export function useRerollPlanDay() {
   return useMutation({
     mutationFn: ({ plan, date }: { plan: Plan; date: string }) =>
       rerollPlanDay(plan.id, date),
+    scope: SHOPPING_QUEUE,
     onSuccess: edited
   })
 }
@@ -580,6 +597,7 @@ export function useClearPlanDinner() {
   return useMutation({
     mutationFn: ({ plan, date }: { plan: Plan; date: string }) =>
       clearPlanDinner(plan.id, date),
+    scope: SHOPPING_QUEUE,
     onSuccess: edited
   })
 }
@@ -597,6 +615,7 @@ export function useSetPlanDayExtra() {
       date: string
       extra: PlanDayExtra
     }) => setPlanDayExtra(plan.id, date, extra),
+    scope: SHOPPING_QUEUE,
     onSuccess: edited
   })
 }
@@ -616,6 +635,7 @@ export function useSetPlanDaySide() {
       setPlanDaySide(plan.id, date, {
         side
       }),
+    scope: SHOPPING_QUEUE,
     onSuccess: edited
   })
 }
@@ -630,16 +650,20 @@ export function useConfirmPlan() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (plan: Plan) => confirmPlan(plan.id),
-    onSuccess: () =>
-      Promise.all([
+    scope: SHOPPING_QUEUE,
+    onSuccess: (merged) => {
+      // Merging may drop confirmed dinners that were already shopped for.
+      reportUnusedBought(merged)
+      return Promise.all([
         refresh(),
         queryClient.invalidateQueries({
-          queryKey: freezerStashQueryOptions().queryKey
+          queryKey: freezerPacksQueryOptions().queryKey
         }),
         queryClient.invalidateQueries({
           queryKey: freezerMealsQueryOptions().queryKey
         })
       ])
+    }
   })
 }
 

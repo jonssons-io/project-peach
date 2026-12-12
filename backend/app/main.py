@@ -15,6 +15,7 @@ from app.db import engine
 from app.household import get_current_household
 from app.problems import ProblemError, problem_response, validation_detail
 from app.routers import (
+    freezer_meals,
     freezer_packs,
     health,
     ingredients,
@@ -54,7 +55,7 @@ _configure_uvicorn_logging()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application startup and shutdown lifecycle."""
-    logger.info("%s is ready (APP_ENV=%s)", settings.app_name, settings.app_env)
+    logger.info("%s %s is ready (APP_ENV=%s)", settings.app_name, settings.app_version, settings.app_env)
     yield
     logger.info("Shutting down %s...", settings.app_name)
     await engine.dispose()
@@ -132,5 +133,6 @@ api_v1.include_router(ingredients.router)
 api_v1.include_router(protein_families.router)
 api_v1.include_router(freezer_packs.router)
 api_v1.include_router(recipes.router)
+api_v1.include_router(freezer_meals.router)
 
 app.include_router(api_v1)

@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { createFreezerPack, createIngredient, createProteinFamily, createPushSubscription, createRecipe, createStoreCategory, deleteFreezerPack, deleteIngredient, deleteProteinFamily, deleteRecipe, getHealth, getRecipe, getSettings, getStatus, listFreezerPacks, listIngredients, listProteinFamilies, listRecipes, listStoreCategories, type Options, sendTestPush, updateFreezerPack, updateIngredient, updateProteinFamily, updateRecipe, updateSettings, updateStoreCategory } from '../sdk.gen';
-import type { CreateFreezerPackData, CreateFreezerPackError, CreateFreezerPackResponse, CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreateProteinFamilyData, CreateProteinFamilyError, CreateProteinFamilyResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateRecipeData, CreateRecipeError, CreateRecipeResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, DeleteFreezerPackData, DeleteFreezerPackError, DeleteFreezerPackResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, DeleteProteinFamilyData, DeleteProteinFamilyError, DeleteProteinFamilyResponse, DeleteRecipeData, DeleteRecipeError, DeleteRecipeResponse, GetHealthData, GetHealthResponse, GetRecipeData, GetRecipeError, GetRecipeResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, ListFreezerPacksData, ListFreezerPacksError, ListFreezerPacksResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListProteinFamiliesData, ListProteinFamiliesError, ListProteinFamiliesResponse, ListRecipesData, ListRecipesError, ListRecipesResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateFreezerPackData, UpdateFreezerPackError, UpdateFreezerPackResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateProteinFamilyData, UpdateProteinFamilyError, UpdateProteinFamilyResponse, UpdateRecipeData, UpdateRecipeError, UpdateRecipeResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryResponse } from '../types.gen';
+import { createFreezerPack, createIngredient, createProteinFamily, createPushSubscription, createRecipe, createStoreCategory, deleteFreezerPack, deleteIngredient, deleteProteinFamily, deleteRecipe, getHealth, getRecipe, getSettings, getStatus, listFreezerPacks, listIngredients, listProteinFamilies, listRecipes, listStoreCategories, type Options, receiveClerkWebhook, sendTestPush, updateFreezerPack, updateIngredient, updateProteinFamily, updateRecipe, updateSettings, updateStoreCategory } from '../sdk.gen';
+import type { CreateFreezerPackData, CreateFreezerPackError, CreateFreezerPackResponse, CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreateProteinFamilyData, CreateProteinFamilyError, CreateProteinFamilyResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateRecipeData, CreateRecipeError, CreateRecipeResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, DeleteFreezerPackData, DeleteFreezerPackError, DeleteFreezerPackResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, DeleteProteinFamilyData, DeleteProteinFamilyError, DeleteProteinFamilyResponse, DeleteRecipeData, DeleteRecipeError, DeleteRecipeResponse, GetHealthData, GetHealthResponse, GetRecipeData, GetRecipeError, GetRecipeResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, ListFreezerPacksData, ListFreezerPacksError, ListFreezerPacksResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListProteinFamiliesData, ListProteinFamiliesError, ListProteinFamiliesResponse, ListRecipesData, ListRecipesError, ListRecipesResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, ReceiveClerkWebhookData, ReceiveClerkWebhookError, ReceiveClerkWebhookResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateFreezerPackData, UpdateFreezerPackError, UpdateFreezerPackResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateProteinFamilyData, UpdateProteinFamilyError, UpdateProteinFamilyResponse, UpdateRecipeData, UpdateRecipeError, UpdateRecipeResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -56,6 +56,38 @@ export const getHealthOptions = (options?: Options<GetHealthData>) => queryOptio
     },
     queryKey: getHealthQueryKey(options)
 });
+
+/**
+ * Receive an event from Clerk. Only Clerk calls this; the frontend never does.
+ *
+ * Clerk sends events here, signed with Svix (Clerk dashboard → Webhooks, subscribed to
+ * `organization.deleted`). There is no Bearer token: the request is trusted only when the `svix-signature`
+ * header is a valid HMAC-SHA256 of `{svix-id}.{svix-timestamp}.{body}` with the endpoint's signing secret,
+ * and `svix-timestamp` is within five minutes of the server's clock. Anything else is `400` and changes
+ * nothing.
+ *
+ * - `organization.deleted`: the household with id `data.id` is deleted, with everything it owns (settings,
+ * push subscriptions, store categories, protein families, ingredients, freezer packs, recipes, and every
+ * later household table). It can't be undone. An id with no household, or the same event delivered again,
+ * is `204` and changes nothing.
+ * - Every other event type is acknowledged with `204` and ignored.
+ *
+ * Clerk retries a delivery that isn't answered with a 2xx, so a `500` is retried later.
+ *
+ */
+export const receiveClerkWebhookMutation = (options?: Partial<Options<ReceiveClerkWebhookData>>): UseMutationOptions<ReceiveClerkWebhookResponse, ReceiveClerkWebhookError, Options<ReceiveClerkWebhookData>> => {
+    const mutationOptions: UseMutationOptions<ReceiveClerkWebhookResponse, ReceiveClerkWebhookError, Options<ReceiveClerkWebhookData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await receiveClerkWebhook({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
 
 export const getStatusQueryKey = (options?: Options<GetStatusData>) => createQueryKey('getStatus', options);
 
@@ -242,7 +274,7 @@ export const createIngredientMutation = (options?: Partial<Options<CreateIngredi
 /**
  * Remove an ingredient from the household's list.
  *
- * An ingredient that something in the household still uses can't be removed, and gives `409`. For now that means a recipe line or a pack in the freezer.
+ * An ingredient that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a recipe line or a pack in the freezer.
  */
 export const deleteIngredientMutation = (options?: Partial<Options<DeleteIngredientData>>): UseMutationOptions<DeleteIngredientResponse, DeleteIngredientError, Options<DeleteIngredientData>> => {
     const mutationOptions: UseMutationOptions<DeleteIngredientResponse, DeleteIngredientError, Options<DeleteIngredientData>> = {
@@ -263,7 +295,7 @@ export const deleteIngredientMutation = (options?: Partial<Options<DeleteIngredi
  *
  * Every field is replaced, so the whole ingredient is sent even when only one field changes.
  *
- * While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old unit, and `canBeFrozen` can't become false while it has packs in the freezer. Remove those uses first.
+ * While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code` `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A duplicate name (`duplicateName`) is reported only when neither rule is broken.
  */
 export const updateIngredientMutation = (options?: Partial<Options<UpdateIngredientData>>): UseMutationOptions<UpdateIngredientResponse, UpdateIngredientError, Options<UpdateIngredientData>> => {
     const mutationOptions: UseMutationOptions<UpdateIngredientResponse, UpdateIngredientError, Options<UpdateIngredientData>> = {
@@ -317,7 +349,7 @@ export const createProteinFamilyMutation = (options?: Partial<Options<CreateProt
 /**
  * Remove a protein family from the household.
  *
- * A family that any of the household's ingredients is in can't be removed, and gives `409`. Move those ingredients to another family first. There is no archiving.
+ * A family that any of the household's ingredients is in can't be removed, and gives `409` with `code` `inUse`. Move those ingredients to another family first. There is no archiving.
  */
 export const deleteProteinFamilyMutation = (options?: Partial<Options<DeleteProteinFamilyData>>): UseMutationOptions<DeleteProteinFamilyResponse, DeleteProteinFamilyError, Options<DeleteProteinFamilyData>> => {
     const mutationOptions: UseMutationOptions<DeleteProteinFamilyResponse, DeleteProteinFamilyError, Options<DeleteProteinFamilyData>> = {
@@ -467,7 +499,7 @@ export const createRecipeMutation = (options?: Partial<Options<CreateRecipeData>
 /**
  * Remove a recipe from the household.
  *
- * A recipe that something in the household still uses can't be removed, and gives `409`. Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a recipe can always be removed even when plan days have it.
+ * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a recipe can always be removed even when plan days have it.
  */
 export const deleteRecipeMutation = (options?: Partial<Options<DeleteRecipeData>>): UseMutationOptions<DeleteRecipeResponse, DeleteRecipeError, Options<DeleteRecipeData>> => {
     const mutationOptions: UseMutationOptions<DeleteRecipeResponse, DeleteRecipeError, Options<DeleteRecipeData>> = {

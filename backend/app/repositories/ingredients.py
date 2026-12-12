@@ -15,11 +15,11 @@ from app.repositories.freezer_packs import PACK_INGREDIENT_KEY
 from app.repositories.names import FOREIGN_KEY_VIOLATION, SORT_COLLATION, execute_unique, is_violation
 from app.repositories.protein_families import INGREDIENT_FAMILY_KEY
 from app.repositories.protocols import IngredientFields, InUseError, StoredIngredient, UnknownProteinFamilyError
-from app.repositories.recipes import LINE_INGREDIENT_KEY
+from app.repositories.recipes import LINE_INGREDIENT_KEY, SIDE_INGREDIENT_KEY
 
 NAME_INDEX = "ingredients_household_name_key"
 # The foreign keys of everything that refers to an ingredient. Deleting one they point at is InUseError.
-USED_BY_KEYS = (PACK_INGREDIENT_KEY, LINE_INGREDIENT_KEY)
+USED_BY_KEYS = (PACK_INGREDIENT_KEY, LINE_INGREDIENT_KEY, SIDE_INGREDIENT_KEY)
 
 _COLUMNS = (
     Ingredient.id,
@@ -83,9 +83,9 @@ class IngredientRepository:
         return None if row is None else _stored(row)
 
     async def delete(self, household_id: str, ingredient_id: UUID) -> bool:
-        # The foreign keys decide whether the ingredient is in use, so a pack or recipe line saved at the same moment
-        # still gives InUseError rather than a 500. The savepoint keeps the request's transaction usable for the 409's
-        # detail.
+        # The foreign keys decide whether the ingredient is in use, so a pack, recipe line or side saved at the same
+        # moment still gives InUseError rather than a 500. The savepoint keeps the request's transaction usable for the
+        # 409's detail.
         stmt = (
             delete(Ingredient)
             .where(Ingredient.id == ingredient_id, Ingredient.household_id == household_id)

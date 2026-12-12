@@ -1,7 +1,7 @@
 import type { BaseUnit, StoreCategory } from '@/features/ingredients/api'
 import { sortCategories, UNCATEGORISED } from '@/features/ingredients/labels'
 import { formatDay, isoWeek, weekdayShort } from '@/features/plan/dates'
-import type { ShoppingItem, ShoppingList } from './api'
+import type { Shopper, ShoppingItem, ShoppingList } from './api'
 
 const number = new Intl.NumberFormat('sv-SE', {
   maximumFractionDigits: 2
@@ -113,6 +113,21 @@ export function groupItems(
   }
 }
 
+/** "Anna", "Anna och Erik", "Anna, Erik och Bo" (#168). */
+export function formatNames(shoppers: Shopper[]): string {
+  const names = shoppers.map((shopper) => shopper.name)
+  if (names.length <= 1) return names.join('')
+  return `${names.slice(0, -1).join(', ')} och ${names[names.length - 1]}`
+}
+
+/** The members other than `me` still shopping a list (#168). */
+export function othersShopping(
+  list: ShoppingList,
+  me: string | undefined
+): Shopper[] {
+  return (list.stillShopping ?? []).filter((shopper) => shopper.memberId !== me)
+}
+
 /** How many items are still to buy. */
 export function leftToBuy(list: ShoppingList): number {
   return list.items.filter((item) => item.status === 'toBuy').length
@@ -167,7 +182,9 @@ function rowsOf(entries: InventoryEntry[]): InventoryRow[] {
   const rows = new Map<string, InventoryEntry[]>()
   for (const entry of entries) {
     const { item } = entry
-    const key = `${item.ingredientId ?? `text:${item.name}`}|${item.unit}`
+    // A previously bought row stays apart, so it can be checked and
+    // removed on its own (#81).
+    const key = `${item.ingredientId ?? `text:${item.name}`}|${item.unit}${item.previouslyBought ? '|bought' : ''}`
     rows.set(key, [
       ...(rows.get(key) ?? []),
       entry

@@ -128,6 +128,28 @@ def _fill(client, headers) -> None:
         client, "POST", "/api/v1/freezer-packs", headers=headers, json={"ingredientId": bacon_id, "size": 140}
     )
     assert pack.status_code == 201, pack.text
+    side = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json={
+            "name": "Coleslaw",
+            "servings": 4,
+            "cookingMinutes": 15,
+            "lines": [{"ingredientId": bacon_id, "amount": 20}],
+            "instructions": None,
+            "sourceUrl": None,
+            "leftoverFriendly": False,
+            "freezable": False,
+            "specialTags": [],
+            "mainProteinIngredientId": None,
+            "emoji": None,
+            "isSide": True,
+            "sides": [],
+        },
+    )
+    assert side.status_code == 201, side.text
     recipe = request(
         client,
         "POST",
@@ -140,6 +162,16 @@ def _fill(client, headers) -> None:
             "lines": [{"ingredientId": bacon_id, "amount": 140}],
             "instructions": None,
             "sourceUrl": None,
+            "leftoverFriendly": False,
+            "freezable": False,
+            "specialTags": ["Fest"],
+            "mainProteinIngredientId": bacon_id,
+            "emoji": None,
+            "isSide": False,
+            "sides": [
+                {"kind": "recipe", "recipeId": side.json()["id"]},
+                {"kind": "ingredient", "ingredientId": bacon_id},
+            ],
         },
     )
     assert recipe.status_code == 201, recipe.text

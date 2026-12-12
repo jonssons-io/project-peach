@@ -3,6 +3,7 @@
 // when VITE_MOCK_API=true (see src/api/mocks.ts). Data lives for the page's
 // lifetime and resets on reload.
 
+import type { ProblemCode } from '@/api/generated/types.gen'
 import {
   CAT_CHARK,
   CAT_FRUKT,
@@ -150,12 +151,18 @@ export function seedData(): MockData {
   }
 }
 
-function problem(status: number, title: string, detail: string) {
+function problem(
+  status: number,
+  title: string,
+  detail: string,
+  code?: ProblemCode
+) {
   return Response.json(
     {
       status,
       title,
-      detail
+      detail,
+      code
     },
     {
       status,
@@ -213,7 +220,8 @@ function invalidFamily(
     return problem(
       409,
       'Conflict',
-      `A protein family named ${name} already exists`
+      `A protein family named ${name} already exists`,
+      'duplicateName'
     )
   }
   return undefined
@@ -225,6 +233,15 @@ type MockOptions = {
    * freezer pack), so removing it answers 409 like the real API.
    */
   inUse?: (ingredientId: string) => boolean
+  /**
+   * The ingredient's recipe lines and freezer packs. Like the real API, its
+   * base unit can't change while either uses it, nor can it stop being
+   * freezable while it has packs (409).
+   */
+  usage?: (ingredientId: string) => {
+    recipeLines: number
+    packs: number
+  }
 }
 
 /**
@@ -234,7 +251,13 @@ type MockOptions = {
  */
 export function createMockHandler(
   data: MockData = seedData(),
-  { inUse = () => false }: MockOptions = {}
+  {
+    inUse = () => false,
+    usage = () => ({
+      recipeLines: 0,
+      packs: 0
+    })
+  }: MockOptions = {}
 ) {
   const newId = () => crypto.randomUUID()
 
@@ -254,7 +277,8 @@ export function createMockHandler(
           return problem(
             409,
             'Conflict',
-            `A store category named ${name} already exists`
+            `A store category named ${name} already exists`,
+            'duplicateName'
           )
         }
         const category = {
@@ -288,7 +312,8 @@ export function createMockHandler(
         return problem(
           409,
           'Conflict',
-          `A store category named ${name} already exists`
+          `A store category named ${name} already exists`,
+          'duplicateName'
         )
       }
       const category = {
@@ -346,7 +371,8 @@ export function createMockHandler(
           return problem(
             409,
             'Conflict',
-            `An ingredient named ${body.name} already exists`
+            `An ingredient named ${body.name} already exists`,
+            'duplicateName'
           )
         }
         const ingredient = {
@@ -371,7 +397,8 @@ export function createMockHandler(
         return problem(
           409,
           'Conflict',
-          `${data.ingredients[index].name} is in use and can't be removed`
+          `${data.ingredients[index].name} is in use and can't be removed`,
+          'inUse'
         )
       }
       data.ingredients.splice(index, 1)
@@ -388,13 +415,36 @@ export function createMockHandler(
       const body = (await request.json()) as IngredientInput
       const invalid = invalidProtein(body, data.proteinFamilies)
       if (invalid) return invalid
+      // The backend's order: freezing, then the unit, then the name.
+      const current = data.ingredients[index]
+      const uses = usage(id)
+      if (current.canBeFrozen && !body.canBeFrozen && uses.packs > 0) {
+        return problem(
+          409,
+          'Conflict',
+          `${current.name} has packs in the freezer and must stay freezable`,
+          'frozenInUse'
+        )
+      }
+      if (
+        current.baseUnit !== body.baseUnit &&
+        uses.recipeLines + uses.packs > 0
+      ) {
+        return problem(
+          409,
+          'Conflict',
+          `${current.name}'s base unit is used by recipe lines or freezer packs`,
+          'unitInUse'
+        )
+      }
       if (
         data.ingredients.some((i) => i.id !== id && sameName(i.name, body.name))
       ) {
         return problem(
           409,
           'Conflict',
-          `An ingredient named ${body.name} already exists`
+          `An ingredient named ${body.name} already exists`,
+          'duplicateName'
         )
       }
       const ingredient = {

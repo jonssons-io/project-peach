@@ -211,6 +211,33 @@ Tags are never moved or pushed twice, and there is no `latest`. The run's summar
 digests. Production runs these images from the homelab repo (`peach/compose.yaml`); a release is a homelab pull
 request that sets both lines to the new tag and digests.
 
+The API image also carries its tag as `APP_VERSION` (a build argument), and `GET /health` reports it:
+`{"status": "ok", "version": "sha-e1fff6159ac7"}`. An image built without it, such as the local stack's, reports
+`local`. The version is the public image tag, so it reveals nothing new.
+
+### Checking a release
+
+After the homelab release PR merges, check production with no token and no sign-in:
+
+```bash
+git fetch origin
+./scripts/check_release.sh sha-<12> [https://peach-api.jonssons.io]
+```
+
+It waits up to ten minutes (`RELEASE_WAIT_SECONDS`) for `/health` to report that tag while Komodo deploys, then
+checks that every `/api/v1` operation in that commit's `openapi/peach.yaml` answers 401 without a token (not 404 or
+405, so every route of the release exists), that an unknown `/api/v1` path is 404, and that `POST /webhooks/clerk`
+without a signature is 400. One PASS or FAIL line per check, and exit 1 if any fails. CI runs the same script against
+its own stack on every pull request.
+
+- **Behaviour isn't checked here.** CI's integration tests prove it on the same image, against the contract. This
+  only proves that the release is the one running, and that it is wired up.
+- **Migrations need no check of their own.** In homelab's `peach/compose.yaml`, `api` depends on `liquibase` with
+  `condition: service_completed_successfully`, so the new version answering `/health` means its changesets ran. When
+  `/health` still reports the old tag after the wait, look at `peach-liquibase` in Komodo first.
+- **A new route needs nothing added.** The script reads the routes from the contract, so a new `/api/v1` operation is
+  checked as soon as it is in `peach.yaml`.
+
 ## Configuration
 
 | Variable | Used by | Notes |
@@ -226,6 +253,7 @@ request that sets both lines to the new tag and digests.
 | `CORS_ALLOW_ORIGINS` | api | Comma-separated or a JSON array |
 | `LOG_LEVEL`, `DEBUG` | api | `DEBUG=true` logs SQL |
 | `PORT` | api, compose port mapping | Uvicorn's port inside the container and on the host, 8000 by default |
+| `APP_VERSION` | api | The build `GET /health` reports: the image tag `sha-<12>`, set by the Dockerfile's build argument. `local` by default |
 | `VAPID_PRIVATE_KEY` | api | Secret. Web push signing key, base64url (see "Web push") |
 | `VAPID_PUBLIC_KEY` | api, `fake-push` | Its public key. The API refuses to start if it isn't from the same pair |
 | `VAPID_SUBJECT` | api | `https://…` or `mailto:…`; production uses `https://peach.jonssons.io` |
