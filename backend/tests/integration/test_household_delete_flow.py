@@ -163,7 +163,7 @@ def _fill(client, headers) -> None:
             "instructions": None,
             "sourceUrl": None,
             "leftoverFriendly": False,
-            "freezable": False,
+            "freezable": True,
             "specialTags": ["Fest"],
             "mainProteinIngredientId": bacon_id,
             "emoji": None,
@@ -175,6 +175,12 @@ def _fill(client, headers) -> None:
         },
     )
     assert recipe.status_code == 201, recipe.text
+    meal = request(
+        client, "POST", "/api/v1/freezer-meals", headers=headers, json={"recipeId": recipe.json()["id"], "servings": 2}
+    )
+    assert meal.status_code == 201, meal.text
+    join_link = request(client, "POST", "/api/v1/household/join-link", headers=headers)
+    assert join_link.status_code == 201, join_link.text
 
 
 def test_every_household_table_is_deleted_with_its_household():

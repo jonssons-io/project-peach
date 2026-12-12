@@ -166,14 +166,23 @@ def test_every_api_v1_route_requires_sign_in(client):
             assert resp.status_code == 401, f"{method.upper()} {path} answered {resp.status_code} without a token"
 
 
+# The only routes that need a session token but no active organization: opening a join link (#178). The contract's
+# Authentication section names exactly these two. Adding a route here is a contract change, not a test fix.
+JOINING_WITHOUT_HOUSEHOLD = {("POST", "/api/v1/join-links/preview"), ("POST", "/api/v1/join-links/accept")}
+
+
 def test_every_api_v1_route_requires_an_active_household(client, local_auth_header_without_org):
     paths = {path: ops for path, ops in app.openapi()["paths"].items() if path.startswith(API_PREFIX)}
     assert paths, "expected at least one /api/v1 route"
 
+    without_household = set()
     for path, operations in paths.items():
         for method in operations:
             resp = client.request(method.upper(), path, headers=local_auth_header_without_org)
-            assert resp.status_code == 403, f"{method.upper()} {path} answered {resp.status_code} without a household"
+            if resp.status_code != 403:
+                without_household.add((method.upper(), path))
+
+    assert without_household == JOINING_WITHOUT_HOUSEHOLD, "only the two join-link routes may skip the household"
 
 
 # ── The active organization (household) ─────────────────

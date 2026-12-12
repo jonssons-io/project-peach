@@ -49,6 +49,7 @@ import {
   useShoppingOp,
   withPendingOps
 } from './api'
+import { CategoryGroups } from './CategoryGroups'
 import { ExtraItemDrawer } from './ExtraItemDrawer'
 import {
   defaultList,
@@ -64,6 +65,7 @@ import {
   shareAtHome
 } from './labels'
 import { amountToBuy } from './ops'
+import { useStoreOrder } from './store-order'
 
 function useOnline() {
   return useSyncExternalStore(
@@ -125,6 +127,8 @@ export function ShoppingPage({
     // Kept with the lists for offline use.
     gcTime: OFFLINE_MAX_AGE_MS
   })
+  // The household's store order (#170), with a new order shown at once.
+  const order = useStoreOrder(categories.data ?? [])
   const pending = usePendingOps()
   const online = useOnline()
   const me = useMemberId()
@@ -176,6 +180,26 @@ export function ShoppingPage({
         </p>
       ) : null}
 
+      {order.failed ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg bg-destructive/10 px-4 py-3 text-destructive text-sm"
+        >
+          <span className="flex-1">
+            Det gick inte att spara ordningen på kategorierna, så den förra
+            ordningen är tillbaka. Försök igen.
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="-my-1 shrink-0"
+            onClick={order.dismissError}
+          >
+            OK
+          </Button>
+        </div>
+      ) : null}
+
       {lists.isPending ? (
         <p className="text-muted-foreground">Laddar inköpslistorna…</p>
       ) : lists.isError && !lists.data ? (
@@ -209,7 +233,8 @@ export function ShoppingPage({
       ) : mode === 'inventory' ? (
         <InventoryView
           lists={shown}
-          categories={categories.data ?? []}
+          categories={order.categories}
+          onMoveCategory={order.move}
           onDone={() => setMode('list')}
         />
       ) : (
@@ -226,7 +251,8 @@ export function ShoppingPage({
             onFinished={() => setMode('list')}
             list={selected}
             otherLists={shown.filter((list) => list.id !== selected.id)}
-            categories={categories.data ?? []}
+            categories={order.categories}
+            onMoveCategory={mode === 'shop' ? order.move : undefined}
           />
         </>
       )}
@@ -298,7 +324,8 @@ function ListView({
   onFinished,
   list,
   otherLists,
-  categories
+  categories,
+  onMoveCategory
 }: {
   mode: 'list' | 'shop'
   /** The signed-in member, to tell the others shopping the list. */
@@ -308,6 +335,8 @@ function ListView({
   list: ShoppingList
   otherLists: ShoppingList[]
   categories: StoreCategory[]
+  /** Changes the store order (#170): in Handla, not in Lista. */
+  onMoveCategory?: (id: string, targetId: string) => void
 }) {
   const change = useShoppingOp()
   const finishShop = useFinishShop()
@@ -434,32 +463,30 @@ function ListView({
       ) : grouped.toBuy.length === 0 ? (
         <p className="font-medium">Inget kvar att köpa på den här listan.</p>
       ) : (
-        <div className="gap-x-6 sm:columns-2">
-          {grouped.toBuy.map((group) => (
-            <CategorySection
-              key={group.categoryId ?? 'none'}
-              title={group.category}
-            >
-              {group.items.map((item) =>
-                row(
-                  item,
-                  () => setStatus(item, 'inBasket'),
-                  <>
-                    {readOnly ? null : (
-                      <QuickButton
-                        label="Nästa gång"
-                        ariaLabel={`Köp ${item.name} nästa gång`}
-                        icon={<ClockIcon />}
-                        onClick={() => setStatus(item, 'nextTime')}
-                      />
-                    )}
-                    {move(item)}
-                  </>
-                )
-              )}
-            </CategorySection>
-          ))}
-        </div>
+        <CategoryGroups
+          onMove={onMoveCategory}
+          groups={grouped.toBuy.map((group) => ({
+            categoryId: group.categoryId,
+            title: group.category,
+            children: group.items.map((item) =>
+              row(
+                item,
+                () => setStatus(item, 'inBasket'),
+                <>
+                  {readOnly ? null : (
+                    <QuickButton
+                      label="Nästa gång"
+                      ariaLabel={`Köp ${item.name} nästa gång`}
+                      icon={<ClockIcon />}
+                      onClick={() => setStatus(item, 'nextTime')}
+                    />
+                  )}
+                  {move(item)}
+                </>
+              )
+            )
+          }))}
+        />
       )}
 
       {atHomeWaiting > 0 ? (
@@ -596,10 +623,13 @@ function basketDescription({
 function InventoryView({
   lists,
   categories,
+  onMoveCategory,
   onDone
 }: {
   lists: ShoppingList[]
   categories: StoreCategory[]
+  /** Changes the store order (#170). */
+  onMoveCategory: (id: string, targetId: string) => void
   onDone: () => void
 }) {
   const change = useShoppingOp()
@@ -647,29 +677,27 @@ function InventoryView({
       {toBuy.length === 0 ? (
         <p className="font-medium">Inget kvar att inventera.</p>
       ) : (
-        <div className="gap-x-6 sm:columns-2">
-          {toBuy.map((group) => (
-            <CategorySection
-              key={group.categoryId ?? 'none'}
-              title={group.category}
-            >
-              {group.rows.map((row) => (
-                <InventoryItem
-                  key={row.key}
-                  row={row}
-                  editing={editing === row.key}
-                  onEdit={(open) => setEditing(open ? row.key : null)}
-                  onAllAtHome={() => setStatus(row, 'haveAtHome')}
-                  onPartAtHome={(amount) => {
-                    setAtHome(row, amount)
-                    setEditing(null)
-                  }}
-                  onRemove={() => setRemoving(row)}
-                />
-              ))}
-            </CategorySection>
-          ))}
-        </div>
+        <CategoryGroups
+          onMove={onMoveCategory}
+          groups={toBuy.map((group) => ({
+            categoryId: group.categoryId,
+            title: group.category,
+            children: group.rows.map((row) => (
+              <InventoryItem
+                key={row.key}
+                row={row}
+                editing={editing === row.key}
+                onEdit={(open) => setEditing(open ? row.key : null)}
+                onAllAtHome={() => setStatus(row, 'haveAtHome')}
+                onPartAtHome={(amount) => {
+                  setAtHome(row, amount)
+                  setEditing(null)
+                }}
+                onRemove={() => setRemoving(row)}
+              />
+            ))
+          }))}
+        />
       )}
 
       {haveAtHome.length > 0 ? (
@@ -947,26 +975,6 @@ function ModeSwitch({
         </label>
       ))}
     </fieldset>
-  )
-}
-
-function CategorySection({
-  title,
-  children
-}: {
-  title: string
-  children: ReactNode
-}) {
-  return (
-    <section
-      aria-label={title}
-      className="mb-6 grid break-inside-avoid gap-2"
-    >
-      <h3 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">
-        {title}
-      </h3>
-      <ul className="divide-y rounded-lg border">{children}</ul>
-    </section>
   )
 }
 

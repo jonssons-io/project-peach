@@ -11,10 +11,15 @@ import {
 import type { PreferredSide } from '@/features/recipes/api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
-import type { CurrentPlans, Plan } from './api'
+import type { CurrentPlans, Plan, PlanDay } from './api'
 import { addDays, today } from './dates'
 import type { PlanEvent } from './events-api'
-import { createPlanMockHandler, generateDays, invalidPeriod } from './mock-api'
+import {
+  createPlanMockHandler,
+  generateDays,
+  invalidPeriod,
+  plannedMealId
+} from './mock-api'
 
 const settings = {
   ...DEFAULT_SETTINGS,
@@ -190,7 +195,8 @@ describe('sides (#73)', () => {
           period.firstDay,
           {
             recipeId: REC_A,
-            side: rice
+            side: rice,
+            extra: null
           }
         ]
       ]),
@@ -229,6 +235,361 @@ describe('sides (#73)', () => {
       broccoli,
       broccoli
     ])
+  })
+})
+
+describe('leftover days (#71)', () => {
+  const leftoverSettings = {
+    ...settings,
+    recipeGapDays: 0,
+    alwaysMakeLeftovers: true
+  }
+  // Fläskfilé is leftover friendly but not freezable; Köttfärssås is both.
+  // random 0 picks the first main that passes.
+  const period = {
+    firstDay: '2026-12-14',
+    lastDay: '2026-12-17'
+  }
+  const summary = (days: PlanDay[]) =>
+    days.map((d) => [
+      d.dinner?.recipeId,
+      d.dinner?.servings,
+      d.dinner?.leftoversOf ?? null,
+      d.dinner?.extra?.use ?? null
+    ])
+
+  it('sends a non-freezable dinner’s extra to the next free day', () => {
+    const days = generateDays(period, {
+      recipes: seedRecipes(),
+      settings: leftoverSettings,
+      earlier: [],
+      random: () => 0
+    })
+    expect(summary(days)).toEqual([
+      [
+        REC_FLASKFILE,
+        6,
+        null,
+        'day'
+      ],
+      [
+        REC_FLASKFILE,
+        3,
+        '2026-12-14',
+        null
+      ],
+      [
+        REC_FLASKFILE,
+        6,
+        null,
+        'day'
+      ],
+      [
+        REC_FLASKFILE,
+        3,
+        '2026-12-16',
+        null
+      ]
+    ])
+    expect(days[0].dinner?.extra?.servings).toBe(3)
+    // Leftovers days are exempt from the rules.
+    expect(days[1].brokenRules).toEqual([])
+  })
+
+  it('sends a freezable dinner’s extra to the freezer', () => {
+    const days = generateDays(period, {
+      recipes: seedRecipes().filter((r) => r.id === REC_KOTTFARSSAS),
+      settings: leftoverSettings,
+      earlier: [],
+      random: () => 0
+    })
+    expect(summary(days)[0]).toEqual([
+      REC_KOTTFARSSAS,
+      6,
+      null,
+      'freezer'
+    ])
+    expect(days[0].dinner?.extra?.servings).toBe(3)
+    expect(days.some((d) => d.dinner?.leftoversOf)).toBe(false)
+  })
+
+  it('cooks no extra with the setting off, and skips days with a condition', () => {
+    const off = generateDays(period, {
+      recipes: seedRecipes(),
+      settings: {
+        ...leftoverSettings,
+        alwaysMakeLeftovers: false
+      },
+      earlier: [],
+      random: () => 0
+    })
+    expect(off.some((d) => d.dinner?.leftoversOf)).toBe(false)
+    expect(off[0].dinner?.extra).toEqual({
+      use: 'none',
+      servings: 0
+    })
+    // Within the fridge window: the 14th's leftovers skip the 15th, which
+    // has a condition, and go to the 16th; the 15th's go to the 17th.
+    const days = generateDays(period, {
+      recipes: seedRecipes(),
+      settings: leftoverSettings,
+      earlier: [],
+      events: [
+        {
+          id: 'e1',
+          date: '2026-12-15',
+          kind: 'limitedTime',
+          maxMinutes: 120,
+          note: null
+        }
+      ],
+      random: () => 0
+    })
+    expect(days.map((d) => d.dinner?.leftoversOf ?? null)).toEqual([
+      null,
+      null,
+      '2026-12-14',
+      '2026-12-15'
+    ])
+  })
+
+  it('lists the boxes to freeze, and a later day can eat one', async () => {
+    let events: PlanEvent[] = []
+    const handle = createPlanMockHandler({
+      recipes: () => seedRecipes().filter((r) => r.id === REC_KOTTFARSSAS),
+      settings: () => leftoverSettings,
+      events: () => events,
+      meals: () => handle.plannedMeals()
+    })
+    const call = async (path: string, method = 'GET', body?: unknown) =>
+      (await handle(
+        new Request(`http://localhost${path}`, {
+          method,
+          body: body === undefined ? undefined : JSON.stringify(body)
+        })
+      )) as Response
+    const first = today()
+    const plan = (await (
+      await call('/api/v1/plans', 'POST', {
+        firstDay: first,
+        lastDay: addDays(first, 3)
+      })
+    ).json()) as Plan
+    expect(handle.plannedMeals().map((m) => m.plannedFrom)).toEqual(
+      plan.days.map((d) => d.date)
+    )
+    expect(handle.plannedMeals()[0]).toMatchObject({
+      id: plannedMealId(first),
+      recipeId: REC_KOTTFARSSAS,
+      servings: 3
+    })
+
+    // The last day eats the first day's box.
+    events = [
+      {
+        id: 'e1',
+        date: addDays(first, 3),
+        kind: 'needLeftovers',
+        source: {
+          from: 'freezer',
+          mealIds: [
+            plannedMealId(first)
+          ]
+        },
+        note: null
+      }
+    ]
+    const read = (await (
+      await call('/api/v1/plans/current')
+    ).json()) as CurrentPlans
+    expect(read.draft?.days[3].dinner?.fromFreezer).toEqual([
+      {
+        mealId: plannedMealId(first),
+        recipeId: REC_KOTTFARSSAS,
+        servings: 3
+      }
+    ])
+    // So the first day keeps freezing it.
+    const refused = await call(
+      `/api/v1/plans/${plan.id}/days/${first}/extra`,
+      'PUT',
+      {
+        use: 'none'
+      }
+    )
+    expect(refused.status).toBe(409)
+  })
+
+  it('takes a dinner away, and keeps the day empty', async () => {
+    const handle = createPlanMockHandler({
+      recipes: () => seedRecipes(),
+      settings: () => DEFAULT_SETTINGS,
+      events: () => []
+    })
+    const call = async (path: string, method = 'GET', body?: unknown) =>
+      (await handle(
+        new Request(`http://localhost${path}`, {
+          method,
+          body: body === undefined ? undefined : JSON.stringify(body)
+        })
+      )) as Response
+    const first = today()
+    const plan = (await (
+      await call('/api/v1/plans', 'POST', {
+        firstDay: first,
+        lastDay: addDays(first, 2)
+      })
+    ).json()) as Plan
+    const date = addDays(first, 1)
+    const cleared = (await (
+      await call(`/api/v1/plans/${plan.id}/days/${date}/dinner`, 'DELETE')
+    ).json()) as Plan
+    expect(cleared.days[1]).toMatchObject({
+      dinner: null,
+      noSuitableOption: null
+    })
+    expect(cleared.days[0].dinner?.recipeId).toBe(plan.days[0].dinner?.recipeId)
+    // It stays empty when the plan is read again.
+    const read = (await (
+      await call('/api/v1/plans/current')
+    ).json()) as CurrentPlans
+    expect(read.draft?.days[1].dinner).toBeNull()
+  })
+
+  describe('in the handler', () => {
+    async function setUp() {
+      // The plan is made from Fläskfilé alone, so every other day eats
+      // leftovers; Köttfärssås is added afterwards to pick or re-roll.
+      const all = seedRecipes()
+      let recipes = all.filter((r) => r.id === REC_FLASKFILE)
+      const handle = createPlanMockHandler({
+        recipes: () => recipes,
+        settings: () => leftoverSettings,
+        events: () => []
+      })
+      const call = async (path: string, method = 'GET', body?: unknown) => {
+        const response = await handle(
+          new Request(`http://localhost${path}`, {
+            method,
+            body: body === undefined ? undefined : JSON.stringify(body)
+          })
+        )
+        if (!response) throw new Error(`${method} ${path} was not handled`)
+        return response
+      }
+      const plan = (await (
+        await call('/api/v1/plans', 'POST', {
+          firstDay: today(),
+          lastDay: addDays(today(), 3)
+        })
+      ).json()) as Plan
+      recipes = all.filter(
+        (r) => r.id === REC_FLASKFILE || r.id === REC_KOTTFARSSAS
+      )
+      const dayCall = (
+        date: string,
+        what: string,
+        method: string,
+        body?: unknown
+      ) => call(`/api/v1/plans/${plan.id}/days/${date}/${what}`, method, body)
+      return {
+        call,
+        dayCall,
+        plan
+      }
+    }
+    const dayOf = (plan: Plan, date: string) =>
+      plan.days.find((d) => d.date === date)
+
+    it('keeps the choice on later reads, and changes it per dinner', async () => {
+      const { call, dayCall, plan } = await setUp()
+      const first = today()
+      expect(dayOf(plan, addDays(first, 1))?.dinner?.leftoversOf).toBe(first)
+
+      const read = (await (
+        await call('/api/v1/plans/current')
+      ).json()) as CurrentPlans
+      expect(
+        read.draft && dayOf(read.draft, addDays(first, 1))?.dinner?.leftoversOf
+      ).toBe(first)
+
+      // Two days later instead: the next day cooks again.
+      const later = (await (
+        await dayCall(first, 'extra', 'PUT', {
+          use: 'day',
+          date: addDays(first, 2)
+        })
+      ).json()) as Plan
+      expect(dayOf(later, addDays(first, 1))?.dinner?.leftoversOf).toBeNull()
+      expect(dayOf(later, addDays(first, 2))?.dinner?.leftoversOf).toBe(first)
+
+      const none = (await (
+        await dayCall(first, 'extra', 'PUT', {
+          use: 'none'
+        })
+      ).json()) as Plan
+      expect(dayOf(none, first)?.dinner).toMatchObject({
+        servings: 3,
+        extra: {
+          use: 'none',
+          servings: 0
+        }
+      })
+      expect(none.days.some((d) => d.dinner?.leftoversOf === first)).toBe(false)
+    })
+
+    it('refuses a day outside the window and the freezer for a recipe that can’t be frozen', async () => {
+      const { dayCall } = await setUp()
+      const first = today()
+      expect(
+        (
+          await dayCall(first, 'extra', 'PUT', {
+            use: 'day',
+            date: addDays(first, 3)
+          })
+        ).status
+      ).toBe(422)
+      expect(
+        (
+          await dayCall(first, 'extra', 'PUT', {
+            use: 'freezer'
+          })
+        ).status
+      ).toBe(422)
+    })
+
+    it('makes a leftovers day a cooking day when a recipe is picked for it', async () => {
+      const { dayCall } = await setUp()
+      const first = today()
+      const plan = (await (
+        await dayCall(addDays(first, 1), 'dinner', 'PUT', {
+          recipeId: REC_KOTTFARSSAS
+        })
+      ).json()) as Plan
+      expect(dayOf(plan, addDays(first, 1))?.dinner).toMatchObject({
+        recipeId: REC_KOTTFARSSAS,
+        leftoversOf: null
+      })
+      // The cooking day keeps no extra; the window had no other free day.
+      expect(dayOf(plan, first)?.dinner).toMatchObject({
+        servings: 3,
+        extra: {
+          use: 'none'
+        }
+      })
+    })
+
+    it('re-rolls a leftovers day into a cooking day', async () => {
+      const { dayCall, plan: started } = await setUp()
+      const date = addDays(today(), 1)
+      const response = await dayCall(date, 'reroll', 'POST')
+      expect(response.status).toBe(200)
+      const plan = (await response.json()) as Plan
+      expect(dayOf(plan, date)?.dinner?.leftoversOf).toBeNull()
+      expect(dayOf(plan, date)?.dinner?.recipeId).not.toBe(
+        dayOf(started, date)?.dinner?.recipeId
+      )
+    })
   })
 })
 
@@ -401,7 +762,8 @@ describe('createPlanMockHandler', () => {
             leftoversOf: null,
             fromFreezer: [],
             packs: [],
-            side: null
+            side: null,
+            extra: null
           }
         : null,
       noSuitableOption: null,
@@ -598,7 +960,8 @@ describe('createPlanMockHandler', () => {
                 ...d,
                 dinner: {
                   ...d.dinner,
-                  side: broccoli
+                  side: broccoli,
+                  extra: null
                 }
               }
             : d

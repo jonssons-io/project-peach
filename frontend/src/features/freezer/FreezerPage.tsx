@@ -5,6 +5,7 @@ import {
   ChevronDownIcon,
   PencilIcon,
   PlusIcon,
+  SnowflakeIcon,
   Trash2Icon
 } from 'lucide-react'
 import { useState } from 'react'
@@ -495,6 +496,26 @@ function MealRow({
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {group.meals.map((meal) => {
+          // A box a dinner in the plan will freeze (#71): it follows its
+          // dinner, so it can't be edited or removed here.
+          if (meal.plannedFrom) {
+            const frozen = `fryses in ${weekdayShort(meal.plannedFrom).toLowerCase()} ${formatDay(meal.plannedFrom)}`
+            const eaten = meal.plannedFor
+              ? `, planerad ${weekdayShort(meal.plannedFor).toLowerCase()} ${formatDay(meal.plannedFor)}`
+              : ''
+            const text = `Låda med ${formatServings(meal.servings)} ${lowerName}, ${frozen}${eaten}`
+            return (
+              <span
+                key={meal.id}
+                className={`${CHIP} border-dashed`}
+                title={`Låda som ${frozen}${eaten}`}
+              >
+                <SnowflakeIcon className="text-sky-600 dark:text-sky-400" />
+                <span className="tabular-nums">{meal.servings}</span>
+                <span className="sr-only">{text}</span>
+              </span>
+            )
+          }
           // A box a leftovers day reserved (#61) stays here until eaten.
           const planned = meal.plannedFor
             ? `planerad ${weekdayShort(meal.plannedFor).toLowerCase()} ${formatDay(meal.plannedFor)}`

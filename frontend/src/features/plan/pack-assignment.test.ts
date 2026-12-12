@@ -48,7 +48,8 @@ const cooking = (
     leftoversOf: null,
     fromFreezer: [],
     packs: [],
-    side: null
+    side: null,
+    extra: null
   }
 })
 

@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.clerk import DEFAULT_CLERK_API_URL
 from app.clerk_webhook import signing_key
 from app.vapid import private_key_from_b64, public_key_b64
 
@@ -34,6 +35,9 @@ class Settings(BaseSettings):
     # The signing secret of the Clerk webhook endpoint (Clerk dashboard → Webhooks → the endpoint), `whsec_…`.
     # POST /webhooks/clerk is trusted only when its Svix signature matches this (app/clerk_webhook.py).
     clerk_webhook_signing_secret: SecretStr
+    # Clerk's Backend API, called with CLERK_SECRET_KEY (app/clerk.py). Only local compose changes it, to the fake Clerk
+    # the integration tests use: any other value is refused unless APP_ENV=local, so the key goes only to Clerk.
+    clerk_api_url: str = DEFAULT_CLERK_API_URL
 
     # Local auth (HS256) for local development only
     local_jwt_secret: str = ""
@@ -119,6 +123,8 @@ class Settings(BaseSettings):
     def validate_local_auth_config(self) -> "Settings":
         if self.local_jwt_secret and self.app_env != "local":
             raise ValueError("LOCAL_JWT_SECRET is only allowed when APP_ENV=local")
+        if self.clerk_api_url.rstrip("/") != DEFAULT_CLERK_API_URL and self.app_env != "local":
+            raise ValueError("CLERK_API_URL is only allowed when APP_ENV=local")
         if self.local_push_service_origins and self.app_env != "local":
             raise ValueError("LOCAL_PUSH_SERVICE_ORIGINS is only allowed when APP_ENV=local")
         return self

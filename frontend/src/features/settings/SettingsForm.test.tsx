@@ -94,7 +94,7 @@ describe('SettingsForm', () => {
     })
     fireEvent.click(
       screen.getByRole('checkbox', {
-        name: /Laga alltid till rester/
+        name: /Laga dubbelt av restvänliga recept/
       })
     )
     save()

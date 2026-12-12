@@ -39,6 +39,10 @@ export async function enableApiMocks(): Promise<void> {
   // Each feature's small seed, plus the demo data so a plan fills up.
   const ingredientData = seedData()
   ingredientData.storeCategories.push(...demo.demoStoreCategories)
+  // The store order starts A–Ö, as the backend's does (#169).
+  ingredientData.storeCategories.sort((a, b) =>
+    a.name.localeCompare(b.name, 'sv')
+  )
   ingredientData.proteinFamilies.push(...demo.demoProteinFamilies)
   ingredientData.ingredients.push(...demo.demoIngredients)
   const recipes = [
@@ -84,6 +88,8 @@ export async function enableApiMocks(): Promise<void> {
     ],
     {
       plannedFor: (mealId) => events.plannedFor(mealId),
+      // The boxes the plans will freeze (#71).
+      planned: () => planHandler.plannedMeals(),
       onChange: (mealId) => {
         const date = events.plannedFor(mealId)
         if (date)
@@ -172,16 +178,21 @@ export async function enableApiMocks(): Promise<void> {
 }
 
 /**
- * A change to plan days: editing a plan, confirming a draft into the active
- * plan, or adding, changing or removing an event. Starting or discarding a
- * draft doesn't change the active plan.
+ * A change to plan days: editing a plan (taking a day's dinner away too),
+ * confirming a draft into the active plan, or adding, changing or removing
+ * an event. Starting or discarding a draft doesn't change the active plan.
  */
 function changesPlan(request: Request): boolean {
   const method = request.method.toUpperCase()
   if (method === 'GET') return false
   const { pathname } = new URL(request.url)
   if (pathname.startsWith('/api/v1/events')) return true
-  return method !== 'DELETE' && /^\/api\/v1\/plans\/[^/]+\/.+/.test(pathname)
+  // Deleting a plan is discarding a draft, but taking away a day's dinner
+  // changes the plan.
+  if (method === 'DELETE') {
+    return /^\/api\/v1\/plans\/[^/]+\/days\/[^/]+\/dinner$/.test(pathname)
+  }
+  return /^\/api\/v1\/plans\/[^/]+\/.+/.test(pathname)
 }
 
 /**

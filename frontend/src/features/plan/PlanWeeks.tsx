@@ -23,6 +23,7 @@ import {
   RepeatIcon,
   ShuffleIcon,
   SparklesIcon,
+  Trash2Icon,
   TriangleAlertIcon,
   UsersIcon,
   UtensilsCrossedIcon
@@ -51,6 +52,7 @@ import {
   TooltipContent,
   TooltipTrigger
 } from '@/components/ui/tooltip'
+import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import { FROZEN_TEXT, FrozenIcon } from '@/features/ingredients/icons'
 import {
@@ -61,7 +63,7 @@ import {
 import { SideIcon } from '@/features/recipes/RecipeDetails'
 import { sideName } from '@/features/recipes/SidePicker'
 import { cn } from '@/lib/utils'
-import type { Plan, PlanDay } from './api'
+import type { Plan, PlanDay, PlanDayExtra } from './api'
 import {
   formatDay,
   isoWeek,
@@ -72,6 +74,7 @@ import {
 import { dayName, EVENT_KIND_LABELS, eventSummary, sortEvents } from './events'
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { packsSummary, plannedPackLines } from './freezer-packs'
+import { leftoversDaysFor } from './leftovers'
 import { slotCandidatesQueryOptions } from './slot-picker-api'
 import { candidateRuleLabel, noSuitableOptionLines } from './slot-rules'
 
@@ -108,8 +111,17 @@ type PlanWeeksProps = {
   onSwap?: (from: string, to: string) => void
   /** Nytt förslag: another recipe that passes the day's rules (#67). */
   onReroll?: (date: string) => void
+  /** Takes the day's dinner away, leaving the day empty. */
+  onClear?: (date: string) => void
   /** Byt tillbehör: another of the recipe's sides, or none (#73). */
   onSetSide?: (date: string, side: PreferredSide | null) => void
+  /** Picks where a day's extra servings go (#71). */
+  onSetExtra?: (date: string, extra: PlanDayExtra) => void
+  /**
+   * The boxes the plans will freeze (#71), to show the day that eats each
+   * one; a box a day eats keeps its dinner's Frys in.
+   */
+  plannedMeals?: FreezerMeal[]
   /** While an edit is saved: days can't be dragged or changed meanwhile. */
   busy?: boolean
 }
@@ -128,6 +140,21 @@ function cooksOwn(day: PlanDay, events: PlanEvent[]): boolean {
     !lockedByEvents(events)
   )
 }
+
+/**
+ * Whether a day eats a cooking day's extra servings (#71), chosen under
+ * Rester on that day or proposed by the planner, not from a Rester
+ * condition. Picking or re-rolling a recipe makes it a cooking day again.
+ */
+function plannedLeftovers(day: PlanDay, events: PlanEvent[]): boolean {
+  return (
+    !!day.dinner?.leftoversOf && !events.some((e) => e.kind === 'needLeftovers')
+  )
+}
+
+/** A day as a leftovers line names it, e.g. "tis 15" (#71). */
+const shortDay = (date: string) =>
+  `${weekdayShort(date).toLocaleLowerCase('sv')} ${Number(date.slice(8))}`
 
 /** "tis 15 dec", for the middle of a sentence. */
 const dayText = (date: string) =>
@@ -171,7 +198,10 @@ export function PlanWeeks({
   proteinFamilies,
   onSwap,
   onReroll,
+  onClear,
   onSetSide,
+  onSetExtra,
+  plannedMeals = [],
   busy = false
 }: PlanWeeksProps) {
   const byDate = new Map(
@@ -183,12 +213,54 @@ export function PlanWeeks({
   const weeks = weeksOf(plan.firstDay, plan.lastDay)
   const eventsOn = (date: string) =>
     sortEvents(events.filter((e) => e.date === date))
+  // Each cooking day's leftovers days, in date order (#71).
+  const leftoversTo = new Map<string, string[]>()
+  for (const day of plan.days) {
+    const source = day.dinner?.leftoversOf
+    if (source)
+      leftoversTo.set(source, [
+        ...(leftoversTo.get(source) ?? []),
+        day.date
+      ])
+  }
 
   // Editing (#67): a day from today that cooks its own recipe can be moved
   // to another such day, which swaps them, or to an empty day.
   const canEdit = (day: PlanDay) =>
     !busy && day.date >= today && cooksOwn(day, eventsOn(day.date))
   const canMove = (day: PlanDay) => !!onSwap && canEdit(day)
+  // The day that eats the box a day's dinner will freeze, if any (#71).
+  const eatenOn = (date: string) =>
+    plannedMeals.find((meal) => meal.plannedFrom === date)?.plannedFor ??
+    undefined
+  // Where a cooking day's extra servings can go (#71), when they can change.
+  const extraChangeFor = (date: string): ExtraChange | undefined => {
+    const day = byDate.get(date)
+    const extra = day?.dinner?.extra
+    if (!onSetExtra || !day || !canEdit(day) || !extra) return undefined
+    return {
+      days: leftoversDaysFor(plan.days, date, events, today).map((other) => ({
+        date: other.date,
+        replaces:
+          other.dinner && !other.dinner.leftoversOf
+            ? (recipes.find((r) => r.id === other.dinner?.recipeId)?.name ??
+              'Borttaget recept')
+            : undefined
+      })),
+      freezable: !!recipes.find((r) => r.id === day.dinner?.recipeId)
+        ?.freezable,
+      current:
+        extra.use === 'day'
+          ? (leftoversTo.get(date)?.[0] ?? 'none')
+          : extra.use,
+      eatenOn: extra.use === 'freezer' ? eatenOn(date) : undefined,
+      onChange: (choice) => onSetExtra(date, choice)
+    }
+  }
+  // A leftovers day the planner made can get a new recipe instead (#71).
+  const canReroll = (day: PlanDay) =>
+    canMove(day) ||
+    (!busy && day.date >= today && plannedLeftovers(day, eventsOn(day.date)))
   const canReceive = (day: PlanDay) =>
     !!onSwap &&
     day.date >= today &&
@@ -269,6 +341,12 @@ export function PlanWeeks({
                         : undefined
                     }
                     highlighted={date === highlightDay}
+                    leftoversTo={leftoversTo.get(date) ?? []}
+                    sourceExtra={
+                      day.dinner?.leftoversOf
+                        ? extraChangeFor(day.dinner.leftoversOf)
+                        : undefined
+                    }
                     onOpenRecipe={
                       onOpenRecipe
                         ? (recipeId, servings) =>
@@ -291,8 +369,13 @@ export function PlanWeeks({
                         : undefined
                     }
                     onReroll={
-                      onReroll && canMove(day)
+                      onReroll && canReroll(day)
                         ? () => onReroll(date)
+                        : undefined
+                    }
+                    onClear={
+                      onClear && canReroll(day)
+                        ? () => onClear(date)
                         : undefined
                     }
                     onSetSide={
@@ -300,6 +383,8 @@ export function PlanWeeks({
                         ? (side) => onSetSide(date, side)
                         : undefined
                     }
+                    changeExtra={extraChangeFor(date)}
+                    frozenEatenOn={eatenOn(date)}
                     receive={
                       canReceive(day) &&
                       dragging !== undefined &&
@@ -375,10 +460,12 @@ function DayMenu({
   recipes,
   move,
   onReroll,
+  onClear,
   onPickRecipe,
   onAddEvent,
   editEvents,
-  changeSide
+  changeSide,
+  changeExtra
 }: {
   planId: string
   date: string
@@ -387,8 +474,10 @@ function DayMenu({
   recipes: Recipe[]
   move?: DayMove
   onReroll?: () => void
+  onClear?: () => void
   /** The sides to choose between, and the day's side (#73). */
   changeSide?: SideChange
+  changeExtra?: ExtraChange
   onPickRecipe?: () => void
   onAddEvent?: () => void
   /** The day's conditions, to edit from the menu. */
@@ -417,10 +506,11 @@ function DayMenu({
         {onPickRecipe ? (
           <DropdownMenuItem onSelect={onPickRecipe}>
             <PlusIcon />
-            Välj recept
+            Välj maträtt
           </DropdownMenuItem>
         ) : null}
         {changeSide ? <SideItem {...changeSide} /> : null}
+        {changeExtra ? <ExtraItem {...changeExtra} /> : null}
         {move ? (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger disabled={move.targets.length === 0}>
@@ -485,6 +575,15 @@ function DayMenu({
             Lägg till villkor
           </DropdownMenuItem>
         ) : null}
+        {onClear ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onClear}>
+              <Trash2Icon />
+              Ta bort middagen
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -539,6 +638,147 @@ function SideItem({ options, current, onChange }: SideChange) {
         </DropdownMenuRadioGroup>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
+  )
+}
+
+/** What the Rester submenu offers on a cooking day (#71). */
+type ExtraChange = {
+  /** The days that can eat the leftovers, and the dinner each would lose. */
+  days: {
+    date: string
+    replaces?: string
+  }[]
+  freezable: boolean
+  /** The day that eats them, `freezer` or `none`. */
+  current: string
+  /**
+   * The later day that eats the frozen box, which keeps Frys in: the other
+   * choices are disabled until that day's Rester changes.
+   */
+  eatenOn?: string
+  onChange: (extra: PlanDayExtra) => void
+}
+
+/**
+ * Rester: where the dinner's extra servings go, one day within the fridge
+ * window, the freezer, or nowhere (#71).
+ */
+function ExtraItem(change: ExtraChange) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <RepeatIcon />
+        Rester
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="max-h-72">
+        <ExtraOptions {...change} />
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  )
+}
+
+/** The Rester choices, checked at the current one (#71). */
+function ExtraOptions({
+  days,
+  freezable,
+  current,
+  eatenOn,
+  onChange
+}: ExtraChange) {
+  return (
+    <DropdownMenuRadioGroup
+      value={current}
+      onValueChange={(value) =>
+        onChange(
+          value === 'freezer' || value === 'none'
+            ? {
+                use: value
+              }
+            : {
+                use: 'day',
+                date: value
+              }
+        )
+      }
+    >
+      {days.map((day) => (
+        <DropdownMenuRadioItem
+          key={day.date}
+          value={day.date}
+          disabled={!!eatenOn}
+        >
+          <span className="flex flex-col">
+            <span>Ät {dayText(day.date)}</span>
+            {day.replaces ? (
+              <span className="text-muted-foreground text-xs">
+                I stället för {day.replaces}
+              </span>
+            ) : null}
+          </span>
+        </DropdownMenuRadioItem>
+      ))}
+      {freezable ? (
+        <DropdownMenuRadioItem value="freezer">
+          <span className="flex flex-col">
+            <span>Frys in</span>
+            {eatenOn ? (
+              <span className="text-muted-foreground text-xs">
+                Lådan äts {dayText(eatenOn)}. Ändra Rester där först.
+              </span>
+            ) : null}
+          </span>
+        </DropdownMenuRadioItem>
+      ) : null}
+      {days.length > 0 || freezable ? <DropdownMenuSeparator /> : null}
+      <DropdownMenuRadioItem
+        value="none"
+        disabled={!!eatenOn}
+      >
+        Inga rester
+      </DropdownMenuRadioItem>
+    </DropdownMenuRadioGroup>
+  )
+}
+
+/**
+ * A footer line about leftovers (#71). It opens the Rester choices when
+ * they can change, and is plain text otherwise.
+ */
+function ExtraLine({
+  change,
+  className,
+  icon,
+  text
+}: {
+  change?: ExtraChange
+  className: string
+  icon: ReactNode
+  text: string
+}) {
+  if (!change) {
+    return (
+      <p className={className}>
+        {icon}
+        {text}
+      </p>
+    )
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Ändra rester: ${text}`}
+        className={cn(
+          className,
+          'cursor-pointer rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50'
+        )}
+      >
+        {icon}
+        {text}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <ExtraOptions {...change} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -747,7 +987,12 @@ function EventChip({
   const content = (
     <>
       {KIND_ICONS[event.kind]}
-      <span className="truncate">{eventSummary(event)}</span>
+      <span className="truncate">
+        {/* The footer line already says which day (#71). */}
+        {event.kind === 'needLeftovers'
+          ? EVENT_KIND_LABELS.needLeftovers
+          : eventSummary(event)}
+      </span>
     </>
   )
   return onEdit ? (
@@ -786,10 +1031,15 @@ function DayCell({
   onPickRecipe,
   onOpenRecipe,
   highlighted = false,
+  leftoversTo = [],
+  sourceExtra,
+  frozenEatenOn,
   names,
   move,
   onReroll,
+  onClear,
   onSetSide,
+  changeExtra,
   receive = false
 }: {
   planId: string
@@ -804,12 +1054,25 @@ function DayCell({
   onPickRecipe?: () => void
   onOpenRecipe?: (recipeId: string, servings: number) => void
   highlighted?: boolean
+  /** The days that eat this day's leftovers (#71). */
+  leftoversTo?: string[]
+  /**
+   * The cooking day's Rester choice, on a day that eats its extra servings
+   * (#71): the footer line opens it.
+   */
+  sourceExtra?: ExtraChange
+  /** The later day that eats the box this dinner freezes (#71). */
+  frozenEatenOn?: string
   names?: Parameters<typeof candidateRuleLabel>[2]
   /** Set when the day's dinner can be moved to another day. */
   move?: DayMove
   onReroll?: () => void
+  /** Takes the day's dinner away. */
+  onClear?: () => void
   /** Changes the day's side (#73); given when the day can change. */
   onSetSide?: (side: PreferredSide | null) => void
+  /** Where the dinner's extra servings can go (#71). */
+  changeExtra?: ExtraChange
   /** Whether a dinner being dragged can be dropped here. */
   receive?: boolean
 }) {
@@ -835,7 +1098,8 @@ function DayCell({
   const leftoversOf = day.dinner?.leftoversOf
   const fromFreezer = day.dinner?.fromFreezer ?? []
   // The freezer packs the dinner uses (#69); a plan cached before has none.
-  const packs = day.dinner?.packs ?? []
+  // Only a confirmed plan shows them: in a draft they're clutter.
+  const packs = confirmed ? (day.dinner?.packs ?? []) : []
   const leftovers = events.find((e) => e.kind === 'needLeftovers')
   const freezerRecipes = [
     ...new Set(fromFreezer.map((portion) => portion.recipeId))
@@ -875,7 +1139,8 @@ function DayCell({
   // through their condition.
   const emptyDay = day.dinner === null && !noDinner && !leftovers
   const pick =
-    onPickRecipe && (emptyDay || cooksOwn(day, events))
+    onPickRecipe &&
+    (emptyDay || cooksOwn(day, events) || plannedLeftovers(day, events))
       ? onPickRecipe
       : undefined
   const addEvent = noDinner ? undefined : onAddEvent
@@ -887,6 +1152,7 @@ function DayCell({
           onEdit: onEditEvent
         }
       : undefined
+  // The Rester condition is edited from its footer line.
   const chips = events.filter((e) => e.kind !== 'needLeftovers')
   // On a confirmed plan a special day's comment replaces its tag in the
   // footer, so it isn't repeated as a note.
@@ -907,7 +1173,10 @@ function DayCell({
       ? 'broken'
       : flagged
         ? 'flagged'
-        : leftovers || leftoversOf || fromFreezer.length > 0
+        : leftovers ||
+            leftoversOf ||
+            fromFreezer.length > 0 ||
+            leftoversTo.length > 0
           ? 'leftovers'
           : 'normal'
   const edge = {
@@ -918,6 +1187,10 @@ function DayCell({
     normal: 'bg-muted-foreground/30'
   }[state]
   const leftoversText = 'text-sky-700 dark:text-sky-300'
+  const leftoversLine =
+    'flex w-fit items-start gap-1 text-left [&_svg]:mt-px [&_svg]:size-3.5 [&_svg]:shrink-0'
+  const lineButton =
+    'cursor-pointer rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50'
 
   const footer = [
     brokenRules.length > 0 ? (
@@ -946,43 +1219,65 @@ function DayCell({
         lines={noSuitableOptionLines(day.noSuitableOption, day.date, names)}
       />
     ) : null,
-    // The leftovers condition shows here, where it says where the food
-    // comes from, instead of as a chip in the header.
-    leftovers?.kind === 'needLeftovers'
-      ? (() => {
-          const text =
-            leftovers.source.from === 'day'
-              ? `Rester från ${weekdayShort(leftovers.source.date).toLowerCase()} ${Number(leftovers.source.date.slice(8))}`
-              : 'Från frysen'
-          const className = cn(
-            'flex w-fit items-center gap-1 text-left [&_svg]:size-3.5 [&_svg]:shrink-0',
-            leftoversText
-          )
-          return onEditEvent && !confirmed ? (
-            <button
-              key="leftovers"
-              type="button"
-              aria-label={`Ändra villkor: ${EVENT_KIND_LABELS.needLeftovers}: ${text}`}
-              onClick={() => onEditEvent(leftovers)}
-              className={cn(
-                className,
-                'cursor-pointer rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50'
-              )}
-            >
-              <RepeatIcon aria-hidden="true" />
-              {text}
-            </button>
-          ) : (
-            <p
-              key="leftovers"
-              className={className}
-            >
-              <RepeatIcon aria-hidden="true" />
-              {text}
-            </p>
-          )
-        })()
-      : null,
+    // Where a leftovers day's food comes from, and where a cooking day's
+    // extra servings go (#71). A line opens what changes it: the Rester
+    // condition, or the cooking day's Rester choice.
+    leftovers?.kind === 'needLeftovers' ? (
+      (() => {
+        const text =
+          leftovers.source.from === 'day'
+            ? `Rester från ${shortDay(leftovers.source.date)}`
+            : 'Från frysen'
+        return onEditEvent && !confirmed ? (
+          <button
+            key="leftovers"
+            type="button"
+            aria-label={`Ändra villkor: ${EVENT_KIND_LABELS.needLeftovers}: ${text}`}
+            onClick={() => onEditEvent(leftovers)}
+            className={cn(leftoversLine, leftoversText, lineButton)}
+          >
+            <RepeatIcon aria-hidden="true" />
+            {text}
+          </button>
+        ) : (
+          <p
+            key="leftovers"
+            className={cn(leftoversLine, leftoversText)}
+          >
+            <RepeatIcon aria-hidden="true" />
+            {text}
+          </p>
+        )
+      })()
+    ) : leftoversOf ? (
+      <ExtraLine
+        key="leftovers"
+        change={sourceExtra}
+        className={cn(leftoversLine, leftoversText)}
+        icon={<RepeatIcon aria-hidden="true" />}
+        text={`Rester från ${shortDay(leftoversOf)}`}
+      />
+    ) : null,
+    day.dinner?.extra?.use === 'freezer' ? (
+      <ExtraLine
+        key="to-freezer"
+        change={changeExtra}
+        className={cn(leftoversLine, FROZEN_TEXT)}
+        icon={<FrozenIcon />}
+        text={`${day.dinner.extra.servings} port till frysen${
+          frozenEatenOn ? `, äts ${shortDay(frozenEatenOn)}` : ''
+        }`}
+      />
+    ) : null,
+    leftoversTo.length > 0 ? (
+      <ExtraLine
+        key="leftovers-to"
+        change={changeExtra}
+        className={cn(leftoversLine, leftoversText)}
+        icon={<RepeatIcon aria-hidden="true" />}
+        text={`Rester till ${leftoversTo.map(shortDay).join(', ')}`}
+      />
+    ) : null,
     // A confirmed plan's conditions, as information. Ingen middag already
     // says so in the body, and leftovers have their own line.
     ...(confirmed
@@ -1036,16 +1331,25 @@ function DayCell({
             <span className="font-medium text-primary">Idag</span>
           ) : null}
           <span className="flex-1" />
-          {onReroll || pick || move || addEvent || editEvents || changeSide ? (
+          {onReroll ||
+          onClear ||
+          pick ||
+          move ||
+          addEvent ||
+          editEvents ||
+          changeSide ||
+          changeExtra ? (
             <DayMenu
               editEvents={editEvents}
               changeSide={changeSide}
+              changeExtra={changeExtra}
               planId={planId}
               date={day.date}
               current={day.dinner?.recipeId}
               recipes={recipes}
               move={move}
               onReroll={onReroll}
+              onClear={onClear}
               onPickRecipe={pick}
               onAddEvent={addEvent}
             />
@@ -1077,17 +1381,17 @@ function DayCell({
               {pick && emptyDay ? (
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="xs"
                   className={cn(
-                    'mt-1 w-fit',
+                    'mt-1 w-fit max-w-full',
                     flagged &&
                       'border-violet-500/60 text-violet-700 hover:bg-violet-500/10 hover:text-violet-800 dark:text-violet-300 dark:hover:text-violet-200'
                   )}
-                  aria-label={`Välj recept ${dayLabel}`}
+                  aria-label={`Välj maträtt ${dayLabel}`}
                   onClick={pick}
                 >
                   <PlusIcon />
-                  Välj recept
+                  Välj maträtt
                 </Button>
               ) : null}
             </>
@@ -1170,7 +1474,8 @@ function DayCell({
           )}
         </div>
         {/* The bottom of the body, kept apart from the dinner: the packs
-            it uses from the freezer (#69), then the conditions. In a draft
+            it uses from the freezer (#69, confirmed plans only), then the
+            conditions. In a draft
             the conditions are chips to click; in a confirmed plan they're
             lines in the footer, edited from the menu. */}
         {packs.length > 0 || (!confirmed && chips.length > 0) ? (

@@ -33,7 +33,8 @@ changes the other's database. Use `peach` in the main checkout (the name it alwa
 `peach-<worktree>` in a worktree. Compose stops if it isn't set; without it every checkout would be named `backend`.
 
 This starts `db` (Postgres), `liquibase` (applies the changelog once, then exits), `api` on
-`http://localhost:8000`, and `fake-push`, a fake push service for the integration tests. Compose doesn't read
+`http://localhost:8000`, and two fakes for the integration tests: `fake-push`, a push service, and `fake-clerk`,
+Clerk's Backend API. Compose doesn't read
 `.env.local` by itself, so always pass `--env-file .env.local`.
 Each container gets only the variables in its own `environment:` block, and compose stops if one is missing.
 
@@ -186,6 +187,22 @@ PY
 
 with `CLERK_WEBHOOK_SIGNING_SECRET` (and `PORT`, if not 8000) exported from `.env.local`.
 
+## Join links
+
+A member makes a join link (`POST /api/v1/household/join-link`) and sends it to their partner; the partner opens it,
+confirms (`POST /api/v1/join-links/preview`, then `/accept`), and the backend adds them to the household's Clerk
+organization as `org:admin` through Clerk's Backend API with `CLERK_SECRET_KEY` (`app/clerk.py`).
+
+- Preview and accept need a session token but **no active organization**: the only `/api/v1` routes that don't. They
+  are on their own router in `app/main.py`, and `tests/unit/test_auth.py` fails if any other route skips the check.
+- The token is 256 bits from `secrets`. Only its SHA-256 is stored (`join_links.token_hash`), so it is shown once, when
+  the link is made. It travels in bodies only, never in a path, because request paths are logged.
+- Accept locks the link's row (`SELECT … FOR UPDATE`) until it commits, Clerk call included, so a second accept, a
+  replace or a delete of the same link waits and then finds it used or gone.
+- **Locally**, compose sets `CLERK_API_URL` to `fake-clerk` (`tests/integration/fake_clerk_service.py`), which the
+  API allows only with `APP_ENV=local`. To join through your Clerk development instance instead, remove that line and
+  set a real `CLERK_SECRET_KEY`.
+
 ## Database changes
 
 Add a new file under `liquibase/changelog/`, named `NNN-short-description.xml` with a changeset `id` of the same name
@@ -258,5 +275,6 @@ its own stack on every pull request.
 | `VAPID_PUBLIC_KEY` | api, `fake-push` | Its public key. The API refuses to start if it isn't from the same pair |
 | `VAPID_SUBJECT` | api | `https://…` or `mailto:…`; production uses `https://peach.jonssons.io` |
 | `LOCAL_PUSH_SERVICE_ORIGINS` | api | Local only. Set by compose to the fake push service |
+| `CLERK_API_URL` | api | Local only; production uses the default, `https://api.clerk.com/v1`. Set by compose to the fake Clerk |
 
 The container's health check is `python /app/scripts/healthcheck.py`, which calls `GET /health` on `PORT`.

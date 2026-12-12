@@ -14,13 +14,27 @@
 // PROVISIONAL (#67): plan editing, until #66 publishes it:
 //   POST   /api/v1/plans/{planId}/swap      PlanSwap -> Plan
 //   POST   /api/v1/plans/{planId}/days/{date}/reroll -> Plan
+//   DELETE /api/v1/plans/{planId}/days/{date}/dinner -> Plan
+//     PROVISIONAL, asked for in #71's review: takes a day's dinner away.
 // PROVISIONAL (#81): a change to the active plan's dinners (swap, re-roll,
-// confirm, a day's side) also answers with `unusedBought`, see
+// confirm, a day's side, its extra servings, taking a dinner away) also
+// answers with `unusedBought`, see
 // unused-bought.ts.
 // Both work on the draft and the active plan, from today on. A swap moves
 // the recipes between two cooking days, or moves a dinner to an empty day;
 // events stay on their dates. 422 for a past or locked day (no dinner,
 // leftovers), 409 for a re-roll when no other recipe passes the day's rules.
+// PROVISIONAL (#71): leftover days, until #70 publishes them:
+//   PUT    /api/v1/plans/{planId}/days/{date}/extra  PlanDayExtra -> Plan
+// A leftover-friendly dinner can be cooked bigger, and the household picks
+// per dinner where the extra goes: a day within FRIDGE_DAYS after it (that
+// day eats the leftovers instead of its own dinner), the freezer (freezable
+// recipes only), or nowhere. 422 for a past or locked day, a recipe that
+// isn't leftover friendly, a day outside the window or with a condition,
+// or the freezer for a recipe that isn't freezable. A leftovers day made
+// this way (no event) can be re-rolled or take a placed recipe (PUT
+// …/dinner from #65): it becomes a cooking day, and its cooking day's extra
+// becomes `none`.
 // PROVISIONAL (#73): sides in the plan, until #72 publishes them:
 //   PUT    /api/v1/plans/{planId}/days/{date}/side  PlanDaySide -> Plan
 // Each cooking day's dinner gets one of its recipe's preferred sides, or
@@ -68,9 +82,10 @@ export type PlanDinner = {
   servings: number
   /**
    * YYYY-MM-DD of the day the dinner is cooked, when this day eats its
-   * leftovers (a "need leftovers" event); null for a dinner cooked that
-   * day. The cooking day's servings include the leftovers' servings.
-   * PROVISIONAL (#61): assumed, see the comment on #58 and #60.
+   * leftovers; null for a dinner cooked that day. The cooking day's servings
+   * include the leftovers' servings. A leftovers day comes from a "need
+   * leftovers" event, or from its cooking day's `extra` (use `day`, #71).
+   * PROVISIONAL (#61, #71): assumed, see the comments on #58, #60 and #70.
    */
   leftoversOf: string | null
   /**
@@ -95,7 +110,43 @@ export type PlanDinner = {
    * #72.
    */
   side: PreferredSide | null
+  /**
+   * What happens to the dinner's extra servings (#71), on a cooking day
+   * whose recipe is leftover friendly (or whose oversized pack gives extra
+   * servings, #19); null on any other day, and on a day a Rester condition
+   * takes leftovers from (the condition decides). With "always make
+   * leftovers" on, the planner proposes the freezer for a freezable recipe,
+   * otherwise the first day that can eat them, otherwise none; with it
+   * off, none. `servings` above already includes the extra.
+   * PROVISIONAL (#71): assumed, see the comment on #70.
+   */
+  extra: PlanExtra | null
 }
+
+/** Where a dinner's extra servings go (#71). */
+export type LeftoversUse = 'day' | 'freezer' | 'none'
+
+export type PlanExtra = {
+  /**
+   * `day`: the days with `leftoversOf` set to this day eat them; `freezer`:
+   * frozen as ready-made meals once cooked (stash deduction, #20); `none`:
+   * cooked at the day's own servings.
+   */
+  use: LeftoversUse
+  /** The extra servings cooked; 0 for `none`. */
+  servings: number
+}
+
+/** A cooking day's new choice for its extra servings (#71). */
+export type PlanDayExtra =
+  | {
+      use: 'day'
+      /** A day within FRIDGE_DAYS after it, which eats the leftovers. */
+      date: string
+    }
+  | {
+      use: 'freezer' | 'none'
+    }
 
 /**
  * A freezer pack a dinner uses. A pack is claimed by one dinner of the
@@ -371,6 +422,61 @@ export async function rerollPlanDay(
   return data
 }
 
+/**
+ * Takes a day's dinner away, leaving it empty ("Inget förslag") until a
+ * recipe is picked or Nytt förslag proposes one. Refused (422) for a day
+ * before today and for a no-dinner or Rester day, which its condition
+ * decides. Leftovers days of its dinner get a proposal of their own.
+ */
+export async function clearPlanDinner(
+  planId: string,
+  date: string
+): Promise<WithUnusedBought<Plan>> {
+  const { data } = await client.delete<
+    {
+      200: WithUnusedBought<Plan>
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/{planId}/days/{date}/dinner',
+    path: {
+      planId,
+      date
+    },
+    throwOnError: true
+  })
+  return data
+}
+
+export async function setPlanDayExtra(
+  planId: string,
+  date: string,
+  body: PlanDayExtra
+): Promise<WithUnusedBought<Plan>> {
+  const { data } = await client.put<
+    {
+      200: WithUnusedBought<Plan>
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/{planId}/days/{date}/extra',
+    path: {
+      planId,
+      date
+    },
+    body,
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    throwOnError: true
+  })
+  return data
+}
+
 export async function setPlanDaySide(
   planId: string,
   date: string,
@@ -420,6 +526,10 @@ export function useRefreshPlans() {
       }),
       queryClient.invalidateQueries({
         queryKey: shoppingListsQueryOptions().queryKey
+      }),
+      // A dinner's extra servings may add or drop a box to freeze (#71).
+      queryClient.invalidateQueries({
+        queryKey: freezerMealsQueryOptions().queryKey
       })
     ])
 }
@@ -476,6 +586,35 @@ export function useRerollPlanDay() {
   return useMutation({
     mutationFn: ({ plan, date }: { plan: Plan; date: string }) =>
       rerollPlanDay(plan.id, date),
+    scope: SHOPPING_QUEUE,
+    onSuccess: edited
+  })
+}
+
+/** Leaves a day without dinner until one is picked or proposed. */
+export function useClearPlanDinner() {
+  const edited = useEditedPlan()
+  return useMutation({
+    mutationFn: ({ plan, date }: { plan: Plan; date: string }) =>
+      clearPlanDinner(plan.id, date),
+    scope: SHOPPING_QUEUE,
+    onSuccess: edited
+  })
+}
+
+/** Picks where a day's extra servings go (#71). */
+export function useSetPlanDayExtra() {
+  const edited = useEditedPlan()
+  return useMutation({
+    mutationFn: ({
+      plan,
+      date,
+      extra
+    }: {
+      plan: Plan
+      date: string
+      extra: PlanDayExtra
+    }) => setPlanDayExtra(plan.id, date, extra),
     scope: SHOPPING_QUEUE,
     onSuccess: edited
   })

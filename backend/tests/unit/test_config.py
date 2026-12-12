@@ -3,6 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
+from app.clerk import DEFAULT_CLERK_API_URL
 from app.config import Settings
 from app.vapid import generate_key_pair
 
@@ -22,7 +23,7 @@ REQUIRED = {
 
 
 def _settings(**overrides) -> Settings:
-    local_only = {"local_jwt_secret": "", "local_push_service_origins": ""}
+    local_only = {"local_jwt_secret": "", "local_push_service_origins": "", "clerk_api_url": DEFAULT_CLERK_API_URL}
     return Settings(_env_file=None, **(REQUIRED | local_only | overrides))
 
 
@@ -118,6 +119,20 @@ def test_vapid_subject_must_be_https_or_mailto(subject):
 def test_local_push_service_origins_are_refused_outside_local():
     with pytest.raises(ValidationError, match="LOCAL_PUSH_SERVICE_ORIGINS is only allowed when APP_ENV=local"):
         _settings(local_push_service_origins="http://fake-push:8080")
+
+
+def test_clerk_api_url_defaults_to_clerk():
+    assert _settings(app_env="prod").clerk_api_url == "https://api.clerk.com/v1"
+
+
+def test_another_clerk_api_url_is_refused_outside_local():
+    # The secret key goes with every call, so outside local compose it may only go to Clerk.
+    with pytest.raises(ValidationError, match="CLERK_API_URL is only allowed when APP_ENV=local"):
+        _settings(app_env="prod", clerk_api_url="http://fake-clerk:8080/v1")
+
+
+def test_another_clerk_api_url_is_allowed_locally():
+    assert _settings(app_env="local", clerk_api_url="http://fake-clerk:8080/v1").clerk_api_url.startswith("http://fake")
 
 
 def test_local_push_service_origins_are_a_list_locally():
