@@ -73,6 +73,10 @@ tags:
       The ingredients in the household's freezer, tracked per pack: each pack has its own size and the day it was
       added, so several packs of one ingredient can differ (pork tenderloins of 1.2 kg and 800 g, tortilla packs of
       8 and 5).
+  - name: Recipes
+    description: >-
+      The household's recipes, typed in by hand. Each recipe has its base servings, its cooking time and the total
+      amount of each ingredient for those servings.
 
 components:
   securitySchemes:
@@ -586,6 +590,84 @@ components:
             $ref: '#/components/schemas/FreezerPack'
       required: [ingredientId, packs]
 
+    # ───────── Recipes ─────────
+    RecipeLine:
+      type: object
+      description: >-
+        One ingredient in a recipe, with the amount for the whole recipe at its base servings (not per serving),
+        in the ingredient's base unit.
+      properties:
+        ingredientId:
+          type: string
+          format: uuid
+          description: One of the household's ingredients. An id the household doesn't have is `422`.
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 100000
+          description: >-
+            The total amount for the recipe's base servings, in the ingredient's base unit (grams, millilitres or
+            pieces). Decimals are allowed, such as 0.5 pieces or 2.5 ml.
+          examples: [600]
+      required: [ingredientId, amount]
+
+    RecipeInput:
+      type: object
+      description: >-
+        The body of create and update: every field of the recipe except `id`. Update replaces the whole recipe,
+        including all its lines, so every field is sent each time.
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        servings:
+          $ref: '#/components/schemas/Servings'
+          description: >-
+            The base servings: how many servings the amounts in `lines` are for. Viewing the recipe at another
+            number of servings scales every amount by the same factor.
+        cookingMinutes:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 600
+          description: How long the recipe takes to cook, in minutes. The same range as a weekday's limit in the settings.
+          examples: [40]
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: >-
+            The recipe's ingredients, at least one, in the order they are shown. Each ingredient can appear only
+            once in a recipe; the same ingredient twice is `422`.
+          items:
+            $ref: '#/components/schemas/RecipeLine'
+        instructions:
+          type: [string, 'null']
+          maxLength: 10000
+          description: >-
+            How to cook it, as free text (one step per line). Leading and trailing whitespace is removed, and blank
+            text is stored as null. Inside the text, it is stored as typed.
+        sourceUrl:
+          type: [string, 'null']
+          maxLength: 2000
+          description: >-
+            Where the recipe came from: a full `http://` or `https://` link, or null. Anything else is `422`.
+            Leading and trailing whitespace is removed, and a blank link is stored as null.
+          examples: ['https://www.example.com/recept/flaskfile']
+      required: [name, servings, cookingMinutes, lines, instructions, sourceUrl]
+
+    Recipe:
+      description: A recipe the household has.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Assigned by the backend.
+              examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
+          required: [id]
+        - $ref: '#/components/schemas/RecipeInput'
+
   # ───────── Reusable Responses ─────────
   responses:
     Unauthorized:
@@ -940,9 +1022,9 @@ paths:
         Every field is replaced, so the whole ingredient is sent even when only one field changes.
 
 
-        While something in the household still uses the ingredient, some changes are `409`: `canBeFrozen` can't
-        become false while it has packs in the freezer, and `baseUnit` can't change while it has packs, because
-        their sizes are in the old unit. Remove the packs first.
+        While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't
+        change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old
+        unit, and `canBeFrozen` can't become false while it has packs in the freezer. Remove those uses first.
       tags: [Ingredients]
       requestBody:
         required: true
@@ -974,7 +1056,7 @@ paths:
       summary: Remove an ingredient from the household's list.
       description: >-
         An ingredient that something in the household still uses can't be removed, and gives `409`. For now that
-        means packs in the freezer.
+        means a recipe line or a pack in the freezer.
       tags: [Ingredients]
       responses:
         '204':
@@ -1209,6 +1291,140 @@ paths:
           $ref: '#/components/responses/NoActiveHousehold'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # RECIPES
+  # ─────────────────────────
+  /api/v1/recipes:
+    get:
+      operationId: listRecipes
+      summary: List the household's recipes, sorted by name A–Ö.
+      description: Every recipe comes whole, with its lines.
+      tags: [Recipes]
+      responses:
+        '200':
+          description: Every recipe the household has. Empty when it has none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Recipe'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createRecipe
+      summary: Add a recipe to the household.
+      tags: [Recipes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecipeInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipe'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/recipes/{recipeId}:
+    parameters:
+      - name: recipeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getRecipe
+      summary: Get one recipe, with its lines.
+      tags: [Recipes]
+      responses:
+        '200':
+          description: The recipe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipe'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      operationId: updateRecipe
+      summary: Replace a recipe, for example to change an amount or add an ingredient.
+      description: Every field is replaced, lines included, so the whole recipe is sent even when only one field changes.
+      tags: [Recipes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecipeInput'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipe'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteRecipe
+      summary: Remove a recipe from the household.
+      description: >-
+        A recipe that something in the household still uses can't be removed, and gives `409`. Nothing uses
+        recipes yet, so for now every recipe the household has can be removed.
+      tags: [Recipes]
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
