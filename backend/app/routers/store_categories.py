@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, status
 
-from app.generated.models import StoreCategory
+from app.generated.models import StoreCategory, StoreCategoryOrderInput
 from app.household import CurrentHousehold
 from app.request_bodies import StoreCategoryBody
 from app.services.deps import get_store_category_service
@@ -36,6 +36,16 @@ async def create_store_category(
     category = await service.create(household, body)
     logger.info("createStoreCategory | household=%s id=%s", household.id, category.id)
     return category
+
+
+# Registered before /{storeCategoryId}: routes match in order, and the literal path must win over the id.
+@router.put("/order", operation_id="updateStoreCategoryOrder", response_model=list[StoreCategory])
+async def update_store_category_order(
+    body: StoreCategoryOrderInput, household: CurrentHousehold, service: Service
+) -> list[StoreCategory]:
+    categories = await service.set_order(household, body.ids)
+    logger.info("updateStoreCategoryOrder | household=%s count=%d", household.id, len(categories))
+    return categories
 
 
 @router.put("/{storeCategoryId}", operation_id="updateStoreCategory", response_model=StoreCategory)

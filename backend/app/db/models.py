@@ -95,13 +95,17 @@ class HouseholdSettings(Base):
 
 
 class StoreCategory(Base):
-    """A household's store category, such as Chark (005-ingredients). Names are unique per household (swedish_ci)."""
+    """A household's store category, such as Chark (005-ingredients). Names are unique per household (swedish_ci).
+
+    position is its place in the household's store order, 1..n (015-store-category-order).
+    """
 
     __tablename__ = "store_categories"
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
