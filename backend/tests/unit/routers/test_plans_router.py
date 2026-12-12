@@ -263,7 +263,9 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
 # ───────── confirmPlan ─────────
 
 
-def test_confirm_plan_makes_the_draft_active(client, mock_plan_repository, local_auth_header, local_org_id):
+def test_confirm_plan_makes_the_draft_active(
+    client, mock_plan_repository, local_auth_header, local_org_id, calendar_sync
+):
     mock_plan_repository.get.return_value = plan()
     mock_plan_repository.activate.return_value = plan(status="active")
 
@@ -273,6 +275,7 @@ def test_confirm_plan_makes_the_draft_active(client, mock_plan_repository, local
     assert resp.json()["status"] == "active"
     mock_plan_repository.lock_plans.assert_awaited_once_with(local_org_id)
     mock_plan_repository.activate.assert_awaited_once_with(local_org_id, PLAN_ID)
+    calendar_sync.wake.assert_called_once_with(local_org_id)  # the new active plan's calendar entries
 
 
 def test_confirm_unknown_plan_is_404(client, local_auth_header):
@@ -288,7 +291,7 @@ def test_confirm_plan_with_a_malformed_id_is_422(client, local_auth_header):
     assert resp.status_code == 422
 
 
-def test_confirm_an_active_plan_is_409(client, mock_plan_repository, local_auth_header):
+def test_confirm_an_active_plan_is_409(client, mock_plan_repository, local_auth_header, calendar_sync):
     mock_plan_repository.get.return_value = plan(status="active")
 
     resp = client.post(f"/api/v1/plans/{PLAN_ID}/confirm", headers=local_auth_header)
@@ -296,6 +299,7 @@ def test_confirm_an_active_plan_is_409(client, mock_plan_repository, local_auth_
     assert resp.status_code == 409
     assert resp.json()["code"] == "planNotDraft"
     mock_plan_repository.activate.assert_not_awaited()
+    calendar_sync.wake.assert_not_called()
 
 
 def test_confirm_a_draft_whose_last_day_has_passed_is_422(client, mock_plan_repository, local_auth_header):
@@ -325,7 +329,7 @@ def test_confirm_while_another_plan_is_active_is_409(client, mock_plan_repositor
 # ───────── deletePlan ─────────
 
 
-def test_delete_draft_is_204(client, mock_plan_repository, local_auth_header, local_org_id):
+def test_delete_draft_is_204(client, mock_plan_repository, local_auth_header, local_org_id, calendar_sync):
     mock_plan_repository.get.return_value = plan()
     mock_plan_repository.delete.return_value = True
 
@@ -335,6 +339,7 @@ def test_delete_draft_is_204(client, mock_plan_repository, local_auth_header, lo
     assert resp.content == b""
     mock_plan_repository.lock_plans.assert_awaited_once_with(local_org_id)
     mock_plan_repository.delete.assert_awaited_once_with(local_org_id, PLAN_ID)
+    calendar_sync.wake.assert_called_once_with(local_org_id)
 
 
 def test_delete_active_plan_is_409(client, mock_plan_repository, local_auth_header):

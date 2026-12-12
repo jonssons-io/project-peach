@@ -47,7 +47,8 @@ def _query(query: str, *args):
 
 def _household(secret: str) -> tuple[str, dict[str, str]]:
     org_id = f"org_it_{uuid.uuid4().hex}"
-    return org_id, {"Authorization": f"Bearer {mint_local_token(secret, 'user_it_delete', org_id)}"}
+    # A member in the fake Clerk, so the calendar sync writes with their Google account.
+    return org_id, {"Authorization": f"Bearer {mint_local_token(secret, 'user_member_it_delete', org_id)}"}
 
 
 def _organization_deleted(org_id: str) -> dict:
@@ -184,6 +185,15 @@ def _fill(client, headers) -> None:
     today = _query("SELECT (now() AT TIME ZONE 'Europe/Stockholm')::date")[0][0].isoformat()
     plan = request(client, "POST", "/api/v1/plans", headers=headers, json={"firstDay": today, "lastDay": today})
     assert plan.status_code == 201, plan.text
+    confirmed = request(client, "POST", f"/api/v1/plans/{plan.json()['id']}/confirm", headers=headers)
+    assert confirmed.status_code == 200, confirmed.text
+    calendar = {"calendarId": f"it-delete-{uuid.uuid4().hex}@group.calendar.google.com", "colorId": "6"}
+    resp = request(client, "PUT", "/api/v1/settings", headers=headers, json=settings_body(dinnerCalendar=calendar))
+    assert resp.status_code == 200, resp.text
+    for _ in range(100):  # the calendar sync writes today's entry in the background
+        if _query("SELECT 1 FROM calendar_entries WHERE calendar_id = $1", calendar["calendarId"]):
+            break
+        time.sleep(0.1)
 
 
 def test_every_household_table_is_deleted_with_its_household():

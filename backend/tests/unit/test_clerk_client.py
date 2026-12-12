@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from app.clerk import ClerkError, ClerkOrganization, HttpClerkClient
+from app.clerk import ClerkError, ClerkOrganization, GoogleToken, HttpClerkClient
 
 SECRET = "sk_test_clerk_client"
 
@@ -106,3 +106,101 @@ async def test_an_answer_we_cannot_read_is_a_clerk_error(body):
 
     with pytest.raises(ClerkError):
         await client.get_organization("org_1")
+
+
+# ── Google tokens for the dinner calendar ──────────────
+
+CALENDAR_SCOPES = [
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+]
+
+
+def _token(token: str = "ya29.secret", scopes: list[str] | None = None) -> dict:
+    return {
+        "object": "oauth_access_token",
+        "external_account_id": "eac_1",
+        "provider_user_id": "1234",
+        "token": token,
+        "expires_at": 1797000000,
+        "provider": "oauth_google",
+        "public_metadata": {},
+        "label": None,
+        "scopes": CALENDAR_SCOPES if scopes is None else scopes,
+    }
+
+
+async def test_google_token_asks_for_the_users_google_token_and_reads_its_scopes():
+    client, sent = _client(lambda r: httpx.Response(200, json=[_token()]))
+
+    token = await client.google_token("user_1")
+
+    assert token == GoogleToken(token="ya29.secret", scopes=frozenset(CALENDAR_SCOPES))
+    assert str(sent[0].url) == "https://api.clerk.test/v1/users/user_1/oauth_access_tokens/oauth_google"
+    assert sent[0].headers["authorization"] == f"Bearer {SECRET}"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, json=[]),  # no Google account
+        httpx.Response(404, json={"errors": [{"code": "resource_not_found"}]}),  # no such user
+        httpx.Response(400, json={"errors": [{"code": "oauth_token_retrieval_error"}]}),  # refresh refused
+        httpx.Response(422, json={"errors": [{"code": "form_param_value_invalid"}]}),
+    ],
+)
+async def test_google_token_is_none_when_clerk_has_no_token_to_give(response):
+    client, _ = _client(lambda r: response)
+
+    assert await client.google_token("user_1") is None
+
+
+async def test_google_token_without_scopes_has_none():
+    body = _token()
+    del body["scopes"]
+    client, _ = _client(lambda r: httpx.Response(200, json=[body]))
+
+    token = await client.google_token("user_1")
+
+    assert token is not None
+    assert token.scopes == frozenset()
+
+
+async def test_google_token_waits_and_asks_again_while_clerk_refreshes_it(monkeypatch):
+    monkeypatch.setattr("app.clerk.TOKEN_LOCKED_WAIT_SECONDS", 0)
+    answers = [
+        httpx.Response(409, json={"errors": [{"code": "resource_locked"}]}),
+        httpx.Response(200, json=[_token()]),
+    ]
+    client, sent = _client(lambda r: answers.pop(0))
+
+    assert await client.google_token("user_1") is not None
+    assert len(sent) == 2
+
+
+async def test_google_token_still_locked_after_the_retries_is_a_clerk_error(monkeypatch):
+    monkeypatch.setattr("app.clerk.TOKEN_LOCKED_WAIT_SECONDS", 0)
+    client, sent = _client(lambda r: httpx.Response(409, json={"errors": [{"code": "resource_locked"}]}))
+
+    with pytest.raises(ClerkError):
+        await client.google_token("user_1")
+    assert len(sent) == 4
+
+
+@pytest.mark.parametrize(
+    "response",
+    [httpx.Response(500, json={"errors": []}), httpx.Response(200, json={"not": "a list"}), httpx.Response(200)],
+)
+async def test_google_token_on_a_clerk_failure_is_a_clerk_error(response):
+    client, _ = _client(lambda r: response)
+
+    with pytest.raises(ClerkError):
+        await client.google_token("user_1")
+
+
+async def test_google_token_never_logs_the_token(caplog):
+    client, _ = _client(lambda r: httpx.Response(500, json={"errors": [{"code": "x", "message": "ya29.secret"}]}))
+
+    with pytest.raises(ClerkError):
+        await client.google_token("user_1")
+    assert "ya29.secret" not in caplog.text

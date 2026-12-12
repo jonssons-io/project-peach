@@ -13,6 +13,7 @@ from app.repositories.protocols import (
     SettingsRepositoryProtocol,
     StoredPlan,
 )
+from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
 from app.services.planner import Candidate, days_of, propose
@@ -57,11 +58,15 @@ class PlanService:
         recipe_repo: RecipeRepositoryProtocol,
         settings_repo: SettingsRepositoryProtocol,
         random: Random | None = None,
+        *,
+        calendar_sync: CalendarSyncTriggerProtocol | None = None,
     ) -> None:
         self._plans = plan_repo
         self._recipes = recipe_repo
         self._settings = settings_repo
         self._random = random or Random()
+        # Every change to the active plan's days wakes the calendar sync (#82), which writes their entries.
+        self._calendar_sync = calendar_sync or NoCalendarSync()
 
     async def current(self, household: Household) -> CurrentPlans:
         today = await self._plans.today()
@@ -115,7 +120,9 @@ class PlanService:
         if plan.last_day < today:
             raise unprocessable(f"The draft's last day ({plan.last_day.isoformat()}) has passed.")
         await self._refuse_while_active(household, today)
-        return to_model(await self._plans.activate(household.id, plan_id))
+        plan = await self._plans.activate(household.id, plan_id)
+        self._calendar_sync.wake(household.id)
+        return to_model(plan)
 
     async def delete(self, household: Household, plan_id: UUID) -> None:
         """Discard a draft. The active plan can't be discarded."""
@@ -126,6 +133,7 @@ class PlanService:
         if plan.status != DRAFT:
             raise conflict("Only a draft can be discarded, and this plan is active.", code=ProblemCode.PLAN_NOT_DRAFT)
         await self._plans.delete(household.id, plan_id)
+        self._calendar_sync.wake(household.id)
 
     async def _refuse_while_active(self, household: Household, today: date) -> None:
         # TODO(#84): a new plan merges into the active one instead.

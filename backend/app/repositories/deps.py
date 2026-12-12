@@ -6,6 +6,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
+from app.repositories.calendar import CalendarRepository
 from app.repositories.freezer_meals import FreezerMealRepository
 from app.repositories.freezer_packs import FreezerPackRepository
 from app.repositories.household import HouseholdRepository
@@ -102,3 +103,10 @@ def get_plan_repository(
 ) -> PlanRepository:
     """Return a PlanRepository using the request's database session."""
     return PlanRepository(session)
+
+
+def get_calendar_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> CalendarRepository:
+    """Return a CalendarRepository using the request's database session."""
+    return CalendarRepository(session)

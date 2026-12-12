@@ -1,0 +1,364 @@
+"""
+Google Calendar end to end, against the local compose stack: its fake Clerk hands out Google tokens, and its fake
+Google (tests/integration/fake_google_service.py) keeps the events the API writes. Every response is checked against
+openapi/peach.yaml. Every test uses its own household and its own calendar, so their entries never mix.
+
+The fake Clerk treats users named `user_member_…` as members of every household; the writer must be one, or the sync
+finds that they left. Entries are written in the background, so the tests wait for them.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+import uuid
+from collections.abc import Callable
+from datetime import date, timedelta
+from typing import Any
+
+import asyncpg
+import httpx
+import pytest
+
+from app.services.calendar_sync import event_id
+from tests.conftest import mint_local_token
+from tests.integration.live_api_utils import base_url, request
+from tests.settings_helpers import settings_body
+
+APP_URL = "http://localhost:5173"  # APP_URL in docker-compose.yml
+WAIT_SECONDS = 15.0
+
+
+@pytest.fixture
+def client():
+    with httpx.Client(base_url=base_url(), timeout=30.0) as http_client:
+        yield http_client
+
+
+def _query(query: str, *args):
+    async def run():
+        connection = await asyncpg.connect(os.environ["LIVE_DATABASE_URL"])
+        try:
+            return await connection.fetch(query, *args)
+        finally:
+            await connection.close()
+
+    return asyncio.run(run())
+
+
+@pytest.fixture(scope="module")
+def today() -> date:
+    return _query("SELECT (now() AT TIME ZONE 'Europe/Stockholm')::date")[0][0]
+
+
+def _headers(secret: str, org_id: str, user_id: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {mint_local_token(secret, user_id, org_id)}"}
+
+
+def _member(secret: str, user: str = "user_member_it_cal") -> tuple[str, dict[str, str]]:
+    org_id = f"org_it_{uuid.uuid4().hex}"
+    return org_id, _headers(secret, org_id, user)
+
+
+def _calendar_id(kind: str = "it") -> str:
+    return f"{kind}-{uuid.uuid4().hex}@group.calendar.google.com"
+
+
+def _events(calendar_id: str) -> dict[str, dict[str, Any]]:
+    """The fake Google's events in the calendar, by id, cancelled ones included."""
+    resp = httpx.get(f"{os.environ['LIVE_FAKE_GOOGLE_URL']}/test/calendars/{calendar_id}/events", timeout=10.0)
+    resp.raise_for_status()
+    return {event["id"]: event for event in resp.json()["items"]}
+
+
+def _shown(calendar_id: str) -> dict[str, str]:
+    """Day → title of the calendar's events that aren't deleted."""
+    return {e["start"]["date"]: e["summary"] for e in _events(calendar_id).values() if e.get("status") != "cancelled"}
+
+
+def _wait_for(check: Callable[[], Any], what: str) -> Any:
+    deadline = time.monotonic() + WAIT_SECONDS
+    while True:
+        result = check()
+        if result:
+            return result
+        if time.monotonic() > deadline:
+            raise AssertionError(f"Waited {WAIT_SECONDS} s for {what}")
+        time.sleep(0.1)
+
+
+def _wait_shown(calendar_id: str, expected: dict[str, str]) -> None:
+    _wait_for(
+        lambda: _shown(calendar_id) == expected, f"{calendar_id} to show {expected}, it shows {_shown(calendar_id)}"
+    )
+
+
+def _pick(client, headers, calendar_id: str, color_id: str = "6") -> httpx.Response:
+    body = settings_body(dinnerCalendar={"calendarId": calendar_id, "colorId": color_id})
+    return request(client, "PUT", "/api/v1/settings", headers=headers, json=body)
+
+
+def _recipe_body(name: str, *, lines: list[dict], main: str | None = None, emoji: str | None = None) -> dict:
+    return {
+        "name": name,
+        "servings": 4,
+        "cookingMinutes": 30,
+        "lines": lines,
+        "instructions": None,
+        "sourceUrl": None,
+        "leftoverFriendly": False,
+        "freezable": False,
+        "specialTags": [],
+        "mainProteinIngredientId": main,
+        "emoji": emoji,
+        "isSide": False,
+        "sides": [],
+    }
+
+
+def _kitchen(client, headers) -> dict[str, str]:
+    """Fläskfilé (🐷 from its main protein's family Fläsk) and Tacos (its own 🌮), by name."""
+    category = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": "Chark"})
+    family = request(client, "POST", "/api/v1/protein-families", headers=headers, json={"name": "Fläsk", "emoji": "🐷"})
+    assert family.status_code == 201, family.text
+    pork = request(
+        client,
+        "POST",
+        "/api/v1/ingredients",
+        headers=headers,
+        json={
+            "name": "Fläskfilé",
+            "storeCategoryId": category.json()["id"],
+            "baseUnit": "g",
+            "fresh": True,
+            "canBeFrozen": False,
+            "freezerMode": None,
+            "thawDaysAhead": None,
+            "isProtein": True,
+            "proteinFamilyId": family.json()["id"],
+        },
+    )
+    assert pork.status_code == 201, pork.text
+    lines = [{"ingredientId": pork.json()["id"], "amount": 500}]
+    ids = {"family": family.json()["id"]}
+    for body in (
+        _recipe_body("Fläskfilé", lines=lines, main=pork.json()["id"]),
+        _recipe_body("Tacos", lines=lines, main=pork.json()["id"], emoji="🌮"),
+    ):
+        resp = request(client, "POST", "/api/v1/recipes", headers=headers, json=body)
+        assert resp.status_code == 201, resp.text
+        ids[body["name"]] = resp.json()["id"]
+    return ids
+
+
+def _confirmed_plan(client, headers, first: date, last: date) -> dict[str, str | None]:
+    """Start and confirm a plan; day → recipe name, or None for a day with no dinner."""
+    draft = request(
+        client,
+        "POST",
+        "/api/v1/plans",
+        headers=headers,
+        json={"firstDay": first.isoformat(), "lastDay": last.isoformat()},
+    )
+    assert draft.status_code == 201, draft.text
+    confirmed = request(client, "POST", f"/api/v1/plans/{draft.json()['id']}/confirm", headers=headers)
+    assert confirmed.status_code == 200, confirmed.text
+    return {d["date"]: (d["dinner"]["recipeName"] if d["dinner"] else None) for d in confirmed.json()["days"]}
+
+
+TITLES = {"Fläskfilé": "🐷 Fläskfilé", "Tacos": "🌮 Tacos"}
+
+
+def _titles(days: dict[str, str | None], renamed: dict[str, str] | None = None) -> dict[str, str]:
+    titles = TITLES | (renamed or {})
+    return {day: titles[name] for day, name in days.items() if name is not None}
+
+
+# ── listing calendars ───────────────────────────────────
+
+
+def test_list_calendars_shows_the_members_writable_calendars_primary_first(client, local_jwt_secret):
+    _, headers = _member(local_jwt_secret, "user_member_it_lister")
+
+    resp = request(client, "GET", "/api/v1/calendars", headers=headers)
+
+    assert resp.status_code == 200
+    assert resp.json() == [
+        {
+            "id": "user_member_it_lister@example.com",
+            "name": "user_member_it_lister",
+            "primary": True,
+            "backgroundColor": "#9fe1e7",
+        },
+        {
+            "id": "familjen@group.calendar.google.com",
+            "name": "Familjen",
+            "primary": False,
+            "backgroundColor": "#f83a22",
+        },
+    ]
+
+
+@pytest.mark.parametrize("user", ["user_member_it_nogoogle", "user_member_it_noscopes", "user_member_it_revoked"])
+def test_list_calendars_without_calendar_access_is_422_calendar_access_missing(client, local_jwt_secret, user):
+    _, headers = _member(local_jwt_secret, user)
+
+    resp = request(client, "GET", "/api/v1/calendars", headers=headers)
+
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "calendarAccessMissing"
+
+
+# ── picking a calendar ──────────────────────────────────
+
+
+def test_picking_a_calendar_checks_it_and_makes_the_caller_its_writer(client, local_jwt_secret):
+    org_id, headers = _member(local_jwt_secret)
+    calendar_id = _calendar_id()
+
+    resp = _pick(client, headers, calendar_id, "9")
+
+    assert resp.status_code == 200, resp.text
+    expected = {
+        "calendarId": calendar_id,
+        "calendarName": calendar_id.split("@")[0],
+        "colorId": "9",
+        "connectedByUserId": "user_member_it_cal",
+        "problem": None,
+    }
+    assert resp.json()["dinnerCalendar"] == expected
+    assert request(client, "GET", "/api/v1/settings", headers=headers).json()["dinnerCalendar"] == expected
+    row = _query("SELECT * FROM household_settings WHERE household_id = $1", org_id)[0]
+    assert row["dinner_calendar_connected_by"] == "user_member_it_cal"
+    assert row["dinner_calendar_problem"] is None
+
+
+@pytest.mark.parametrize(
+    ("user", "kind", "code"),
+    [
+        ("user_member_it_noscopes", "it", "calendarAccessMissing"),
+        ("user_member_it_cal", "it-readonly", "calendarNotWritable"),
+        ("user_member_it_cal", "it-gone", "calendarNotWritable"),
+    ],
+)
+def test_a_calendar_the_caller_cant_use_is_422_with_its_code_and_nothing_is_saved(
+    client, local_jwt_secret, user, kind, code
+):
+    org_id, headers = _member(local_jwt_secret, user)
+
+    resp = _pick(client, headers, _calendar_id(kind))
+
+    assert resp.status_code == 422
+    assert resp.json()["code"] == code
+    assert _query("SELECT 1 FROM household_settings WHERE household_id = $1", org_id) == []
+
+
+# ── the entries ─────────────────────────────────────────
+
+
+def test_confirmed_dinners_become_all_day_entries_that_follow_the_plan(client, local_jwt_secret, today):
+    org_id, headers = _member(local_jwt_secret)
+    recipes = _kitchen(client, headers)
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    # Two recipes and the 14-day recipe gap: the third day gets no dinner.
+    days = _confirmed_plan(client, headers, today, today + timedelta(days=2))
+    assert sorted(name or "" for name in days.values()) == ["", "Fläskfilé", "Tacos"]
+
+    _wait_shown(calendar_id, _titles(days))
+    events = _events(calendar_id)
+    for day, name in days.items():
+        eid = event_id(org_id, date.fromisoformat(day))
+        if name is None:
+            assert eid not in events  # no dinner, no entry
+            continue
+        event = events[eid]
+        assert event["start"] == {"date": day}
+        assert event["end"] == {"date": (date.fromisoformat(day) + timedelta(days=1)).isoformat()}
+        assert event["colorId"] == "6"
+        assert event["description"] == f"{APP_URL}/?day={day}"
+        assert event["source"] == {"title": "Foodie", "url": f"{APP_URL}/?day={day}"}
+        assert event["transparency"] == "transparent"
+        assert event["writtenBy"] == "user_member_it_cal"
+    assert len(_query("SELECT 1 FROM calendar_entries WHERE household_id = $1", org_id)) == 2
+
+    # A new colour and a renamed recipe rewrite the entries.
+    _pick(client, headers, calendar_id, "11")
+    current = request(client, "GET", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers).json()
+    renamed = {key: value for key, value in current.items() if key != "id"} | {"name": "Fläskfilé med gratäng"}
+    resp = request(client, "PUT", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers, json=renamed)
+    assert resp.status_code == 200, resp.text
+    _wait_shown(calendar_id, _titles(days, {"Fläskfilé": "🐷 Fläskfilé med gratäng"}))
+    assert {e["colorId"] for e in _events(calendar_id).values()} == {"11"}
+
+    # A new family emoji reaches the recipes that take theirs from it.
+    family = request(
+        client,
+        "PUT",
+        f"/api/v1/protein-families/{recipes['family']}",
+        headers=headers,
+        json={"name": "Fläsk", "emoji": "🐖"},
+    )
+    assert family.status_code == 200
+    _wait_shown(calendar_id, _titles(days, {"Fläskfilé": "🐖 Fläskfilé med gratäng"}))
+
+    # Deleting a recipe empties its days from today on, and their entries go.
+    assert request(client, "DELETE", f"/api/v1/recipes/{recipes['Tacos']}", headers=headers).status_code == 204
+    _wait_shown(calendar_id, {d: "🐖 Fläskfilé med gratäng" for d, n in days.items() if n == "Fläskfilé"})
+
+
+def test_another_calendar_moves_the_entries_and_no_sync_removes_them(client, local_jwt_secret, today):
+    org_id, headers = _member(local_jwt_secret)
+    _kitchen(client, headers)
+    first, second = _calendar_id(), _calendar_id()
+    assert _pick(client, headers, first).status_code == 200
+    days = _confirmed_plan(client, headers, today, today + timedelta(days=1))
+    _wait_shown(first, _titles(days))
+
+    assert _pick(client, headers, second).status_code == 200
+    _wait_shown(second, _titles(days))
+    _wait_shown(first, {})
+
+    off = request(client, "PUT", "/api/v1/settings", headers=headers, json=settings_body(dinnerCalendar=None))
+    assert off.status_code == 200
+    _wait_shown(second, {})
+    _wait_for(lambda: not _query("SELECT 1 FROM calendar_entries WHERE household_id = $1", org_id), "no entry rows")
+
+
+def test_a_writer_who_left_shows_reconnect_until_a_member_saves_the_calendar_again(client, local_jwt_secret, today):
+    org_id = f"org_it_{uuid.uuid4().hex}"
+    leaver = _headers(local_jwt_secret, org_id, "user_it_leaver")  # not a member in the fake Clerk
+    member = _headers(local_jwt_secret, org_id, "user_member_it_stayer")
+    _kitchen(client, member)
+    calendar_id = _calendar_id()
+    assert _pick(client, leaver, calendar_id).status_code == 200
+    days = _confirmed_plan(client, member, today, today + timedelta(days=1))
+
+    def problem():
+        return request(client, "GET", "/api/v1/settings", headers=member).json()["dinnerCalendar"]["problem"]
+
+    _wait_for(lambda: problem() == "reconnect", "the problem reconnect")
+    assert _shown(calendar_id) == {}
+
+    # Saving the same calendar again makes the saver the writer, and the entries are written.
+    resp = _pick(client, member, calendar_id)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["dinnerCalendar"]["connectedByUserId"] == "user_member_it_stayer"
+    assert resp.json()["dinnerCalendar"]["problem"] is None
+    _wait_shown(calendar_id, _titles(days))
+
+
+def test_a_calendar_google_refuses_to_write_to_shows_calendar_unavailable(client, local_jwt_secret, today):
+    _, headers = _member(local_jwt_secret)
+    _kitchen(client, headers)
+    assert _pick(client, headers, _calendar_id("it-locked")).status_code == 200  # readable, but writes are 403
+    _confirmed_plan(client, headers, today, today)
+
+    _wait_for(
+        lambda: (
+            request(client, "GET", "/api/v1/settings", headers=headers).json()["dinnerCalendar"]["problem"]
+            == "calendarUnavailable"
+        ),
+        "the problem calendarUnavailable",
+    )

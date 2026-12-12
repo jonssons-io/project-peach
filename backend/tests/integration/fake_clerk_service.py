@@ -15,10 +15,17 @@ made a link. Adding a member:
 - answers 400 with code `already_a_member_in_organization` for a member;
 - waits 1.5 seconds first for users named `user_slow_…`, so tests can race a second request against it.
 
+Google tokens for the dinner calendar, for any user, by what the user id contains:
+- `nogoogle`: no Google account, so an empty list.
+- `noscopes`: a token with only the sign-in scopes, as before the member connected Google Calendar.
+- anything else: `gtoken:<user id>` with both calendar scopes. The fake Google (fake_google_service.py) reads the user
+  from it, and refuses it with 401 when the id contains `revoked`.
+
 The endpoints, with Clerk's shapes (only the fields the API reads):
 GET  /v1/organizations/{id}                          → {"object": "organization", "id", "name"}
 GET  /v1/organizations/{id}/memberships?user_id=…     → {"data": [{"public_user_data": {"user_id"}}], "total_count"}
 POST /v1/organizations/{id}/memberships  {user_id, role} → the membership
+GET  /v1/users/{id}/oauth_access_tokens/oauth_google → [{"object": "oauth_access_token", "token", "scopes", …}]
 """
 
 from __future__ import annotations
@@ -39,6 +46,31 @@ _lock = threading.Lock()
 
 _ORGANIZATION = re.compile(r"^/v1/organizations/([^/]+)$")
 _MEMBERSHIPS = re.compile(r"^/v1/organizations/([^/]+)/memberships$")
+_GOOGLE_TOKEN = re.compile(r"^/v1/users/([^/]+)/oauth_access_tokens/oauth_google$")
+_SIGN_IN_SCOPES = ["openid", "https://www.googleapis.com/auth/userinfo.email"]
+_CALENDAR_SCOPES = [
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+]
+
+
+def _google_tokens(user_id: str) -> list[dict]:
+    if "nogoogle" in user_id:
+        return []
+    scopes = _SIGN_IN_SCOPES + ([] if "noscopes" in user_id else _CALENDAR_SCOPES)
+    return [
+        {
+            "object": "oauth_access_token",
+            "external_account_id": f"eac_{user_id}",
+            "provider_user_id": f"google-{user_id}",
+            "token": f"gtoken:{user_id}",
+            "expires_at": None,
+            "provider": "oauth_google",
+            "public_metadata": {},
+            "label": None,
+            "scopes": scopes,
+        }
+    ]
 
 
 def _is_member(org_id: str, user_id: str) -> bool:
@@ -74,6 +106,8 @@ class Handler(BaseHTTPRequestHandler):
             user_ids = parse_qs(url.query).get("user_id", [])
             data = [_membership(org_id, u) for u in user_ids if _is_member(org_id, u)]
             return self._json(200, {"data": data, "total_count": len(data)})
+        if match := _GOOGLE_TOKEN.match(url.path):
+            return self._json(200, _google_tokens(match.group(1)))
         self._error(404, "resource_not_found")
 
     def do_POST(self) -> None:  # noqa: N802
@@ -115,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, code: str) -> None:
         self._json(status, {"errors": [{"code": code, "message": code, "long_message": code}]})
 
-    def _json(self, status: int, payload: dict) -> None:
+    def _json(self, status: int, payload: dict | list) -> None:
         data = json.dumps(payload).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")

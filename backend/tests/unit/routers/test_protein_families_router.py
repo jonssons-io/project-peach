@@ -91,7 +91,7 @@ def test_create_protein_family_with_a_taken_name_is_409(client, mock_protein_fam
 
 
 def test_update_protein_family_replaces_its_name_and_emoji(
-    client, mock_protein_family_repository, local_auth_header, local_org_id
+    client, mock_protein_family_repository, local_auth_header, local_org_id, calendar_sync
 ):
     mock_protein_family_repository.update.return_value = StoredProteinFamily(id=FAMILY_ID, name="Gris", emoji="🐖")
 
@@ -102,6 +102,7 @@ def test_update_protein_family_replaces_its_name_and_emoji(
     mock_protein_family_repository.update.assert_awaited_once_with(
         local_org_id, FAMILY_ID, ProteinFamilyFields(name="Gris", emoji="🐖")
     )
+    calendar_sync.wake.assert_called_once_with(local_org_id)  # its emoji is in its recipes' calendar entries
 
 
 def test_update_unknown_protein_family_is_404(client, mock_protein_family_repository, local_auth_header):

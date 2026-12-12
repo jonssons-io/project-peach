@@ -22,8 +22,14 @@ from app.repositories.deps import (
     get_status_repository,
     get_store_category_repository,
 )
-from app.services.deps import get_clerk_client, get_push_sender
+from app.services.deps import (
+    get_calendar_sync_trigger,
+    get_clerk_client,
+    get_google_calendar_client,
+    get_push_sender,
+)
 from tests.clerk_helpers import FakeClerk
+from tests.google_helpers import FakeGoogle
 
 
 @pytest.fixture
@@ -182,6 +188,18 @@ def fake_clerk() -> FakeClerk:
 
 
 @pytest.fixture
+def fake_google() -> FakeGoogle:
+    """The Google Calendar API, in memory. Nothing reaches Google in unit tests."""
+    return FakeGoogle()
+
+
+@pytest.fixture
+def calendar_sync() -> MagicMock:
+    """The calendar sync trigger: tests check which households a request woke the sync for."""
+    return MagicMock()
+
+
+@pytest.fixture
 def client(
     mock_status_repository: MagicMock,
     mock_household_repository: MagicMock,
@@ -197,6 +215,8 @@ def client(
     mock_join_link_repository: MagicMock,
     fake_clerk: FakeClerk,
     mock_plan_repository: MagicMock,
+    fake_google: FakeGoogle,
+    calendar_sync: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -214,6 +234,8 @@ def client(
         get_join_link_repository: lambda: mock_join_link_repository,
         get_clerk_client: lambda: fake_clerk,
         get_plan_repository: lambda: mock_plan_repository,
+        get_google_calendar_client: lambda: fake_google,
+        get_calendar_sync_trigger: lambda: calendar_sync,
     }
     app.dependency_overrides.update(overrides)
     try:

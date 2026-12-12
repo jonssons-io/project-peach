@@ -89,6 +89,7 @@ class HouseholdSettings(Base):
     dinner_calendar_name: Mapped[str | None] = mapped_column(Text)
     dinner_calendar_color_id: Mapped[str | None] = mapped_column(Text)
     dinner_calendar_connected_by: Mapped[str | None] = mapped_column(Text)
+    dinner_calendar_problem: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -352,3 +353,17 @@ class PlanDay(Base):
     recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     recipe_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class CalendarEntry(Base):
+    """An entry the backend wrote to a Google calendar (016-calendar-entries): one per household, calendar and day."""
+
+    __tablename__ = "calendar_entries"
+
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    calendar_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    event_id: Mapped[str] = mapped_column(Text, nullable=False)
+    written_by: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

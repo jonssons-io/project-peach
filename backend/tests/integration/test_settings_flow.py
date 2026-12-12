@@ -15,7 +15,10 @@ from tests.conftest import mint_local_token
 from tests.integration.live_api_utils import base_url, request
 from tests.settings_helpers import DEFAULT_SETTINGS_JSON, settings_body
 
-CALENDAR_ID = "family@group.calendar.google.com"
+# A calendar every user may write to in the fake Google, with a writer who is a member in the fake Clerk, so the
+# background calendar sync finds nothing wrong with it. The calendar flow itself is in test_calendar_flow.py.
+CALENDAR_ID = "familjen@group.calendar.google.com"
+WRITER = "user_member_it_writer"
 
 
 @pytest.fixture
@@ -52,12 +55,13 @@ def _row(org_id: str):
 
 
 def _store_calendar(org_id: str) -> None:
-    """Give the household a dinner calendar, as #82 will once the API can check one with Google."""
+    """Give the household a dinner calendar picked by another member, WRITER."""
     _db(
         "UPDATE household_settings SET dinner_calendar_id = $2, dinner_calendar_name = 'Familjen',"
-        " dinner_calendar_color_id = '6', dinner_calendar_connected_by = 'user_it_writer' WHERE household_id = $1",
+        " dinner_calendar_color_id = '6', dinner_calendar_connected_by = $3 WHERE household_id = $1",
         org_id,
         CALENDAR_ID,
+        WRITER,
     )
 
 
@@ -143,7 +147,7 @@ def test_changing_only_the_colour_keeps_the_calendar_and_its_writer(client, loca
         "calendarId": CALENDAR_ID,
         "calendarName": "Familjen",
         "colorId": "2",
-        "connectedByUserId": "user_it_writer",
+        "connectedByUserId": WRITER,
         "problem": None,
     }
     assert _row(org_id)["dinner_calendar_color_id"] == "2"
@@ -163,14 +167,15 @@ def test_null_calendar_turns_the_sync_off(client, household):
     assert row["dinner_calendar_connected_by"] is None
 
 
-def test_a_new_calendar_is_422_until_google_calendar_is_built(client, household):
+def test_a_new_calendar_the_caller_cant_write_to_is_422_and_keeps_the_old_one(client, household):
     org_id, headers = household
     request(client, "PUT", "/api/v1/settings", headers=headers, json=settings_body())
     _store_calendar(org_id)
-    body = settings_body(dinnerCalendar={"calendarId": "other@group.calendar.google.com", "colorId": "6"})
+    body = settings_body(dinnerCalendar={"calendarId": "helgdagar@group.calendar.google.com", "colorId": "6"})
 
     resp = request(client, "PUT", "/api/v1/settings", headers=headers, json=body)
 
     assert resp.status_code == 422
     assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json()["code"] == "calendarNotWritable"
     assert _row(org_id)["dinner_calendar_id"] == CALENDAR_ID

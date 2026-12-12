@@ -24,6 +24,7 @@ from app.repositories.protocols import (
     UnknownIngredientError,
     UnknownSideError,
 )
+from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, save_named, unprocessable
 from app.services.household import Household
 from app.services.protein_families import is_single_emoji
@@ -197,11 +198,14 @@ class RecipeService:
         ingredient_repo: IngredientRepositoryProtocol,
         freezer_meal_repo: FreezerMealRepositoryProtocol,
         plan_repo: PlanRepositoryProtocol,
+        *,
+        calendar_sync: CalendarSyncTriggerProtocol | None = None,
     ) -> None:
         self._recipes = recipe_repo
         self._ingredients = ingredient_repo
         self._freezer_meals = freezer_meal_repo
         self._plans = plan_repo
+        self._calendar_sync = calendar_sync or NoCalendarSync()
 
     async def list(self, household: Household) -> list[Recipe]:
         return [_model(stored) for stored in await self._recipes.list_for_household(household.id)]
@@ -244,6 +248,8 @@ class RecipeService:
             raise unprocessable(DUPLICATE_TAG) from None
         except UnknownSideError:
             raise unprocessable(UNKNOWN_SIDE_SINCE) from None
+        # Its name and emoji are in the calendar entries of its planned dinners.
+        self._calendar_sync.wake(household.id)
         return _model(stored)
 
     async def delete(self, household: Household, recipe_id: UUID) -> None:
@@ -270,6 +276,8 @@ class RecipeService:
             raise conflict(await self._in_use(household, recipe_id), code=ProblemCode.IN_USE) from None
         if not deleted:
             raise AssertionError("The recipe to delete is gone, although it was locked.")
+        # Its days from today on lost their dinner, so their calendar entries go.
+        self._calendar_sync.wake(household.id)
 
     async def _in_use(self, household: Household, recipe_id: UUID) -> str:
         """The 409 detail for a delete."""

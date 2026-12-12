@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.clerk import DEFAULT_CLERK_API_URL
 from app.clerk_webhook import signing_key
+from app.google_calendar import DEFAULT_GOOGLE_CALENDAR_API_URL
 from app.vapid import private_key_from_b64, public_key_b64
 
 
@@ -38,6 +39,15 @@ class Settings(BaseSettings):
     # Clerk's Backend API, called with CLERK_SECRET_KEY (app/clerk.py). Only local compose changes it, to the fake Clerk
     # the integration tests use: any other value is refused unless APP_ENV=local, so the key goes only to Clerk.
     clerk_api_url: str = DEFAULT_CLERK_API_URL
+
+    # The app's own origin, for the links back from calendar entries: {APP_URL}/?day=YYYY-MM-DD. https:// unless local.
+    app_url: str = Field(min_length=1)
+    # The Google Calendar API (app/google_calendar.py), called with members' Google tokens. Only local compose changes
+    # it, to the fake Google the integration tests use: any other value is refused unless APP_ENV=local.
+    google_calendar_api_url: str = DEFAULT_GOOGLE_CALENDAR_API_URL
+    # The background sync of dinner entries to Google (app/calendar_worker.py). Only unit tests turn it off: false is
+    # refused unless APP_ENV=local.
+    calendar_sync_enabled: bool = True
 
     # Local auth (HS256) for local development only
     local_jwt_secret: str = ""
@@ -82,7 +92,7 @@ class Settings(BaseSettings):
                 return [str(x).strip() for x in parsed if str(x).strip()]
         return [o.strip() for o in raw.split(",") if o.strip()]
 
-    @field_validator("clerk_issuer")
+    @field_validator("clerk_issuer", "app_url")
     @classmethod
     def strip_trailing_slash(cls, value: str) -> str:
         return value.rstrip("/")
@@ -127,6 +137,14 @@ class Settings(BaseSettings):
             raise ValueError("CLERK_API_URL is only allowed when APP_ENV=local")
         if self.local_push_service_origins and self.app_env != "local":
             raise ValueError("LOCAL_PUSH_SERVICE_ORIGINS is only allowed when APP_ENV=local")
+        if self.google_calendar_api_url.rstrip("/") != DEFAULT_GOOGLE_CALENDAR_API_URL and self.app_env != "local":
+            raise ValueError("GOOGLE_CALENDAR_API_URL is only allowed when APP_ENV=local")
+        if not self.calendar_sync_enabled and self.app_env != "local":
+            raise ValueError("CALENDAR_SYNC_ENABLED=false is only allowed when APP_ENV=local")
+        if not self.app_url.startswith(("https://", "http://")) or (
+            self.app_url.startswith("http://") and self.app_env != "local"
+        ):
+            raise ValueError("APP_URL must be an https:// URL (http:// only when APP_ENV=local)")
         return self
 
     @model_validator(mode="after")
