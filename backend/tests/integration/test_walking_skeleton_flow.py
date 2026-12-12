@@ -16,7 +16,8 @@ def test_health_is_open(client):
     resp = request(client, "GET", "/health")
 
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok"}
+    # The version is `local`, or the sha- tag CI builds the image with; request() checks its pattern.
+    assert resp.json()["status"] == "ok"
 
 
 def test_status_reads_the_seeded_row(client, local_auth_header):

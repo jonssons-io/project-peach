@@ -26,7 +26,7 @@
 import type { BaseUnit } from '@/features/ingredients/api'
 import type { UnusedBoughtItem } from '@/features/plan/unused-bought'
 import type { ShoppingItem, ShoppingList, ShoppingOp } from './api'
-import { amountToBuy } from './ops'
+import { amountToBuy, completesShop } from './ops'
 
 const EPSILON = 1e-6
 
@@ -99,10 +99,14 @@ export function recordOp(
   const list = lists.find((candidate) => candidate.id === op.listId)
   if (!list) return
   if (op.type === 'finish') {
+    // Bought only when the shared basket is finished (#168).
+    if (!completesShop(list, op)) return
+    const basket = new Set(op.inBasket)
     const own = entry(ledger, list.id)
     own.shopped = true
     for (const item of list.items) {
-      if (item.status !== 'inBasket' || !item.ingredientId) continue
+      const inBasket = item.status === 'inBasket' || basket.has(item.id)
+      if (!inBasket || !item.ingredientId) continue
       const bought = amountToBuy(item) ?? 0
       add(own.bought, item.ingredientId, bought)
       // What was found at home of a bought row is gone from the list too.

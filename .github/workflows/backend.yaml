@@ -64,6 +64,12 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      # The tag publish gives this commit's images, baked into the API image as the version /health reports. On a
+      # pull request the commit is the merge commit CI checks out.
+      - name: Tag
+        id: tag
+        run: echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
       # Generates app/generated/models.py first, which Ruff needs to sort the imports of it
       - name: Unit tests
         run: ./scripts/run_unit_tests.sh
@@ -86,6 +92,7 @@ jobs:
           provenance: false
           load: true
           tags: peach-api
+          build-args: APP_VERSION=${{ steps.tag.outputs.tag }}
           cache-from: type=gha,scope=api
           cache-to: type=gha,scope=api,mode=max
 
@@ -114,6 +121,12 @@ jobs:
 
       - name: Check the migrations image
         run: ./scripts/check_migrations_image.sh peach-migrations
+
+      # The release check production gets, against this stack: the version, every route's 401, the webhook's 400.
+      - name: Release check
+        env:
+          RELEASE_WAIT_SECONDS: "0"
+        run: ./scripts/check_release.sh "${{ steps.tag.outputs.tag }}" http://localhost:8000
 
       - name: Stack logs
         if: ${{ failure() && steps.stack.outcome != 'skipped' }}
@@ -176,6 +189,7 @@ jobs:
           provenance: false
           push: true
           tags: ${{ env.API_IMAGE }}:${{ steps.tag.outputs.tag }}
+          build-args: APP_VERSION=${{ steps.tag.outputs.tag }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}

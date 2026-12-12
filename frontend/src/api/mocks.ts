@@ -1,4 +1,5 @@
 import { client } from '@/api/generated/client.gen'
+import { MEMBER_YOU } from '@/api/mock-ids'
 import type { UnusedBought } from '@/features/plan/unused-bought'
 
 /** True when VITE_MOCK_API=true: endpoints the backend lacks are faked in memory. */
@@ -104,7 +105,24 @@ export async function enableApiMocks(): Promise<void> {
       return response ? (await response.json()).active : null
     },
     recipes: () => recipes,
-    ingredients: () => ingredientData.ingredients
+    ingredients: () => ingredientData.ingredients,
+    // The signed-in member shops (#168).
+    caller: () => {
+      const user = (
+        window as {
+          Clerk?: {
+            user?: {
+              id: string
+              firstName: string | null
+            } | null
+          }
+        }
+      ).Clerk?.user
+      return {
+        memberId: user?.id ?? MEMBER_YOU,
+        name: user?.firstName ?? 'Du'
+      }
+    }
   })
   const handlers = [
     createMockHandler(ingredientData, {

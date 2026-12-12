@@ -18,6 +18,14 @@ info:
     a valid token with no active organization is `403` (`NoActiveHousehold`). Both members have the same
     organization role, so no endpoint distinguishes between them.
 
+    **The one exception: joining a household.** `previewJoinLink` and `acceptJoinLink`
+    (`/api/v1/join-links/preview` and `/api/v1/join-links/accept`) need a valid token but **no active
+    organization**, so someone who has just signed in for the first time can join their partner's household
+    without getting an empty household of their own first. An active organization in the token is allowed and
+    ignored: these two read and write no household data of the caller's, only the join link and the Clerk
+    organization it belongs to. No other endpoint skips the organization check, and a backend test fails if one
+    does.
+
     ## Paths
     API endpoints live under `/api/v1`, and the paths below include that prefix. `/health` sits at the root,
     outside the versioned API, because it is used by the container health check and by Uptime Kuma, and so does
@@ -89,7 +97,17 @@ tags:
   - name: Recipes
     description: >-
       The household's recipes, typed in by hand. Each recipe has its base servings, its cooking time, the total
-      amount of each ingredient for those servings, and the tags and main protein the planner uses.
+      amount of each ingredient for those servings, and the tags and main protein the planner uses. A recipe is
+      either a main, with its preferred sides, or a side that mains list.
+  - name: FreezerMeals
+    description: >-
+      Ready-made meals in the household's freezer: a cooked recipe in a box or bag of a number of servings. Several
+      boxes of one recipe can differ in size.
+  - name: JoinLinks
+    description: >-
+      Joining an existing household. A member makes a join link and sends it to their partner however they like.
+      The partner signs in with Google, opens the link, confirms, and becomes a member of the household's Clerk
+      organization. A household has at most one link; it works for 7 days and only once.
 
 components:
   securitySchemes:
@@ -98,7 +116,8 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: >-
-        Clerk session token with an active organization (the household). Locally, a token minted with
+        Clerk session token with an active organization (the household), except on the two join-link endpoints
+        that need none (see Authentication). Locally, a token minted with
         `LOCAL_JWT_SECRET` by `scripts/mint_local_jwt.sh`.
 
   schemas:
@@ -144,7 +163,15 @@ components:
         status:
           type: string
           const: ok
-      required: [status]
+        version:
+          type: string
+          pattern: '^(sha-[0-9a-f]{12}|local)$'
+          description: >-
+            The running build: the image tag it was built from, `sha-` and the first 12 characters of its commit,
+            the same tag as the published images. `local` for a build without one, such as local development. The
+            release check compares it with the tag a release deploys.
+          examples: [sha-e1fff6159ac7]
+      required: [status, version]
 
     # ───────── Status ─────────
     Status:
@@ -664,6 +691,51 @@ components:
           examples: [600]
       required: [ingredientId, amount]
 
+    PreferredSide:
+      description: >-
+        One of a main's preferred sides: a plain ingredient (broccoli) or a side recipe (coleslaw), told apart by
+        `kind`.
+      oneOf:
+        - $ref: '#/components/schemas/IngredientSide'
+        - $ref: '#/components/schemas/RecipeSide'
+      discriminator:
+        propertyName: kind
+        mapping:
+          ingredient: '#/components/schemas/IngredientSide'
+          recipe: '#/components/schemas/RecipeSide'
+
+    IngredientSide:
+      type: object
+      description: >-
+        A plain ingredient served as a side. It has no amount: how much to buy is the planner's call. While a main
+        has it as a side, the ingredient can't be deleted (`409` with `code` `inUse`), as with a recipe line.
+      properties:
+        kind:
+          type: string
+          enum: [ingredient]
+        ingredientId:
+          type: string
+          format: uuid
+          description: One of the household's ingredients. An id the household doesn't have is `422`.
+      required: [kind, ingredientId]
+
+    RecipeSide:
+      type: object
+      description: >-
+        A side recipe served as a side; its ingredients join the plan's shopping. Deleting the side recipe, or
+        changing it into a main, takes it off every main's `sides`, with no `409`.
+      properties:
+        kind:
+          type: string
+          enum: [recipe]
+        recipeId:
+          type: string
+          format: uuid
+          description: >-
+            One of the household's recipes, with `isSide: true`. An id the household doesn't have, a main, or the
+            recipe itself is `422`.
+      required: [kind, recipeId]
+
     RecipeInput:
       type: object
       description: >-
@@ -759,6 +831,29 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Emoji'
             - type: 'null'
+        isSide:
+          type: boolean
+          description: >-
+            `true` for a side (coleslaw), `false` for a main. A recipe is one or the other, never both. A side is
+            only served with a main: the planner never plans it as a dinner of its own, and it has no sides of its
+            own. It is offered as a side recipe in a main's `sides`.
+
+
+            Changing a side into a main takes it off every main's `sides` in the same save, with no `409`. Changing
+            a main into a side needs its `sides` to be empty in the same body.
+        sides:
+          type: array
+          maxItems: 50
+          description: >-
+            A main's preferred sides, each a plain ingredient or a side recipe. They have no order and no amounts;
+            they are returned in the order they were sent. The planner adds one of them to each dinner. Always
+            empty for a side: a side with sides is `422`.
+
+
+            Each is `422` when it isn't one of the household's ingredients or recipes, when the same side is listed
+            twice, when a recipe lists itself, or when a side recipe has `isSide: false`.
+          items:
+            $ref: '#/components/schemas/PreferredSide'
       required:
         - name
         - servings
@@ -771,6 +866,8 @@ components:
         - specialTags
         - mainProteinIngredientId
         - emoji
+        - isSide
+        - sides
 
     SpecialTag:
       type: string
@@ -794,6 +891,177 @@ components:
               examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
           required: [id]
         - $ref: '#/components/schemas/RecipeInput'
+
+    # ───────── Freezer meals ─────────
+    MealServings:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 50
+      description: >-
+        How many servings a ready-made meal holds, as a whole number. The same range as the servings of a day with
+        more servings, because a day can eat its dinner from meals in the freezer.
+      examples: [4]
+
+    FreezerMealInput:
+      type: object
+      description: >-
+        The body of create and update. The recipe must be one of the household's recipes, otherwise the answer is
+        `422`. It must also be tagged freezable (the recipe's `freezable` tag), except on an update that keeps the
+        meal's recipe: a meal stays editable after its recipe loses the tag. The day the meal was added
+        (`addedOn`) and its reservation (`plannedFor`) are set by the backend, so they aren't part of the body and
+        are ignored if sent, like any property the body doesn't define.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: >-
+            The cooked recipe in the box. It must be one of the household's recipes and, unless an update keeps
+            the meal's recipe, tagged freezable.
+        servings:
+          $ref: '#/components/schemas/MealServings'
+      required: [recipeId, servings]
+
+    FreezerMeal:
+      description: One ready-made meal (one box or bag) in the household's freezer.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Assigned by the backend.
+              examples: [7b2e4c1a-9d3f-4e8b-a6c5-2f1d0e9b8a73]
+          required: [id]
+        - $ref: '#/components/schemas/FreezerMealInput'
+        - type: object
+          properties:
+            addedOn:
+              type: string
+              format: date
+              description: >-
+                The day the meal was added in the app, as `YYYY-MM-DD` in Swedish time (Europe/Stockholm). Set by
+                the backend when the meal is created, and kept when it is updated, so the planner can use older
+                meals first.
+              examples: ['2026-12-12']
+            plannedFor:
+              type: [string, 'null']
+              format: date
+              description: >-
+                The day of the "need leftovers" event that reserved this meal, as `YYYY-MM-DD`, or null when the
+                meal is free. Set by the backend; another day can't take a reserved meal. A reserved meal can
+                still be edited and removed. Always null until events can reserve meals.
+              examples: [null]
+          required: [addedOn, plannedFor]
+
+    FreezerMealGroup:
+      type: object
+      description: One recipe's ready-made meals in the freezer.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: The recipe all of these meals are.
+        meals:
+          type: array
+          minItems: 1
+          description: >-
+            The recipe's meals, oldest first: by `addedOn`, and meals added the same day in the order they were
+            added.
+          items:
+            $ref: '#/components/schemas/FreezerMeal'
+      required: [recipeId, meals]
+
+    # ───────── Join links ─────────
+    JoinLink:
+      type: object
+      description: >-
+        The household's join link, without its token. The token is shown only once, when the link is made
+        (`NewJoinLink`): the backend stores only a hash of it, so it can't be shown again. To share the link again,
+        make a new one, which replaces this one.
+      properties:
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the link stops working, 7 days after it was made. In UTC, with a `Z`.
+          examples: ['2026-12-19T10:15:00Z']
+      required: [expiresAt]
+
+    NewJoinLink:
+      description: >-
+        A join link that has just been made, with its token. The frontend builds the link to share itself, from its
+        own origin and the token. This is the only answer that ever contains the token.
+      allOf:
+        - $ref: '#/components/schemas/JoinLink'
+        - type: object
+          properties:
+            token:
+              $ref: '#/components/schemas/JoinLinkToken'
+          required: [token]
+
+    JoinLinkToken:
+      type: string
+      description: >-
+        The secret part of a join link: 43 URL-safe characters (`A–Z`, `a–z`, `0–9`, `-` and `_`) holding 256
+        random bits. Anyone who has it can join the household while the link works, so it is never put in an API
+        path or query, where servers log it, only in request and response bodies. The same goes for the app's own
+        link: a token in its path reaches the web host's logs and the `Referer` of the page's requests. Carry it
+        in the fragment (`#…`), which browsers never send, or remove it from the address bar once read and send no
+        `Referer` from that page (`Referrer-Policy: no-referrer`).
+      pattern: '^[A-Za-z0-9_-]{43}$'
+      examples: [Xk3v9QeYbN2pL7wRt0sH5mJcA8uFzD1gE4iK6oVyBqW]
+
+    JoinLinkTokenInput:
+      type: object
+      description: >-
+        The token from a join link, as the partner opened it. Any string of 1 to 200 characters is accepted: one that
+        isn't a working link's token, including one of the wrong length or with other characters, is `404`, so a
+        mistyped or cut-off link gets the same answer as an unknown one. An empty or longer string is `422`.
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 200
+          examples: [Xk3v9QeYbN2pL7wRt0sH5mJcA8uFzD1gE4iK6oVyBqW]
+      required: [token]
+
+    JoinLinkPreview:
+      type: object
+      description: >-
+        What the person who opened a link is asked to confirm. Only which household it is and when the link stops
+        working: nothing about its members or its data.
+      properties:
+        organizationId:
+          type: string
+          description: >-
+            The household's Clerk organization id (`org_…`), the same one `acceptJoinLink` answers with. Compare it
+            with the caller's own memberships to tell someone already in the household (their own link, say) from
+            someone joining.
+          examples: [org_2abc]
+        householdName:
+          type: string
+          description: The household's name, which is the Clerk organization's name.
+          examples: [Jonssons]
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the link stops working. In UTC, with a `Z`.
+          examples: ['2026-12-19T10:15:00Z']
+      required: [organizationId, householdName, expiresAt]
+
+    JoinedHousehold:
+      type: object
+      description: The household the caller is now a member of.
+      properties:
+        organizationId:
+          type: string
+          description: The household's Clerk organization id (`org_…`). Make it the active organization next.
+          examples: [org_2abc]
+        householdName:
+          type: string
+          description: The household's name, which is the Clerk organization's name.
+          examples: [Jonssons]
+      required: [organizationId, householdName]
 
   # ───────── Reusable Responses ─────────
   responses:
@@ -840,6 +1108,33 @@ components:
                 status: 403
                 title: Forbidden
                 detail: No active household. Select or create a household first.
+    NoJoinLink:
+      description: >-
+        The household has no working join link: it never made one, turned it off, or its link expired or was used.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            noJoinLink:
+              value:
+                status: 404
+                title: Not Found
+                detail: The household has no join link.
+    UnknownJoinLink:
+      description: >-
+        The token isn't a working join link. Unknown, expired, used and turned-off links all get this same answer,
+        so it tells nothing about why.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            unknownJoinLink:
+              value:
+                status: 404
+                title: Not Found
+                detail: This join link doesn't work. Ask for a new one.
     InvalidWebhook:
       description: >-
         The Svix signature headers are missing, the signature doesn't match the body, the timestamp is more than
@@ -876,7 +1171,7 @@ paths:
       security: []
       responses:
         '200':
-          description: The service is running
+          description: The service is running, and which build it is
           content:
             application/json:
               schema:
@@ -1268,7 +1563,7 @@ paths:
       summary: Remove an ingredient from the household's list.
       description: >-
         An ingredient that something in the household still uses can't be removed, and gives `409` with `code`
-        `inUse`. For now that means a recipe line or a pack in the freezer.
+        `inUse`. For now that means a recipe line, a main's preferred side or a pack in the freezer.
       tags: [Ingredients]
       responses:
         '204':
@@ -1624,8 +1919,9 @@ paths:
       summary: Remove a recipe from the household.
       description: >-
         A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`.
-        Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never
-        block it: a recipe can always be removed even when plan days have it.
+        For now that means a ready-made meal of the recipe in the freezer: remove those meals first. A side recipe
+        is taken off every main's `sides` when it is removed, with no `409`. Planned dinners never block it: a
+        recipe can always be removed even when plan days have it.
       tags: [Recipes]
       responses:
         '204':
@@ -1638,6 +1934,252 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # FREEZER MEALS
+  # ─────────────────────────
+  /api/v1/freezer-meals:
+    get:
+      operationId: listFreezerMeals
+      summary: List the ready-made meals in the household's freezer, grouped per recipe.
+      description: >-
+        One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are
+        oldest first.
+      tags: [FreezerMeals]
+      responses:
+        '200':
+          description: Every ready-made meal in the household's freezer, grouped per recipe. Empty when there are none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FreezerMealGroup'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createFreezerMeal
+      summary: Add one ready-made meal to the household's freezer, dated today.
+      description: >-
+        Adds a single meal (one box). Several boxes are several calls. The recipe must be tagged freezable,
+        otherwise the answer is `422`. A new meal is never reserved.
+      tags: [FreezerMeals]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezerMealInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreezerMeal'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/freezer-meals/{freezerMealId}:
+    parameters:
+      - name: freezerMealId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateFreezerMeal
+      summary: Change a meal's servings or recipe. The day it was added stays.
+      description: >-
+        Both fields are replaced. A new recipe must be tagged freezable, otherwise the answer is `422`; keeping
+        the meal's recipe is allowed even if the recipe has lost the tag since. A reserved meal can be changed
+        too.
+      tags: [FreezerMeals]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezerMealInput'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreezerMeal'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteFreezerMeal
+      summary: Remove a ready-made meal from the household's freezer.
+      description: A reserved meal can be removed too.
+      tags: [FreezerMeals]
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # JOIN LINKS
+  # ─────────────────────────
+  /api/v1/household/join-link:
+    get:
+      operationId: getJoinLink
+      summary: Get the household's join link, if it has one that works.
+      description: >-
+        The answer has no token, which is shown only when the link is made. Use it to show whether a link is out
+        and until when, and to offer to turn it off or make a new one.
+      tags: [JoinLinks]
+      responses:
+        '200':
+          description: The household's working join link
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinLink'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NoJoinLink'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createJoinLink
+      summary: Make a new join link for the household, replacing any link it had.
+      description: >-
+        The new link works for 7 days and only once. The household's previous link, used or not, stops working at
+        once. The answer is the only time the token is shown.
+      tags: [JoinLinks]
+      responses:
+        '201':
+          description: Made
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewJoinLink'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteJoinLink
+      summary: Turn off the household's join link.
+      description: The link stops working at once. A household without a link also gets `204`.
+      tags: [JoinLinks]
+      responses:
+        '204':
+          description: Turned off, or there was no link
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/join-links/preview:
+    post:
+      operationId: previewJoinLink
+      summary: See which household a join link is for, before joining it. Needs no active organization.
+      description: |
+        Needs a valid token but no active organization (see Authentication). It changes nothing: the link isn't
+        used up. A `POST` rather than a `GET`, so the token travels in the body and never in a URL that servers log.
+
+        Every token that isn't a working link's is `404`, whatever the reason.
+      tags: [JoinLinks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinLinkTokenInput'
+      responses:
+        '200':
+          description: The household the link is for
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinLinkPreview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/UnknownJoinLink'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/join-links/accept:
+    post:
+      operationId: acceptJoinLink
+      summary: Join the household of a join link. Needs no active organization.
+      description: |
+        Needs a valid token but no active organization (see Authentication). The caller is added to the link's Clerk
+        organization with the role `org:admin`, like every member, and the link is used up: nobody else can join
+        with it.
+
+        - A caller who is already a member of that household gets `200`, and the link isn't used up.
+        - Every token that isn't a working link's is `404`, whatever the reason. When two people accept the same
+          link at once, one joins and the other gets `404`. A link turned off or replaced while it is being accepted
+          either finishes the join first or is `404`.
+        - Joining doesn't touch the caller's other households. The frontend then makes the joined household active
+          and deletes the caller's old household if they were its only member; Clerk's `organization.deleted`
+          webhook deletes its data.
+        - If Clerk can't be reached or refuses, the answer is `500`, and the link isn't used up.
+      tags: [JoinLinks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinLinkTokenInput'
+      responses:
+        '200':
+          description: The caller is a member of the household, either just now or already
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinedHousehold'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/UnknownJoinLink'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':

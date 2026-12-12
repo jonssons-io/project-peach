@@ -1,21 +1,46 @@
-"""Recipe repository — concrete implementation (007-recipes)."""
+"""Recipe repository — concrete implementation (007-recipes, 010-recipe-tags-and-main-protein, 011-recipe-sides)."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Recipe, RecipeLine
-from app.repositories.names import FOREIGN_KEY_VIOLATION, SORT_COLLATION, execute_unique, is_violation
-from app.repositories.protocols import RecipeFields, RecipeLineFields, StoredRecipe, UnknownIngredientError
+from app.db.models import Ingredient, Recipe, RecipeLine, RecipeSide, RecipeSpecialTag
+from app.repositories.names import (
+    FOREIGN_KEY_VIOLATION,
+    SORT_COLLATION,
+    UNIQUE_VIOLATION,
+    execute_unique,
+    is_violation,
+)
+from app.repositories.protocols import (
+    DuplicateTagError,
+    IngredientSideFields,
+    InUseError,
+    LockedRecipe,
+    PreferredSideFields,
+    RecipeFields,
+    RecipeLineFields,
+    RecipeSideFields,
+    StoredRecipe,
+    UnknownIngredientError,
+    UnknownSideError,
+)
 
 NAME_INDEX = "recipes_household_name_key"
 LINE_INGREDIENT_KEY = "recipe_lines_ingredient_fkey"
+TAG_INDEX = "recipe_special_tags_recipe_tag_key"
+SIDE_INGREDIENT_KEY = "recipe_sides_ingredient_fkey"
+SIDE_RECIPE_KEY = "recipe_sides_side_recipe_fkey"
+# The foreign keys of the household's rows that use a recipe, which break when it is deleted. The recipe's own lines
+# go with it (ON DELETE CASCADE), so they aren't here.
+USED_BY_KEYS = ("freezer_meals_recipe_fkey",)
 
 _COLUMNS = (
     Recipe.id,
@@ -24,18 +49,41 @@ _COLUMNS = (
     Recipe.cooking_minutes,
     Recipe.instructions,
     Recipe.source_url,
+    Recipe.leftover_friendly,
+    Recipe.freezable,
+    Recipe.emoji,
+    Recipe.is_side,
 )
 
 
-def _stored(row, lines: Sequence[RecipeLineFields]) -> StoredRecipe:
+@dataclass
+class _Children:
+    """A recipe's lines, tags and sides as stored, and which of the lines' ingredients are proteins now."""
+
+    lines: list[RecipeLineFields] = field(default_factory=list)
+    main_protein_ingredient_id: UUID | None = None
+    protein_ingredient_ids: list[UUID] = field(default_factory=list)
+    special_tags: list[str] = field(default_factory=list)
+    sides: list[PreferredSideFields] = field(default_factory=list)
+
+
+def _stored(row, children: _Children) -> StoredRecipe:
     return StoredRecipe(
         id=row.id,
         name=row.name,
         servings=row.servings,
         cooking_minutes=row.cooking_minutes,
-        lines=tuple(lines),
+        lines=tuple(children.lines),
         instructions=row.instructions,
         source_url=row.source_url,
+        leftover_friendly=row.leftover_friendly,
+        freezable=row.freezable,
+        special_tags=tuple(children.special_tags),
+        main_protein_ingredient_id=children.main_protein_ingredient_id,
+        emoji=row.emoji,
+        protein_ingredient_ids=tuple(children.protein_ingredient_ids),
+        is_side=row.is_side,
+        sides=tuple(children.sides),
     )
 
 
@@ -46,7 +94,19 @@ def _recipe_values(fields: RecipeFields) -> dict:
         "cooking_minutes": fields.cooking_minutes,
         "instructions": fields.instructions,
         "source_url": fields.source_url,
+        "leftover_friendly": fields.leftover_friendly,
+        "freezable": fields.freezable,
+        "emoji": fields.emoji,
+        "is_side": fields.is_side,
     }
+
+
+def _side_values(side: PreferredSideFields) -> dict:
+    match side:
+        case IngredientSideFields(ingredient_id=ingredient_id):
+            return {"ingredient_id": ingredient_id, "side_recipe_id": None}
+        case RecipeSideFields(recipe_id=recipe_id):
+            return {"ingredient_id": None, "side_recipe_id": recipe_id}
 
 
 class RecipeRepository:
@@ -60,8 +120,8 @@ class RecipeRepository:
             .order_by(Recipe.name.collate(SORT_COLLATION), Recipe.id)
         )
         rows = recipes.all()
-        lines = await self._lines(household_id, [row.id for row in rows])
-        return [_stored(row, lines[row.id]) for row in rows]
+        children = await self._children(household_id, [row.id for row in rows])
+        return [_stored(row, children[row.id]) for row in rows]
 
     async def get(self, household_id: str, recipe_id: UUID) -> StoredRecipe | None:
         result = await self._session.execute(
@@ -70,15 +130,40 @@ class RecipeRepository:
         row = result.one_or_none()
         if row is None:
             return None
-        return _stored(row, (await self._lines(household_id, [recipe_id]))[recipe_id])
+        return _stored(row, (await self._children(household_id, [recipe_id]))[recipe_id])
+
+    async def get_locked(self, household_id: str, recipe_id: UUID, *, for_change: bool) -> LockedRecipe | None:
+        stmt = (
+            select(Recipe.id, Recipe.name, Recipe.is_side, Recipe.freezable)
+            .where(Recipe.id == recipe_id, Recipe.household_id == household_id)
+            .with_for_update(read=not for_change)
+        )
+        row = (await self._session.execute(stmt)).one_or_none()
+        return (
+            None
+            if row is None
+            else LockedRecipe(id=row.id, name=row.name, is_side=row.is_side, freezable=row.freezable)
+        )
 
     async def create(self, household_id: str, fields: RecipeFields) -> StoredRecipe:
         stmt = insert(Recipe).values(household_id=household_id, **_recipe_values(fields)).returning(*_COLUMNS)
         row = await execute_unique(self._session, stmt, NAME_INDEX)
-        await self._insert_lines(household_id, row.id, fields.lines)
-        return _stored(row, fields.lines)
+        await self._insert_children(household_id, row.id, fields)
+        return _stored(row, (await self._children(household_id, [row.id]))[row.id])
 
     async def update(self, household_id: str, recipe_id: UUID, fields: RecipeFields) -> StoredRecipe | None:
+        # The recipe's own sides are replaced, and they go first: a recipe with sides can't become a side
+        # (recipe_sides_recipe_fkey). A recipe saved as a main is taken off every main's sides, because a main
+        # can't be a side (recipe_sides_side_recipe_fkey). For a recipe that already was a main that deletes nothing.
+        await self._session.execute(
+            delete(RecipeSide).where(RecipeSide.recipe_id == recipe_id, RecipeSide.household_id == household_id)
+        )
+        if not fields.is_side:
+            await self._session.execute(
+                delete(RecipeSide).where(
+                    RecipeSide.side_recipe_id == recipe_id, RecipeSide.household_id == household_id
+                )
+            )
         stmt = (
             update(Recipe)
             .where(Recipe.id == recipe_id, Recipe.household_id == household_id)
@@ -91,15 +176,28 @@ class RecipeRepository:
         await self._session.execute(
             delete(RecipeLine).where(RecipeLine.recipe_id == recipe_id, RecipeLine.household_id == household_id)
         )
-        await self._insert_lines(household_id, recipe_id, fields.lines)
-        return _stored(row, fields.lines)
+        await self._session.execute(
+            delete(RecipeSpecialTag).where(
+                RecipeSpecialTag.recipe_id == recipe_id, RecipeSpecialTag.household_id == household_id
+            )
+        )
+        await self._insert_children(household_id, recipe_id, fields)
+        return _stored(row, (await self._children(household_id, [recipe_id]))[recipe_id])
 
     async def delete(self, household_id: str, recipe_id: UUID) -> bool:
-        # The recipe's lines go with it (ON DELETE CASCADE).
-        result = await self._session.execute(
-            delete(Recipe).where(Recipe.id == recipe_id, Recipe.household_id == household_id).returning(Recipe.id)
-        )
-        return result.one_or_none() is not None
+        # The recipe's lines, tags and sides go with it, and so does every main's side that is this recipe (ON DELETE
+        # CASCADE). The foreign keys decide whether something else uses it, so a ready-made meal saved at the same
+        # moment still gives InUseError rather than a 500. The savepoint keeps the request's transaction usable for the
+        # 409's detail.
+        stmt = delete(Recipe).where(Recipe.id == recipe_id, Recipe.household_id == household_id).returning(Recipe.id)
+        try:
+            async with self._session.begin_nested():
+                row = (await self._session.execute(stmt)).one_or_none()
+        except IntegrityError as exc:
+            if any(is_violation(exc, FOREIGN_KEY_VIOLATION, key) for key in USED_BY_KEYS):
+                raise InUseError from exc
+            raise
+        return row is not None
 
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
         result = await self._session.execute(
@@ -110,35 +208,100 @@ class RecipeRepository:
         )
         return list(result.scalars())
 
-    async def _lines(self, household_id: str, recipe_ids: Sequence[UUID]) -> dict[UUID, list[RecipeLineFields]]:
-        lines: dict[UUID, list[RecipeLineFields]] = defaultdict(list)
-        if not recipe_ids:
-            return lines
+    async def names_with_ingredient_side(self, household_id: str, ingredient_id: UUID) -> list[str]:
         result = await self._session.execute(
-            select(RecipeLine.recipe_id, RecipeLine.ingredient_id, RecipeLine.amount)
+            select(Recipe.name)
+            .join(RecipeSide, (RecipeSide.recipe_id == Recipe.id) & (RecipeSide.household_id == Recipe.household_id))
+            .where(Recipe.household_id == household_id, RecipeSide.ingredient_id == ingredient_id)
+            .order_by(Recipe.name.collate(SORT_COLLATION), Recipe.id)
+        )
+        return list(result.scalars())
+
+    async def _children(self, household_id: str, recipe_ids: Sequence[UUID]) -> dict[UUID, _Children]:
+        children: dict[UUID, _Children] = defaultdict(_Children)
+        if not recipe_ids:
+            return children
+        lines = await self._session.execute(
+            select(
+                RecipeLine.recipe_id,
+                RecipeLine.ingredient_id,
+                RecipeLine.amount,
+                RecipeLine.is_main_protein,
+                Ingredient.is_protein,
+            )
+            .join(
+                Ingredient,
+                (Ingredient.id == RecipeLine.ingredient_id) & (Ingredient.household_id == RecipeLine.household_id),
+            )
             .where(RecipeLine.household_id == household_id, RecipeLine.recipe_id.in_(recipe_ids))
             .order_by(RecipeLine.recipe_id, RecipeLine.position)
         )
-        for row in result:
-            lines[row.recipe_id].append(RecipeLineFields(ingredient_id=row.ingredient_id, amount=row.amount))
-        return lines
+        for row in lines:
+            recipe = children[row.recipe_id]
+            recipe.lines.append(RecipeLineFields(ingredient_id=row.ingredient_id, amount=row.amount))
+            if row.is_main_protein:
+                recipe.main_protein_ingredient_id = row.ingredient_id
+            if row.is_protein:
+                recipe.protein_ingredient_ids.append(row.ingredient_id)
+        tags = await self._session.execute(
+            select(RecipeSpecialTag.recipe_id, RecipeSpecialTag.tag)
+            .where(RecipeSpecialTag.household_id == household_id, RecipeSpecialTag.recipe_id.in_(recipe_ids))
+            .order_by(RecipeSpecialTag.recipe_id, RecipeSpecialTag.position)
+        )
+        for row in tags:
+            children[row.recipe_id].special_tags.append(row.tag)
+        sides = await self._session.execute(
+            select(RecipeSide.recipe_id, RecipeSide.ingredient_id, RecipeSide.side_recipe_id)
+            .where(RecipeSide.household_id == household_id, RecipeSide.recipe_id.in_(recipe_ids))
+            .order_by(RecipeSide.recipe_id, RecipeSide.position)
+        )
+        for row in sides:
+            side: PreferredSideFields = (
+                RecipeSideFields(recipe_id=row.side_recipe_id)
+                if row.ingredient_id is None
+                else IngredientSideFields(ingredient_id=row.ingredient_id)
+            )
+            children[row.recipe_id].sides.append(side)
+        return children
 
-    async def _insert_lines(self, household_id: str, recipe_id: UUID, lines: Sequence[RecipeLineFields]) -> None:
-        """Insert the lines in order. An ingredient deleted since the service checked is UnknownIngredientError."""
-        values = [
+    async def _insert_children(self, household_id: str, recipe_id: UUID, fields: RecipeFields) -> None:
+        """Insert the lines, tags and sides in order.
+
+        An ingredient deleted since the service checked is UnknownIngredientError, and two tags that swedish_ci
+        finds equal (where the service's own check didn't) are DuplicateTagError. A side whose ingredient is gone, or
+        whose recipe is gone or no longer a side, since the service checked is UnknownSideError.
+        """
+        lines = [
             {
                 "recipe_id": recipe_id,
                 "household_id": household_id,
                 "position": position,
                 "ingredient_id": line.ingredient_id,
                 "amount": line.amount,
+                "is_main_protein": line.ingredient_id == fields.main_protein_ingredient_id,
             }
-            for position, line in enumerate(lines)
+            for position, line in enumerate(fields.lines)
+        ]
+        tags = [
+            {"recipe_id": recipe_id, "household_id": household_id, "position": position, "tag": tag}
+            for position, tag in enumerate(fields.special_tags)
+        ]
+        sides = [
+            {"recipe_id": recipe_id, "household_id": household_id, "position": position, **_side_values(side)}
+            for position, side in enumerate(fields.sides)
         ]
         try:
             async with self._session.begin_nested():
-                await self._session.execute(insert(RecipeLine), values)
+                await self._session.execute(insert(RecipeLine), lines)
+                if tags:
+                    await self._session.execute(insert(RecipeSpecialTag), tags)
+                if sides:
+                    await self._session.execute(insert(RecipeSide), sides)
         except IntegrityError as exc:
             if is_violation(exc, FOREIGN_KEY_VIOLATION, LINE_INGREDIENT_KEY):
                 raise UnknownIngredientError from exc
+            if is_violation(exc, UNIQUE_VIOLATION, TAG_INDEX):
+                raise DuplicateTagError from exc
+            if any(is_violation(exc, FOREIGN_KEY_VIOLATION, key) for key in (SIDE_INGREDIENT_KEY, SIDE_RECIPE_KEY)):
+                raise UnknownSideError from exc
             raise

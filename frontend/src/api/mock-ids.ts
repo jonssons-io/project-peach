@@ -80,3 +80,8 @@ export const PACK_NOTFARS_1 = '5c254ad2-4b23-4b46-9045-949f67068bbe'
 export const PACK_NOTFARS_2 = '3c57d633-a647-431b-9ca0-226894953856'
 export const PACK_TORTILLA_1 = 'f2c81334-4933-4a48-8f3f-f550cc6a3c69'
 export const PACK_TORTILLA_2 = '17b7bfaf-0b4a-49a5-b218-33f666c07195'
+
+// Household members shopping a list (#168)
+export const MEMBER_ANNA = '01a7f46a-5b2d-44e6-87dd-e9ecc4e4aa36'
+/** The caller, when Clerk has no user (tests). */
+export const MEMBER_YOU = 'f359fb9d-0db7-4634-97e7-13807701e14f'

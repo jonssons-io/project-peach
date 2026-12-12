@@ -44,6 +44,10 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PORT=8000
 
+# The build, reported by GET /health: the image tag sha-<12>, passed by CI. Last, so a new value rebuilds nothing else.
+ARG APP_VERSION=local
+ENV APP_VERSION=${APP_VERSION}
+
 USER peach
 
 EXPOSE 8000

@@ -100,7 +100,9 @@ describe('applyOp', () => {
       statuses(
         applyOp(lists, {
           type: 'finish',
-          listId: 'big'
+          listId: 'big',
+          inBasket: [],
+          forEveryone: false
         })
       ).big
     ).toEqual([
@@ -120,7 +122,9 @@ describe('applyOp', () => {
       ],
       {
         type: 'finish',
-        listId: 'big'
+        listId: 'big',
+        inBasket: [],
+        forEveryone: false
       }
     )
     expect(done.items).toEqual([])
@@ -266,8 +270,109 @@ describe('applyOp', () => {
     expect(
       applyOp(lists, {
         type: 'finish',
-        listId: 'gone'
+        listId: 'gone',
+        inBasket: [],
+        forEveryone: false
       })
     ).toBe(lists)
+  })
+})
+
+describe('finishing a shared basket (#168)', () => {
+  const anna = {
+    memberId: 'anna',
+    name: 'Anna'
+  }
+  const me = {
+    memberId: 'me',
+    name: 'Du'
+  }
+  const shared = [
+    {
+      ...list('big', [
+        item('bacon'),
+        item('milk', 'inBasket'),
+        item('cream', 'nextTime')
+      ]),
+      stillShopping: [
+        me,
+        anna
+      ]
+    }
+  ]
+
+  it('puts my basket in the shared one and waits for the others', () => {
+    const [after] = applyOp(shared, {
+      type: 'finish',
+      listId: 'big',
+      inBasket: [
+        'bacon',
+        'gone'
+      ],
+      forEveryone: false,
+      by: 'me'
+    })
+    expect(
+      statuses([
+        after
+      ]).big
+    ).toEqual([
+      'bacon:inBasket',
+      'milk:inBasket',
+      'cream:nextTime'
+    ])
+    expect(after.stillShopping).toEqual([
+      anna
+    ])
+    expect(after.finished).toBe(false)
+  })
+
+  it('buys the basket when the last shopper is done', () => {
+    const [after] = applyOp(
+      [
+        {
+          ...shared[0],
+          stillShopping: [
+            anna
+          ]
+        }
+      ],
+      {
+        type: 'finish',
+        listId: 'big',
+        inBasket: [],
+        forEveryone: false,
+        by: 'anna'
+      }
+    )
+    expect(
+      statuses([
+        after
+      ]).big
+    ).toEqual([
+      'bacon:toBuy',
+      'cream:toBuy'
+    ])
+    expect(after.stillShopping).toEqual([])
+  })
+
+  it('buys the basket for everyone at once', () => {
+    const [after] = applyOp(shared, {
+      type: 'finish',
+      listId: 'big',
+      inBasket: [
+        'bacon'
+      ],
+      forEveryone: true,
+      by: 'me'
+    })
+    expect(
+      statuses([
+        after
+      ]).big
+    ).toEqual([
+      'cream:toBuy'
+    ])
+    expect(after.stillShopping).toEqual([])
   })
 })
