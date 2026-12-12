@@ -45,7 +45,7 @@ def _fetch(query: str, *args):
     return asyncio.run(run())
 
 
-def _ingredient(client, headers, name: str, base_unit: str = "g") -> dict:
+def _ingredient(client, headers, name: str, base_unit: str = "g", family_id: str | None = None) -> dict:
     resp = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": f"Hylla {name}"})
     assert resp.status_code == 201, resp.text
     body = {
@@ -56,8 +56,8 @@ def _ingredient(client, headers, name: str, base_unit: str = "g") -> dict:
         "canBeFrozen": False,
         "freezerMode": None,
         "thawDaysAhead": None,
-        "isProtein": False,
-        "proteinFamilyId": None,
+        "isProtein": family_id is not None,
+        "proteinFamilyId": family_id,
     }
     resp = request(client, "POST", "/api/v1/ingredients", headers=headers, json=body)
     assert resp.status_code == 201, resp.text
@@ -304,8 +304,9 @@ def test_a_unit_change_waits_for_a_recipe_save_in_progress_and_then_sees_its_lin
                 await asyncio.sleep(1.0)
                 assert not pending.done(), "the unit change didn't wait for the recipe save's lock"
                 await connection.execute(
-                    "INSERT INTO recipe_lines (recipe_id, household_id, position, ingredient_id, amount)"
-                    " VALUES ($1, $2, 1, $3, 5)",
+                    "INSERT INTO recipe_lines"
+                    " (recipe_id, household_id, position, ingredient_id, amount, is_main_protein)"
+                    " VALUES ($1, $2, 1, $3, 5, false)",
                     uuid.UUID(recipe.json()["id"]),
                     org_id,
                     salt_id,
@@ -349,3 +350,219 @@ def test_an_ingredient_used_by_a_recipe_and_a_freezer_pack_names_both(client, ho
     assert resp.json()["detail"] == (
         "baseUnit can't change while the ingredient is used by recipes: Baconwraps; freezer packs: 1."
     )
+
+
+def _family(client, headers, name: str, emoji: str) -> str:
+    resp = request(client, "POST", "/api/v1/protein-families", headers=headers, json={"name": name, "emoji": emoji})
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
+def _as_input(ingredient: dict, **changes) -> dict:
+    body = {key: value for key, value in ingredient.items() if key != "id"}
+    body.update(changes)
+    return body
+
+
+def test_tags_emoji_and_flags_are_saved_and_replaced(client, household):
+    _, headers = household
+    cream = _ingredient(client, headers, "Grädde", "ml")
+
+    created = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json=_recipe(
+            "Kräftor",
+            (cream["id"], 200),
+            leftoverFriendly=True,
+            freezable=True,
+            specialTags=[" Kräftskiva ", "fest", "Midsommar"],
+            emoji=" 🦞 ",
+        ),
+    )
+    assert created.status_code == 201, created.text
+    recipe = created.json()
+    assert recipe["specialTags"] == ["Kräftskiva", "fest", "Midsommar"]
+    assert recipe["emoji"] == "🦞"
+    assert (recipe["leftoverFriendly"], recipe["freezable"]) == (True, True)
+    assert request(client, "GET", f"/api/v1/recipes/{recipe['id']}", headers=headers).json() == recipe
+
+    updated = request(
+        client,
+        "PUT",
+        f"/api/v1/recipes/{recipe['id']}",
+        headers=headers,
+        json=_recipe("Kräftor", (cream["id"], 200), specialTags=["Fest"], emoji=None),
+    )
+    assert updated.status_code == 200, updated.text
+    assert (updated.json()["specialTags"], updated.json()["emoji"]) == (["Fest"], None)
+    assert (updated.json()["leftoverFriendly"], updated.json()["freezable"]) == (False, False)
+    rows = _fetch("SELECT tag FROM recipe_special_tags WHERE recipe_id = $1 ORDER BY position", uuid.UUID(recipe["id"]))
+    assert [row["tag"] for row in rows] == ["Fest"]
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [
+        ["Fest", "FEST"],
+        ["Kräftskiva", "kräftskiva"],
+        # Composed and decomposed ä: casefold sees two tags, swedish_ci sees one.
+        ["Kr\u00e4ftor", "Kra\u0308ftor"],
+    ],
+)
+def test_the_same_tag_twice_is_422_by_swedish_rules(client, household, tags):
+    _, headers = household
+    cream = _ingredient(client, headers, "Grädde", "ml")
+
+    resp = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json=_recipe("Kräftor", (cream["id"], 200), specialTags=tags),
+    )
+
+    assert resp.status_code == 422, resp.text
+    assert request(client, "GET", "/api/v1/recipes", headers=headers).json() == []
+
+
+def test_tags_that_differ_by_an_accent_are_two_tags(client, household):
+    _, headers = household
+    cream = _ingredient(client, headers, "Grädde", "ml")
+
+    resp = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json=_recipe("Kräftor", (cream["id"], 200), specialTags=["Fläsk", "Flask"]),
+    )
+
+    assert resp.status_code == 201, resp.text
+
+
+def test_the_main_protein_is_chosen_when_saving_and_follows_the_ingredients(client, household):
+    _, headers = household
+    pork = _family(client, headers, "Fläsk", "🐷")
+    bacon = _ingredient(client, headers, "Bacon", family_id=pork)
+    tenderloin = _ingredient(client, headers, "Fläskfilé", family_id=pork)
+    cream = _ingredient(client, headers, "Grädde", "ml")
+    lines = ((tenderloin["id"], 600), (bacon["id"], 140), (cream["id"], 200))
+
+    several_without_main = request(client, "POST", "/api/v1/recipes", headers=headers, json=_recipe("Filé", *lines))
+    assert several_without_main.status_code == 422
+    assert "mainProteinIngredientId is required" in several_without_main.json()["detail"]
+    not_a_protein = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json=_recipe("Filé", *lines, mainProteinIngredientId=cream["id"]),
+    )
+    assert not_a_protein.status_code == 422
+
+    created = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json=_recipe("Filé", *lines, mainProteinIngredientId=bacon["id"]),
+    )
+    assert created.status_code == 201, created.text
+    recipe_id = created.json()["id"]
+    assert created.json()["mainProteinIngredientId"] == bacon["id"]
+    rows = _fetch(
+        "SELECT ingredient_id FROM recipe_lines WHERE recipe_id = $1 AND is_main_protein", uuid.UUID(recipe_id)
+    )
+    assert [str(row["ingredient_id"]) for row in rows] == [bacon["id"]]
+
+    # Bacon stops being a protein: always allowed, and the first protein line left becomes the main protein.
+    resp = request(
+        client,
+        "PUT",
+        f"/api/v1/ingredients/{bacon['id']}",
+        headers=headers,
+        json=_as_input(bacon, isProtein=False, proteinFamilyId=None),
+    )
+    assert resp.status_code == 200, resp.text
+    read = request(client, "GET", f"/api/v1/recipes/{recipe_id}", headers=headers).json()
+    assert read["mainProteinIngredientId"] == tenderloin["id"]
+    # What is read can be saved back as it is.
+    body = {key: value for key, value in read.items() if key != "id"}
+    assert request(client, "PUT", f"/api/v1/recipes/{recipe_id}", headers=headers, json=body).status_code == 200
+
+    # Saving it back stored fläskfilé as the choice, so bacon becoming a protein again doesn't change it.
+    resp = request(
+        client,
+        "PUT",
+        f"/api/v1/ingredients/{bacon['id']}",
+        headers=headers,
+        json=_as_input(bacon, isProtein=True, proteinFamilyId=pork),
+    )
+    assert resp.status_code == 200, resp.text
+    assert (
+        request(client, "GET", f"/api/v1/recipes/{recipe_id}", headers=headers).json()["mainProteinIngredientId"]
+        == (tenderloin["id"])
+    )
+
+
+def test_the_only_protein_is_the_main_protein_and_a_recipe_without_one_has_none(client, household):
+    _, headers = household
+    pork = _family(client, headers, "Fläsk", "🐷")
+    tenderloin = _ingredient(client, headers, "Fläskfilé", family_id=pork)
+    cream = _ingredient(client, headers, "Grädde", "ml")
+
+    one = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json=_recipe("Filé", (tenderloin["id"], 600), (cream["id"], 200)),
+    )
+    assert one.status_code == 201, one.text
+    assert one.json()["mainProteinIngredientId"] == tenderloin["id"]
+
+    none = request(client, "POST", "/api/v1/recipes", headers=headers, json=_recipe("Sås", (cream["id"], 200)))
+    assert none.status_code == 201, none.text
+    assert none.json()["mainProteinIngredientId"] is None
+    with_main = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json=_recipe("Sås 2", (cream["id"], 200), mainProteinIngredientId=cream["id"]),
+    )
+    assert with_main.status_code == 422
+
+    # Marking the cream as a protein later makes it the recipe's main protein, without saving the recipe.
+    resp = request(
+        client,
+        "PUT",
+        f"/api/v1/ingredients/{cream['id']}",
+        headers=headers,
+        json=_as_input(cream, isProtein=True, proteinFamilyId=pork),
+    )
+    assert resp.status_code == 200, resp.text
+    read = request(client, "GET", f"/api/v1/recipes/{none.json()['id']}", headers=headers).json()
+    assert read["mainProteinIngredientId"] == cream["id"]
+
+
+def test_a_main_protein_from_another_household_is_422(client, household, local_jwt_secret):
+    _, headers = household
+    _, other_headers = _household(local_jwt_secret)
+    pork = _family(client, headers, "Fläsk", "🐷")
+    tenderloin = _ingredient(client, headers, "Fläskfilé", family_id=pork)
+    other_family = _family(client, other_headers, "Fläsk", "🐷")
+    other_bacon = _ingredient(client, other_headers, "Bacon", family_id=other_family)
+
+    resp = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json=_recipe("Filé", (tenderloin["id"], 600), mainProteinIngredientId=other_bacon["id"]),
+    )
+
+    assert resp.status_code == 422

@@ -175,6 +175,9 @@ class Recipe(Base):
     cooking_minutes: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    leftover_friendly: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    freezable: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    emoji: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -202,3 +205,24 @@ class RecipeLine(Base):
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
     ingredient_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric, nullable=False)
+    # The household's chosen main protein (010-recipe-tags-and-main-protein): at most one line per recipe.
+    is_main_protein: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class RecipeSpecialTag(Base):
+    """One of a recipe's special tags, in typed order (010). Unique within the recipe (swedish_ci)."""
+
+    __tablename__ = "recipe_special_tags"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["recipe_id", "household_id"],
+            ["recipes.id", "recipes.household_id"],
+            name="recipe_special_tags_recipe_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+
+    recipe_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    tag: Mapped[str] = mapped_column(Text, nullable=False)
