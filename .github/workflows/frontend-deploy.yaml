@@ -2,59 +2,91 @@
 #
 # Until launch Vercel doesn't deploy on pushes or pull requests (frontend/vercel.json sets
 # git.deploymentEnabled to false), because every push used up the Hobby plan's 100 deployments a day.
-# This workflow calls the Vercel project's Deploy Hook, which builds the latest `main` with the
-# Production environment variables and deploys it to production.
+# A Deploy Hook queued a job but never created a deployment with that setting, so this workflow uses
+# the Vercel CLI instead: it pulls the project settings and Production environment variables, builds
+# here, and uploads the result as a production deployment.
 #
-# Run it: Actions > frontend-deploy > Run workflow (branch main). Untick "Use the build cache" after
-# changing a VITE_* variable in Vercel, because those are inlined into the bundle at build time.
+# Run it: Actions > frontend-deploy > Run workflow (branch main). Every run builds from scratch, so a
+# changed VITE_* variable (inlined into the bundle at build time) is always picked up.
 #
-# Secret: VERCEL_DEPLOY_HOOK_URL (Settings > Secrets and variables > Actions), the URL of the Deploy
-# Hook `manual-production` (Vercel > project-peach > Settings > Git > Deploy Hooks, branch main).
-# Anyone who has the URL can start a deploy, so it lives only in that secret and a password manager.
+# Settings > Secrets and variables > Actions:
+#   secret   VERCEL_TOKEN       a Vercel access token scoped to the jonssons-projects team
+#   variable VERCEL_ORG_ID      the team ID (Vercel > Team Settings > General)
+#   variable VERCEL_PROJECT_ID  project-peach's ID (Vercel > project-peach > Settings > General)
 name: frontend-deploy
 
 "on":
   workflow_dispatch:
-    inputs:
-      build_cache:
-        description: Use the build cache (untick after changing a VITE_* variable)
-        type: boolean
-        default: true
 
-permissions: {}
+permissions:
+  contents: read
 
 # One deploy at a time; a second run waits instead of cancelling one already started.
 concurrency:
   group: frontend-deploy
   cancel-in-progress: false
 
+env:
+  VERCEL_CLI: vercel@69.1.0
+  VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+
 jobs:
   deploy:
-    # The hook always builds main, so only start it from main to keep the run log honest.
+    # Production is always built from main.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
     steps:
-      - name: Trigger the Vercel Deploy Hook
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Keep in step with Vercel > project-peach > Settings > Build and Deployment > Node.js Version.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Check the settings
         env:
-          HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
-          BUILD_CACHE: ${{ inputs.build_cache }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        shell: bash
+        run: |
+          missing=0
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set (see the comment at the top of frontend-deploy.yaml)."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      # The project's Root Directory (frontend) comes from the pulled settings, so the CLI runs
+      # from the repository root.
+      - name: Pull the Production settings and environment variables
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes "$VERCEL_CLI" pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      - name: Build
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes "$VERCEL_CLI" build --prod --token="$VERCEL_TOKEN"
+
+      - name: Deploy to production
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "$HOOK_URL" ]; then
-            echo "::error::The VERCEL_DEPLOY_HOOK_URL secret is not set."
-            exit 1
-          fi
-          url="$HOOK_URL"
-          if [ "$BUILD_CACHE" != "true" ]; then
-            url="${url}?buildCache=false"
-          fi
-          # The response holds only the queued job's id and state, never the hook URL.
-          response=$(curl --fail-with-body --silent --show-error --max-time 30 -X POST "$url")
-          echo "Vercel answered: $response"
+          url=$(npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --token="$VERCEL_TOKEN")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
           {
-            echo "### Frontend deploy queued"
+            echo "### Frontend deployed"
             echo
-            echo "Build cache: $BUILD_CACHE. Follow the build in Vercel > project-peach > Deployments."
+            echo "Deployment: $url (production domains now point at it)."
           } >> "$GITHUB_STEP_SUMMARY"
