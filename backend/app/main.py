@@ -14,7 +14,17 @@ from app.config import settings
 from app.db import engine
 from app.household import get_current_household
 from app.problems import problem_response, validation_detail
-from app.routers import freezer_packs, health, ingredients, protein_families, push, recipes, status, store_categories
+from app.routers import (
+    freezer_packs,
+    health,
+    ingredients,
+    protein_families,
+    push,
+    recipes,
+    status,
+    store_categories,
+    webhooks,
+)
 from app.routers import settings as settings_router
 
 LOG_FORMAT = "%(asctime)s.%(msecs)03d | %(levelname)-8s | %(name)s | %(message)s"
@@ -104,8 +114,10 @@ app.add_middleware(
 )
 
 # ── Routes ──────────────────────────────────────────────
-# Open: /health only, outside the versioned API.
+# Outside the versioned API and without a session token: /health, which is open, and /webhooks/clerk, which only
+# Clerk calls and which checks its Svix signature instead (app/clerk_webhook.py). Nothing else is added here.
 app.include_router(health.router)
+app.include_router(webhooks.router)
 
 # Everything under /api/v1 requires sign-in with an active household (401 without a valid token, 403 without
 # an active Clerk organization), enforced here once for every router included below. It also creates the

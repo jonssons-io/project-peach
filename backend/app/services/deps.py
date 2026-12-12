@@ -28,6 +28,7 @@ from app.repositories.protocols import (
     StatusRepositoryProtocol,
     StoreCategoryRepositoryProtocol,
 )
+from app.services.clerk_webhooks import ClerkWebhookService
 from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
 from app.services.ingredients import IngredientService
@@ -52,6 +53,13 @@ def get_household_service(
 ) -> HouseholdService:
     """Return HouseholdService with its repository bound to the request session."""
     return HouseholdService(household_repo)
+
+
+def get_clerk_webhook_service(
+    household_service: Annotated[HouseholdService, Depends(get_household_service)],
+) -> ClerkWebhookService:
+    """Return ClerkWebhookService, deleting households through the request session."""
+    return ClerkWebhookService(household_service)
 
 
 @lru_cache(maxsize=1)

@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.clerk_webhook import signing_key
 from app.vapid import private_key_from_b64, public_key_b64
 
 
@@ -30,6 +31,9 @@ class Settings(BaseSettings):
     # Clerk
     clerk_secret_key: str = Field(min_length=1)
     clerk_issuer: str = Field(min_length=1)  # e.g. https://your-app.clerk.accounts.dev
+    # The signing secret of the Clerk webhook endpoint (Clerk dashboard → Webhooks → the endpoint), `whsec_…`.
+    # POST /webhooks/clerk is trusted only when its Svix signature matches this (app/clerk_webhook.py).
+    clerk_webhook_signing_secret: SecretStr
 
     # Local auth (HS256) for local development only
     local_jwt_secret: str = ""
@@ -75,6 +79,20 @@ class Settings(BaseSettings):
     @classmethod
     def strip_trailing_slash(cls, value: str) -> str:
         return value.rstrip("/")
+
+    @field_validator("clerk_webhook_signing_secret")
+    @classmethod
+    def validate_clerk_webhook_signing_secret(cls, value: SecretStr) -> SecretStr:
+        try:
+            signing_key(value.get_secret_value())
+        except ValueError as exc:
+            raise ValueError(f"CLERK_WEBHOOK_SIGNING_SECRET {exc}") from None
+        return value
+
+    @property
+    def clerk_webhook_signing_key(self) -> bytes:
+        """The HMAC key of CLERK_WEBHOOK_SIGNING_SECRET."""
+        return signing_key(self.clerk_webhook_signing_secret.get_secret_value())
 
     @field_validator("debug", mode="before")
     @classmethod

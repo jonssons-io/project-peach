@@ -34,6 +34,7 @@ def mock_household_repository() -> MagicMock:
     """A mock that implements HouseholdRepositoryProtocol."""
     repo = MagicMock()
     repo.ensure = AsyncMock(return_value=None)
+    repo.delete = AsyncMock(return_value=True)
     return repo
 
 

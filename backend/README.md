@@ -157,11 +157,44 @@ To send a test push by hand against the local stack:
 curl -X POST -H "Authorization: Bearer $(./scripts/mint_local_jwt.sh)" http://localhost:8000/api/v1/push/test
 ```
 
+## Clerk webhook
+
+Clerk calls `POST /webhooks/clerk` when an organization is deleted, for example when someone who joins another
+household deletes their old one. The backend then deletes that household and everything it owns. It sits outside
+`/api/v1` and has no session token: it is trusted only when its Svix signature matches `CLERK_WEBHOOK_SIGNING_SECRET`
+(`app/clerk_webhook.py`), with a timestamp within five minutes. Other event types are answered 204 and ignored, and so
+is an organization with no household here, so Clerk's retries are harmless.
+
+- **Locally**, `.env.local.example` and `.env.test.example` share an example secret, so the integration tests can sign
+  events. Clerk can't reach a local stack, so nothing else calls it.
+- **In production**, the endpoint is `https://peach-api.jonssons.io/webhooks/clerk`, subscribed to
+  `organization.deleted` in the Clerk production dashboard (Webhooks). Its signing secret is the Komodo secret
+  `PEACH_CLERK_WEBHOOK_SIGNING_SECRET`.
+
+To send a signed event by hand to the local stack (the household id is the `org_…` id):
+
+```bash
+uv run python - org_replace_me <<'PY'
+import json, os, sys, time, httpx
+from app.clerk_webhook import sign, signing_key
+body = json.dumps({"type": "organization.deleted", "data": {"id": sys.argv[1]}}).encode()
+key, ts = signing_key(os.environ["CLERK_WEBHOOK_SIGNING_SECRET"]), str(int(time.time()))
+headers = {"svix-id": "msg_manual", "svix-timestamp": ts, "svix-signature": "v1," + sign(key, "msg_manual", ts, body)}
+print(httpx.post(f"http://localhost:{os.environ.get('PORT', '8000')}/webhooks/clerk", content=body, headers=headers))
+PY
+```
+
+with `CLERK_WEBHOOK_SIGNING_SECRET` (and `PORT`, if not 8000) exported from `.env.local`.
+
 ## Database changes
 
 Add a new file under `liquibase/changelog/`, named `NNN-short-description.xml` with a changeset `id` of the same name
 and `author="project-peach"`, and include it at the end of `db.changelog-master.xml`. Never edit a changeset that has
 run anywhere. Tables and columns are `snake_case`. Then update the SQLAlchemy models in `app/db/models.py` to match.
+
+A table that holds household data has `household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE`, so
+deleting a household deletes it too. `tests/integration/test_household_delete_flow.py` fails on a table without it,
+and on a household table its end-to-end test doesn't fill: add a row for the new table to its `_fill`.
 
 ## Images and CI
 
@@ -188,6 +221,7 @@ request that sets both lines to the new tag and digests.
 | `DATABASE_URL` | api | `postgresql+asyncpg://…` |
 | `APP_ENV` | api | `local` or `prod` |
 | `CLERK_SECRET_KEY`, `CLERK_ISSUER` | api | The issuer is the Clerk Frontend API URL; its `/.well-known/jwks.json` holds the signing keys |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | api | Secret. The Clerk webhook endpoint's signing secret, `whsec_…` (see "Clerk webhook") |
 | `LOCAL_JWT_SECRET` | api | Local only |
 | `CORS_ALLOW_ORIGINS` | api | Comma-separated or a JSON array |
 | `LOG_LEVEL`, `DEBUG` | api | `DEBUG=true` logs SQL |
