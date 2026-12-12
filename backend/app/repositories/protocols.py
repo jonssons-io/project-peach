@@ -354,6 +354,15 @@ class RecipeRepositoryProtocol(Protocol):
         """
         ...
 
+    async def list_for_planning(self, household_id: str) -> list[StoredRecipe]:
+        """Every main the planner may propose (never a side), whole, sorted by id.
+
+        Each row is locked FOR KEY SHARE until the transaction ends, so a recipe can't be deleted while a plan that
+        uses it is being saved: the delete's `get_locked(..., for_change=True)` waits for it. A recipe being deleted
+        right then is waited for and left out.
+        """
+        ...
+
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
         """The names of the household's recipes that have this ingredient in a line, sorted A–Ö."""
         ...
@@ -485,4 +494,73 @@ class FreezerMealRepositoryProtocol(Protocol):
 
     async def delete(self, household_id: str, meal_id: UUID) -> bool:
         """Delete a meal. False if the household has none with this id."""
+        ...
+
+
+@dataclass(frozen=True)
+class PlanDinnerFields:
+    """A planned dinner. `recipe_id` is None only on a past day whose recipe has been deleted."""
+
+    recipe_id: UUID | None
+    recipe_name: str
+    servings: int
+
+
+@dataclass(frozen=True)
+class PlanDayFields:
+    day: date
+    dinner: PlanDinnerFields | None
+
+
+@dataclass(frozen=True)
+class StoredPlan:
+    """A plan with every day of its period, in date order. `status` is the API's value, `draft` or `active`."""
+
+    id: UUID
+    status: str
+    first_day: date
+    last_day: date
+    days: tuple[PlanDayFields, ...]
+
+
+class PlanRepositoryProtocol(Protocol):
+    """Protocol for plan data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def today(self) -> date:
+        """Today's date in Swedish time (Europe/Stockholm), from the database's clock."""
+        ...
+
+    async def lock_plans(self, household_id: str) -> None:
+        """Hold the household's plans for a change until the transaction ends. Other plan changes wait for it."""
+        ...
+
+    async def get(self, household_id: str, plan_id: UUID) -> StoredPlan | None:
+        """One of the household's plans, or None if it has none with this id."""
+        ...
+
+    async def find_current(self, household_id: str, status: str, today: date) -> StoredPlan | None:
+        """The household's plan with this status whose last day is today or later, or None."""
+        ...
+
+    async def last_planned(self, household_id: str, since: date, before: date) -> dict[UUID, date]:
+        """The latest day from `since` up to (not including) `before` that each recipe is planned, in active plans."""
+        ...
+
+    async def replace_draft(
+        self, household_id: str, first_day: date, last_day: date, days: Sequence[PlanDayFields]
+    ) -> StoredPlan:
+        """Delete the household's draft, if any, and save a new one with these days."""
+        ...
+
+    async def activate(self, household_id: str, plan_id: UUID) -> StoredPlan:
+        """Make the household's draft with this id active."""
+        ...
+
+    async def delete(self, household_id: str, plan_id: UUID) -> bool:
+        """Delete a plan and its days. False if the household has none with this id."""
+        ...
+
+    async def release_recipe(self, household_id: str, recipe_id: UUID, today: date) -> None:
+        """Before a recipe is deleted: empty the plan days from `today` on that have it, and copy its current name
+        onto the earlier days, which keep it once the recipe is gone."""
         ...

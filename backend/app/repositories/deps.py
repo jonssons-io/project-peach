@@ -11,6 +11,7 @@ from app.repositories.freezer_packs import FreezerPackRepository
 from app.repositories.household import HouseholdRepository
 from app.repositories.ingredients import IngredientRepository
 from app.repositories.join_links import JoinLinkRepository
+from app.repositories.plans import PlanRepository
 from app.repositories.protein_families import ProteinFamilyRepository
 from app.repositories.push_subscriptions import PushSubscriptionRepository
 from app.repositories.recipes import RecipeRepository
@@ -94,3 +95,10 @@ def get_join_link_repository(
 ) -> JoinLinkRepository:
     """Return a JoinLinkRepository using the request's database session."""
     return JoinLinkRepository(session)
+
+
+def get_plan_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> PlanRepository:
+    """Return a PlanRepository using the request's database session."""
+    return PlanRepository(session)

@@ -14,6 +14,7 @@ from app.repositories.protocols import (
     IngredientRepositoryProtocol,
     IngredientSideFields,
     InUseError,
+    PlanRepositoryProtocol,
     PreferredSideFields,
     RecipeFields,
     RecipeLineFields,
@@ -195,10 +196,12 @@ class RecipeService:
         recipe_repo: RecipeRepositoryProtocol,
         ingredient_repo: IngredientRepositoryProtocol,
         freezer_meal_repo: FreezerMealRepositoryProtocol,
+        plan_repo: PlanRepositoryProtocol,
     ) -> None:
         self._recipes = recipe_repo
         self._ingredients = ingredient_repo
         self._freezer_meals = freezer_meal_repo
+        self._plans = plan_repo
 
     async def list(self, household: Household) -> list[Recipe]:
         return [_model(stored) for stored in await self._recipes.list_for_household(household.id)]
@@ -244,15 +247,29 @@ class RecipeService:
         return _model(stored)
 
     async def delete(self, household: Household, recipe_id: UUID) -> None:
-        # A side recipe is taken off every main's sides by the database (ON DELETE CASCADE), with no 409. The foreign
-        # keys decide whether something else uses it (see RecipeRepository.delete), so a ready-made meal saved at the
-        # same moment is still a 409. The count only words the answer. Planned dinners never block a delete.
+        """Delete a recipe (Decisions, "Deleting a recipe that's in use").
+
+        A ready-made meal of it in the freezer makes it 409, and then no plan day changes. A side recipe is taken off
+        every main's sides by the database (ON DELETE CASCADE), with no 409. Planned dinners never block a delete:
+        from today on they lose their dinner, and earlier days keep it by name.
+        """
+        today = await self._plans.today()
+        # Locked FOR UPDATE first. A plan being saved with this recipe holds it FOR KEY SHARE, and a ready-made meal
+        # being saved holds it FOR SHARE, so both are waited for: the plan's new days are emptied below too, and the
+        # new meal is counted.
+        if await self._recipes.get_locked(household.id, recipe_id, for_change=True) is None:
+            raise not_found(NOT_FOUND)
+        if await self._freezer_meals.count_for_recipe(household.id, recipe_id):
+            raise conflict(await self._in_use(household, recipe_id), code=ProblemCode.IN_USE)
+        await self._plans.release_recipe(household.id, recipe_id, today)
+        # The foreign keys still decide (see RecipeRepository.delete). A refused delete rolls the request back,
+        # plan days included.
         try:
             deleted = await self._recipes.delete(household.id, recipe_id)
         except InUseError:
             raise conflict(await self._in_use(household, recipe_id), code=ProblemCode.IN_USE) from None
         if not deleted:
-            raise not_found(NOT_FOUND)
+            raise AssertionError("The recipe to delete is gone, although it was locked.")
 
     async def _in_use(self, household: Household, recipe_id: UUID) -> str:
         """The 409 detail for a delete."""

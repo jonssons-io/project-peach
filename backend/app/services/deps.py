@@ -13,6 +13,7 @@ from app.repositories.deps import (
     get_household_repository,
     get_ingredient_repository,
     get_join_link_repository,
+    get_plan_repository,
     get_protein_family_repository,
     get_push_subscription_repository,
     get_recipe_repository,
@@ -26,6 +27,7 @@ from app.repositories.protocols import (
     HouseholdRepositoryProtocol,
     IngredientRepositoryProtocol,
     JoinLinkRepositoryProtocol,
+    PlanRepositoryProtocol,
     ProteinFamilyRepositoryProtocol,
     PushSubscriptionRepositoryProtocol,
     RecipeRepositoryProtocol,
@@ -39,6 +41,7 @@ from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
 from app.services.ingredients import IngredientService
 from app.services.join_links import JoinLinkService
+from app.services.plans import PlanService
 from app.services.protein_families import ProteinFamilyService
 from app.services.push import PushService
 from app.services.recipes import RecipeService
@@ -127,9 +130,10 @@ def get_recipe_service(
     recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
     ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
     freezer_meal_repo: Annotated[FreezerMealRepositoryProtocol, Depends(get_freezer_meal_repository)],
+    plan_repo: Annotated[PlanRepositoryProtocol, Depends(get_plan_repository)],
 ) -> RecipeService:
     """Return RecipeService with its repositories bound to the request session."""
-    return RecipeService(recipe_repo, ingredient_repo, freezer_meal_repo)
+    return RecipeService(recipe_repo, ingredient_repo, freezer_meal_repo, plan_repo)
 
 
 def get_freezer_meal_service(
@@ -152,3 +156,12 @@ def get_join_link_service(
 ) -> JoinLinkService:
     """Return JoinLinkService with its repository bound to the request session."""
     return JoinLinkService(join_link_repo, clerk)
+
+
+def get_plan_service(
+    plan_repo: Annotated[PlanRepositoryProtocol, Depends(get_plan_repository)],
+    recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
+    settings_repo: Annotated[SettingsRepositoryProtocol, Depends(get_settings_repository)],
+) -> PlanService:
+    """Return PlanService with its repositories bound to the request session."""
+    return PlanService(plan_repo, recipe_repo, settings_repo)
