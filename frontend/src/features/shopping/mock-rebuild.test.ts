@@ -123,11 +123,15 @@ describe('rebuildLists', () => {
     ]
     recordOp(ledger, shopping, {
       type: 'finish',
-      listId: 'big'
+      listId: 'big',
+      inBasket: [],
+      forEveryone: false
     })
     const lists = applyOp(shopping, {
       type: 'finish',
-      listId: 'big'
+      listId: 'big',
+      inBasket: [],
+      forEveryone: false
     })
     // The chicken dinner is replaced by a beef one.
     const { lists: rebuilt, unused } = rebuildLists({
@@ -194,7 +198,9 @@ describe('a dinner moved to a later week after the shop', () => {
     ]
     recordOp(ledger, shopping, {
       type: 'finish',
-      listId: 'big'
+      listId: 'big',
+      inBasket: [],
+      forEveryone: false
     })
     const target = [
       // The big list buys dry goods for the whole plan, so pasta stays.
@@ -208,7 +214,9 @@ describe('a dinner moved to a later week after the shop', () => {
     const rebuilt = rebuildLists({
       lists: applyOp(shopping, {
         type: 'finish',
-        listId: 'big'
+        listId: 'big',
+        inBasket: [],
+        forEveryone: false
       }),
       target,
       ledger,
@@ -285,13 +293,17 @@ describe('a dinner moved into a week already shopped', () => {
     ]
     recordOp(ledger, shopping, {
       type: 'finish',
-      listId: 'big'
+      listId: 'big',
+      inBasket: [],
+      forEveryone: false
     })
     // The cream dinner swaps into week 1, the pasta dinner into week 2.
     const { lists: rebuilt } = rebuildLists({
       lists: applyOp(shopping, {
         type: 'finish',
-        listId: 'big'
+        listId: 'big',
+        inBasket: [],
+        forEveryone: false
       }),
       // The big list buys dry goods for the whole plan, so pasta stays.
       target: [

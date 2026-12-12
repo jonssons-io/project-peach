@@ -18,9 +18,17 @@
 //   leaves it out.
 // The mock doesn't take the freezer stash into account.
 //
+// Shopping together (#168): whoever sets a status on a list is one of its
+// shoppers until they press Handla klart, and the basket is bought when the
+// last one does (or with "för alla"). To try it on one phone, a pretend
+// member, Anna, joins a list a few seconds after you put the first thing in
+// its basket: she puts one more item in it and keeps shopping until someone
+// presses Handla klart för alla.
+//
 // When the active plan changes (#81), the lists are built again and matched
 // to the ones in use by the rules in mock-rebuild.ts, and `sync()` says what
 // bought ingredients the change left unused.
+import { MEMBER_ANNA, MEMBER_YOU } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Plan } from '@/features/plan/api'
 import { addDays, today, weekdayIndex } from '@/features/plan/dates'
@@ -34,7 +42,9 @@ import {
 } from '@/features/settings/settings'
 import type {
   ExtraItemInput,
+  FinishResult,
   ItemStatus,
+  Shopper,
   ShoppingItem,
   ShoppingList,
   ShoppingListKind,
@@ -47,7 +57,7 @@ import {
   rebuildLists,
   recordOp
 } from './mock-rebuild'
-import { applyOp } from './ops'
+import { applyOp, completesShop, withShopper } from './ops'
 
 /** The last `weekday` on or before `day`. */
 export function lastWeekdayOnOrBefore(day: string, weekday: Weekday): string {
@@ -206,6 +216,27 @@ type ShoppingMockOptions = {
   recipes: () => Recipe[]
   ingredients: () => Ingredient[]
   settings?: () => HouseholdSettings
+  /** Who is calling: the signed-in member (#168). */
+  caller?: () => Shopper
+  /**
+   * The pretend member who joins a list's shop (#168), and how long after
+   * your first tick into its basket; null for nobody.
+   */
+  companion?: {
+    shopper: Shopper
+    delayMs: number
+  } | null
+}
+
+/** The pretend member who shops with you in the mock (#168). */
+export const MOCK_ANNA: Shopper = {
+  memberId: MEMBER_ANNA,
+  name: 'Anna'
+}
+
+const YOU: Shopper = {
+  memberId: MEMBER_YOU,
+  name: 'Du'
 }
 
 function problem(status: number, title: string, detail: string) {
@@ -239,8 +270,18 @@ export function createShoppingMockHandler({
   activePlan,
   recipes,
   ingredients,
-  settings = readMockSettings
+  settings = readMockSettings,
+  caller = () => YOU,
+  companion = {
+    shopper: MOCK_ANNA,
+    delayMs: 4_000
+  }
 }: ShoppingMockOptions) {
+  /**
+   * The lists the companion has joined (or is about to) since they were last
+   * finished, with the timer for joining.
+   */
+  const joined = new Map<string, ReturnType<typeof setTimeout>>()
   let current: {
     plan: Plan
     /** The plan's dinners, to tell when they change. */
@@ -378,6 +419,33 @@ export function createShoppingMockHandler({
     ]
   ]
 
+  /**
+   * After your first tick into a list's basket, the companion joins the
+   * shop: puts one more item in the basket and keeps shopping.
+   */
+  function joinLater(listId: string) {
+    if (!companion || joined.has(listId)) return
+    const timer = setTimeout(() => {
+      const list = current?.lists.find((candidate) => candidate.id === listId)
+      const item = list?.items.find((candidate) => candidate.status === 'toBuy')
+      if (!current || !list || !item) {
+        joined.delete(listId)
+        return
+      }
+      current.lists = shopping(
+        apply(current.lists, {
+          type: 'status',
+          listId,
+          itemId: item.id,
+          status: 'inBasket'
+        }),
+        listId,
+        companion.shopper
+      )
+    }, companion.delayMs)
+    joined.set(listId, timer)
+  }
+
   const handle = async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
     const method = request.method.toUpperCase()
@@ -459,14 +527,38 @@ export function createShoppingMockHandler({
     if (itemId && !list.items.some((item) => item.id === itemId)) {
       return notFound('No shopping list item with that id.')
     }
-    const body =
-      type === 'finish'
-        ? {}
-        : ((await request.json()) as {
-            status?: ItemStatus
-            toListId?: string
-            amount?: number | null
-          })
+    if (type === 'finish') {
+      const body = (await request.json()) as {
+        inBasket?: string[]
+        forEveryone?: boolean
+      }
+      const op: ShoppingOp = {
+        type: 'finish',
+        listId,
+        // Ids no longer on the list are ignored.
+        inBasket: Array.isArray(body.inBasket) ? body.inBasket : [],
+        forEveryone: body.forEveryone === true,
+        by: caller().memberId
+      }
+      const finished = completesShop(list, op)
+      const updated = apply(before, op)
+      if (current) current.lists = updated
+      if (finished) {
+        clearTimeout(joined.get(listId))
+        joined.delete(listId)
+      }
+      const after = updated.find((candidate) => candidate.id === listId)
+      return Response.json({
+        finished,
+        stillShopping: after?.stillShopping ?? [],
+        list: after
+      } satisfies Partial<FinishResult>)
+    }
+    const body = (await request.json()) as {
+      status?: ItemStatus
+      toListId?: string
+      amount?: number | null
+    }
     if (type === 'move' && !before.some((c) => c.id === body.toListId)) {
       return notFound('No shopping list to move to with that id.')
     }
@@ -478,7 +570,12 @@ export function createShoppingMockHandler({
       toListId: body.toListId,
       amount: body.amount ?? null
     } as ShoppingOp
-    const updated = apply(before, op)
+    let updated = apply(before, op)
+    if (type === 'status') {
+      // Setting a status makes the caller one of the list's shoppers.
+      updated = shopping(updated, listId, caller())
+      if (body.status === 'inBasket') joinLater(listId)
+    }
     if (current) current.lists = updated
 
     const after = updated.find((candidate) => candidate.id === listId)
@@ -496,6 +593,17 @@ export function createShoppingMockHandler({
   return Object.assign(handle, {
     sync
   })
+}
+
+/** The lists with `shopper` shopping one of them. */
+function shopping(
+  lists: ShoppingList[],
+  listId: string,
+  shopper: Shopper
+): ShoppingList[] {
+  return lists.map((list) =>
+    list.id === listId ? withShopper(list, shopper) : list
+  )
 }
 
 /** The plan's dinners, for telling when they've changed. */

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ING_BROCCOLI, ING_GRADDE, ING_TORTILLA } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import type { Plan } from '@/features/plan/api'
@@ -9,6 +9,7 @@ import {
   buildShoppingLists,
   createShoppingMockHandler,
   lastWeekdayOnOrBefore,
+  MOCK_ANNA,
   nextWeekdayAfter
 } from './mock-api'
 
@@ -325,5 +326,141 @@ describe('createShoppingMockHandler', () => {
         new Request('https://api.test/api/v1/shopping-lists')
       )
     ).toEqual([])
+  })
+})
+
+describe('shopping together in the mock (#168)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const me = {
+    memberId: 'me',
+    name: 'Gabrielle'
+  }
+
+  it('Anna joins after the first tick, and the basket waits for her', async () => {
+    vi.useFakeTimers()
+    const handle = createShoppingMockHandler({
+      activePlan: async () => plan(),
+      recipes: () => recipes,
+      ingredients: () => ingredients,
+      settings: () => DEFAULT_SETTINGS,
+      caller: () => me,
+      companion: {
+        shopper: MOCK_ANNA,
+        delayMs: 1_000
+      }
+    })
+    const read = async () =>
+      (
+        await answer(
+          handle,
+          new Request('https://api.test/api/v1/shopping-lists')
+        )
+      )[0]
+    const big = await read()
+    const [mine, annas] = big.items
+    const base = `https://api.test/api/v1/shopping-lists/${big.id}`
+    await answer(
+      handle,
+      new Request(`${base}/items/${mine.id}/status`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          status: 'inBasket'
+        })
+      })
+    )
+    expect((await read()).stillShopping).toEqual([
+      me
+    ])
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    const joined = await read()
+    expect(joined.stillShopping).toEqual([
+      me,
+      MOCK_ANNA
+    ])
+    expect(joined.items[1]).toMatchObject({
+      id: annas.id,
+      status: 'inBasket'
+    })
+
+    const finish = (forEveryone: boolean) =>
+      answer(
+        handle,
+        new Request(`${base}/finish`, {
+          method: 'POST',
+          body: JSON.stringify({
+            inBasket: [
+              mine.id,
+              'no-longer-there'
+            ],
+            forEveryone
+          })
+        })
+      )
+    const waiting = await finish(false)
+    expect(waiting.finished).toBe(false)
+    expect(waiting.stillShopping).toEqual([
+      MOCK_ANNA
+    ])
+    expect(
+      waiting.list.items.filter(
+        (item: { status: string }) => item.status === 'inBasket'
+      )
+    ).toHaveLength(2)
+
+    const done = await finish(true)
+    expect(done.finished).toBe(true)
+    expect(done.stillShopping).toEqual([])
+    expect(
+      done.list.items.some((item: { id: string }) =>
+        [
+          mine.id,
+          annas.id
+        ].includes(item.id)
+      )
+    ).toBe(false)
+  })
+
+  it('a lone shopper finishes the basket, and Anna no longer joins', async () => {
+    vi.useFakeTimers()
+    const handle = createShoppingMockHandler({
+      activePlan: async () => plan(),
+      recipes: () => recipes,
+      ingredients: () => ingredients,
+      settings: () => DEFAULT_SETTINGS,
+      caller: () => me,
+      companion: {
+        shopper: MOCK_ANNA,
+        delayMs: 1_000
+      }
+    })
+    const [big] = await answer(
+      handle,
+      new Request('https://api.test/api/v1/shopping-lists')
+    )
+    const base = `https://api.test/api/v1/shopping-lists/${big.id}`
+    const result = await answer(
+      handle,
+      new Request(`${base}/finish`, {
+        method: 'POST',
+        body: JSON.stringify({
+          inBasket: [
+            big.items[0].id
+          ],
+          forEveryone: false
+        })
+      })
+    )
+    expect(result.finished).toBe(true)
+    expect(result.list.items).toHaveLength(big.items.length - 1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    const [after] = await answer(
+      handle,
+      new Request('https://api.test/api/v1/shopping-lists')
+    )
+    expect(after.stillShopping ?? []).toEqual([])
   })
 })
