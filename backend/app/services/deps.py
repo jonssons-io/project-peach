@@ -9,6 +9,7 @@ from app.config import settings
 from app.repositories.deps import (
     get_household_repository,
     get_ingredient_repository,
+    get_protein_family_repository,
     get_push_subscription_repository,
     get_settings_repository,
     get_status_repository,
@@ -17,6 +18,7 @@ from app.repositories.deps import (
 from app.repositories.protocols import (
     HouseholdRepositoryProtocol,
     IngredientRepositoryProtocol,
+    ProteinFamilyRepositoryProtocol,
     PushSubscriptionRepositoryProtocol,
     SettingsRepositoryProtocol,
     StatusRepositoryProtocol,
@@ -24,6 +26,7 @@ from app.repositories.protocols import (
 )
 from app.services.household import HouseholdService
 from app.services.ingredients import IngredientService
+from app.services.protein_families import ProteinFamilyService
 from app.services.push import PushService
 from app.services.settings import SettingsService
 from app.services.status import StatusService
@@ -76,6 +79,14 @@ def get_store_category_service(
 def get_ingredient_service(
     ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
     store_category_repo: Annotated[StoreCategoryRepositoryProtocol, Depends(get_store_category_repository)],
+    protein_family_repo: Annotated[ProteinFamilyRepositoryProtocol, Depends(get_protein_family_repository)],
 ) -> IngredientService:
     """Return IngredientService with its repositories bound to the request session."""
-    return IngredientService(ingredient_repo, store_category_repo)
+    return IngredientService(ingredient_repo, store_category_repo, protein_family_repo)
+
+
+def get_protein_family_service(
+    protein_family_repo: Annotated[ProteinFamilyRepositoryProtocol, Depends(get_protein_family_repository)],
+) -> ProteinFamilyService:
+    """Return ProteinFamilyService with its repository bound to the request session."""
+    return ProteinFamilyService(protein_family_repo)

@@ -1,4 +1,4 @@
-"""Shared SQL helpers for household-unique names (store categories and ingredients, 005-ingredients)."""
+"""Shared SQL helpers for household-unique names (store categories, ingredients and protein families)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,16 @@ async def execute_unique(session: AsyncSession, stmt: Executable, name_index: st
         raise
 
 
+UNIQUE_VIOLATION = "23505"
+FOREIGN_KEY_VIOLATION = "23503"
+
+
 def is_unique_violation(exc: IntegrityError, constraint: str) -> bool:
     """Whether the database refused the statement because of this unique index (asyncpg's UniqueViolationError)."""
+    return is_violation(exc, UNIQUE_VIOLATION, constraint)
+
+
+def is_violation(exc: IntegrityError, sqlstate: str, constraint: str) -> bool:
+    """Whether the database refused the statement with this SQLSTATE on this constraint (from asyncpg's error)."""
     cause = getattr(exc.orig, "__cause__", None)
-    return getattr(cause, "sqlstate", None) == "23505" and getattr(cause, "constraint_name", None) == constraint
+    return getattr(cause, "sqlstate", None) == sqlstate and getattr(cause, "constraint_name", None) == constraint

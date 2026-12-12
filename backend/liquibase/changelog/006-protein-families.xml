@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="006-protein-families" author="project-peach">
+        <comment>
+            Issue #46: the household's protein families, and the protein flag and family on ingredients.
+
+            Family names are unique within the household with swedish_ci, like store categories and ingredients
+            (005-ingredients). An ingredient's family must belong to the same household: the foreign key is on
+            (protein_family_id, household_id). A protein has a family and a non-protein has none
+            (ingredients_protein_family_check); the service checks this first and answers 422. The family's foreign
+            key has no ON DELETE, so a family that ingredients are in can't be deleted, which the API answers with 409.
+
+            Every existing ingredient becomes a non-protein. The column default only fills them, and is dropped
+            afterwards so every insert states it.
+        </comment>
+        <sql>
+            CREATE TABLE protein_families (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                household_id TEXT NOT NULL REFERENCES households (id),
+                name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
+                emoji TEXT NOT NULL CHECK (char_length(emoji) BETWEEN 1 AND 16),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                UNIQUE (id, household_id)
+            );
+            CREATE UNIQUE INDEX protein_families_household_name_key
+                ON protein_families (household_id, name COLLATE swedish_ci);
+
+            ALTER TABLE ingredients
+                ADD COLUMN is_protein BOOLEAN NOT NULL DEFAULT false,
+                ADD COLUMN protein_family_id UUID,
+                ADD CONSTRAINT ingredients_protein_family_fkey
+                    FOREIGN KEY (protein_family_id, household_id) REFERENCES protein_families (id, household_id),
+                ADD CONSTRAINT ingredients_protein_family_check CHECK (
+                    (is_protein AND protein_family_id IS NOT NULL) OR (NOT is_protein AND protein_family_id IS NULL)
+                );
+            ALTER TABLE ingredients ALTER COLUMN is_protein DROP DEFAULT;
+            CREATE INDEX ingredients_protein_family_id_idx ON ingredients (protein_family_id, household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>
