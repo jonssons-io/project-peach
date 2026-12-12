@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, GetHealthData, GetHealthResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryResponses } from './types.gen';
+import type { CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, GetHealthData, GetHealthResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -22,6 +22,33 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
  * Check that the service is running. No sign-in needed.
  */
 export const getHealth = <ThrowOnError extends boolean = false>(options?: Options<GetHealthData, ThrowOnError>): RequestResult<GetHealthResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetHealthResponses, unknown, ThrowOnError>({ url: '/health', ...options });
+
+/**
+ * Receive an event from Clerk. Only Clerk calls this; the frontend never does.
+ *
+ * Clerk sends events here, signed with Svix (Clerk dashboard → Webhooks, subscribed to
+ * `organization.deleted`). There is no Bearer token: the request is trusted only when the `svix-signature`
+ * header is a valid HMAC-SHA256 of `{svix-id}.{svix-timestamp}.{body}` with the endpoint's signing secret,
+ * and `svix-timestamp` is within five minutes of the server's clock. Anything else is `400` and changes
+ * nothing.
+ *
+ * - `organization.deleted`: the household with id `data.id` is deleted, with everything it owns (settings,
+ * push subscriptions, store categories, protein families, ingredients, freezer packs, recipes, and every
+ * later household table). It can't be undone. An id with no household, or the same event delivered again,
+ * is `204` and changes nothing.
+ * - Every other event type is acknowledged with `204` and ignored.
+ *
+ * Clerk retries a delivery that isn't answered with a 2xx, so a `500` is retried later.
+ *
+ */
+export const receiveClerkWebhook = <ThrowOnError extends boolean = false>(options: Options<ReceiveClerkWebhookData, ThrowOnError>): RequestResult<ReceiveClerkWebhookResponses, ReceiveClerkWebhookErrors, ThrowOnError> => (options.client ?? client).post<ReceiveClerkWebhookResponses, ReceiveClerkWebhookErrors, ThrowOnError>({
+    url: '/webhooks/clerk',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Get a value read from the database, proving every layer is connected.
@@ -144,7 +171,7 @@ export const createIngredient = <ThrowOnError extends boolean = false>(options: 
 /**
  * Remove an ingredient from the household's list.
  *
- * An ingredient that something in the household still uses can't be removed, and gives `409`. For now that means a recipe line or a pack in the freezer.
+ * An ingredient that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a recipe line or a pack in the freezer.
  */
 export const deleteIngredient = <ThrowOnError extends boolean = false>(options: Options<DeleteIngredientData, ThrowOnError>): RequestResult<DeleteIngredientResponses, DeleteIngredientErrors, ThrowOnError> => (options.client ?? client).delete<DeleteIngredientResponses, DeleteIngredientErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -157,7 +184,7 @@ export const deleteIngredient = <ThrowOnError extends boolean = false>(options: 
  *
  * Every field is replaced, so the whole ingredient is sent even when only one field changes.
  *
- * While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old unit, and `canBeFrozen` can't become false while it has packs in the freezer. Remove those uses first.
+ * While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code` `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A duplicate name (`duplicateName`) is reported only when neither rule is broken.
  */
 export const updateIngredient = <ThrowOnError extends boolean = false>(options: Options<UpdateIngredientData, ThrowOnError>): RequestResult<UpdateIngredientResponses, UpdateIngredientErrors, ThrowOnError> => (options.client ?? client).put<UpdateIngredientResponses, UpdateIngredientErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -194,7 +221,7 @@ export const createProteinFamily = <ThrowOnError extends boolean = false>(option
 /**
  * Remove a protein family from the household.
  *
- * A family that any of the household's ingredients is in can't be removed, and gives `409`. Move those ingredients to another family first. There is no archiving.
+ * A family that any of the household's ingredients is in can't be removed, and gives `409` with `code` `inUse`. Move those ingredients to another family first. There is no archiving.
  */
 export const deleteProteinFamily = <ThrowOnError extends boolean = false>(options: Options<DeleteProteinFamilyData, ThrowOnError>): RequestResult<DeleteProteinFamilyResponses, DeleteProteinFamilyErrors, ThrowOnError> => (options.client ?? client).delete<DeleteProteinFamilyResponses, DeleteProteinFamilyErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -294,7 +321,7 @@ export const createRecipe = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Remove a recipe from the household.
  *
- * A recipe that something in the household still uses can't be removed, and gives `409`. Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a recipe can always be removed even when plan days have it.
+ * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never block it: a recipe can always be removed even when plan days have it.
  */
 export const deleteRecipe = <ThrowOnError extends boolean = false>(options: Options<DeleteRecipeData, ThrowOnError>): RequestResult<DeleteRecipeResponses, DeleteRecipeErrors, ThrowOnError> => (options.client ?? client).delete<DeleteRecipeResponses, DeleteRecipeErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

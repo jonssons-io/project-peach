@@ -12,7 +12,10 @@ import {
   ING_BACON,
   ING_FLASKFILE,
   ING_NOTFARS,
-  ING_TORTILLA
+  ING_TORTILLA,
+  PACK_NOTFARS_1,
+  PACK_NOTFARS_2,
+  PACK_TORTILLA_1
 } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
@@ -35,13 +38,13 @@ vi.mock('./slot-picker-api', () => ({
         coverage: 'full',
         packs: [
           {
-            packId: 'pack-notfars-1',
+            packId: PACK_NOTFARS_1,
             ingredientId: ING_NOTFARS,
             size: 500,
             amount: 500
           },
           {
-            packId: 'pack-notfars-2',
+            packId: PACK_NOTFARS_2,
             ingredientId: ING_NOTFARS,
             size: 500,
             amount: 500
@@ -68,7 +71,7 @@ vi.mock('./slot-picker-api', () => ({
         coverage: 'partial',
         packs: [
           {
-            packId: 'pack-tortilla-1',
+            packId: PACK_TORTILLA_1,
             ingredientId: ING_TORTILLA,
             size: 8,
             amount: 4

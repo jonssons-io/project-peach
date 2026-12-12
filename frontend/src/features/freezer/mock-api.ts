@@ -1,53 +1,69 @@
-// PROVISIONAL (#55): an in-memory stand-in for the freezer pack endpoints
-// until the backend (#54) serves them. It is loaded only when
-// VITE_MOCK_API=true (see src/api/mocks.ts). Data lives for the page's
-// lifetime and resets on reload.
+// An in-memory stand-in for the freezer pack endpoints (#54's contract, PR
+// #130). The backend serves them, but the dev mock keeps them so the plan
+// mock can assign packs to dinners from the same list (#69). It is loaded
+// only when VITE_MOCK_API=true (see src/api/mocks.ts). Data lives for the
+// page's lifetime and resets on reload.
+// TODO: delete with the mocks once the backend serves everything.
 
-import { ING_BACON, ING_FLASKFILE, ING_TORTILLA } from '@/api/mock-ids'
+import {
+  ING_BACON,
+  ING_FLASKFILE,
+  ING_TORTILLA,
+  PACK_BACON_1,
+  PACK_BACON_2,
+  PACK_BACON_3,
+  PACK_FLASKFILE_1,
+  PACK_FLASKFILE_2,
+  PACK_TORTILLA_1,
+  PACK_TORTILLA_2
+} from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
-import type { FreezerPack, FreezerPackInput, FreezerStashGroup } from './api'
+import type { FreezerPack, FreezerPackGroup, FreezerPackInput } from './api'
 import { daysAgoIso, todayIso } from './labels'
+
+/** The contract's largest pack size (`PackSize`). */
+const MAX_SIZE = 100_000
 
 export function seedPacks(today = new Date()): FreezerPack[] {
   return [
     {
-      id: 'pack-flaskfile-1',
+      id: PACK_FLASKFILE_1,
       ingredientId: ING_FLASKFILE,
       size: 600,
       addedOn: daysAgoIso(38, today)
     },
     {
-      id: 'pack-flaskfile-2',
+      id: PACK_FLASKFILE_2,
       ingredientId: ING_FLASKFILE,
       size: 450,
       addedOn: daysAgoIso(9, today)
     },
     {
-      id: 'pack-bacon-1',
+      id: PACK_BACON_1,
       ingredientId: ING_BACON,
       size: 140,
       addedOn: daysAgoIso(3, today)
     },
     {
-      id: 'pack-bacon-2',
+      id: PACK_BACON_2,
       ingredientId: ING_BACON,
       size: 140,
       addedOn: daysAgoIso(20, today)
     },
     {
-      id: 'pack-bacon-3',
+      id: PACK_BACON_3,
       ingredientId: ING_BACON,
       size: 140,
       addedOn: daysAgoIso(1, today)
     },
     {
-      id: 'pack-tortilla-2',
+      id: PACK_TORTILLA_2,
       ingredientId: ING_TORTILLA,
       size: 6,
       addedOn: daysAgoIso(12, today)
     },
     {
-      id: 'pack-tortilla-1',
+      id: PACK_TORTILLA_1,
       ingredientId: ING_TORTILLA,
       size: 8,
       addedOn: daysAgoIso(70, today)
@@ -78,23 +94,40 @@ function invalid(
 ): Response | undefined {
   const ingredient = ingredients.find((i) => i.id === body.ingredientId)
   if (!ingredient) {
-    return problem(422, 'Unprocessable Entity', 'Unknown ingredient')
+    return problem(
+      422,
+      'Unprocessable Entity',
+      "ingredientId is not one of the household's ingredients."
+    )
   }
   if (!ingredient.canBeFrozen) {
     return problem(
       422,
       'Unprocessable Entity',
-      `${ingredient.name} can't be frozen`
+      `${ingredient.name} can't be frozen: canBeFrozen is false.`
     )
   }
-  if (!Number.isInteger(body.size) || body.size < 1) {
-    return problem(422, 'Unprocessable Entity', 'size must be at least 1')
+  if (!Number.isInteger(body.size) || body.size < 1 || body.size > MAX_SIZE) {
+    return problem(
+      422,
+      'Unprocessable Entity',
+      `size must be a whole number from 1 to ${MAX_SIZE}`
+    )
   }
   return undefined
 }
 
-/** Packs grouped per ingredient, each group oldest first. */
-function group(packs: FreezerPack[]): FreezerStashGroup[] {
+const collator = new Intl.Collator('sv')
+
+/**
+ * Packs grouped per ingredient, like the backend: groups by ingredient name
+ * A–Ö, each group oldest first (packs added the same day in the order they
+ * were added; the sort is stable and `packs` is in that order).
+ */
+function group(
+  packs: FreezerPack[],
+  ingredients: Ingredient[]
+): FreezerPackGroup[] {
   const groups = new Map<string, FreezerPack[]>()
   for (const pack of packs) {
     groups.set(pack.ingredientId, [
@@ -102,12 +135,17 @@ function group(packs: FreezerPack[]): FreezerStashGroup[] {
       pack
     ])
   }
+  const name = (id: string) => ingredients.find((i) => i.id === id)?.name ?? ''
   return [
     ...groups
-  ].map(([ingredientId, list]) => ({
-    ingredientId,
-    packs: list.sort((a, b) => a.addedOn.localeCompare(b.addedOn))
-  }))
+  ]
+    .map(([ingredientId, list]) => ({
+      ingredientId,
+      packs: list.sort((a, b) => a.addedOn.localeCompare(b.addedOn))
+    }))
+    .sort((a, b) =>
+      collator.compare(name(a.ingredientId), name(b.ingredientId))
+    )
 }
 
 /**
@@ -120,14 +158,14 @@ export function createFreezerMockHandler(
   ingredients: () => Ingredient[],
   packs: FreezerPack[] = seedPacks()
 ) {
-  let nextId = 1
-
   return async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
     const method = request.method.toUpperCase()
 
     if (pathname === '/api/v1/freezer-packs') {
-      if (method === 'GET') return Response.json(group(packs))
+      if (method === 'GET') {
+        return Response.json(group(packs, ingredients()))
+      }
       if (method === 'POST') {
         const body = (await request.json()) as FreezerPackInput
         const error = invalid(body, ingredients())
@@ -135,7 +173,7 @@ export function createFreezerMockHandler(
         const pack = {
           ingredientId: body.ingredientId,
           size: body.size,
-          id: `pack-mock-${nextId++}`,
+          id: crypto.randomUUID(),
           addedOn: todayIso()
         }
         packs.push(pack)
@@ -149,7 +187,8 @@ export function createFreezerMockHandler(
     if (match) {
       const id = decodeURIComponent(match[1])
       const index = packs.findIndex((p) => p.id === id)
-      if (index === -1) return problem(404, 'Not Found', `No pack ${id}`)
+      if (index === -1)
+        return problem(404, 'Not Found', `No freezer pack ${id}`)
       if (method === 'DELETE') {
         packs.splice(index, 1)
         return new Response(null, {
