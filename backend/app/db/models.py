@@ -202,3 +202,46 @@ class RecipeLine(Base):
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
     ingredient_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric, nullable=False)
+
+
+class Plan(Base):
+    """A household's dinner plan for a period, a draft or active (010-plans). At most one draft per household."""
+
+    __tablename__ = "plans"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    first_day: Mapped[date] = mapped_column(Date, nullable=False)
+    last_day: Mapped[date] = mapped_column(Date, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PlanDay(Base):
+    """
+    One day of a plan (010-plans). Its dinner is recipe_id, recipe_name and servings, or all null for no dinner.
+    recipe_id alone is null on a past day whose recipe was deleted (ON DELETE SET NULL (recipe_id)).
+    """
+
+    __tablename__ = "plan_days"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_id", "household_id"],
+            ["plans.id", "plans.household_id"],
+            name="plan_days_plan_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["recipe_id", "household_id"],
+            ["recipes.id", "recipes.household_id"],
+            name="plan_days_recipe_fkey",
+        ),
+    )
+
+    plan_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    recipe_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    servings: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)

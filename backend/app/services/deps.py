@@ -10,6 +10,7 @@ from app.repositories.deps import (
     get_freezer_pack_repository,
     get_household_repository,
     get_ingredient_repository,
+    get_plan_repository,
     get_protein_family_repository,
     get_push_subscription_repository,
     get_recipe_repository,
@@ -21,6 +22,7 @@ from app.repositories.protocols import (
     FreezerPackRepositoryProtocol,
     HouseholdRepositoryProtocol,
     IngredientRepositoryProtocol,
+    PlanRepositoryProtocol,
     ProteinFamilyRepositoryProtocol,
     PushSubscriptionRepositoryProtocol,
     RecipeRepositoryProtocol,
@@ -32,6 +34,7 @@ from app.services.clerk_webhooks import ClerkWebhookService
 from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
 from app.services.ingredients import IngredientService
+from app.services.plans import PlanService
 from app.services.protein_families import ProteinFamilyService
 from app.services.push import PushService
 from app.services.recipes import RecipeService
@@ -119,6 +122,16 @@ def get_freezer_pack_service(
 def get_recipe_service(
     recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
     ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
+    plan_repo: Annotated[PlanRepositoryProtocol, Depends(get_plan_repository)],
 ) -> RecipeService:
     """Return RecipeService with its repositories bound to the request session."""
-    return RecipeService(recipe_repo, ingredient_repo)
+    return RecipeService(recipe_repo, ingredient_repo, plan_repo)
+
+
+def get_plan_service(
+    plan_repo: Annotated[PlanRepositoryProtocol, Depends(get_plan_repository)],
+    recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
+    settings_repo: Annotated[SettingsRepositoryProtocol, Depends(get_settings_repository)],
+) -> PlanService:
+    """Return PlanService with its repositories bound to the request session."""
+    return PlanService(plan_repo, recipe_repo, settings_repo)

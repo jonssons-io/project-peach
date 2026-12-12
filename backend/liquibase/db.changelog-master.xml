@@ -18,4 +18,5 @@
     <include file="changelog/008-freezer-packs.xml" relativeToChangelogFile="true"/>
     <include file="changelog/007-recipes.xml" relativeToChangelogFile="true"/>
     <include file="changelog/009-delete-household-cascade.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/010-plans.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

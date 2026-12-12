@@ -9,6 +9,7 @@ from uuid import UUID
 from app.generated.models import Recipe, RecipeInput
 from app.repositories.protocols import (
     IngredientRepositoryProtocol,
+    PlanRepositoryProtocol,
     RecipeFields,
     RecipeLineFields,
     RecipeRepositoryProtocol,
@@ -67,9 +68,15 @@ def check_lines(body: RecipeInput) -> None:
 
 
 class RecipeService:
-    def __init__(self, recipe_repo: RecipeRepositoryProtocol, ingredient_repo: IngredientRepositoryProtocol) -> None:
+    def __init__(
+        self,
+        recipe_repo: RecipeRepositoryProtocol,
+        ingredient_repo: IngredientRepositoryProtocol,
+        plan_repo: PlanRepositoryProtocol,
+    ) -> None:
         self._recipes = recipe_repo
         self._ingredients = ingredient_repo
+        self._plans = plan_repo
 
     async def list(self, household: Household) -> list[Recipe]:
         return [_model(stored) for stored in await self._recipes.list_for_household(household.id)]
@@ -101,10 +108,16 @@ class RecipeService:
         return _model(stored)
 
     async def delete(self, household: Household, recipe_id: UUID) -> None:
-        # Nothing refers to recipes yet. Once sides (#52), the freezer stash or plans do, a recipe that something in
-        # the household still uses is 409.
-        if not await self._recipes.delete(household.id, recipe_id):
+        """Delete a recipe. Plan days never block it: from today on they lose their dinner, and earlier days keep it
+        by name (Decisions, "Deleting a recipe that's in use")."""
+        # Nothing else refers to recipes yet. Once sides (#52) or the freezer stash (#56) do, they decide here.
+        today = await self._plans.today()
+        # Locked first, so a plan being saved with this recipe is waited for, and its days are emptied below too.
+        if not await self._recipes.lock_for_delete(household.id, recipe_id):
             raise not_found(NOT_FOUND)
+        await self._plans.release_recipe(household.id, recipe_id, today)
+        if not await self._recipes.delete(household.id, recipe_id):
+            raise AssertionError("The recipe to delete is gone, although it was locked.")
 
     async def _fields(self, household: Household, body: RecipeInput) -> RecipeFields:
         check_lines(body)
