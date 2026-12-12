@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
+from uuid import UUID
+
+from app.generated.models import BaseUnit, FreezerMode
 
 
 class StatusRepositoryProtocol(Protocol):
@@ -84,4 +87,78 @@ class SettingsRepositoryProtocol(Protocol):
 
     async def save(self, household_id: str, settings: StoredSettings) -> None:
         """Store the household's settings, replacing any saved before."""
+        ...
+
+
+class DuplicateNameError(Exception):
+    """The household already has a row with this name, compared ignoring case with Swedish rules (swedish_ci)."""
+
+
+@dataclass(frozen=True)
+class StoredStoreCategory:
+    id: UUID
+    name: str
+
+
+class StoreCategoryRepositoryProtocol(Protocol):
+    """Protocol for store category data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def list_for_household(self, household_id: str) -> list[StoredStoreCategory]:
+        """Every store category in the household, sorted by name A–Ö."""
+        ...
+
+    async def exists(self, household_id: str, store_category_id: UUID) -> bool:
+        """Whether the household has this store category."""
+        ...
+
+    async def create(self, household_id: str, name: str) -> StoredStoreCategory:
+        """Add a store category. Raises DuplicateNameError if the household has one with the same name."""
+        ...
+
+    async def rename(self, household_id: str, store_category_id: UUID, name: str) -> StoredStoreCategory | None:
+        """Rename a store category, or return None if the household has none with this id.
+
+        Raises DuplicateNameError if another of the household's store categories has the same name.
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class IngredientFields:
+    """Everything about an ingredient except its id. The table stores the enums' values (`pieces`, `wholePack`)."""
+
+    name: str
+    store_category_id: UUID
+    base_unit: BaseUnit
+    fresh: bool
+    can_be_frozen: bool
+    freezer_mode: FreezerMode | None
+    thaw_days_ahead: int | None
+
+
+@dataclass(frozen=True)
+class StoredIngredient(IngredientFields):
+    id: UUID
+
+
+class IngredientRepositoryProtocol(Protocol):
+    """Protocol for ingredient data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def list_for_household(self, household_id: str) -> list[StoredIngredient]:
+        """Every ingredient in the household, sorted by name A–Ö."""
+        ...
+
+    async def create(self, household_id: str, fields: IngredientFields) -> StoredIngredient:
+        """Add an ingredient. Raises DuplicateNameError if the household has one with the same name."""
+        ...
+
+    async def update(self, household_id: str, ingredient_id: UUID, fields: IngredientFields) -> StoredIngredient | None:
+        """Replace an ingredient's fields, or return None if the household has none with this id.
+
+        Raises DuplicateNameError if another of the household's ingredients has the same name.
+        """
+        ...
+
+    async def delete(self, household_id: str, ingredient_id: UUID) -> bool:
+        """Delete an ingredient. False if the household has none with this id."""
         ...
