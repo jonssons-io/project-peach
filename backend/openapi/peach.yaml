@@ -83,7 +83,10 @@ tags:
       The household's own ingredient list, entered by hand. Each ingredient has a store category, one base unit,
       and its freezer settings.
   - name: StoreCategories
-    description: The household's own store categories (aisles), such as Chark or Mejeri, that ingredients are grouped by.
+    description: >-
+      The household's own store categories (aisles), such as Chark or Mejeri, that ingredients are grouped by. The
+      household keeps them in its store order, the way it walks through the store, and the shopping list groups by
+      that order.
   - name: ProteinFamilies
     description: >-
       The household's own protein families, such as Fläsk for bacon and pork tenderloin. Each protein ingredient
@@ -527,6 +530,23 @@ components:
               examples: [3f6c2a8e-5b1d-4c7e-9a0f-2d4b6e8c1a35]
           required: [id]
         - $ref: '#/components/schemas/StoreCategoryInput'
+
+    StoreCategoryOrderInput:
+      type: object
+      description: The household's new store order.
+      properties:
+        ids:
+          type: array
+          description: >-
+            The id of every store category the household has, each exactly once, in the new order: the first one is
+            the first stop in the store. An id that is missing, unknown or listed twice is `422`, and nothing changes.
+            Empty only when the household has no store categories.
+          items:
+            type: string
+            format: uuid
+          examples:
+            - [3f6c2a8e-5b1d-4c7e-9a0f-2d4b6e8c1a35, 9b2e4d6f-1a3c-4e5b-8d7f-0c2a4e6b8d1f]
+      required: [ids]
 
     # ───────── Ingredients ─────────
     BaseUnit:
@@ -1584,11 +1604,16 @@ paths:
   /api/v1/store-categories:
     get:
       operationId: listStoreCategories
-      summary: List the household's store categories, sorted by name A–Ö.
+      summary: List the household's store categories in its store order.
+      description: >-
+        The categories come in the household's store order, which `updateStoreCategoryOrder` sets. Categories the
+        household had before store orders existed start sorted by name A–Ö, and every category added since goes
+        last, so a household that never changes the order sees its categories in the order they were added after
+        those.
       tags: [StoreCategories]
       responses:
         '200':
-          description: Every store category the household has. Empty when it has none.
+          description: Every store category the household has, in its store order. Empty when it has none.
           content:
             application/json:
               schema:
@@ -1603,7 +1628,7 @@ paths:
           $ref: '#/components/responses/InternalServerError'
     post:
       operationId: createStoreCategory
-      summary: Add a store category to the household.
+      summary: Add a store category to the household. It goes last in the store order.
       tags: [StoreCategories]
       requestBody:
         required: true
@@ -1629,6 +1654,44 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/store-categories/order:
+    put:
+      operationId: updateStoreCategoryOrder
+      summary: Set the household's store order.
+      description: >-
+        Replaces the whole order: `ids` lists every store category of the household once, in the new order. Sending
+        the same order again changes nothing, so a client that kept an order while offline can send it later. If a
+        member added a category in the meantime, the list misses it and the answer is `422`; the client then shows
+        the order from `listStoreCategories` again. The categories' names and ingredients don't change.
+
+
+        This path is literal and sits next to `/api/v1/store-categories/{storeCategoryId}`; `order` is never taken
+        as a category id.
+      tags: [StoreCategories]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreCategoryOrderInput'
+      responses:
+        '200':
+          description: Every store category the household has, in the new order (as `listStoreCategories` returns it).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StoreCategory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/store-categories/{storeCategoryId}:
     parameters:
       - name: storeCategoryId
@@ -1639,7 +1702,7 @@ paths:
           format: uuid
     put:
       operationId: updateStoreCategory
-      summary: Rename a store category. Its ingredients stay in it.
+      summary: Rename a store category. Its ingredients stay in it, and it keeps its place in the store order.
       tags: [StoreCategories]
       requestBody:
         required: true

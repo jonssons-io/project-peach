@@ -152,8 +152,14 @@ class StoredStoreCategory:
 class StoreCategoryRepositoryProtocol(Protocol):
     """Protocol for store category data access — implement or mock in tests. Every call is scoped to one household."""
 
+    async def lock_order(self, household_id: str) -> None:
+        """Lock the household's store order until the transaction ends: its households row, FOR NO KEY UPDATE. Every
+        write that reads or sets positions takes it first, so they take turns. Foreign key checks (FOR KEY SHARE)
+        don't wait for it."""
+        ...
+
     async def list_for_household(self, household_id: str) -> list[StoredStoreCategory]:
-        """Every store category in the household, sorted by name A–Ö."""
+        """Every store category in the household, in its store order."""
         ...
 
     async def exists(self, household_id: str, store_category_id: UUID) -> bool:
@@ -161,7 +167,15 @@ class StoreCategoryRepositoryProtocol(Protocol):
         ...
 
     async def create(self, household_id: str, name: str) -> StoredStoreCategory:
-        """Add a store category. Raises DuplicateNameError if the household has one with the same name."""
+        """Add a store category last in the store order. Call lock_order first.
+
+        Raises DuplicateNameError if the household has one with the same name.
+        """
+        ...
+
+    async def set_order(self, household_id: str, ids: Sequence[UUID]) -> None:
+        """Put the household's store categories in the order of ids, which must be every one of them once. Call
+        lock_order first."""
         ...
 
     async def rename(self, household_id: str, store_category_id: UUID, name: str) -> StoredStoreCategory | None:

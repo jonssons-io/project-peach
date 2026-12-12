@@ -7,7 +7,11 @@ import {
 } from '@tanstack/react-router'
 import { TopBar } from '@/components/layout/TopBar'
 import { Button } from '@/components/ui/button'
-import { useEnsureHousehold } from '@/features/household/useEnsureHousehold'
+import { JoinHouseholdDialog } from '@/features/household/JoinHouseholdDialog'
+import {
+  type HouseholdState,
+  useEnsureHousehold
+} from '@/features/household/useEnsureHousehold'
 
 type AuthenticatedSearch = {
   /**
@@ -72,11 +76,34 @@ function AuthenticatedLayout() {
 }
 
 function HouseholdGate() {
-  const household = useEnsureHousehold()
+  const { state, prompt } = useEnsureHousehold()
 
-  if (household === 'ready') return <Outlet />
+  return (
+    <>
+      <HouseholdContent state={state} />
+      {prompt ? (
+        <JoinHouseholdDialog
+          title={`Byta till ${prompt.household.name}?`}
+          intro={`Du är med i hushållet ${prompt.household.name}.`}
+          leaving={prompt.leaving}
+          confirmLabel={`Byt till ${prompt.household.name}`}
+          declineLabel={`Lämna ${prompt.household.name}`}
+          pendingDeclineLabel="Lämnar…"
+          busy={prompt.busy}
+          error={prompt.failed ? 'Något gick fel. Försök igen.' : undefined}
+          onConfirm={prompt.confirm}
+          onDecline={prompt.decline}
+          onClose={prompt.askLater}
+        />
+      ) : null}
+    </>
+  )
+}
 
-  if (household === 'error') {
+function HouseholdContent({ state }: { state: HouseholdState }) {
+  if (state === 'ready') return <Outlet />
+
+  if (state === 'error') {
     return (
       <div
         role="alert"
