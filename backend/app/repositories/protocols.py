@@ -200,6 +200,10 @@ class UnknownIngredientError(Exception):
     """A recipe line names an ingredient the household doesn't have (any longer)."""
 
 
+class DuplicateTagError(Exception):
+    """Two of a recipe's special tags are the same tag by the database's Swedish comparison (swedish_ci)."""
+
+
 @dataclass(frozen=True)
 class RecipeLineFields:
     """One ingredient of a recipe, with the total amount for the recipe's base servings."""
@@ -218,11 +222,19 @@ class RecipeFields:
     lines: tuple[RecipeLineFields, ...]
     instructions: str | None
     source_url: str | None
+    leftover_friendly: bool
+    freezable: bool
+    special_tags: tuple[str, ...]
+    # The household's chosen main protein: one of the lines' ingredients, or None.
+    main_protein_ingredient_id: UUID | None
+    emoji: str | None
 
 
 @dataclass(frozen=True)
 class StoredRecipe(RecipeFields):
     id: UUID
+    # The lines' ingredients that are proteins now, in line order. The chosen main protein may no longer be one.
+    protein_ingredient_ids: tuple[UUID, ...]
 
 
 class RecipeRepositoryProtocol(Protocol):
@@ -239,15 +251,15 @@ class RecipeRepositoryProtocol(Protocol):
     async def create(self, household_id: str, fields: RecipeFields) -> StoredRecipe:
         """Add a recipe and its lines.
 
-        Raises DuplicateNameError if the household has a recipe with the same name, and UnknownIngredientError if a
-        line's ingredient is gone.
+        Raises DuplicateNameError if the household has a recipe with the same name, UnknownIngredientError if a
+        line's ingredient is gone, and DuplicateTagError if two of its special tags are the same with swedish_ci.
         """
         ...
 
     async def update(self, household_id: str, recipe_id: UUID, fields: RecipeFields) -> StoredRecipe | None:
         """Replace a recipe and all its lines, or return None if the household has none with this id.
 
-        Raises DuplicateNameError and UnknownIngredientError as create does.
+        Raises DuplicateNameError, UnknownIngredientError and DuplicateTagError as create does.
         """
         ...
 
