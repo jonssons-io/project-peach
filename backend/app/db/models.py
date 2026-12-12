@@ -244,4 +244,4 @@ class PlanDay(Base):
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
     recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     recipe_name: Mapped[str | None] = mapped_column(Text, nullable=True)
-    servings: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
