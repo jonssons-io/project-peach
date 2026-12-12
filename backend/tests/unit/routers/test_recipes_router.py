@@ -69,6 +69,8 @@ def recipe_body(**changes) -> dict:
         ],
         "instructions": "Bryn fläskfilén.\nKoka såsen.",
         "sourceUrl": "https://www.example.com/recept/flaskfile",
+        "isSide": False,
+        "sides": [],
     }
     body.update(changes)
     return body
@@ -182,7 +184,8 @@ def test_create_recipe_trims_instructions_and_link(client, mock_recipe_repositor
 def test_create_recipe_ignores_fields_later_tickets_add(
     client, mock_recipe_repository, local_auth_header, local_org_id
 ):
-    # The frontend sends tags, sides and the main protein before #50 and #52 add them. Unknown properties are ignored.
+    # The frontend sends tags and the main protein before #50 adds them. Unknown properties are ignored.
+    # TODO(#52): sides are accepted and ignored until #52's implementation stores them.
     mock_recipe_repository.create.return_value = STORED
 
     resp = client.post(
@@ -190,8 +193,7 @@ def test_create_recipe_ignores_fields_later_tickets_add(
         json=recipe_body(
             leftoverFriendly=True,
             freezable=False,
-            isSide=False,
-            sides=[],
+            sides=[{"kind": "ingredient", "ingredientId": str(CREAM_ID)}],
             specialTags=["Fest"],
             mainProteinIngredientId=str(PORK_ID),
             emoji="🍖",
@@ -201,6 +203,7 @@ def test_create_recipe_ignores_fields_later_tickets_add(
 
     assert resp.status_code == 201
     assert "specialTags" not in resp.json()
+    assert resp.json()["sides"] == []
     mock_recipe_repository.create.assert_awaited_once_with(local_org_id, FIELDS)
 
 

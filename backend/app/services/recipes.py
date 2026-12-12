@@ -33,6 +33,10 @@ def _model(stored: StoredRecipe) -> Recipe:
             "lines": [{"ingredientId": line.ingredient_id, "amount": float(line.amount)} for line in stored.lines],
             "instructions": stored.instructions,
             "sourceUrl": stored.source_url,
+            # TODO(#52): isSide and sides are in the contract, but not stored until #52's implementation. Until then
+            # they are accepted and ignored, and every recipe answers as a main with no sides.
+            "isSide": False,
+            "sides": [],
         }
     )
 

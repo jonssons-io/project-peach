@@ -72,6 +72,8 @@ def _recipe(name: str, *lines: tuple[str, float], **changes) -> dict:
         "lines": [{"ingredientId": ingredient_id, "amount": amount} for ingredient_id, amount in lines],
         "instructions": None,
         "sourceUrl": None,
+        "isSide": False,
+        "sides": [],
     }
     body.update(changes)
     return body

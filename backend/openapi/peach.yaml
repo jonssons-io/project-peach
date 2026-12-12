@@ -89,7 +89,8 @@ tags:
   - name: Recipes
     description: >-
       The household's recipes, typed in by hand. Each recipe has its base servings, its cooking time and the total
-      amount of each ingredient for those servings.
+      amount of each ingredient for those servings. A recipe is either a main, with its preferred sides, or a side
+      that mains list.
 
 components:
   securitySchemes:
@@ -664,6 +665,51 @@ components:
           examples: [600]
       required: [ingredientId, amount]
 
+    PreferredSide:
+      description: >-
+        One of a main's preferred sides: a plain ingredient (broccoli) or a side recipe (coleslaw), told apart by
+        `kind`.
+      oneOf:
+        - $ref: '#/components/schemas/IngredientSide'
+        - $ref: '#/components/schemas/RecipeSide'
+      discriminator:
+        propertyName: kind
+        mapping:
+          ingredient: '#/components/schemas/IngredientSide'
+          recipe: '#/components/schemas/RecipeSide'
+
+    IngredientSide:
+      type: object
+      description: >-
+        A plain ingredient served as a side. It has no amount: how much to buy is the planner's call. While a main
+        has it as a side, the ingredient can't be deleted (`409` with `code` `inUse`), as with a recipe line.
+      properties:
+        kind:
+          type: string
+          enum: [ingredient]
+        ingredientId:
+          type: string
+          format: uuid
+          description: One of the household's ingredients. An id the household doesn't have is `422`.
+      required: [kind, ingredientId]
+
+    RecipeSide:
+      type: object
+      description: >-
+        A side recipe served as a side; its ingredients join the plan's shopping. Deleting the side recipe, or
+        changing it into a main, takes it off every main's `sides`, with no `409`.
+      properties:
+        kind:
+          type: string
+          enum: [recipe]
+        recipeId:
+          type: string
+          format: uuid
+          description: >-
+            One of the household's recipes, with `isSide: true`. An id the household doesn't have, a main, or the
+            recipe itself is `422`.
+      required: [kind, recipeId]
+
     RecipeInput:
       type: object
       description: >-
@@ -706,7 +752,30 @@ components:
             Where the recipe came from: a full `http://` or `https://` link, or null. Anything else is `422`.
             Leading and trailing whitespace is removed, and a blank link is stored as null.
           examples: ['https://www.example.com/recept/flaskfile']
-      required: [name, servings, cookingMinutes, lines, instructions, sourceUrl]
+        isSide:
+          type: boolean
+          description: >-
+            `true` for a side (coleslaw), `false` for a main. A recipe is one or the other, never both. A side is
+            only served with a main: the planner never plans it as a dinner of its own, and it has no sides of its
+            own. It is offered as a side recipe in a main's `sides`.
+
+
+            Changing a side into a main takes it off every main's `sides` in the same save, with no `409`. Changing
+            a main into a side needs its `sides` to be empty in the same body.
+        sides:
+          type: array
+          maxItems: 50
+          description: >-
+            A main's preferred sides, each a plain ingredient or a side recipe. They have no order and no amounts;
+            they are returned in the order they were sent. The planner adds one of them to each dinner. Always
+            empty for a side: a side with sides is `422`.
+
+
+            Each is `422` when it isn't one of the household's ingredients or recipes, when the same side is listed
+            twice, when a recipe lists itself, or when a side recipe has `isSide: false`.
+          items:
+            $ref: '#/components/schemas/PreferredSide'
+      required: [name, servings, cookingMinutes, lines, instructions, sourceUrl, isSide, sides]
 
     Recipe:
       description: A recipe the household has.
@@ -1189,7 +1258,7 @@ paths:
       summary: Remove an ingredient from the household's list.
       description: >-
         An ingredient that something in the household still uses can't be removed, and gives `409` with `code`
-        `inUse`. For now that means a recipe line or a pack in the freezer.
+        `inUse`. For now that means a recipe line, a main's preferred side or a pack in the freezer.
       tags: [Ingredients]
       responses:
         '204':
@@ -1545,8 +1614,9 @@ paths:
       summary: Remove a recipe from the household.
       description: >-
         A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`.
-        Nothing uses recipes yet, so for now every recipe the household has can be removed. Planned dinners never
-        block it: a recipe can always be removed even when plan days have it.
+        Nothing blocks it yet, so for now every recipe the household has can be removed. A side recipe is taken off
+        every main's `sides` when it is removed, with no `409`. Planned dinners never block it: a recipe can always
+        be removed even when plan days have it.
       tags: [Recipes]
       responses:
         '204':
