@@ -27,6 +27,7 @@ import { formatDay, formatPeriod, today } from './dates'
 import { EventDrawer, type EventTarget } from './EventDrawer'
 import { eventsQueryOptions } from './events-api'
 import { PlanWeeks } from './PlanWeeks'
+import { SlotPickerDrawer } from './SlotPickerDrawer'
 import { StartPlanDrawer } from './StartPlanDrawer'
 
 /** The period stays set while the drawer animates closed. */
@@ -168,8 +169,8 @@ function PlanDays({
   highlightDay?: string
 }) {
   const events = useQuery(eventsQueryOptions(plan.firstDay, plan.lastDay))
-  // Names the proteins that left a day empty; the day shows without them
-  // until they load.
+  // For the empty-slot picker (#65): each recipe's protein, and the
+  // proteins that left a day empty.
   const ingredients = useQuery(ingredientsQueryOptions())
   const proteinFamilies = useQuery(proteinFamiliesQueryOptions())
   const [drawer, setDrawer] = useState<{
@@ -183,6 +184,13 @@ function PlanDays({
       open: true,
       target
     })
+  // The empty-slot picker (#65); the date stays while it animates closed.
+  const [picker, setPicker] = useState<{
+    open: boolean
+    date?: string
+  }>({
+    open: false
+  })
 
   return (
     <>
@@ -191,7 +199,7 @@ function PlanDays({
           role="alert"
           className="flex flex-wrap items-center gap-3 text-sm"
         >
-          <p>Det gick inte att hämta händelserna.</p>
+          <p>Det gick inte att hämta villkoren.</p>
           <Button
             variant="outline"
             size="sm"
@@ -207,8 +215,6 @@ function PlanDays({
         today={today()}
         highlightDay={highlightDay}
         events={events.data}
-        ingredients={ingredients.data}
-        proteinFamilies={proteinFamilies.data}
         // Events can be added once they are loaded, so a day's other events
         // are known.
         onAddEvent={
@@ -225,6 +231,12 @@ function PlanDays({
             event
           })
         }
+        onPickRecipe={(date) =>
+          setPicker({
+            open: true,
+            date
+          })
+        }
       />
       <EventDrawer
         open={drawer.open}
@@ -234,6 +246,20 @@ function PlanDays({
         recipes={recipes}
         onOpenChange={(open) =>
           setDrawer((current) => ({
+            ...current,
+            open
+          }))
+        }
+      />
+      <SlotPickerDrawer
+        open={picker.open}
+        date={picker.date}
+        plan={plan}
+        recipes={recipes}
+        ingredients={ingredients.data}
+        proteinFamilies={proteinFamilies.data}
+        onOpenChange={(open) =>
+          setPicker((current) => ({
             ...current,
             open
           }))

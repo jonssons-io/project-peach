@@ -8,7 +8,6 @@ import {
 } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Ingredient } from '@/features/ingredients/api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import type { Plan } from './api'
 import { PlanWeeks } from './PlanWeeks'
@@ -135,7 +134,7 @@ describe('PlanWeeks with events', () => {
     ).toBeNull()
     expect(
       screen.queryByRole('button', {
-        name: 'Lägg till händelse Lör 19 dec'
+        name: 'Lägg till villkor Lör 19 dec'
       })
     ).toBeNull()
 
@@ -147,7 +146,7 @@ describe('PlanWeeks with events', () => {
     expect(screen.getByText('Bio')).toBeTruthy()
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ändra händelse: Ingen middag: Ingen middag, Bio'
+        name: 'Ändra villkor: Ingen middag: Ingen middag, Bio'
       })
     )
     expect(onEditEvent).toHaveBeenCalledWith(
@@ -160,7 +159,7 @@ describe('PlanWeeks with events', () => {
     expect(screen.getByText('Från lör')).toBeTruthy()
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till händelse Mån 21 dec'
+        name: 'Lägg till villkor Mån 21 dec'
       })
     )
     expect(onAddEvent).toHaveBeenCalledWith('2026-12-21')
@@ -258,60 +257,84 @@ describe('PlanWeeks', () => {
     expect(within(week51).getAllByRole('listitem')).toHaveLength(2)
   })
 
-  it('flags a day with no suitable option and says why', () => {
+  it('marks a day with no suitable option and lets you pick a recipe (#65)', () => {
+    const onPickRecipe = vi.fn()
+    const onAddEvent = vi.fn()
     render(
       <PlanWeeks
         plan={{
           ...plan,
-          days: plan.days.map((day) =>
-            day.date === '2026-12-20'
-              ? {
-                  ...day,
-                  noSuitableOption: {
-                    reasons: [
-                      {
-                        rule: 'weekdayTime',
-                        maxMinutes: 30
-                      },
-                      {
-                        rule: 'proteinGap',
-                        ingredientIds: [
-                          'ing-bacon'
-                        ]
-                      }
-                    ]
+          days: [
+            ...plan.days.map((day) =>
+              day.date === '2026-12-20'
+                ? {
+                    ...day,
+                    noSuitableOption: {
+                      reasons: []
+                    }
                   }
-                }
-              : day
-          )
+                : day
+            ),
+            {
+              date: '2026-12-23',
+              dinner: null,
+              noSuitableOption: null
+            }
+          ],
+          lastDay: '2026-12-23'
         }}
         recipes={seedRecipes()}
         today="2026-12-19"
-        ingredients={[
-          {
-            id: 'ing-bacon',
-            name: 'Bacon'
-          } as Ingredient
-        ]}
+        onPickRecipe={onPickRecipe}
+        onAddEvent={onAddEvent}
       />
     )
-    // The reasons stay hidden until the flag is clicked.
+    // The flagged day is amber, with the text only.
+    const flagged = screen.getByText('Inget passande recept').closest('li')
+    expect(flagged?.className).toContain('bg-amber-500/10')
     expect(screen.queryByText('Därför blev dagen tom')).toBeNull()
     fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Inget passande recept'
+      within(flagged as HTMLElement).getByRole('button', {
+        name: 'Välj recept Sön 20 dec'
       })
     )
-    const popover = screen.getByRole('dialog')
-    expect(within(popover).getByText('Därför blev dagen tom')).toBeTruthy()
+    expect(onPickRecipe).toHaveBeenLastCalledWith('2026-12-20')
+
+    // An empty day without the flag gets the button too.
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Välj recept Ons 23 dec'
+      })
+    )
+    expect(onPickRecipe).toHaveBeenLastCalledWith('2026-12-23')
+
+    // A day with a dinner gets no picker, only the condition button.
     expect(
-      within(within(popover).getByRole('list'))
-        .getAllByRole('listitem')
-        .map((item) => item.textContent)
-    ).toEqual([
-      'Max 30 min på söndagar',
-      'Samma protein nyligen: bacon'
-    ])
-    expect(screen.queryByText('Inget förslag')).toBeNull()
+      screen.queryByRole('button', {
+        name: 'Välj recept Tis 22 dec'
+      })
+    ).toBeNull()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Lägg till villkor Tis 22 dec'
+      })
+    )
+    expect(onAddEvent).toHaveBeenLastCalledWith('2026-12-22')
+  })
+
+  it('offers no picker on a day before today', () => {
+    render(
+      <PlanWeeks
+        plan={plan}
+        recipes={seedRecipes()}
+        today="2026-12-21"
+        onPickRecipe={vi.fn()}
+      />
+    )
+    expect(
+      screen.queryByRole('button', {
+        name: /Välj recept/
+      })
+    ).toBeNull()
   })
 })

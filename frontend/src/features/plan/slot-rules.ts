@@ -2,6 +2,7 @@ import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import { WEEKDAY_LABELS, WEEKDAYS } from '@/features/settings/settings'
 import type { NoSuitableOption, SlotRule } from './api'
 import { weekdayIndex } from './dates'
+import type { CandidateRule } from './slot-picker-api'
 
 type Names = {
   ingredients?: Ingredient[]
@@ -75,4 +76,20 @@ export function noSuitableOptionLines(
     : [
         'Receptbanken har inga huvudrätter'
       ]
+}
+
+/** A short line saying which rule a recipe would break on the day (#65). */
+export function candidateRuleLabel(
+  rule: CandidateRule,
+  date: string,
+  names?: Names
+): string {
+  switch (rule.rule) {
+    case 'missingTag':
+      return `Saknar taggen ${rule.tag}`
+    case 'specialRecipe':
+      return `Specialrecept (${list(rule.tags)})`
+    default:
+      return slotRuleLabel(rule, date, names)
+  }
 }

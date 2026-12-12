@@ -1,0 +1,153 @@
+// PROVISIONAL (#65): the empty-slot picker's endpoints aren't in
+// backend/openapi/peach.yaml yet (#64 publishes them). These hand-written
+// types and calls follow the plan endpoints' conventions (see api.ts) and
+// are answered by the plan mock (mock-api.ts) when VITE_MOCK_API=true.
+// TODO(#64): once the contract is merged, regenerate the client and replace
+// these types and request functions with the generated ones. The assumed
+// contract is posted on #64.
+//
+//   GET /api/v1/plans/{planId}/days/{date}/candidates[?protein=<id>|none]
+//       -> SlotCandidate[]
+//   PUT /api/v1/plans/{planId}/days/{date}/dinner   PlaceDinner -> Plan
+import { queryOptions, useMutation } from '@tanstack/react-query'
+import { client } from '@/api/generated/client.gen'
+import { type Plan, type SlotRule, useRefreshPlans } from './api'
+
+/**
+ * A rule a recipe would break on a day. The slot-emptying rules (#16), but
+ * per recipe: a gap names the recipe's own protein or family. The special
+ * rule is split in two, since a recipe can break it either way.
+ */
+export type CandidateRule =
+  | Exclude<
+      SlotRule,
+      {
+        rule: 'special'
+      }
+    >
+  | {
+      /** The day is special, and the recipe doesn't have its tag. */
+      rule: 'missingTag'
+      tag: string
+    }
+  | {
+      /** The day is ordinary, and the recipe has special tags. */
+      rule: 'specialRecipe'
+      tags: string[]
+    }
+
+/** A main recipe that could fill a day, and the rules it would break. */
+export type SlotCandidate = {
+  recipeId: string
+  /** In the order of `CandidateRule`; empty when the recipe passes. */
+  brokenRules: CandidateRule[]
+}
+
+/** The body of placing a recipe on a day. */
+export type PlaceDinner = {
+  recipeId: string
+}
+
+const bearer = [
+  {
+    scheme: 'bearer',
+    type: 'http'
+  }
+] as const
+
+/**
+ * Every main recipe for the day, fewest broken rules first, then by name.
+ * `protein` keeps only recipes with that main protein ingredient, or `none`
+ * for recipes without one.
+ */
+export async function getSlotCandidates(
+  planId: string,
+  date: string,
+  protein?: string
+): Promise<SlotCandidate[]> {
+  const { data } = await client.get<
+    {
+      200: SlotCandidate[]
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/{planId}/days/{date}/candidates',
+    path: {
+      planId,
+      date
+    },
+    query: protein
+      ? {
+          protein
+        }
+      : undefined,
+    throwOnError: true
+  })
+  return data
+}
+
+/**
+ * Puts a main recipe on a day of the draft or active plan, at the day's
+ * servings, replacing what the day had. Refused (422) for a day before
+ * today, a no-dinner or leftovers day, and a side or unknown recipe.
+ */
+export async function placeDinner(
+  planId: string,
+  date: string,
+  body: PlaceDinner
+): Promise<Plan> {
+  const { data } = await client.put<
+    {
+      200: Plan
+    },
+    unknown,
+    true
+  >({
+    security: bearer,
+    url: '/api/v1/plans/{planId}/days/{date}/dinner',
+    path: {
+      planId,
+      date
+    },
+    body,
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    throwOnError: true
+  })
+  return data
+}
+
+export const slotCandidatesQueryOptions = (planId: string, date: string) =>
+  queryOptions({
+    queryKey: [
+      'plans',
+      planId,
+      'days',
+      date,
+      'candidates'
+    ],
+    queryFn: () => getSlotCandidates(planId, date)
+  })
+
+/** Places a recipe on a day, then re-reads the plans and shopping lists. */
+export function usePlaceDinner() {
+  const refresh = useRefreshPlans()
+  return useMutation({
+    mutationFn: ({
+      plan,
+      date,
+      recipeId
+    }: {
+      plan: Plan
+      date: string
+      recipeId: string
+    }) =>
+      placeDinner(plan.id, date, {
+        recipeId
+      }),
+    onSuccess: refresh
+  })
+}

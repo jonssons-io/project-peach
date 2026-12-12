@@ -109,7 +109,7 @@ export function EventDrawer({
     <DrawerShell
       open={open}
       onOpenChange={setOpen}
-      title={event ? 'Ändra händelse' : 'Ny händelse'}
+      title={event ? 'Ändra villkor' : 'Nytt villkor'}
       description={
         target ? `${day}. Dagen föreslås om när ni sparar.` : undefined
       }
@@ -128,9 +128,9 @@ export function EventDrawer({
           }
           error={
             save.isError
-              ? 'Det gick inte att spara händelsen. Försök igen.'
+              ? 'Det gick inte att spara villkoret. Försök igen.'
               : remove.isError
-                ? 'Det gick inte att ta bort händelsen. Försök igen.'
+                ? 'Det gick inte att ta bort villkoret. Försök igen.'
                 : undefined
           }
           deleting={remove.isPending}
