@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from random import Random
 from uuid import UUID
 
-from app.generated.models import CurrentPlans, Plan, PlanInput
+from app.generated.models import CurrentPlans, Plan, PlanInput, ProblemCode
 from app.repositories.protocols import (
     PlanRepositoryProtocol,
     RecipeRepositoryProtocol,
@@ -109,7 +109,9 @@ class PlanService:
         if plan is None:
             raise not_found(NOT_FOUND)
         if plan.status != DRAFT:
-            raise conflict("Only a draft can be confirmed, and this plan is already active.")
+            raise conflict(
+                "Only a draft can be confirmed, and this plan is already active.", code=ProblemCode.PLAN_NOT_DRAFT
+            )
         if plan.last_day < today:
             raise unprocessable(f"The draft's last day ({plan.last_day.isoformat()}) has passed.")
         await self._refuse_while_active(household, today)
@@ -122,11 +124,11 @@ class PlanService:
         if plan is None:
             raise not_found(NOT_FOUND)
         if plan.status != DRAFT:
-            raise conflict("Only a draft can be discarded, and this plan is active.")
+            raise conflict("Only a draft can be discarded, and this plan is active.", code=ProblemCode.PLAN_NOT_DRAFT)
         await self._plans.delete(household.id, plan_id)
 
     async def _refuse_while_active(self, household: Household, today: date) -> None:
         # TODO(#84): a new plan merges into the active one instead.
         active = await self._plans.find_current(household.id, ACTIVE, today)
         if active is not None:
-            raise conflict(ACTIVE_PLAN.format(last_day=active.last_day.isoformat()))
+            raise conflict(ACTIVE_PLAN.format(last_day=active.last_day.isoformat()), code=ProblemCode.PLAN_ACTIVE)

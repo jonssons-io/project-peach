@@ -153,11 +153,14 @@ def test_a_plan_is_started_confirmed_and_then_blocks_another(client, household, 
 
     again = request(client, "POST", f"/api/v1/plans/{plan['id']}/confirm", headers=headers)
     assert again.status_code == 409
+    assert again.json()["code"] == "planNotDraft"
     another = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(last, last))
     assert another.status_code == 409
+    assert another.json()["code"] == "planActive"
     assert another.json()["detail"] == f"The household already has an active plan, until {last.isoformat()}."
     discard = request(client, "DELETE", f"/api/v1/plans/{plan['id']}", headers=headers)
     assert discard.status_code == 409
+    assert discard.json()["code"] == "planNotDraft"
 
 
 def test_a_new_draft_replaces_the_old_one_and_a_draft_can_be_discarded(client, household, today):

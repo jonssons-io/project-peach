@@ -195,6 +195,7 @@ def test_create_plan_while_a_plan_is_active_is_409(client, mock_plan_repository,
 
     assert resp.status_code == 409
     assert resp.json()["detail"] == "The household already has an active plan, until 2026-12-20."
+    assert resp.json()["code"] == "planActive"
     mock_plan_repository.replace_draft.assert_not_awaited()
 
 
@@ -285,6 +286,7 @@ def test_confirm_an_active_plan_is_409(client, mock_plan_repository, local_auth_
     resp = client.post(f"/api/v1/plans/{PLAN_ID}/confirm", headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "planNotDraft"
     mock_plan_repository.activate.assert_not_awaited()
 
 
@@ -308,6 +310,7 @@ def test_confirm_while_another_plan_is_active_is_409(client, mock_plan_repositor
 
     assert resp.status_code == 409
     assert resp.json()["detail"] == "The household already has an active plan, until 2026-12-14."
+    assert resp.json()["code"] == "planActive"
     mock_plan_repository.activate.assert_not_awaited()
 
 
@@ -332,6 +335,7 @@ def test_delete_active_plan_is_409(client, mock_plan_repository, local_auth_head
     resp = client.delete(f"/api/v1/plans/{PLAN_ID}", headers=local_auth_header)
 
     assert resp.status_code == 409
+    assert resp.json()["code"] == "planNotDraft"
     mock_plan_repository.delete.assert_not_awaited()
 
 
