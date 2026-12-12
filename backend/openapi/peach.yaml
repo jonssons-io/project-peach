@@ -18,6 +18,14 @@ info:
     a valid token with no active organization is `403` (`NoActiveHousehold`). Both members have the same
     organization role, so no endpoint distinguishes between them.
 
+    **The one exception: joining a household.** `previewJoinLink` and `acceptJoinLink`
+    (`/api/v1/join-links/preview` and `/api/v1/join-links/accept`) need a valid token but **no active
+    organization**, so someone who has just signed in for the first time can join their partner's household
+    without getting an empty household of their own first. An active organization in the token is allowed and
+    ignored: these two read and write no household data of the caller's, only the join link and the Clerk
+    organization it belongs to. No other endpoint skips the organization check, and a backend test fails if one
+    does.
+
     ## Paths
     API endpoints live under `/api/v1`, and the paths below include that prefix. `/health` sits at the root,
     outside the versioned API, because it is used by the container health check and by Uptime Kuma, and so does
@@ -95,6 +103,11 @@ tags:
     description: >-
       Ready-made meals in the household's freezer: a cooked recipe in a box or bag of a number of servings. Several
       boxes of one recipe can differ in size.
+  - name: JoinLinks
+    description: >-
+      Joining an existing household. A member makes a join link and sends it to their partner however they like.
+      The partner signs in with Google, opens the link, confirms, and becomes a member of the household's Clerk
+      organization. A household has at most one link; it works for 7 days and only once.
 
 components:
   securitySchemes:
@@ -103,7 +116,8 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: >-
-        Clerk session token with an active organization (the household). Locally, a token minted with
+        Clerk session token with an active organization (the household), except on the two join-link endpoints
+        that need none (see Authentication). Locally, a token minted with
         `LOCAL_JWT_SECRET` by `scripts/mint_local_jwt.sh`.
 
   schemas:
@@ -958,6 +972,97 @@ components:
             $ref: '#/components/schemas/FreezerMeal'
       required: [recipeId, meals]
 
+    # ───────── Join links ─────────
+    JoinLink:
+      type: object
+      description: >-
+        The household's join link, without its token. The token is shown only once, when the link is made
+        (`NewJoinLink`): the backend stores only a hash of it, so it can't be shown again. To share the link again,
+        make a new one, which replaces this one.
+      properties:
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the link stops working, 7 days after it was made. In UTC, with a `Z`.
+          examples: ['2026-12-19T10:15:00Z']
+      required: [expiresAt]
+
+    NewJoinLink:
+      description: >-
+        A join link that has just been made, with its token. The frontend builds the link to share itself, from its
+        own origin and the token. This is the only answer that ever contains the token.
+      allOf:
+        - $ref: '#/components/schemas/JoinLink'
+        - type: object
+          properties:
+            token:
+              $ref: '#/components/schemas/JoinLinkToken'
+          required: [token]
+
+    JoinLinkToken:
+      type: string
+      description: >-
+        The secret part of a join link: 43 URL-safe characters (`A–Z`, `a–z`, `0–9`, `-` and `_`) holding 256
+        random bits. Anyone who has it can join the household while the link works, so it is never put in an API
+        path or query, where servers log it, only in request and response bodies. The same goes for the app's own
+        link: a token in its path reaches the web host's logs and the `Referer` of the page's requests. Carry it
+        in the fragment (`#…`), which browsers never send, or remove it from the address bar once read and send no
+        `Referer` from that page (`Referrer-Policy: no-referrer`).
+      pattern: '^[A-Za-z0-9_-]{43}$'
+      examples: [Xk3v9QeYbN2pL7wRt0sH5mJcA8uFzD1gE4iK6oVyBqW]
+
+    JoinLinkTokenInput:
+      type: object
+      description: >-
+        The token from a join link, as the partner opened it. Any string of 1 to 200 characters is accepted: one that
+        isn't a working link's token, including one of the wrong length or with other characters, is `404`, so a
+        mistyped or cut-off link gets the same answer as an unknown one. An empty or longer string is `422`.
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 200
+          examples: [Xk3v9QeYbN2pL7wRt0sH5mJcA8uFzD1gE4iK6oVyBqW]
+      required: [token]
+
+    JoinLinkPreview:
+      type: object
+      description: >-
+        What the person who opened a link is asked to confirm. Only which household it is and when the link stops
+        working: nothing about its members or its data.
+      properties:
+        organizationId:
+          type: string
+          description: >-
+            The household's Clerk organization id (`org_…`), the same one `acceptJoinLink` answers with. Compare it
+            with the caller's own memberships to tell someone already in the household (their own link, say) from
+            someone joining.
+          examples: [org_2abc]
+        householdName:
+          type: string
+          description: The household's name, which is the Clerk organization's name.
+          examples: [Jonssons]
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the link stops working. In UTC, with a `Z`.
+          examples: ['2026-12-19T10:15:00Z']
+      required: [organizationId, householdName, expiresAt]
+
+    JoinedHousehold:
+      type: object
+      description: The household the caller is now a member of.
+      properties:
+        organizationId:
+          type: string
+          description: The household's Clerk organization id (`org_…`). Make it the active organization next.
+          examples: [org_2abc]
+        householdName:
+          type: string
+          description: The household's name, which is the Clerk organization's name.
+          examples: [Jonssons]
+      required: [organizationId, householdName]
+
   # ───────── Reusable Responses ─────────
   responses:
     Unauthorized:
@@ -1003,6 +1108,33 @@ components:
                 status: 403
                 title: Forbidden
                 detail: No active household. Select or create a household first.
+    NoJoinLink:
+      description: >-
+        The household has no working join link: it never made one, turned it off, or its link expired or was used.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            noJoinLink:
+              value:
+                status: 404
+                title: Not Found
+                detail: The household has no join link.
+    UnknownJoinLink:
+      description: >-
+        The token isn't a working join link. Unknown, expired, used and turned-off links all get this same answer,
+        so it tells nothing about why.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            unknownJoinLink:
+              value:
+                status: 404
+                title: Not Found
+                detail: This join link doesn't work. Ask for a new one.
     InvalidWebhook:
       description: >-
         The Svix signature headers are missing, the signature doesn't match the body, the timestamp is more than
@@ -1915,6 +2047,139 @@ paths:
           $ref: '#/components/responses/NoActiveHousehold'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # JOIN LINKS
+  # ─────────────────────────
+  /api/v1/household/join-link:
+    get:
+      operationId: getJoinLink
+      summary: Get the household's join link, if it has one that works.
+      description: >-
+        The answer has no token, which is shown only when the link is made. Use it to show whether a link is out
+        and until when, and to offer to turn it off or make a new one.
+      tags: [JoinLinks]
+      responses:
+        '200':
+          description: The household's working join link
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinLink'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NoJoinLink'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createJoinLink
+      summary: Make a new join link for the household, replacing any link it had.
+      description: >-
+        The new link works for 7 days and only once. The household's previous link, used or not, stops working at
+        once. The answer is the only time the token is shown.
+      tags: [JoinLinks]
+      responses:
+        '201':
+          description: Made
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewJoinLink'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteJoinLink
+      summary: Turn off the household's join link.
+      description: The link stops working at once. A household without a link also gets `204`.
+      tags: [JoinLinks]
+      responses:
+        '204':
+          description: Turned off, or there was no link
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/join-links/preview:
+    post:
+      operationId: previewJoinLink
+      summary: See which household a join link is for, before joining it. Needs no active organization.
+      description: |
+        Needs a valid token but no active organization (see Authentication). It changes nothing: the link isn't
+        used up. A `POST` rather than a `GET`, so the token travels in the body and never in a URL that servers log.
+
+        Every token that isn't a working link's is `404`, whatever the reason.
+      tags: [JoinLinks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinLinkTokenInput'
+      responses:
+        '200':
+          description: The household the link is for
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinLinkPreview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/UnknownJoinLink'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/join-links/accept:
+    post:
+      operationId: acceptJoinLink
+      summary: Join the household of a join link. Needs no active organization.
+      description: |
+        Needs a valid token but no active organization (see Authentication). The caller is added to the link's Clerk
+        organization with the role `org:admin`, like every member, and the link is used up: nobody else can join
+        with it.
+
+        - A caller who is already a member of that household gets `200`, and the link isn't used up.
+        - Every token that isn't a working link's is `404`, whatever the reason. When two people accept the same
+          link at once, one joins and the other gets `404`. A link turned off or replaced while it is being accepted
+          either finishes the join first or is `404`.
+        - Joining doesn't touch the caller's other households. The frontend then makes the joined household active
+          and deletes the caller's old household if they were its only member; Clerk's `organization.deleted`
+          webhook deletes its data.
+        - If Clerk can't be reached or refuses, the answer is `500`, and the link isn't used up.
+      tags: [JoinLinks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinLinkTokenInput'
+      responses:
+        '200':
+          description: The caller is a member of the household, either just now or already
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinedHousehold'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/UnknownJoinLink'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
