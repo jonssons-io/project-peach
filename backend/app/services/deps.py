@@ -6,14 +6,21 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.config import settings
-from app.repositories.deps import get_household_repository, get_push_subscription_repository, get_status_repository
+from app.repositories.deps import (
+    get_household_repository,
+    get_push_subscription_repository,
+    get_settings_repository,
+    get_status_repository,
+)
 from app.repositories.protocols import (
     HouseholdRepositoryProtocol,
     PushSubscriptionRepositoryProtocol,
+    SettingsRepositoryProtocol,
     StatusRepositoryProtocol,
 )
 from app.services.household import HouseholdService
 from app.services.push import PushService
+from app.services.settings import SettingsService
 from app.services.status import StatusService
 from app.services.web_push import PushSenderProtocol, WebPushSender
 
@@ -44,3 +51,10 @@ def get_push_service(
 ) -> PushService:
     """Return PushService with its repository bound to the request session."""
     return PushService(push_repo, sender, extra_origins=settings.local_push_service_origins_list)
+
+
+def get_settings_service(
+    settings_repo: Annotated[SettingsRepositoryProtocol, Depends(get_settings_repository)],
+) -> SettingsService:
+    """Return SettingsService with its repository bound to the request session."""
+    return SettingsService(settings_repo)

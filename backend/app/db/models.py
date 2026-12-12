@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, SmallInteger, Text, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, SmallInteger, Text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -39,5 +39,34 @@ class PushSubscription(Base):
     endpoint: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     p256dh: Mapped[str] = mapped_column(Text, nullable=False)
     auth: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class HouseholdSettings(Base):
+    """A household's global settings (004-global-settings). One row per household, written whole by the API."""
+
+    __tablename__ = "household_settings"
+
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id"), primary_key=True)
+    max_cooking_minutes_monday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_tuesday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_wednesday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_thursday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_friday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_saturday: Mapped[int | None] = mapped_column(Integer)
+    max_cooking_minutes_sunday: Mapped[int | None] = mapped_column(Integer)
+    protein_gap_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    protein_family_gap_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    recipe_gap_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    big_shopping_day: Mapped[str] = mapped_column(Text, nullable=False)
+    weekly_shopping_day: Mapped[str] = mapped_column(Text, nullable=False)
+    always_make_leftovers: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    pack_tolerance_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    default_servings: Mapped[int] = mapped_column(Integer, nullable=False)
+    dinner_calendar_id: Mapped[str | None] = mapped_column(Text)
+    dinner_calendar_name: Mapped[str | None] = mapped_column(Text)
+    dinner_calendar_color_id: Mapped[str | None] = mapped_column(Text)
+    dinner_calendar_connected_by: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
