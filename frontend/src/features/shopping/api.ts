@@ -17,7 +17,11 @@
 //   POST /api/v1/shopping-lists/{listId}/items/{itemId}/move
 //        { toListId } -> ShoppingList (the list it went to)
 //   POST /api/v1/shopping-lists/{listId}/finish
-//        -> ShoppingList (the shop)
+//        { inBasket: [itemId…], forEveryone: boolean } -> FinishResult
+//        PROVISIONAL (#168, until #167 publishes it): the caller's basket in
+//        one request. The listed items go in the shared basket and the
+//        caller is done shopping. The basket is bought, and comes off the
+//        list, only once nobody is still shopping, or with `forEveryone`.
 //   POST /api/v1/shopping-lists/confirm-inventory
 //        -> ShoppingList[] (the inventory, for every list at once)
 //   POST /api/v1/shopping-lists/{listId}/items          (#79, extra items)
@@ -106,6 +110,29 @@ export type ShoppingList = {
    * isn't finished never had anything to buy.
    */
   finished: boolean
+  /**
+   * PROVISIONAL (#168): the members still shopping the list: they've ticked
+   * something on it since it was last finished and haven't pressed Handla
+   * klart. Missing means nobody.
+   */
+  stillShopping?: Shopper[]
+}
+
+/** A household member shopping a list (#168). */
+export type Shopper = {
+  /** The member's user id, as Clerk has it. */
+  memberId: string
+  /** First name, for "Anna handlar fortfarande". */
+  name: string
+}
+
+/** What a Handla klart did (#168). */
+export type FinishResult = {
+  /** True when the basket was bought and came off the list. */
+  finished: boolean
+  /** Who is still shopping, when it wasn't. */
+  stillShopping: Shopper[]
+  list: ShoppingList
 }
 
 /**
@@ -166,14 +193,26 @@ export type ShoppingOp =
       listId: string
       itemId: string
     }
-  | {
-      /**
-       * Removes what's in the basket, and puts the items for next time back
-       * on the list. Items marked as at home wait for the inventory.
-       */
-      type: 'finish'
-      listId: string
-    }
+  | FinishOp
+
+/**
+ * Handla klart (#168): puts `inBasket` in the shared basket and marks the
+ * caller done. When nobody else is still shopping, or `forEveryone`, the
+ * basket is bought: it comes off the list and the items for next time go
+ * back on it. Items marked as at home wait for the inventory.
+ */
+export type FinishOp = {
+  type: 'finish'
+  listId: string
+  /** The ids of everything in the caller's basket. */
+  inBasket: string[]
+  forEveryone: boolean
+  /**
+   * The caller's member id, to show the result before the server answers.
+   * Not sent: the server knows who calls.
+   */
+  by?: string
+}
 
 const bearer = [
   {
@@ -220,7 +259,7 @@ export async function sendShoppingOp(op: ShoppingOp): Promise<void> {
   if (op.type === 'finish') {
     await client.post<
       {
-        200: ShoppingList
+        200: FinishResult
       },
       unknown,
       true
@@ -230,6 +269,11 @@ export async function sendShoppingOp(op: ShoppingOp): Promise<void> {
       path: {
         listId: op.listId
       },
+      body: {
+        inBasket: op.inBasket,
+        forEveryone: op.forEveryone
+      },
+      headers: jsonHeaders,
       throwOnError: true
     })
     return
@@ -384,6 +428,41 @@ export function useShoppingOp() {
   return useMutation<void, Error, ShoppingOp>({
     mutationKey: SHOPPING_OP_KEY
   })
+}
+
+/**
+ * Handla klart (#168). The basket goes in one request, so the ticks into
+ * the basket for that list that are still waiting to be sent are dropped:
+ * the request covers them. Other waiting changes, such as unticks, moves and
+ * amounts at home, are still sent, before it.
+ */
+export function useFinishShop() {
+  const queryClient = useQueryClient()
+  const change = useShoppingOp()
+  return (op: FinishOp) => {
+    dropQueuedTicks(queryClient, op.listId)
+    change.mutate(op)
+  }
+}
+
+/** Drops the unsent ticks into the basket for a list. */
+export function dropQueuedTicks(queryClient: QueryClient, listId: string) {
+  const cache = queryClient.getMutationCache()
+  for (const mutation of cache.findAll({
+    mutationKey: SHOPPING_OP_KEY,
+    status: 'pending'
+  })) {
+    const op = mutation.state.variables as ShoppingOp | undefined
+    // One being sent right now can't be stopped; it's harmless.
+    if (
+      mutation.state.isPaused &&
+      op?.type === 'status' &&
+      op.listId === listId &&
+      op.status === 'inBasket'
+    ) {
+      cache.remove(mutation)
+    }
+  }
 }
 
 /**

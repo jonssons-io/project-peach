@@ -1,3 +1,4 @@
+import { useUser } from '@clerk/react'
 import { useForm } from '@tanstack/react-form'
 import { onlineManager, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -14,7 +15,8 @@ import {
   ReceiptTextIcon,
   RefreshCwIcon,
   ShoppingCartIcon,
-  Trash2Icon
+  Trash2Icon,
+  UsersIcon
 } from 'lucide-react'
 import { type ReactNode, useState, useSyncExternalStore } from 'react'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
@@ -31,15 +33,18 @@ import {
   storeCategoriesQueryOptions
 } from '@/features/ingredients/api'
 import { unitShort } from '@/features/ingredients/labels'
+import { readOfflineSession } from '@/features/offline/offline-session'
 import { formatPeriod, today } from '@/features/plan/dates'
 import { cn } from '@/lib/utils'
 import {
   type ItemStatus,
   isExtraItem,
   OFFLINE_MAX_AGE_MS,
+  type Shopper,
   type ShoppingItem,
   type ShoppingList,
   shoppingListsQueryOptions,
+  useFinishShop,
   usePendingOps,
   useShoppingOp,
   withPendingOps
@@ -48,12 +53,14 @@ import { ExtraItemDrawer } from './ExtraItemDrawer'
 import {
   defaultList,
   formatAmount,
+  formatNames,
   formatShoppingDay,
   groupItems,
   type InventoryRow,
   inventoryRows,
   listState,
   listTitle,
+  othersShopping,
   shareAtHome
 } from './labels'
 import { amountToBuy } from './ops'
@@ -74,10 +81,20 @@ function count(n: number) {
 }
 
 /**
+ * List: one list at a time, what's left to buy, nothing to tick (#168).
  * Shopping: one list at a time, a check puts an item in the basket.
  * Inventory: every list at once, a check marks it at home.
  */
-type Mode = 'shop' | 'inventory'
+type Mode = 'list' | 'shop' | 'inventory'
+
+/**
+ * The signed-in member's id, also when the app started offline (#106) and
+ * Clerk hasn't loaded.
+ */
+function useMemberId(): string | undefined {
+  const { user } = useUser()
+  return user?.id ?? readOfflineSession()?.userId
+}
 
 type ShoppingPageProps = {
   /** The list picked in the URL, if any. */
@@ -110,7 +127,9 @@ export function ShoppingPage({
   })
   const pending = usePendingOps()
   const online = useOnline()
-  const [mode, setMode] = useState<Mode>('shop')
+  const me = useMemberId()
+  // The page opens in Lista (#168).
+  const [mode, setMode] = useState<Mode>('list')
 
   const shown = lists.data ? withPendingOps(lists.data, pending) : []
   // Any day can be opened, empty ones too, to add extra items to it.
@@ -191,7 +210,7 @@ export function ShoppingPage({
         <InventoryView
           lists={shown}
           categories={categories.data ?? []}
-          onDone={() => setMode('shop')}
+          onDone={() => setMode('list')}
         />
       ) : (
         <>
@@ -202,6 +221,9 @@ export function ShoppingPage({
           />
           <ListView
             key={selected.id}
+            mode={mode}
+            me={me}
+            onFinished={() => setMode('list')}
             list={selected}
             otherLists={shown.filter((list) => list.id !== selected.id)}
             categories={categories.data ?? []}
@@ -266,19 +288,34 @@ function DayCards({
   )
 }
 
+/**
+ * One list. In Lista it's read-only: what's left to buy, with Flytta and
+ * Lägg till vara. In Handla, a check puts an item in the shared basket.
+ */
 function ListView({
+  mode,
+  me,
+  onFinished,
   list,
   otherLists,
   categories
 }: {
+  mode: 'list' | 'shop'
+  /** The signed-in member, to tell the others shopping the list. */
+  me: string | undefined
+  /** After Handla klart: back to Lista. */
+  onFinished: () => void
   list: ShoppingList
   otherLists: ShoppingList[]
   categories: StoreCategory[]
 }) {
   const change = useShoppingOp()
-  const [finishing, setFinishing] = useState(false)
+  const finishShop = useFinishShop()
+  const [finishing, setFinishing] = useState<'mine' | 'everyone' | null>(null)
   const [adding, setAdding] = useState(false)
   const grouped = groupItems(list.items, categories)
+  const readOnly = mode === 'list'
+  const others = othersShopping(list, me)
 
   const setStatus = (item: ShoppingItem, status: ItemStatus) =>
     change.mutate({
@@ -304,6 +341,7 @@ function ListView({
   const row = (item: ShoppingItem, onToggle: () => void, extra?: ReactNode) => (
     <ItemRow
       key={item.id}
+      readOnly={readOnly}
       name={item.name}
       extra={isExtraItem(item)}
       boughtBefore={item.previouslyBought === true}
@@ -315,7 +353,19 @@ function ListView({
     </ItemRow>
   )
   const atHomeWaiting = grouped.haveAtHome.length
-  const canFinish = grouped.inBasket.length + grouped.nextTime.length > 0
+  const canFinish =
+    !readOnly && grouped.inBasket.length + grouped.nextTime.length > 0
+  const finish = (forEveryone: boolean) => {
+    finishShop({
+      type: 'finish',
+      listId: list.id,
+      inBasket: grouped.inBasket.map((item) => item.id),
+      forEveryone,
+      by: me
+    })
+    setFinishing(null)
+    onFinished()
+  }
 
   return (
     <div className="grid gap-6">
@@ -328,7 +378,9 @@ function ListView({
             {list.kind === 'big'
               ? `Middagarna ${formatPeriod(list.firstDay, list.lastDay)}: färskvaror för första veckan och allt torrt och fryst.`
               : `Färskvaror för middagarna ${formatPeriod(list.firstDay, list.lastDay)}.`}{' '}
-            Bocka av det ni lägger i korgen.
+            {readOnly
+              ? 'Här syns det som är kvar att köpa.'
+              : 'Bocka av det ni lägger i korgen.'}
           </p>
         </div>
         {/* Handla klart sits up here, so a long list doesn't hide it (#81
@@ -342,13 +394,35 @@ function ListView({
             Lägg till vara
           </Button>
           {canFinish ? (
-            <Button onClick={() => setFinishing(true)}>
+            <Button onClick={() => setFinishing('mine')}>
               <CheckIcon />
               Handla klart
             </Button>
           ) : null}
+          {/* Someone else is still shopping the list: finish the shared
+              basket for everyone, e.g. for one who left without pressing
+              Handla klart (#168). */}
+          {!readOnly && others.length > 0 ? (
+            <Button
+              variant="outline"
+              onClick={() => setFinishing('everyone')}
+            >
+              <UsersIcon />
+              Handla klart för alla
+            </Button>
+          ) : null}
         </div>
       </div>
+
+      {readOnly && grouped.inBasket.length > 0 ? (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm"
+        >
+          <ShoppingCartIcon className="mt-0.5 size-4 shrink-0" />
+          <span>{basketNotice(grouped.inBasket.length, others)}</span>
+        </p>
+      ) : null}
 
       {list.items.length === 0 ? (
         <p className="text-muted-foreground">
@@ -371,12 +445,14 @@ function ListView({
                   item,
                   () => setStatus(item, 'inBasket'),
                   <>
-                    <QuickButton
-                      label="Nästa gång"
-                      ariaLabel={`Köp ${item.name} nästa gång`}
-                      icon={<ClockIcon />}
-                      onClick={() => setStatus(item, 'nextTime')}
-                    />
+                    {readOnly ? null : (
+                      <QuickButton
+                        label="Nästa gång"
+                        ariaLabel={`Köp ${item.name} nästa gång`}
+                        icon={<ClockIcon />}
+                        onClick={() => setStatus(item, 'nextTime')}
+                      />
+                    )}
                     {move(item)}
                   </>
                 )
@@ -396,7 +472,11 @@ function ListView({
       {grouped.nextTime.length > 0 ? (
         <StatusSection
           title={`Köp nästa gång (${grouped.nextTime.length})`}
-          description="Kommer tillbaka på listan när ni handlat klart. Bocka ur för att handla det nu ändå."
+          description={
+            readOnly
+              ? 'Kommer tillbaka på listan när ni handlat klart.'
+              : 'Kommer tillbaka på listan när ni handlat klart. Bocka ur för att handla det nu ändå.'
+          }
         >
           {grouped.nextTime.map((item) =>
             row(item, () => setStatus(item, 'toBuy'), move(item))
@@ -404,7 +484,8 @@ function ListView({
         </StatusSection>
       ) : null}
 
-      {grouped.inBasket.length > 0 ? (
+      {/* The shared basket: everyone's ticks (#168). Lista only counts it. */}
+      {!readOnly && grouped.inBasket.length > 0 ? (
         <StatusSection title={`I korgen (${grouped.inBasket.length})`}>
           {grouped.inBasket.map((item) =>
             row(item, () => setStatus(item, 'toBuy'))
@@ -413,18 +494,22 @@ function ListView({
       ) : null}
 
       <ConfirmDialog
-        open={finishing}
-        onOpenChange={setFinishing}
-        title="Handla klart?"
-        description={finishDescription(grouped)}
-        confirmLabel="Handla klart"
-        onConfirm={() => {
-          change.mutate({
-            type: 'finish',
-            listId: list.id
-          })
-          setFinishing(false)
+        open={finishing !== null}
+        onOpenChange={(open) => {
+          if (!open) setFinishing(null)
         }}
+        title={
+          finishing === 'everyone' ? 'Handla klart för alla?' : 'Handla klart?'
+        }
+        description={
+          finishing === 'everyone'
+            ? finishForEveryoneDescription(grouped, others)
+            : finishDescription(grouped, others)
+        }
+        confirmLabel={
+          finishing === 'everyone' ? 'Handla klart för alla' : 'Handla klart'
+        }
+        onConfirm={() => finish(finishing === 'everyone')}
       />
 
       <ExtraItemDrawer
@@ -449,7 +534,39 @@ function boughtBefore(row: InventoryRow): boolean {
   return row.entries.every(({ item }) => item.previouslyBought === true)
 }
 
-function finishDescription({
+/** Lista's line about the shared basket (#168). */
+function basketNotice(inBasket: number, others: Shopper[]): string {
+  const items = count(inBasket).toLowerCase()
+  return others.length > 0
+    ? `${formatNames(others)} handlar fortfarande. ${capitalize(items)} i den gemensamma korgen räknas som köpta när alla handlat klart.`
+    : `${capitalize(items)} ligger i korgen. Tryck på Handla klart i Handla när ni är färdiga.`
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+function finishDescription(
+  grouped: ReturnType<typeof groupItems>,
+  others: Shopper[]
+): string {
+  // Someone else is still in the store: the basket waits for them (#168).
+  if (others.length > 0) {
+    return `${formatNames(others)} handlar fortfarande. Det du lagt i korgen ligger kvar i den gemensamma korgen tills alla handlat klart.`
+  }
+  return basketDescription(grouped)
+}
+
+function finishForEveryoneDescription(
+  grouped: ReturnType<typeof groupItems>,
+  others: Shopper[]
+): string {
+  const names = formatNames(others)
+  return `${names} handlar fortfarande. Allt i den gemensamma korgen räknas som köpt, också det ${names} lagt i den. ${basketDescription(grouped)}`
+}
+
+/** What finishing the basket does to the list. */
+function basketDescription({
   inBasket,
   nextTime,
   haveAtHome,
@@ -794,6 +911,10 @@ function ModeSwitch({
     label: string
   }[] = [
     {
+      value: 'list',
+      label: 'Lista'
+    },
+    {
       value: 'shop',
       label: 'Handla'
     },
@@ -885,6 +1006,7 @@ const STATUS_ICONS: Record<Exclude<ItemStatus, 'toBuy'>, typeof CheckIcon> = {
  * lists it's on, then quick buttons, and anything edited in the row below.
  */
 function ItemRow({
+  readOnly = false,
   name,
   extra = false,
   boughtBefore = false,
@@ -896,6 +1018,11 @@ function ItemRow({
   children,
   below
 }: {
+  /**
+   * Lista (#168): no check. An item left for next time shows its clock as
+   * in Handla; one to buy shows nothing in front of the name.
+   */
+  readOnly?: boolean
   name: string
   /** A free-text item, added by hand: a small receipt before the name. */
   extra?: boolean
@@ -916,80 +1043,93 @@ function ItemRow({
 }) {
   const done = status !== 'toBuy'
   const Icon = status === 'toBuy' ? null : STATUS_ICONS[status]
+  const check = (
+    <span
+      aria-hidden
+      className={cn(
+        'flex size-5 shrink-0 items-center justify-center rounded border',
+        done
+          ? 'border-primary bg-primary text-primary-foreground'
+          : 'border-input'
+      )}
+    >
+      {Icon ? <Icon className="size-3.5" /> : null}
+    </span>
+  )
+  const text = (
+    <span className="grid min-w-0 gap-1">
+      <span className="flex min-w-0 items-center gap-2">
+        {extra ? (
+          <ReceiptTextIcon
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          >
+            <title>Extra vara</title>
+          </ReceiptTextIcon>
+        ) : null}
+        <span
+          className={cn(
+            'min-w-0 truncate',
+            done && 'text-muted-foreground line-through'
+          )}
+        >
+          {name}
+        </span>
+        {extra ? <span className="sr-only">(extra vara)</span> : null}
+        {amount ? (
+          <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
+            {amount}
+          </span>
+        ) : null}
+        {note ? (
+          <span className="shrink-0 text-muted-foreground text-xs">
+            ({note})
+          </span>
+        ) : null}
+      </span>
+      {boughtBefore ? (
+        <span className="flex items-center gap-1 text-amber-700 text-xs dark:text-amber-400">
+          <HistoryIcon
+            aria-hidden
+            className="size-3.5 shrink-0"
+          />
+          Köpt tidigare – kolla om det håller
+        </span>
+      ) : null}
+      {tags && tags.length > 0 ? (
+        <span className="flex flex-wrap gap-1">
+          {tags.map((list) => (
+            <span
+              key={list.id}
+              className="rounded-full bg-muted px-1.5 py-0.5 text-muted-foreground text-xs"
+            >
+              {shortTitle(list)}
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </span>
+  )
   return (
     <li>
       <div className="flex items-center gap-1 pr-1.5">
-        <label className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 py-2 pl-4 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50">
-          <input
-            type="checkbox"
-            className="sr-only"
-            checked={done}
-            onChange={onToggle}
-          />
-          <span
-            aria-hidden
-            className={cn(
-              'flex size-5 shrink-0 items-center justify-center rounded border',
-              done
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-input'
-            )}
-          >
-            {Icon ? <Icon className="size-3.5" /> : null}
-          </span>
-          <span className="grid min-w-0 gap-1">
-            <span className="flex min-w-0 items-center gap-2">
-              {extra ? (
-                <ReceiptTextIcon
-                  aria-hidden
-                  className="size-4 shrink-0 text-muted-foreground"
-                >
-                  <title>Extra vara</title>
-                </ReceiptTextIcon>
-              ) : null}
-              <span
-                className={cn(
-                  'min-w-0 truncate',
-                  done && 'text-muted-foreground line-through'
-                )}
-              >
-                {name}
-              </span>
-              {extra ? <span className="sr-only">(extra vara)</span> : null}
-              {amount ? (
-                <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
-                  {amount}
-                </span>
-              ) : null}
-              {note ? (
-                <span className="shrink-0 text-muted-foreground text-xs">
-                  ({note})
-                </span>
-              ) : null}
-            </span>
-            {boughtBefore ? (
-              <span className="flex items-center gap-1 text-amber-700 text-xs dark:text-amber-400">
-                <HistoryIcon
-                  aria-hidden
-                  className="size-3.5 shrink-0"
-                />
-                Köpt tidigare – kolla om det håller
-              </span>
-            ) : null}
-            {tags && tags.length > 0 ? (
-              <span className="flex flex-wrap gap-1">
-                {tags.map((list) => (
-                  <span
-                    key={list.id}
-                    className="rounded-full bg-muted px-1.5 py-0.5 text-muted-foreground text-xs"
-                  >
-                    {shortTitle(list)}
-                  </span>
-                ))}
-              </span>
-            ) : null}
-          </span>
-        </label>
+        {readOnly ? (
+          <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2 pl-4">
+            {done ? check : null}
+            {text}
+          </div>
+        ) : (
+          <label className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 py-2 pl-4 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50">
+            <input
+              type="checkbox"
+              className="sr-only"
+              checked={done}
+              onChange={onToggle}
+            />
+            {check}
+            {text}
+          </label>
+        )}
         {children}
       </div>
       {below}
