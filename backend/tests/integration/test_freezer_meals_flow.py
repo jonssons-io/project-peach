@@ -40,9 +40,10 @@ def _today() -> str:
     return datetime.now(ZoneInfo("Europe/Stockholm")).date().isoformat()
 
 
-def _new_recipe(client, headers, name: str) -> dict:
+def _new_recipe(client, headers, name: str, *, freezable: bool = True) -> dict:
     ingredient = _ingredient(client, headers, f"Råvara till {name}")
-    resp = request(client, "POST", "/api/v1/recipes", headers=headers, json=_recipe(name, (ingredient["id"], 500)))
+    body = _recipe(name, (ingredient["id"], 500), freezable=freezable)
+    resp = request(client, "POST", "/api/v1/recipes", headers=headers, json=body)
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -113,6 +114,31 @@ def test_only_recipes_of_the_household_can_be_meals(client, headers, local_jwt_s
         assert request(client, "PUT", f"{MEALS}/{meal['id']}", headers=headers, json=body).status_code == 422
 
     assert request(client, "GET", MEALS, headers=headers).json() == [{"recipeId": lasagne["id"], "meals": [meal]}]
+
+
+def test_only_recipes_tagged_freezable_get_new_meals_but_kept_meals_stay_editable(client, headers):
+    lasagne = _new_recipe(client, headers, "Lasagne")
+    tacos = _new_recipe(client, headers, "Tacos", freezable=False)
+    meal = _meal(client, headers, lasagne["id"], 4)
+    path = f"{MEALS}/{meal['id']}"
+
+    # A recipe that isn't tagged freezable can't get a new meal, nor have a meal moved to it.
+    resp = request(client, "POST", MEALS, headers=headers, json={"recipeId": tacos["id"], "servings": 4})
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "Tacos isn't tagged freezable: freezable is false."
+    resp = request(client, "PUT", path, headers=headers, json={"recipeId": tacos["id"], "servings": 4})
+    assert resp.status_code == 422
+
+    # The tag can be removed while the freezer has meals of the recipe, and those meals can still be edited.
+    recipe_path = f"/api/v1/recipes/{lasagne['id']}"
+    untagged = {key: value for key, value in lasagne.items() if key != "id"} | {"freezable": False}
+    assert request(client, "PUT", recipe_path, headers=headers, json=untagged).status_code == 200
+    resp = request(client, "PUT", path, headers=headers, json={"recipeId": lasagne["id"], "servings": 2})
+    assert resp.status_code == 200
+    assert resp.json() == {**meal, "servings": 2}
+    # But no new meal of it.
+    resp = request(client, "POST", MEALS, headers=headers, json={"recipeId": lasagne["id"], "servings": 4})
+    assert resp.status_code == 422
 
 
 @pytest.mark.parametrize("servings", [0, 51, 2.5, "4", None])

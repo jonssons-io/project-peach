@@ -6,15 +6,16 @@ from datetime import date
 
 import pytest
 
-from app.repositories.protocols import FreezerMealFields, RecipeSummary, StoredFreezerMeal
+from app.repositories.protocols import FreezerMealFields, LockedRecipe, StoredFreezerMeal
 
 RECIPE_ID = uuid.UUID("5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f")
 OTHER_RECIPE_ID = uuid.UUID("7e9a1b3c-5d7f-4a2b-9c4d-6e8f0a2b4c6d")
 MEAL_ID = uuid.UUID("7b2e4c1a-9d3f-4e8b-a6c5-2f1d0e9b8a73")
 OTHER_MEAL_ID = uuid.UUID("8c3f5d2b-0e4a-4f9c-b7d6-3a2e1f0c9b84")
 
-LASAGNE = RecipeSummary(id=RECIPE_ID, name="Lasagne")
-SOUP = RecipeSummary(id=OTHER_RECIPE_ID, name="Linssoppa")
+LASAGNE = LockedRecipe(id=RECIPE_ID, name="Lasagne", is_side=False, freezable=True)
+SOUP = LockedRecipe(id=OTHER_RECIPE_ID, name="Linssoppa", is_side=False, freezable=True)
+TACOS = LockedRecipe(id=OTHER_RECIPE_ID, name="Tacos", is_side=False, freezable=False)
 MEAL_FIELDS = FreezerMealFields(recipe_id=RECIPE_ID, servings=4)
 MEAL = StoredFreezerMeal(**vars(MEAL_FIELDS), id=MEAL_ID, added_on=date(2026, 12, 12))
 
@@ -70,7 +71,7 @@ def test_create_freezer_meal_locks_the_recipe_and_stores_the_meal(
 
     assert resp.status_code == 201
     assert resp.json() == meal_json(MEAL)
-    mock_recipe_repository.get_locked.assert_awaited_once_with(local_org_id, RECIPE_ID)
+    mock_recipe_repository.get_locked.assert_awaited_once_with(local_org_id, RECIPE_ID, for_change=False)
     mock_freezer_meal_repository.create.assert_awaited_once_with(local_org_id, MEAL_FIELDS)
 
 
@@ -82,6 +83,19 @@ def test_create_freezer_meal_of_a_recipe_the_household_lacks_is_422(
     assert resp.status_code == 422
     assert resp.headers["content-type"] == "application/problem+json"
     assert resp.json()["detail"] == "recipeId is not one of the household's recipes."
+    mock_freezer_meal_repository.create.assert_not_awaited()
+
+
+def test_create_freezer_meal_of_a_recipe_not_tagged_freezable_is_422(
+    client, mock_recipe_repository, mock_freezer_meal_repository, local_auth_header
+):
+    mock_recipe_repository.get_locked.return_value = TACOS
+
+    body = meal_body(recipeId=str(OTHER_RECIPE_ID))
+    resp = client.post("/api/v1/freezer-meals", json=body, headers=local_auth_header)
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "Tacos isn't tagged freezable: freezable is false."
     mock_freezer_meal_repository.create.assert_not_awaited()
 
 
@@ -152,7 +166,7 @@ def test_update_freezer_meal_replaces_its_recipe_and_servings(
 
     assert resp.status_code == 200
     assert resp.json() == meal_json(updated)
-    mock_recipe_repository.get_locked.assert_awaited_once_with(local_org_id, OTHER_RECIPE_ID)
+    mock_recipe_repository.get_locked.assert_awaited_once_with(local_org_id, OTHER_RECIPE_ID, for_change=False)
     mock_freezer_meal_repository.get_locked.assert_awaited_once_with(local_org_id, MEAL_ID)
     mock_freezer_meal_repository.update.assert_awaited_once_with(
         local_org_id, MEAL_ID, FreezerMealFields(recipe_id=OTHER_RECIPE_ID, servings=2)
@@ -182,6 +196,38 @@ def test_update_freezer_meal_to_a_recipe_the_household_lacks_is_422(
     assert resp.status_code == 422
     assert resp.json()["detail"] == "recipeId is not one of the household's recipes."
     mock_freezer_meal_repository.update.assert_not_awaited()
+
+
+def test_update_freezer_meal_to_a_recipe_not_tagged_freezable_is_422(
+    client, mock_recipe_repository, mock_freezer_meal_repository, local_auth_header
+):
+    mock_recipe_repository.get_locked.return_value = TACOS
+    mock_freezer_meal_repository.get_locked.return_value = MEAL
+
+    body = meal_body(recipeId=str(OTHER_RECIPE_ID))
+    resp = client.put(f"/api/v1/freezer-meals/{MEAL_ID}", json=body, headers=local_auth_header)
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "Tacos isn't tagged freezable: freezable is false."
+    mock_freezer_meal_repository.update.assert_not_awaited()
+
+
+def test_update_freezer_meal_that_keeps_a_recipe_that_lost_the_tag_is_200(
+    client, mock_recipe_repository, mock_freezer_meal_repository, local_auth_header, local_org_id
+):
+    # The user's decision of 8 December: a meal stays editable after its recipe is no longer tagged freezable.
+    mock_recipe_repository.get_locked.return_value = replace(LASAGNE, freezable=False)
+    mock_freezer_meal_repository.get_locked.return_value = MEAL
+    updated = replace(MEAL, servings=2)
+    mock_freezer_meal_repository.update.return_value = updated
+
+    resp = client.put(f"/api/v1/freezer-meals/{MEAL_ID}", json=meal_body(servings=2), headers=local_auth_header)
+
+    assert resp.status_code == 200
+    assert resp.json() == meal_json(updated)
+    mock_freezer_meal_repository.update.assert_awaited_once_with(
+        local_org_id, MEAL_ID, replace(MEAL_FIELDS, servings=2)
+    )
 
 
 def test_delete_freezer_meal_is_204(client, mock_freezer_meal_repository, local_auth_header, local_org_id):
