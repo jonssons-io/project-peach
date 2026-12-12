@@ -43,6 +43,9 @@ class Settings(BaseSettings):
 
     # App
     app_name: str = "Project Peach API"
+    # The running build, reported by GET /health: the image tag `sha-<12>`, baked in by the Dockerfile's APP_VERSION
+    # build argument. `local` when the image was built without one, and when running outside an image.
+    app_version: str = Field(default="local", pattern=r"^(sha-[0-9a-f]{12}|local)$")
     debug: bool = False
 
     # CORS: comma-separated URLs, or a JSON array (env: CORS_ALLOW_ORIGINS)

@@ -136,3 +136,18 @@ def test_clerk_webhook_signing_secret_must_be_a_whsec_key_and_is_never_echoed(se
 
 def test_clerk_webhook_signing_key_is_the_decoded_secret():
     assert _settings().clerk_webhook_signing_key == b"unit-test-webhook-secret"
+
+
+def test_app_version_is_local_by_default():
+    assert _settings().app_version == "local"
+
+
+@pytest.mark.parametrize("version", ["sha-e1fff6159ac7", "local"])
+def test_app_version_accepts_an_image_tag(version):
+    assert _settings(app_version=version).app_version == version
+
+
+@pytest.mark.parametrize("version", ["", "latest", "sha-E1FFF6159AC7", "sha-e1fff6159ac", "sha-e1fff6159ac7\nX"])
+def test_app_version_refuses_anything_else(version):
+    with pytest.raises(ValidationError):
+        _settings(app_version=version)
