@@ -13,7 +13,10 @@
 //   fresh goods for the dinners up to the next one.
 // - The same ingredient is added up, scaled to each dinner's servings.
 // Changes follow the rules in ops.ts. Lists are never removed.
-// The mock doesn't take the freezer stash or sides into account.
+// - A side recipe's ingredients are added for its dinner, scaled to the
+//   dinner's servings (#73). An ingredient side has no amount, so the mock
+//   leaves it out.
+// The mock doesn't take the freezer stash into account.
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Plan } from '@/features/plan/api'
 import { addDays, today, weekdayIndex } from '@/features/plan/dates'
@@ -101,14 +104,20 @@ export function buildShoppingLists({
       // Leftovers are bought on their cooking day, and freezer meals not at
       // all (#61).
       if (day.dinner.leftoversOf || day.dinner.fromFreezer.length > 0) continue
-      const recipe = recipeById.get(day.dinner.recipeId)
-      if (!recipe) continue
-      const scale = day.dinner.servings / recipe.servings
-      for (const line of recipe.lines) {
-        amounts.set(
-          line.ingredientId,
-          (amounts.get(line.ingredientId) ?? 0) + line.amount * scale
-        )
+      const side = day.dinner.side
+      const cooked = [
+        recipeById.get(day.dinner.recipeId),
+        side?.kind === 'recipe' ? recipeById.get(side.recipeId) : undefined
+      ]
+      for (const recipe of cooked) {
+        if (!recipe) continue
+        const scale = day.dinner.servings / recipe.servings
+        for (const line of recipe.lines) {
+          amounts.set(
+            line.ingredientId,
+            (amounts.get(line.ingredientId) ?? 0) + line.amount * scale
+          )
+        }
       }
     }
     return amounts

@@ -13,7 +13,7 @@ import type {
   ProteinFamily,
   StoreCategory
 } from '@/features/ingredients/api'
-import type { Recipe, RecipeLine } from '@/features/recipes/api'
+import type { PreferredSide, Recipe, RecipeLine } from '@/features/recipes/api'
 import {
   CAT_BROD,
   CAT_CHARK,
@@ -754,6 +754,53 @@ const RECIPES: RecipeSeed[] = [
   }
 ]
 
+const ingredientSide = (ingredientId: string): PreferredSide => ({
+  kind: 'ingredient',
+  ingredientId
+})
+const SALLAD: PreferredSide = {
+  kind: 'recipe',
+  recipeId: 'rec-gronsallad'
+}
+
+/** The mains' preferred sides, so the plan shows sides (#73). */
+const SIDES: Record<string, PreferredSide[]> = {
+  'rec-kokoskyckling': [
+    ingredientSide(ING_RIS)
+  ],
+  'rec-ugnslax': [
+    SALLAD,
+    ingredientSide(ING_POTATIS)
+  ],
+  'rec-tacos': [
+    SALLAD
+  ],
+  'rec-falukorv': [
+    ingredientSide(ING_POTATIS),
+    ingredientSide(ING_ARTOR)
+  ],
+  'rec-hamburgare': [
+    SALLAD
+  ],
+  'rec-wok': [
+    ingredientSide(ING_RIS)
+  ],
+  'rec-chili': [
+    ingredientSide(ING_RIS),
+    SALLAD
+  ],
+  'rec-ugnskyckling': [
+    SALLAD
+  ],
+  'rec-pyttipanna': [
+    SALLAD
+  ],
+  'rec-fiskgratang': [
+    SALLAD,
+    ingredientSide(ING_ARTOR)
+  ]
+}
+
 export const demoRecipes: Recipe[] = RECIPES.map((seed) => ({
   id: seed.id,
   name: seed.name,
@@ -770,7 +817,7 @@ export const demoRecipes: Recipe[] = RECIPES.map((seed) => ({
   leftoverFriendly: seed.leftoverFriendly ?? false,
   freezable: seed.freezable ?? false,
   isSide: seed.isSide ?? false,
-  sides: [],
+  sides: SIDES[seed.id] ?? [],
   specialTags: [],
   mainProteinIngredientId: seed.protein ?? null,
   emoji: seed.emoji ?? null

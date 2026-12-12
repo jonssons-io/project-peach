@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
@@ -186,8 +187,72 @@ class IngredientRepositoryProtocol(Protocol):
     async def delete(self, household_id: str, ingredient_id: UUID) -> bool:
         """Delete an ingredient. False if the household has none with this id.
 
-        Raises InUseError if anything of the household's still refers to it, such as a freezer pack.
+        Raises InUseError if anything of the household's still refers to it, such as a recipe line or a freezer pack.
         """
+        ...
+
+
+class UnknownIngredientError(Exception):
+    """A recipe line names an ingredient the household doesn't have (any longer)."""
+
+
+@dataclass(frozen=True)
+class RecipeLineFields:
+    """One ingredient of a recipe, with the total amount for the recipe's base servings."""
+
+    ingredient_id: UUID
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class RecipeFields:
+    """Everything about a recipe except its id. `lines` are in the order they are shown."""
+
+    name: str
+    servings: int
+    cooking_minutes: int
+    lines: tuple[RecipeLineFields, ...]
+    instructions: str | None
+    source_url: str | None
+
+
+@dataclass(frozen=True)
+class StoredRecipe(RecipeFields):
+    id: UUID
+
+
+class RecipeRepositoryProtocol(Protocol):
+    """Protocol for recipe data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def list_for_household(self, household_id: str) -> list[StoredRecipe]:
+        """Every recipe in the household with its lines, sorted by name A–Ö."""
+        ...
+
+    async def get(self, household_id: str, recipe_id: UUID) -> StoredRecipe | None:
+        """One of the household's recipes with its lines, or None if it has none with this id."""
+        ...
+
+    async def create(self, household_id: str, fields: RecipeFields) -> StoredRecipe:
+        """Add a recipe and its lines.
+
+        Raises DuplicateNameError if the household has a recipe with the same name, and UnknownIngredientError if a
+        line's ingredient is gone.
+        """
+        ...
+
+    async def update(self, household_id: str, recipe_id: UUID, fields: RecipeFields) -> StoredRecipe | None:
+        """Replace a recipe and all its lines, or return None if the household has none with this id.
+
+        Raises DuplicateNameError and UnknownIngredientError as create does.
+        """
+        ...
+
+    async def delete(self, household_id: str, recipe_id: UUID) -> bool:
+        """Delete a recipe and its lines. False if the household has none with this id."""
+        ...
+
+    async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
+        """The names of the household's recipes that have this ingredient in a line, sorted A–Ö."""
         ...
 
 

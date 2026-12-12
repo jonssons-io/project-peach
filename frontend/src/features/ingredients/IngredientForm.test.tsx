@@ -482,6 +482,67 @@ describe('IngredientForm', () => {
     )
   })
 
+  it('says the family exists when the API answers 409', async () => {
+    renderForm({
+      ingredient: gradde,
+      onSaveFamily: vi.fn().mockRejectedValue({
+        status: 409,
+        title: 'Conflict',
+        detail: 'A protein family named Kalv already exists'
+      })
+    })
+
+    fireEvent.click(screen.getByLabelText('Protein'))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Ny familj'
+      })
+    )
+    type('Namn på familjen', 'Kalv')
+    type('Egen emoji', '🐄')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Lägg till familj'
+      })
+    )
+
+    expect(
+      await screen.findByText(
+        'Det finns redan en familj som heter Kalv. Välj den i listan.'
+      )
+    ).toBeTruthy()
+  })
+
+  it('asks to try again when saving a family fails otherwise', async () => {
+    renderForm({
+      ingredient: gradde,
+      onSaveFamily: vi.fn().mockRejectedValue({
+        status: 500,
+        title: 'Internal Server Error'
+      })
+    })
+
+    fireEvent.click(screen.getByLabelText('Protein'))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Ny familj'
+      })
+    )
+    type('Namn på familjen', 'Kalv')
+    type('Egen emoji', '🐄')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Lägg till familj'
+      })
+    )
+
+    expect(
+      await screen.findByText(
+        'Det gick inte att lägga till familjen. Försök igen.'
+      )
+    ).toBeTruthy()
+  })
+
   it('rejects text that is not an emoji', async () => {
     const { onSaveFamily } = renderForm({
       ingredient: gradde

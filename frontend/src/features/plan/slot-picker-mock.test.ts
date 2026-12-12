@@ -30,7 +30,8 @@ const days: PlanDay[] = [
       servings: 3,
       leftoversOf: null,
       fromFreezer: [],
-      packs: []
+      packs: [],
+      side: null
     },
     noSuitableOption: null
   },

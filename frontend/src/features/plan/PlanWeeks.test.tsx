@@ -43,7 +43,8 @@ const plan: Plan = {
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
-        packs: []
+        packs: [],
+        side: null
       }
     },
     {
@@ -61,7 +62,8 @@ const plan: Plan = {
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
-        packs: []
+        packs: [],
+        side: null
       }
     },
     {
@@ -73,7 +75,8 @@ const plan: Plan = {
         servings: 6,
         leftoversOf: null,
         fromFreezer: [],
-        packs: []
+        packs: [],
+        side: null
       }
     }
   ]
@@ -96,7 +99,8 @@ describe('PlanWeeks with events', () => {
                 servings: 4,
                 leftoversOf: '2026-12-19',
                 fromFreezer: [],
-                packs: []
+                packs: [],
+                side: null
               }
             }
           : day
@@ -217,7 +221,8 @@ describe('PlanWeeks with freezer leftovers', () => {
                     servings: 4
                   }
                 ],
-                packs: []
+                packs: [],
+                side: null
               }
             }
           ]
@@ -419,7 +424,8 @@ describe('PlanWeeks with freezer packs (#69)', () => {
                     size: 140,
                     amount: 140
                   }
-                ]
+                ],
+                side: null
               }
             }
           ]

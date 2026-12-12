@@ -11,6 +11,7 @@ from app.repositories.household import HouseholdRepository
 from app.repositories.ingredients import IngredientRepository
 from app.repositories.protein_families import ProteinFamilyRepository
 from app.repositories.push_subscriptions import PushSubscriptionRepository
+from app.repositories.recipes import RecipeRepository
 from app.repositories.settings import SettingsRepository
 from app.repositories.status import StatusRepository
 from app.repositories.store_categories import StoreCategoryRepository
@@ -70,3 +71,10 @@ def get_freezer_pack_repository(
 ) -> FreezerPackRepository:
     """Return a FreezerPackRepository using the request's database session."""
     return FreezerPackRepository(session)
+
+
+def get_recipe_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> RecipeRepository:
+    """Return a RecipeRepository using the request's database session."""
+    return RecipeRepository(session)

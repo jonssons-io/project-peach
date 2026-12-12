@@ -128,6 +128,20 @@ describe('RecipePane', () => {
     ).toBeNull()
   })
 
+  it('lists the mains a side recipe is a side for, linking to them (#73)', async () => {
+    mockBackend()
+    renderPage('rec-rostad-broccoli')
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Tillbehör till'
+      })
+    ).toBeTruthy()
+    const main = screen.getByRole('link', {
+      name: 'Fläskfilé med gräddsås'
+    })
+    expect(main.getAttribute('href')).toBe('/recipes/rec-flaskfile')
+  })
+
   it('rounds pieces to halves', async () => {
     mockBackend()
     renderPage('rec-wraps')

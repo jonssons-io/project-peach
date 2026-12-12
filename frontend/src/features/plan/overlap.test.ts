@@ -27,7 +27,8 @@ function plan(
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
-        packs: []
+        packs: [],
+        side: null
       },
       noSuitableOption: null,
       brokenRules: []

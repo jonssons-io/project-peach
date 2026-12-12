@@ -47,7 +47,8 @@ const day = (
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
-        packs: []
+        packs: [],
+        side: null
       }
     : null,
   noSuitableOption: null,
@@ -83,7 +84,8 @@ const plan: Plan = {
         servings: 4,
         leftoversOf: '2026-12-22',
         fromFreezer: [],
-        packs: []
+        packs: [],
+        side: null
       }
     }
   ]
