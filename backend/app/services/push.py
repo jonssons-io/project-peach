@@ -7,10 +7,10 @@ from collections.abc import Sequence
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi import HTTPException, status
 
 from app.generated.models import PushSubscription, PushSubscriptionKeys, TestPushResult
 from app.repositories.protocols import PushSubscriptionRepositoryProtocol
+from app.services.errors import unprocessable
 from app.services.household import Household
 from app.services.web_push import PushMessage, PushOutcome, PushSenderProtocol
 from app.vapid import b64url_decode
@@ -33,10 +33,6 @@ TEST_MESSAGE = PushMessage(title="Foodie", body="Testnotis: push fungerar på de
 def is_known_push_service_host(host: str) -> bool:
     host = host.lower().rstrip(".")
     return any(host.endswith(known) if known.startswith(".") else host == known for known in KNOWN_PUSH_SERVICE_HOSTS)
-
-
-def _unprocessable(detail: str) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
 
 
 class PushService:
@@ -88,7 +84,7 @@ class PushService:
             parts = urlsplit(endpoint)
             port = parts.port
         except ValueError:
-            raise _unprocessable("The push subscription's endpoint is not a URL.") from None
+            raise unprocessable("The push subscription's endpoint is not a URL.") from None
         if f"{parts.scheme}://{parts.netloc}".lower() in self._extra_origins:
             return
         host = parts.hostname or ""
@@ -98,7 +94,7 @@ class PushService:
             or port not in (None, 443)
             or not is_known_push_service_host(host)
         ):
-            raise _unprocessable(
+            raise unprocessable(
                 f"The push subscription's endpoint must be an https URL on a known push service, not {host or '?'}."
             )
 
@@ -112,10 +108,10 @@ class PushService:
             if len(p256dh) != 65:
                 raise ValueError("compressed")
         except ValueError:
-            raise _unprocessable("The push subscription's keys.p256dh is not a P-256 public key.") from None
+            raise unprocessable("The push subscription's keys.p256dh is not a P-256 public key.") from None
         try:
             auth = b64url_decode(keys.auth)
         except ValueError:
             auth = b""
         if len(auth) != 16:
-            raise _unprocessable("The push subscription's keys.auth is not a 16-byte secret.")
+            raise unprocessable("The push subscription's keys.auth is not a 16-byte secret.")

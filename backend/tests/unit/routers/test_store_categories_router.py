@@ -88,3 +88,22 @@ def test_update_store_category_with_an_id_that_is_not_a_uuid_is_422(
 
     assert resp.status_code == 422
     mock_store_category_repository.rename.assert_not_awaited()
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+def test_store_category_name_is_trimmed_before_its_length_is_checked(
+    client, mock_store_category_repository, local_auth_header, local_org_id, method
+):
+    name = "Chark " + "x" * 94
+    mock_store_category_repository.create.return_value = StoredStoreCategory(id=CATEGORY_ID, name=name)
+    mock_store_category_repository.rename.return_value = StoredStoreCategory(id=CATEGORY_ID, name=name)
+    url = "/api/v1/store-categories" + ("" if method == "POST" else f"/{CATEGORY_ID}")
+
+    resp = client.request(method, url, json={"name": f"   {name}  "}, headers=local_auth_header)
+
+    assert resp.status_code == (201 if method == "POST" else 200)
+    assert resp.json()["name"] == name
+    if method == "POST":
+        mock_store_category_repository.create.assert_awaited_once_with(local_org_id, name)
+    else:
+        mock_store_category_repository.rename.assert_awaited_once_with(local_org_id, CATEGORY_ID, name)

@@ -6,6 +6,7 @@ checked against openapi/peach.yaml. Every test uses its own household.
 import asyncio
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import asyncpg
 import httpx
@@ -239,3 +240,65 @@ def test_ingredient_names_with_different_accents_are_different(client, headers):
     for name, status in (("Fläskfile", 201), ("Fläskfilé", 201), ("fläskfilÉ", 409)):
         resp = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"], name=name))
         assert resp.status_code == status, name
+
+
+def test_renaming_an_ingredient_to_its_own_name_in_another_case_is_allowed(client, headers):
+    chark = _category(client, headers, "Chark")
+    bacon = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"], name="bacon"))
+
+    resp = request(
+        client,
+        "PUT",
+        f"/api/v1/ingredients/{bacon.json()['id']}",
+        headers=headers,
+        json=_body(chark["id"], name="Bacon"),
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["name"] == "Bacon"
+
+
+def test_a_store_category_that_does_not_exist_is_422(client, headers):
+    resp = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(str(uuid.uuid4())))
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "storeCategoryId is not one of the household's store categories."
+
+
+def test_a_padded_name_is_trimmed_before_its_length_is_checked(client, household):
+    org_id, headers = household
+    name = "Fläskfilé " + "x" * 90
+    chark = _category(client, headers, f"  {name} ")
+    assert chark["name"] == name
+
+    resp = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"], name=f"\t{name}  "))
+
+    assert resp.status_code == 201
+    assert resp.json()["name"] == name
+    [row] = _fetch("SELECT name FROM ingredients WHERE household_id = $1", org_id)
+    assert row["name"] == name
+
+
+def test_saving_the_same_name_at_the_same_moment_gives_one_201_and_409s(local_jwt_secret):
+    # Every request passes the service's checks before any is stored, so the unique index decides: the others must
+    # get a 409 from execute_unique's savepoint, never a 500.
+    _, headers = _household(local_jwt_secret)
+    with httpx.Client(base_url=base_url(), timeout=30.0) as setup:
+        chark = _category(setup, headers, "Chark")
+
+    def post_store_category(_):
+        with httpx.Client(base_url=base_url(), timeout=30.0) as own:
+            return request(
+                own, "POST", "/api/v1/store-categories", headers=headers, json={"name": "Mejeri"}
+            ).status_code
+
+    def post_ingredient(_):
+        with httpx.Client(base_url=base_url(), timeout=30.0) as own:
+            return request(own, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"])).status_code
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        categories = sorted(pool.map(post_store_category, range(8)))
+        ingredients = sorted(pool.map(post_ingredient, range(8)))
+
+    assert categories == [201] + [409] * 7
+    assert ingredients == [201] + [409] * 7

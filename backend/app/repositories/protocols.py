@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+from app.generated.models import BaseUnit, FreezerMode
+
 
 class StatusRepositoryProtocol(Protocol):
     """Protocol for status data access — implement or mock in tests."""
@@ -123,14 +125,14 @@ class StoreCategoryRepositoryProtocol(Protocol):
 
 @dataclass(frozen=True)
 class IngredientFields:
-    """Everything about an ingredient except its id. Enum values are the API's (`pieces`, `wholePack`)."""
+    """Everything about an ingredient except its id. The table stores the enums' values (`pieces`, `wholePack`)."""
 
     name: str
     store_category_id: UUID
-    base_unit: str
+    base_unit: BaseUnit
     fresh: bool
     can_be_frozen: bool
-    freezer_mode: str | None
+    freezer_mode: FreezerMode | None
     thaw_days_ahead: int | None
 
 

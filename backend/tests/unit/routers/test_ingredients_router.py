@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from app.generated.models import BaseUnit, FreezerMode
 from app.repositories.protocols import DuplicateNameError, IngredientFields, StoredIngredient
 
 CATEGORY_ID = uuid.UUID("3f6c2a8e-5b1d-4c7e-9a0f-2d4b6e8c1a35")
@@ -13,13 +14,14 @@ INGREDIENT_ID = uuid.UUID("9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d")
 BACON_FIELDS = IngredientFields(
     name="Bacon",
     store_category_id=CATEGORY_ID,
-    base_unit="g",
+    base_unit=BaseUnit.G,
     fresh=True,
     can_be_frozen=True,
-    freezer_mode="wholePack",
+    freezer_mode=FreezerMode.WHOLE_PACK,
     thaw_days_ahead=1,
 )
 BACON = StoredIngredient(**vars(BACON_FIELDS), id=INGREDIENT_ID)
+LONG_NAME = "Fläskfilé " + "x" * 90
 
 
 def bacon_body(**changes) -> dict:
@@ -87,11 +89,11 @@ def test_create_ingredient_ignores_the_protein_fields_until_they_are_in_the_cont
             {"can_be_frozen": False, "freezer_mode": None, "thaw_days_ahead": None},
         ),
         # Freezable, loose, needs no thawing ahead.
-        ({"freezerMode": "loose", "thawDaysAhead": None}, {"freezer_mode": "loose", "thaw_days_ahead": None}),
+        ({"freezerMode": "loose", "thawDaysAhead": None}, {"freezer_mode": FreezerMode.LOOSE, "thaw_days_ahead": None}),
         # Thawed the morning of the cooking day.
         ({"thawDaysAhead": 0}, {"thaw_days_ahead": 0}),
         ({"thawDaysAhead": 7}, {"thaw_days_ahead": 7}),
-        ({"baseUnit": "pieces"}, {"base_unit": "pieces"}),
+        ({"baseUnit": "pieces"}, {"base_unit": BaseUnit.PIECES}),
     ],
 )
 def test_create_ingredient_accepts_every_valid_freezer_setting(
@@ -117,7 +119,8 @@ def test_create_ingredient_accepts_every_valid_freezer_setting(
         ({"thawDaysAhead": -1}, "thawDaysAhead"),
         ({"baseUnit": "kg"}, "baseUnit"),
         ({"freezerMode": "whole_pack"}, "freezerMode"),
-        ({"name": "  "}, "blank"),
+        ({"name": "  "}, "name"),
+        ({"name": "\t\n"}, "name"),
         ({"name": "x" * 101}, "name"),
         ({"storeCategoryId": "cat-chark"}, "storeCategoryId"),
     ],
@@ -224,3 +227,32 @@ def test_delete_ingredient_with_an_id_that_is_not_a_uuid_is_422(client, mock_ing
 
     assert resp.status_code == 422
     mock_ingredient_repository.delete.assert_not_awaited()
+
+
+def test_create_ingredient_trims_a_name_before_checking_its_length(
+    client, mock_ingredient_repository, local_auth_header, local_org_id
+):
+    # The contract trims first: a 100-character name with spaces around it is valid.
+    assert len(LONG_NAME) == 100
+    fields = replace(BACON_FIELDS, name=LONG_NAME)
+    mock_ingredient_repository.create.return_value = StoredIngredient(**vars(fields), id=INGREDIENT_ID)
+
+    resp = client.post("/api/v1/ingredients", json=bacon_body(name=f"  {LONG_NAME}\t"), headers=local_auth_header)
+
+    assert resp.status_code == 201
+    assert resp.json()["name"] == LONG_NAME
+    mock_ingredient_repository.create.assert_awaited_once_with(local_org_id, fields)
+
+
+def test_update_ingredient_trims_a_name_before_checking_its_length(
+    client, mock_ingredient_repository, local_auth_header, local_org_id
+):
+    fields = replace(BACON_FIELDS, name=LONG_NAME)
+    mock_ingredient_repository.update.return_value = StoredIngredient(**vars(fields), id=INGREDIENT_ID)
+
+    resp = client.put(
+        f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(name=f" {LONG_NAME} "), headers=local_auth_header
+    )
+
+    assert resp.status_code == 200
+    mock_ingredient_repository.update.assert_awaited_once_with(local_org_id, INGREDIENT_ID, fields)

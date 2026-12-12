@@ -4,20 +4,20 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import HTTPException, status
-
 from app.generated.models import StoreCategory, StoreCategoryInput
-from app.repositories.protocols import DuplicateNameError, StoreCategoryRepositoryProtocol, StoredStoreCategory
+from app.repositories.protocols import StoreCategoryRepositoryProtocol, StoredStoreCategory
+from app.services.errors import save_named
 from app.services.household import Household
-from app.services.names import clean_name
+
+NOT_FOUND = "Store category not found."
 
 
 def _model(stored: StoredStoreCategory) -> StoreCategory:
     return StoreCategory(id=stored.id, name=stored.name)
 
 
-def _duplicate(name: str) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"A store category named {name} already exists.")
+def _duplicate(name: str) -> str:
+    return f"A store category named {name} already exists."
 
 
 class StoreCategoryService:
@@ -28,18 +28,13 @@ class StoreCategoryService:
         return [_model(stored) for stored in await self._repo.list_for_household(household.id)]
 
     async def create(self, household: Household, body: StoreCategoryInput) -> StoreCategory:
-        name = clean_name(body.name)
-        try:
-            return _model(await self._repo.create(household.id, name))
-        except DuplicateNameError:
-            raise _duplicate(name) from None
+        stored = await save_named(self._repo.create(household.id, body.name), duplicate=_duplicate(body.name))
+        return _model(stored)
 
     async def rename(self, household: Household, store_category_id: UUID, body: StoreCategoryInput) -> StoreCategory:
-        name = clean_name(body.name)
-        try:
-            stored = await self._repo.rename(household.id, store_category_id, name)
-        except DuplicateNameError:
-            raise _duplicate(name) from None
-        if stored is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Store category not found.")
+        stored = await save_named(
+            self._repo.rename(household.id, store_category_id, body.name),
+            duplicate=_duplicate(body.name),
+            missing=NOT_FOUND,
+        )
         return _model(stored)

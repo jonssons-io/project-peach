@@ -6,8 +6,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Response, status
 
-from app.generated.models import Ingredient, IngredientInput
+from app.generated.models import Ingredient
 from app.household import CurrentHousehold
+from app.request_bodies import IngredientBody
 from app.services.deps import get_ingredient_service
 from app.services.ingredients import IngredientService
 
@@ -24,7 +25,7 @@ async def list_ingredients(household: CurrentHousehold, service: Service) -> lis
 
 
 @router.post("", operation_id="createIngredient", response_model=Ingredient, status_code=status.HTTP_201_CREATED)
-async def create_ingredient(body: IngredientInput, household: CurrentHousehold, service: Service) -> Ingredient:
+async def create_ingredient(body: IngredientBody, household: CurrentHousehold, service: Service) -> Ingredient:
     ingredient = await service.create(household, body)
     logger.info("createIngredient | household=%s id=%s", household.id, ingredient.id)
     return ingredient
@@ -32,7 +33,7 @@ async def create_ingredient(body: IngredientInput, household: CurrentHousehold, 
 
 @router.put("/{ingredientId}", operation_id="updateIngredient", response_model=Ingredient)
 async def update_ingredient(
-    ingredient_id: IngredientId, body: IngredientInput, household: CurrentHousehold, service: Service
+    ingredient_id: IngredientId, body: IngredientBody, household: CurrentHousehold, service: Service
 ) -> Ingredient:
     ingredient = await service.update(household, ingredient_id, body)
     logger.info("updateIngredient | household=%s id=%s", household.id, ingredient_id)

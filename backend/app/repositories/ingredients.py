@@ -9,6 +9,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Ingredient
+from app.generated.models import BaseUnit, FreezerMode
 from app.repositories.names import SORT_COLLATION, execute_unique
 from app.repositories.protocols import IngredientFields, StoredIngredient
 
@@ -27,7 +28,16 @@ _COLUMNS = (
 
 
 def _stored(row) -> StoredIngredient:
-    return StoredIngredient(**row._mapping)
+    return StoredIngredient(
+        id=row.id,
+        name=row.name,
+        store_category_id=row.store_category_id,
+        base_unit=BaseUnit(row.base_unit),
+        fresh=row.fresh,
+        can_be_frozen=row.can_be_frozen,
+        freezer_mode=None if row.freezer_mode is None else FreezerMode(row.freezer_mode),
+        thaw_days_ahead=row.thaw_days_ahead,
+    )
 
 
 class IngredientRepository:
