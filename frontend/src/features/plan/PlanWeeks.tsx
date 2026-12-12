@@ -4,10 +4,17 @@ import {
   PlusIcon,
   RepeatIcon,
   SparklesIcon,
+  TriangleAlertIcon,
   UsersIcon,
   UtensilsCrossedIcon
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef } from 'react'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger
+} from '@/components/ui/popover'
+import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
 import { cn } from '@/lib/utils'
 import type { Plan, PlanDay } from './api'
@@ -20,6 +27,7 @@ import {
 } from './dates'
 import { dayName, EVENT_KIND_LABELS, eventSummary, sortEvents } from './events'
 import type { PlanEvent, PlanEventKind } from './events-api'
+import { noSuitableOptionLines } from './slot-rules'
 
 type PlanWeeksProps = {
   plan: Plan
@@ -34,6 +42,9 @@ type PlanWeeksProps = {
   onEditEvent?: (event: PlanEvent) => void
   /** YYYY-MM-DD: a day to mark and scroll to, e.g. from a calendar link. */
   highlightDay?: string
+  /** For naming the proteins that left a day empty (#63). */
+  ingredients?: Ingredient[]
+  proteinFamilies?: ProteinFamily[]
 }
 
 /**
@@ -47,7 +58,9 @@ export function PlanWeeks({
   events = [],
   onAddEvent,
   onEditEvent,
-  highlightDay
+  highlightDay,
+  ingredients,
+  proteinFamilies
 }: PlanWeeksProps) {
   const byDate = new Map(
     plan.days.map((day) => [
@@ -93,6 +106,10 @@ export function PlanWeeks({
                   }
                   onEditEvent={date >= today ? onEditEvent : undefined}
                   highlighted={date === highlightDay}
+                  names={{
+                    ingredients,
+                    proteinFamilies
+                  }}
                 />
               ) : (
                 <li
@@ -171,7 +188,8 @@ function DayCell({
   events,
   onAddEvent,
   onEditEvent,
-  highlighted = false
+  highlighted = false,
+  names
 }: {
   day: PlanDay
   recipes: Recipe[]
@@ -180,6 +198,7 @@ function DayCell({
   onAddEvent?: () => void
   onEditEvent?: (event: PlanEvent) => void
   highlighted?: boolean
+  names?: Parameters<typeof noSuitableOptionLines>[2]
 }) {
   const ref = useRef<HTMLLIElement>(null)
   useEffect(() => {
@@ -261,6 +280,30 @@ function DayCell({
         ) : null}
         {noDinner ? (
           <p className="text-muted-foreground text-sm">Ingen middag</p>
+        ) : day.dinner === null && day.noSuitableOption ? (
+          <Popover>
+            <PopoverTrigger className="inline-flex w-fit max-w-full cursor-pointer items-start gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-left font-medium text-amber-900 text-sm outline-none hover:bg-amber-500/20 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:text-amber-200 [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0">
+              <TriangleAlertIcon aria-hidden="true" />
+              <span className="text-left">Inget passande recept</span>
+            </PopoverTrigger>
+            <PopoverContent className="grid gap-2">
+              <p className="font-medium">Därför blev dagen tom</p>
+              <ul className="grid list-disc gap-1 pl-5 text-sm">
+                {noSuitableOptionLines(
+                  day.noSuitableOption,
+                  day.date,
+                  names
+                ).map((line) => (
+                  <li
+                    key={line}
+                    className="break-words"
+                  >
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </PopoverContent>
+          </Popover>
         ) : day.dinner === null ? (
           <p className="text-muted-foreground text-sm italic">
             {leftovers?.kind !== 'needLeftovers'

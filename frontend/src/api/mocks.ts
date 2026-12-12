@@ -43,8 +43,10 @@ export async function enableApiMocks(): Promise<void> {
   ]
   // The planner reads the events and the freezer's meals, and a change to
   // either re-proposes the days it touches. Events reserve freezer meals.
+  // The ingredients give each recipe's main protein, for the gaps.
   const planHandler = createPlanMockHandler({
     recipes: () => recipes,
+    ingredients: () => ingredientData.ingredients,
     events: () => events.events(),
     meals: () => meals.meals()
   })

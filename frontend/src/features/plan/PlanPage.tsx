@@ -11,6 +11,10 @@ import {
 import { type ReactNode, useState } from 'react'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
+import {
+  ingredientsQueryOptions,
+  proteinFamiliesQueryOptions
+} from '@/features/ingredients/api'
 import { type Recipe, recipesQueryOptions } from '@/features/recipes/api'
 import {
   currentPlansQueryOptions,
@@ -164,6 +168,10 @@ function PlanDays({
   highlightDay?: string
 }) {
   const events = useQuery(eventsQueryOptions(plan.firstDay, plan.lastDay))
+  // Names the proteins that left a day empty; the day shows without them
+  // until they load.
+  const ingredients = useQuery(ingredientsQueryOptions())
+  const proteinFamilies = useQuery(proteinFamiliesQueryOptions())
   const [drawer, setDrawer] = useState<{
     open: boolean
     target?: EventTarget
@@ -199,6 +207,8 @@ function PlanDays({
         today={today()}
         highlightDay={highlightDay}
         events={events.data}
+        ingredients={ingredients.data}
+        proteinFamilies={proteinFamilies.data}
         // Events can be added once they are loaded, so a day's other events
         // are known.
         onAddEvent={

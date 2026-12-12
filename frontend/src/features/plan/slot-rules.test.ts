@@ -1,0 +1,413 @@
+import { describe, expect, it } from 'vitest'
+import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
+import type { Recipe } from '@/features/recipes/api'
+import {
+  DEFAULT_SETTINGS,
+  type HouseholdSettings
+} from '@/features/settings/settings'
+import type { PlanDay, SlotRule } from './api'
+import type { PlanEvent } from './events-api'
+import { generateDays } from './mock-api'
+import { noSuitableOptionLines, slotRuleLabel } from './slot-rules'
+
+const families: ProteinFamily[] = [
+  {
+    id: 'fam-pork',
+    name: 'Fläsk',
+    emoji: '🐷'
+  } as ProteinFamily,
+  {
+    id: 'fam-chicken',
+    name: 'Kyckling',
+    emoji: '🐔'
+  } as ProteinFamily
+]
+
+const protein = (id: string, name: string, familyId: string): Ingredient => ({
+  id,
+  name,
+  storeCategoryId: 'cat',
+  baseUnit: 'g',
+  fresh: false,
+  canBeFrozen: false,
+  freezerMode: null,
+  thawDaysAhead: null,
+  isProtein: true,
+  proteinFamilyId: familyId
+})
+
+const ingredients: Ingredient[] = [
+  protein('ing-bacon', 'Bacon', 'fam-pork'),
+  protein('ing-kotlett', 'Kotlett', 'fam-pork'),
+  protein('ing-kyckling', 'Kycklingfilé', 'fam-chicken')
+]
+
+function recipe(
+  id: string,
+  cookingMinutes: number,
+  proteinId: string | null,
+  specialTags: string[] = []
+): Recipe {
+  return {
+    id,
+    name: id,
+    servings: 4,
+    cookingMinutes,
+    lines: proteinId
+      ? [
+          {
+            ingredientId: proteinId,
+            amount: 100
+          }
+        ]
+      : [],
+    instructions: '',
+    sourceUrl: null,
+    leftoverFriendly: false,
+    freezable: false,
+    isSide: false,
+    sides: [],
+    specialTags,
+    mainProteinIngredientId: proteinId,
+    emoji: null
+  } as Recipe
+}
+
+// No gaps unless a test sets them.
+const settings: HouseholdSettings = {
+  ...DEFAULT_SETTINGS,
+  proteinGapDays: 0,
+  proteinFamilyGapDays: 0,
+  recipeGapDays: 0
+}
+
+// Mon 14 Dec 2026 onwards.
+const generate = (
+  recipes: Recipe[],
+  options: {
+    lastDay?: string
+    settings?: Partial<HouseholdSettings>
+    earlier?: PlanDay[]
+    events?: PlanEvent[]
+  } = {}
+) =>
+  generateDays(
+    {
+      firstDay: '2026-12-14',
+      lastDay: options.lastDay ?? '2026-12-14'
+    },
+    {
+      recipes,
+      ingredients,
+      settings: {
+        ...settings,
+        ...options.settings
+      },
+      earlier: options.earlier ?? [],
+      events: options.events,
+      random: () => 0
+    }
+  )
+
+const day = (date: string, recipeId: string): PlanDay => ({
+  date,
+  dinner: {
+    recipeId,
+    servings: 4,
+    leftoversOf: null,
+    fromFreezer: []
+  },
+  noSuitableOption: null
+})
+
+describe('the slot-emptying rules', () => {
+  it('respects the weekday’s longest cooking time', () => {
+    const days = generate(
+      [
+        recipe('slow', 60, null)
+      ],
+      {
+        lastDay: '2026-12-15',
+        settings: {
+          maxCookingMinutes: {
+            ...settings.maxCookingMinutes,
+            monday: 30
+          }
+        }
+      }
+    )
+    expect(days[0]).toMatchObject({
+      dinner: null,
+      noSuitableOption: {
+        reasons: [
+          {
+            rule: 'weekdayTime',
+            maxMinutes: 30
+          }
+        ]
+      }
+    })
+    // Tuesday has no limit.
+    expect(days[1].dinner?.recipeId).toBe('slow')
+    expect(days[1].noSuitableOption).toBeNull()
+  })
+
+  it('keeps the exact-protein gap and names the protein', () => {
+    const days = generate(
+      [
+        recipe('bacon', 20, 'ing-bacon')
+      ],
+      {
+        lastDay: '2026-12-15',
+        settings: {
+          proteinGapDays: 3
+        }
+      }
+    )
+    expect(days[1].noSuitableOption?.reasons).toEqual([
+      {
+        rule: 'proteinGap',
+        ingredientIds: [
+          'ing-bacon'
+        ]
+      }
+    ])
+  })
+
+  it('keeps the protein-family gap across different proteins', () => {
+    const days = generate(
+      [
+        recipe('bacon', 20, 'ing-bacon'),
+        recipe('kotlett', 20, 'ing-kotlett')
+      ],
+      {
+        lastDay: '2026-12-15',
+        settings: {
+          proteinFamilyGapDays: 2
+        }
+      }
+    )
+    expect(days[0].dinner?.recipeId).toBe('bacon')
+    expect(days[1].noSuitableOption?.reasons).toEqual([
+      {
+        rule: 'proteinFamilyGap',
+        proteinFamilyIds: [
+          'fam-pork'
+        ]
+      }
+    ])
+  })
+
+  it('lets recipes without a protein skip the protein gaps', () => {
+    const days = generate(
+      [
+        recipe('soup', 20, null)
+      ],
+      {
+        lastDay: '2026-12-16',
+        settings: {
+          proteinGapDays: 7,
+          proteinFamilyGapDays: 7
+        }
+      }
+    )
+    expect(days.map((d) => d.dinner?.recipeId)).toEqual([
+      'soup',
+      'soup',
+      'soup'
+    ])
+  })
+
+  it('looks back into the previous plan', () => {
+    const days = generate(
+      [
+        recipe('bacon', 20, 'ing-bacon'),
+        recipe('kyckling', 20, 'ing-kyckling')
+      ],
+      {
+        settings: {
+          recipeGapDays: 5,
+          proteinFamilyGapDays: 2
+        },
+        earlier: [
+          day('2026-12-12', 'kyckling'),
+          day('2026-12-13', 'bacon')
+        ]
+      }
+    )
+    expect(days[0].noSuitableOption?.reasons).toEqual([
+      {
+        rule: 'proteinFamilyGap',
+        proteinFamilyIds: [
+          'fam-pork',
+          'fam-chicken'
+        ]
+      },
+      {
+        rule: 'recipeGap'
+      }
+    ])
+  })
+
+  it('lists every rule that ruled a recipe out, events first', () => {
+    const days = generate(
+      [
+        recipe('slow', 60, null),
+        recipe('bacon', 20, 'ing-bacon')
+      ],
+      {
+        settings: {
+          maxCookingMinutes: {
+            ...settings.maxCookingMinutes,
+            monday: 45
+          },
+          proteinGapDays: 7
+        },
+        earlier: [
+          day('2026-12-13', 'bacon')
+        ],
+        events: [
+          {
+            id: 'e1',
+            date: '2026-12-14',
+            note: null,
+            kind: 'limitedTime',
+            maxMinutes: 30
+          }
+        ]
+      }
+    )
+    expect(
+      days[0].noSuitableOption?.reasons.map((reason) => reason.rule)
+    ).toEqual([
+      'limitedTime',
+      'weekdayTime',
+      'proteinGap'
+    ])
+  })
+
+  it('says when no recipe has a special day’s tag', () => {
+    const days = generate(
+      [
+        recipe('soup', 20, null)
+      ],
+      {
+        events: [
+          {
+            id: 'e1',
+            date: '2026-12-14',
+            note: null,
+            kind: 'special',
+            tag: 'Kräftor'
+          }
+        ]
+      }
+    )
+    expect(days[0].noSuitableOption?.reasons).toEqual([
+      {
+        rule: 'special',
+        tag: 'Kräftor'
+      }
+    ])
+  })
+
+  it('doesn’t flag a no-dinner day', () => {
+    const days = generate([], {
+      events: [
+        {
+          id: 'e1',
+          date: '2026-12-14',
+          note: null,
+          kind: 'noDinner'
+        }
+      ]
+    })
+    expect(days[0]).toEqual({
+      date: '2026-12-14',
+      dinner: null,
+      noSuitableOption: null
+    })
+  })
+
+  it('flags a day with no main recipes at all, with no rule', () => {
+    expect(generate([])[0].noSuitableOption).toEqual({
+      reasons: []
+    })
+  })
+})
+
+describe('slotRuleLabel', () => {
+  const names = {
+    ingredients,
+    proteinFamilies: families
+  }
+
+  it('describes each rule', () => {
+    const tuesday = '2026-12-15'
+    const rules: SlotRule[] = [
+      {
+        rule: 'limitedTime',
+        maxMinutes: 20
+      },
+      {
+        rule: 'weekdayTime',
+        maxMinutes: 30
+      },
+      {
+        rule: 'special',
+        tag: 'Fest'
+      },
+      {
+        rule: 'proteinGap',
+        ingredientIds: [
+          'ing-bacon',
+          'ing-kyckling'
+        ]
+      },
+      {
+        rule: 'proteinFamilyGap',
+        proteinFamilyIds: [
+          'fam-pork'
+        ]
+      },
+      {
+        rule: 'recipeGap'
+      }
+    ]
+    expect(rules.map((rule) => slotRuleLabel(rule, tuesday, names))).toEqual([
+      'Ont om tid: max 20 min',
+      'Max 30 min på tisdagar',
+      'Inget recept har taggen Fest',
+      'Samma protein nyligen: bacon och kycklingfilé',
+      'Samma proteinfamilj nyligen: fläsk',
+      'Samma recept nyligen'
+    ])
+  })
+
+  it('leaves out names it doesn’t know', () => {
+    expect(
+      slotRuleLabel(
+        {
+          rule: 'proteinGap',
+          ingredientIds: [
+            'gone'
+          ]
+        },
+        '2026-12-15'
+      )
+    ).toBe('Samma protein nyligen')
+  })
+
+  it('explains a flag with no rule', () => {
+    expect(
+      noSuitableOptionLines(
+        {
+          reasons: []
+        },
+        '2026-12-15'
+      )
+    ).toEqual([
+      'Receptbanken har inga huvudrätter'
+    ])
+  })
+})

@@ -8,6 +8,7 @@ import {
 } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Ingredient } from '@/features/ingredients/api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import type { Plan } from './api'
 import { PlanWeeks } from './PlanWeeks'
@@ -34,6 +35,7 @@ const plan: Plan = {
   days: [
     {
       date: '2026-12-19',
+      noSuitableOption: null,
       dinner: {
         recipeId: 'rec-wraps',
         servings: 4,
@@ -43,10 +45,12 @@ const plan: Plan = {
     },
     {
       date: '2026-12-20',
+      noSuitableOption: null,
       dinner: null
     },
     {
       date: '2026-12-21',
+      noSuitableOption: null,
       dinner: {
         recipeId: 'rec-gone',
         servings: 4,
@@ -56,6 +60,7 @@ const plan: Plan = {
     },
     {
       date: '2026-12-22',
+      noSuitableOption: null,
       dinner: {
         recipeId: 'rec-kottfarssas',
         servings: 6,
@@ -76,6 +81,7 @@ describe('PlanWeeks with events', () => {
         day.date === '2026-12-21'
           ? {
               date: day.date,
+              noSuitableOption: null,
               dinner: {
                 recipeId: 'rec-wraps',
                 servings: 4,
@@ -170,6 +176,7 @@ describe('PlanWeeks with freezer leftovers', () => {
           days: [
             {
               date: '2026-12-21',
+              noSuitableOption: null,
               dinner: {
                 recipeId: 'rec-kottfarssas',
                 servings: 6,
@@ -249,5 +256,62 @@ describe('PlanWeeks', () => {
     expect(within(week52).getByText('6 port · 45 min')).toBeTruthy()
     // Only the plan's own days are list items.
     expect(within(week51).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('flags a day with no suitable option and says why', () => {
+    render(
+      <PlanWeeks
+        plan={{
+          ...plan,
+          days: plan.days.map((day) =>
+            day.date === '2026-12-20'
+              ? {
+                  ...day,
+                  noSuitableOption: {
+                    reasons: [
+                      {
+                        rule: 'weekdayTime',
+                        maxMinutes: 30
+                      },
+                      {
+                        rule: 'proteinGap',
+                        ingredientIds: [
+                          'ing-bacon'
+                        ]
+                      }
+                    ]
+                  }
+                }
+              : day
+          )
+        }}
+        recipes={seedRecipes()}
+        today="2026-12-19"
+        ingredients={[
+          {
+            id: 'ing-bacon',
+            name: 'Bacon'
+          } as Ingredient
+        ]}
+      />
+    )
+    // The reasons stay hidden until the flag is clicked.
+    expect(screen.queryByText('Därför blev dagen tom')).toBeNull()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Inget passande recept'
+      })
+    )
+    const popover = screen.getByRole('dialog')
+    expect(within(popover).getByText('Därför blev dagen tom')).toBeTruthy()
+    expect(
+      within(within(popover).getByRole('list'))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual([
+      'Max 30 min på söndagar',
+      'Samma protein nyligen: bacon'
+    ])
+    expect(screen.queryByText('Inget förslag')).toBeNull()
   })
 })

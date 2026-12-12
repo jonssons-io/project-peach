@@ -4,24 +4,41 @@
 // live for the page's lifetime and reset on reload.
 //
 // The generator is a simple stand-in for the real one: each day gets a
-// random recipe that hasn't been planned within the recipe gap and passes
-// the day's events (#61), at the default servings or the event's. A day
-// where no recipe passes stays empty.
+// random recipe that passes the day's events (#61), the weekday's longest
+// cooking time and the recipe, exact-protein and protein-family gaps, at
+// the default servings or the event's. The gaps look back into the
+// previous plan. A day where no recipe passes stays empty, flagged No
+// suitable option with the rules that ruled recipes out (#63).
 import type { FreezerMeal } from '@/features/freezer/meals-api'
+import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
-import { sameTag } from '@/features/recipes/protein'
+import {
+  pickMainProtein,
+  proteinIngredients,
+  sameTag
+} from '@/features/recipes/protein'
 import {
   DEFAULT_SETTINGS,
-  type HouseholdSettings
+  type HouseholdSettings,
+  WEEKDAYS
 } from '@/features/settings/settings'
 import {
   type CurrentPlans,
   MAX_PLAN_DAYS,
+  type NoSuitableOption,
   type Plan,
   type PlanDay,
-  type PlanPeriod
+  type PlanPeriod,
+  type SlotRule
 } from './api'
-import { daysBetween, daysOf, isDay, periodLength, today } from './dates'
+import {
+  daysBetween,
+  daysOf,
+  isDay,
+  periodLength,
+  today,
+  weekdayIndex
+} from './dates'
 import type { PlanEvent, PlanEventKind } from './events-api'
 
 /**
@@ -85,11 +102,14 @@ type GenerateOptions = {
   events?: PlanEvent[]
   /** The ready-made meals in the freezer, for leftovers from it. */
   meals?: FreezerMeal[]
+  /** The ingredients, for each recipe's main protein and its family. */
+  ingredients?: Ingredient[]
   /**
-   * Recipes to keep, by date (null keeps an empty day). Days not listed
-   * get a new proposal; a leftovers or no-dinner day is never kept.
+   * Recipes to keep, by date: a recipe id, an empty day's flag, or null for
+   * an empty day without one. Days not listed get a new proposal; a
+   * leftovers or no-dinner day is never kept.
    */
-  keep?: Map<string, string | null>
+  keep?: Map<string, string | NoSuitableOption | null>
   random?: () => number
 }
 
@@ -108,6 +128,7 @@ export function generateDays(
     earlier,
     events = [],
     meals = [],
+    ingredients = [],
     keep = new Map(),
     random = Math.random
   }: GenerateOptions
@@ -136,7 +157,7 @@ export function generateDays(
     ...[
       ...keep
     ].flatMap(([date, recipeId]) =>
-      recipeId &&
+      typeof recipeId === 'string' &&
       dates.includes(date) &&
       !has(date, 'noDinner') &&
       !has(date, 'needLeftovers')
@@ -150,25 +171,163 @@ export function generateDays(
     )
   ]
 
-  const pick = (date: string): string | null => {
-    const special = eventsOn(date).find((e) => e.kind === 'special')
+  // Each recipe's main protein and its family, worked out once.
+  const proteinOf = new Map(
+    recipes.map((recipe) => {
+      const ingredient = pickMainProtein(
+        proteinIngredients(
+          recipe.lines.map((line) => line.ingredientId),
+          ingredients
+        ),
+        recipe.mainProteinIngredientId
+      )
+      return [
+        recipe.id,
+        ingredient
+          ? {
+              ingredientId: ingredient.id,
+              familyId: ingredient.proteinFamilyId ?? null
+            }
+          : undefined
+      ]
+    })
+  )
+
+  /** Whether a recipe matching `matches` is planned within `gap` days. */
+  const plannedNear = (
+    date: string,
+    gap: number,
+    matches: (recipeId: string) => boolean
+  ) =>
+    planned.some(
+      (p) =>
+        p.date !== date &&
+        Math.abs(daysBetween(p.date, date)) <= gap &&
+        matches(p.recipeId)
+    )
+
+  const limitOn = (date: string) => {
     const limit = eventsOn(date).find((e) => e.kind === 'limitedTime')
-    const passing = mains.filter(
-      (recipe) =>
-        (special?.kind === 'special'
-          ? recipe.specialTags.some((tag) => sameTag(tag, special.tag))
-          : recipe.specialTags.length === 0) &&
-        (limit?.kind !== 'limitedTime' ||
-          recipe.cookingMinutes <= limit.maxMinutes) &&
-        !planned.some(
-          (p) =>
-            p.recipeId === recipe.id &&
-            p.date !== date &&
-            Math.abs(daysBetween(p.date, date)) <= settings.recipeGapDays
-        )
+    return limit?.kind === 'limitedTime' ? limit.maxMinutes : null
+  }
+  const weekdayMaxOn = (date: string) =>
+    settings.maxCookingMinutes[WEEKDAYS[weekdayIndex(date)]] ?? null
+
+  /** The rules a candidate recipe breaks on the day. */
+  const broken = (recipe: Recipe, date: string) => {
+    const limit = limitOn(date)
+    const weekdayMax = weekdayMaxOn(date)
+    const protein = proteinOf.get(recipe.id)
+    return {
+      limitedTime: limit !== null && recipe.cookingMinutes > limit,
+      weekdayTime: weekdayMax !== null && recipe.cookingMinutes > weekdayMax,
+      // Recipes without a protein skip the protein gaps.
+      proteinGap:
+        protein !== undefined &&
+        plannedNear(
+          date,
+          settings.proteinGapDays,
+          (id) => proteinOf.get(id)?.ingredientId === protein.ingredientId
+        ),
+      proteinFamilyGap:
+        !!protein?.familyId &&
+        plannedNear(
+          date,
+          settings.proteinFamilyGapDays,
+          (id) => proteinOf.get(id)?.familyId === protein.familyId
+        ),
+      recipeGap: plannedNear(
+        date,
+        settings.recipeGapDays,
+        (id) => id === recipe.id
+      )
+    }
+  }
+
+  /** Why no candidate passed on the day: each rule that ruled one out. */
+  const reasonsFor = (
+    date: string,
+    candidates: Recipe[],
+    specialTag: string | undefined
+  ): NoSuitableOption => {
+    if (specialTag !== undefined && candidates.length === 0) {
+      return {
+        reasons: [
+          {
+            rule: 'special',
+            tag: specialTag
+          }
+        ]
+      }
+    }
+    const results = candidates.map((recipe) => ({
+      protein: proteinOf.get(recipe.id),
+      broken: broken(recipe, date)
+    }))
+    const unique = (ids: (string | null | undefined)[]) => [
+      ...new Set(ids.filter((id): id is string => !!id))
+    ]
+    const reasons: SlotRule[] = []
+    const limit = limitOn(date)
+    if (limit !== null && results.some((r) => r.broken.limitedTime)) {
+      reasons.push({
+        rule: 'limitedTime',
+        maxMinutes: limit
+      })
+    }
+    const weekdayMax = weekdayMaxOn(date)
+    if (weekdayMax !== null && results.some((r) => r.broken.weekdayTime)) {
+      reasons.push({
+        rule: 'weekdayTime',
+        maxMinutes: weekdayMax
+      })
+    }
+    const proteins = unique(
+      results
+        .filter((r) => r.broken.proteinGap)
+        .map((r) => r.protein?.ingredientId)
+    )
+    if (proteins.length > 0) {
+      reasons.push({
+        rule: 'proteinGap',
+        ingredientIds: proteins
+      })
+    }
+    const families = unique(
+      results
+        .filter((r) => r.broken.proteinFamilyGap)
+        .map((r) => r.protein?.familyId)
+    )
+    if (families.length > 0) {
+      reasons.push({
+        rule: 'proteinFamilyGap',
+        proteinFamilyIds: families
+      })
+    }
+    if (results.some((r) => r.broken.recipeGap)) {
+      reasons.push({
+        rule: 'recipeGap'
+      })
+    }
+    return {
+      reasons
+    }
+  }
+
+  /** A recipe for the day, or why there is none. */
+  const pick = (date: string): string | NoSuitableOption => {
+    const special = eventsOn(date).find((e) => e.kind === 'special')
+    const specialTag = special?.kind === 'special' ? special.tag : undefined
+    const candidates = mains.filter((recipe) =>
+      specialTag !== undefined
+        ? recipe.specialTags.some((tag) => sameTag(tag, specialTag))
+        : recipe.specialTags.length === 0
+    )
+    const passing = candidates.filter((recipe) =>
+      Object.values(broken(recipe, date)).every((breaks) => !breaks)
     )
     const recipe = passing[Math.floor(random() * passing.length)]
-    if (!recipe) return null
+    if (!recipe) return reasonsFor(date, candidates, specialTag)
     planned.push({
       date,
       recipeId: recipe.id
@@ -188,7 +347,8 @@ export function generateDays(
     if (has(date, 'noDinner')) {
       days.push({
         date,
-        dinner: null
+        dinner: null,
+        noSuitableOption: null
       })
       continue
     }
@@ -217,7 +377,8 @@ export function generateDays(
                 leftoversOf: null,
                 fromFreezer
               }
-            : null
+            : null,
+          noSuitableOption: null
         })
         continue
       }
@@ -232,21 +393,24 @@ export function generateDays(
                 leftoversOf: source.date,
                 fromFreezer: []
               }
-            : null
+            : null,
+        noSuitableOption: null
       })
       continue
     }
-    const recipeId = keep.has(date) ? (keep.get(date) ?? null) : pick(date)
+    const picked = keep.has(date) ? (keep.get(date) ?? null) : pick(date)
     days.push({
       date,
-      dinner: recipeId
-        ? {
-            recipeId,
-            servings: servingsOn(date),
-            leftoversOf: null,
-            fromFreezer: []
-          }
-        : null
+      dinner:
+        typeof picked === 'string'
+          ? {
+              recipeId: picked,
+              servings: servingsOn(date),
+              leftoversOf: null,
+              fromFreezer: []
+            }
+          : null,
+      noSuitableOption: typeof picked === 'string' ? null : picked
     })
   }
   // A cooking day is cooked bigger by the servings of its leftovers days.
@@ -267,8 +431,12 @@ type PlanMockOptions = {
   events?: () => PlanEvent[]
   /** The freezer's current ready-made meals, for leftovers from it. */
   meals?: () => FreezerMeal[]
+  /** The ingredients' current list, for the protein gaps (#63). */
+  ingredients?: () => Ingredient[]
   /** Plans to start with, e.g. in tests. */
   plans?: CurrentPlans
+  /** The plan before the current ones, which the gaps look back into. */
+  previous?: Plan | null
 }
 
 /**
@@ -280,13 +448,46 @@ export function createPlanMockHandler({
   settings = readMockSettings,
   events = () => [],
   meals = () => [],
+  ingredients = () => [],
   plans = {
     active: null,
     draft: null
-  }
+  },
+  previous = null
 }: PlanMockOptions) {
   let { active, draft } = plans
   let nextId = 1
+
+  /** The other plans' days before `plan` starts, for the gaps. */
+  const earlierThan = (
+    plan: PlanPeriod & {
+      id?: string
+    }
+  ): PlanDay[] =>
+    [
+      previous,
+      active
+    ].flatMap((other) =>
+      other && other.id !== plan.id
+        ? other.days.filter((day) => day.date < plan.firstDay)
+        : []
+    )
+
+  const generate = (
+    plan: PlanPeriod & {
+      id?: string
+    },
+    keep?: Map<string, string | NoSuitableOption | null>
+  ) =>
+    generateDays(plan, {
+      recipes: recipes(),
+      settings: settings(),
+      earlier: earlierThan(plan),
+      events: events(),
+      meals: meals(),
+      ingredients: ingredients(),
+      keep
+    })
 
   /**
    * Proposes the given days again in a plan, keeping every other day's
@@ -294,29 +495,29 @@ export function createPlanMockHandler({
    */
   const repropose = (plan: Plan, dates: string[]): Plan => ({
     ...plan,
-    days: generateDays(plan, {
-      recipes: recipes(),
-      settings: settings(),
-      earlier: [],
-      events: events(),
-      meals: meals(),
-      keep: new Map(
+    days: generate(
+      plan,
+      new Map(
         plan.days
           .filter((day) => !dates.includes(day.date))
           .map((day) => [
             day.date,
-            day.dinner?.recipeId ?? null
+            day.dinner?.recipeId ?? day.noSuitableOption
           ])
       )
-    })
+    )
   })
 
   const handle = async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
     const method = request.method.toUpperCase()
 
-    // An active plan is current until its last day has passed.
-    if (active && active.lastDay < today()) active = null
+    // An active plan is current until its last day has passed; then it's
+    // the previous plan.
+    if (active && active.lastDay < today()) {
+      previous = active
+      active = null
+    }
 
     if (pathname === '/api/v1/plans/current' && method === 'GET') {
       return Response.json({
@@ -337,13 +538,7 @@ export function createPlanMockHandler({
         firstDay: body.firstDay,
         lastDay: body.lastDay,
         status: 'draft',
-        days: generateDays(body, {
-          recipes: recipes(),
-          settings: settings(),
-          earlier: [],
-          events: events(),
-          meals: meals()
-        })
+        days: generate(body)
       }
       return Response.json(draft, {
         status: 201
