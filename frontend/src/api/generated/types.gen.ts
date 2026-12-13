@@ -697,7 +697,7 @@ export type BaseUnitAmount = {
 };
 
 /**
- * The unit a line was written in, as the parser read it. `pieces` is `st` and also a line with a count and no unit (`2 gula lökar`). `pack` is `förp`, `can` is `burk`/`burkar`, `clove` is `klyfta`/`klyftor`, `pot` is `kruka`, `cube` is `tärning` and `portion` is `port`. `tsk`, `msk` and `krm` are teaspoon, tablespoon and pinch.
+ * The unit a line was written in, as the parser read it. `pieces` is `st` and also a line with a count and no unit (`2 gula lökar`). `cl` is read as `ml` (`3 cl` is 30 `ml`). `pack` is `förp`, `can` is `burk`/`burkar`, `clove` is `klyfta`/`klyftor`, `pot` is `kruka`, `cube` is `tärning` and `portion` is `port`. `tsk`, `msk` and `krm` are teaspoon, tablespoon and pinch.
  */
 export const ReadUnit = {
     G: 'g',
@@ -718,14 +718,15 @@ export const ReadUnit = {
 } as const;
 
 /**
- * The unit a line was written in, as the parser read it. `pieces` is `st` and also a line with a count and no unit (`2 gula lökar`). `pack` is `förp`, `can` is `burk`/`burkar`, `clove` is `klyfta`/`klyftor`, `pot` is `kruka`, `cube` is `tärning` and `portion` is `port`. `tsk`, `msk` and `krm` are teaspoon, tablespoon and pinch.
+ * The unit a line was written in, as the parser read it. `pieces` is `st` and also a line with a count and no unit (`2 gula lökar`). `cl` is read as `ml` (`3 cl` is 30 `ml`). `pack` is `förp`, `can` is `burk`/`burkar`, `clove` is `klyfta`/`klyftor`, `pot` is `kruka`, `cube` is `tärning` and `portion` is `port`. `tsk`, `msk` and `krm` are teaspoon, tablespoon and pinch.
  */
 export type ReadUnit = typeof ReadUnit[keyof typeof ReadUnit];
 
 /**
  * One line of an imported or pasted ingredient list, for the user to review. It is not a `RecipeLine`: it can be a heading, it need not match an ingredient, and its amount can be empty. The review turns each kept line into a `RecipeLine` (an `ingredientId` and an `amount`) for `createRecipe`.
  *
- * `importRecipe` and `parseIngredientLines` answer with this one shape. The page reading (#247) fills in `text` and `heading`; the line parser (#248) fills in everything else, so until then every other field is null (`approximate` false) and `flagged` is true on a line that isn't a heading.
+ * `importRecipe` and `parseIngredientLines` answer with this one shape, filled in by the same rules (only rules, no AI): the page reading gives `text` and `heading`, and the line parser reads the rest from `text`.
+ * What the parser reads: quantities (`1/2`, `2 1/2`, `½`, `2½`, `0,5`, a range, `ca` and `ev`), units (`ReadUnit`, with pack sizes such as `(à 400 g)`), the ingredient's name with notes, alternatives and brand noise taken out, and the household's ingredient that name best matches. A line it can read nothing from still has its `text` and a `name`, no quantity, and is `flagged`.
  */
 export type IngredientLineDraft = {
     /**
@@ -733,11 +734,13 @@ export type IngredientLineDraft = {
      */
     text: string;
     /**
-     * A heading such as `Sås:` or `Till servering`, not an ingredient. Taken from the site's own ingredient groups when it gives them (Arla). Otherwise a line with no quantity that ends in a colon or is a known heading word. The review shows headings as rows the user can remove, and they are dropped on save by default. A heading has no other field set and is never `flagged`.
+     * A heading such as `Sås:` or `Till servering`, not an ingredient. Taken from the site's own ingredient groups when it gives them (Arla). Otherwise a line that doesn't start with a quantity and ends in a colon (`Till 4 portioner:`) or is a known heading word. The review shows headings as rows the user can remove, and they are dropped on save by default. A heading has no other field set and is never `flagged`.
      */
     heading: boolean;
     /**
-     * The ingredient's name with quantity, unit, notes, alternatives and brand noise taken out (`2 gula lökar, finhackade` gives `gula lökar`), for matching and for pre-filling a quick-add of an unknown ingredient. Null on a heading, and until the parser is built.
+     * The ingredient's name with quantity, unit, notes, alternatives and brand noise taken out (`2 gula lökar, finhackade` gives `gula lökar`; `(…)` and `[…]`, what follows a comma, `X eller Y` after `X`, `till stekning`, `efter smak`, `®` and `™` brands and words such as `ekologisk` are dropped), for matching and for pre-filling a quick-add of an unknown ingredient. Written as on the page (capitals kept). Never empty on a line that isn't a heading: when nothing is left, it is the line's `text`. Null on a heading.
+     *
+     * Also dropped: a percentage (`15%`), a size word (`liten`, `stora`, `små`), a trailing size (`kokosmjölk 400 ml`: it is the pack size when the line gives none) and a leading `en`/`ett` before a unit or count word (`en nypa salt` is `salt`, quantity 1). A line naming several ingredients (`salt och peppar`, `salt, peppar`) keeps them all in `name`, and has no `ingredientId`.
      */
     name: string | null;
     /**
@@ -745,7 +748,7 @@ export type IngredientLineDraft = {
      */
     quantity: number | null;
     /**
-     * The unit as written. Null when the line has none, and on a heading.
+     * The unit as written; a count with no unit (`2 gula lökar`) is `pieces`. Null when the line has no quantity, on a heading, and when the quantity has a word that isn't a `ReadUnit` (`1 knippe persilja`, also `nypa`, `näve`, `skiva`, `kvist`, `flaska`, `klick`: the word is dropped from `name`, and `measured` is null). A size word (`liten`, `stor`, `små`) is not a unit: `1 stor gul lök` is 1 `pieces`.
      */
     unit: ReadUnit | null;
     /**
@@ -753,11 +756,13 @@ export type IngredientLineDraft = {
      */
     approximate: boolean;
     /**
-     * `quantity` in grams, millilitres or pieces: g and kg give grams; ml, dl, l, msk, tsk and krm give millilitres; a count and `clove`, `pot`, `cube` and `portion` give pieces; a `pack` or `can` with a pack size (`à 400 g`, `[à 400 g]`) gives that weight or volume times the count. Null when the line has no quantity, or its unit can't be put in one of the three: a `pack` or `can` with no size (`2 burkar majs`) is not counted as pieces, so its `measured` is null and the line is `flagged` with an empty amount. Nothing is converted between kinds, as there is no density or piece weight: grams are never turned into millilitres. The client uses it to recompute `amount` when the user picks another ingredient.
+     * `quantity` in grams, millilitres or pieces: g and kg give grams; ml, dl, l, msk, tsk and krm give millilitres; a count and `clove`, `pot`, `cube` and `portion` give pieces; a `pack` or `can` with a pack size (`à 400 g`, `[à 400 g]`) gives that weight or volume times the count. Null when the line has no quantity, or its unit can't be put in one of the three: a `pack` or `can` with no size (`2 burkar majs`) is not counted as pieces, so its `measured` is null and the line is `flagged` with an empty amount. Nothing is converted between kinds, as there is no density or piece weight: grams are never turned into millilitres. Rounded to 4 decimals, and null above 100000. The client uses it to recompute `amount` when the user picks another ingredient.
      */
     measured: BaseUnitAmount | null;
     /**
-     * The household's ingredient that best matches `name` (case, plurals and accents forgiven), or null when none does. Never creates an ingredient: the user picks, quick-adds or removes a line with no match.
+     * The household's ingredient that best matches `name`, or null when none does. Never creates an ingredient: the user picks, quick-adds or removes a line with no match. Also null when the line names several ingredients (`salt och peppar`, `salt, peppar`): one suggestion would hide the others, so the user picks, and `name` holds the whole text.
+     *
+     * Matching is rough and uses only the name: case, punctuation, accents (`é`) and plural and definite endings are forgiven (`gula lökar` is `Gul lök`, `morötter` is `Morot`, `svartpeppar` is `Svart peppar`). An ingredient also matches when all its words are in `name` side by side (`Lök` for `hackad lök`; the one with most words wins). A word is never matched in part (`Lök` is not in `vitlök`), and an ingredient with more words than `name` never matches (`Krossade tomater` for `tomater`), so a suggestion can be missing but is seldom another ingredient.
      */
     ingredientId: string | null;
     /**
