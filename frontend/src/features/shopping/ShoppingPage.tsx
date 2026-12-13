@@ -195,6 +195,23 @@ export function ShoppingPage({
         </div>
       ) : null}
 
+      {categories.isError && !categories.data && !lists.isError ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg bg-destructive/10 px-4 py-3 text-destructive text-sm"
+        >
+          <span className="flex-1">{t('shopping.page.categoriesFailed')}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="-my-1 shrink-0"
+            onClick={() => void categories.refetch()}
+          >
+            {t('common.retry')}
+          </Button>
+        </div>
+      ) : null}
+
       {lists.isPending ? (
         <p className="text-muted-foreground">{t('shopping.page.loading')}</p>
       ) : lists.isError && !lists.data ? (

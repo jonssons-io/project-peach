@@ -87,7 +87,7 @@ def _event(day: date, kind: str, **fields) -> StoredEvent:
 
 @pytest.mark.usefixtures("week")
 def test_swap_moves_the_recipes_and_their_sides_and_keeps_each_days_servings(
-    client, mock_plan_repository, local_auth_header, local_org_id
+    client, mock_plan_repository, local_auth_header, local_org_id, calendar_sync
 ):
     resp = client.post(SWAP_PATH, json={"from": "2026-12-14", "to": "2026-12-15"}, headers=local_auth_header)
 
@@ -100,6 +100,7 @@ def test_swap_moves_the_recipes_and_their_sides_and_keeps_each_days_servings(
             PlanDayFields(day=TUE, dinner=_dinner(PORK_ID, "Fläskfilé", 4, side=BROCCOLI)),
         ],
     )
+    calendar_sync.wake.assert_called_once_with(local_org_id)  # both days' calendar entries change
 
 
 @pytest.mark.usefixtures("week")
@@ -243,7 +244,7 @@ def test_swap_with_a_malformed_body_is_422(client, mock_plan_repository, local_a
 
 @pytest.mark.usefixtures("week")
 def test_reroll_picks_another_main_that_passes_and_never_the_same_one(
-    client, mock_plan_repository, local_auth_header, local_org_id
+    client, mock_plan_repository, local_auth_header, local_org_id, calendar_sync
 ):
     resp = client.post(_reroll_path(TUE), headers=local_auth_header)
 
@@ -251,6 +252,7 @@ def test_reroll_picks_another_main_that_passes_and_never_the_same_one(
     [placed] = mock_plan_repository.save_days.await_args.args[2]
     # Fläskfilé is on Monday (the recipe gap), Tacos is the day's own, and Coleslaw is a side: only Soppa is left.
     assert placed == PlanDayFields(day=TUE, dinner=_dinner(SOUP_ID, "Soppa", 4))
+    calendar_sync.wake.assert_called_once_with(local_org_id)
 
 
 @pytest.mark.usefixtures("week")
@@ -266,7 +268,7 @@ def test_reroll_fills_an_empty_day(client, mock_plan_repository, local_auth_head
 
 @pytest.mark.usefixtures("week")
 def test_reroll_is_409_when_no_other_main_passes(
-    client, mock_plan_repository, mock_settings_repository, local_auth_header
+    client, mock_plan_repository, mock_settings_repository, local_auth_header, calendar_sync
 ):
     limits = dict.fromkeys(WEEKDAYS) | {WEEKDAYS[TUE.weekday()]: 20}
     mock_settings_repository.get.return_value = replace(DEFAULT_SETTINGS, max_cooking_minutes=limits)
@@ -276,6 +278,7 @@ def test_reroll_is_409_when_no_other_main_passes(
     assert resp.status_code == 409, resp.text
     assert resp.json()["code"] == "noPassingRecipe"
     mock_plan_repository.save_days.assert_not_awaited()
+    calendar_sync.wake.assert_not_called()
 
 
 @pytest.mark.usefixtures("week")
@@ -343,7 +346,7 @@ def test_reroll_of_a_past_day_is_422_and_of_an_unknown_day_404(client, mock_plan
 @pytest.mark.usefixtures("week")
 @pytest.mark.parametrize("day", [TUE, WED, THU])
 def test_clear_empties_the_day_by_hand_without_a_flag(
-    client, mock_plan_repository, mock_recipe_repository, local_auth_header, local_org_id, day
+    client, mock_plan_repository, mock_recipe_repository, local_auth_header, local_org_id, calendar_sync, day
 ):
     resp = client.delete(_dinner_path(day), headers=local_auth_header)
 
@@ -352,11 +355,12 @@ def test_clear_empties_the_day_by_hand_without_a_flag(
         local_org_id, PLAN_ID, [PlanDayFields(day=day, dinner=None, emptied_by_hand=True)]
     )
     mock_recipe_repository.get_locked.assert_not_awaited()
+    calendar_sync.wake.assert_called_once_with(local_org_id)  # the day's calendar entry goes
 
 
 @pytest.mark.usefixtures("week")
 def test_clear_of_a_no_dinner_day_a_past_day_or_an_unknown_day(
-    client, mock_plan_repository, mock_event_repository, local_auth_header
+    client, mock_plan_repository, mock_event_repository, local_auth_header, calendar_sync
 ):
     mock_event_repository.list_between.return_value = [_event(TUE, "noDinner")]
     assert client.delete(_dinner_path(TUE), headers=local_auth_header).status_code == 422
@@ -364,6 +368,7 @@ def test_clear_of_a_no_dinner_day_a_past_day_or_an_unknown_day(
     assert client.delete(_dinner_path(date(2026, 12, 13)), headers=local_auth_header).status_code == 422
     assert client.delete(_dinner_path(date(2026, 12, 18)), headers=local_auth_header).status_code == 404
     mock_plan_repository.save_days.assert_not_awaited()
+    calendar_sync.wake.assert_not_called()
 
 
 # ───────── brokenRules ─────────

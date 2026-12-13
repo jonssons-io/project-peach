@@ -111,6 +111,10 @@ tags:
       Joining an existing household. A member makes a join link and sends it to their partner however they like.
       The partner signs in with Google, opens the link, confirms, and becomes a member of the household's Clerk
       organization. A household has at most one link; it works for 7 days and only once.
+  - name: Calendars
+    description: >-
+      The signed-in member's Google calendars, read through their Google account in Clerk, for picking the dinner
+      calendar in the settings. Foodie only lists calendars and writes dinner entries; it never reads events.
   - name: Plans
     description: >-
       The household's dinner plans. A plan covers a period of days, from its first to its last day, with at most one
@@ -178,6 +182,10 @@ components:
         - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
         - `noPassingRecipe`: a re-roll found no other main recipe that passes every rule of the day
           (`rerollPlanDay`).
+        - `calendarAccessMissing` (`422`): the caller's Google account isn't connected to Clerk, or hasn't granted
+          the calendar scopes. The client asks the member to connect Google Calendar again (re-authorize).
+        - `calendarNotWritable` (`422`): the caller can't add events to that calendar, or it isn't in their Google
+          calendar list. The client asks the member to pick another calendar.
 
         More codes may be added, so treat one you don't know as no code.
       enum:
@@ -194,6 +202,8 @@ components:
         - leftoversSourceNotCooking
         - mealReserved
         - noPassingRecipe
+        - calendarAccessMissing
+        - calendarNotWritable
       examples: [duplicateName]
 
     # ───────── Health ─────────
@@ -403,9 +413,51 @@ components:
               type: string
               description: >-
                 The Clerk user id of the member whose Google account writes the entries: whoever last saved a new
-                `calendarId`. Set by the backend.
+                `calendarId`, or saved any calendar while it had a `problem`. Set by the backend.
               examples: [user_2abc]
-          required: [calendarName, connectedByUserId]
+            problem:
+              description: >-
+                Why the entries can't be written right now, or null when the sync works. Set by the backend. While
+                there is a problem the sync waits; saving a calendar (the same one or another) makes the saving
+                member the writer and clears it.
+              oneOf:
+                - $ref: '#/components/schemas/DinnerCalendarProblem'
+                - type: 'null'
+          required: [calendarName, connectedByUserId, problem]
+
+    DinnerCalendarProblem:
+      type: string
+      enum: [reconnect, calendarUnavailable]
+      description: |-
+        Why the dinner calendar can't be written to.
+        - `reconnect`: the writer's Google access is gone: they left the household, removed Google from their
+          account, or revoked the calendar access. A member connects Google Calendar and saves the calendar again.
+        - `calendarUnavailable`: Google refuses the calendar itself: it was deleted, or the writer can no longer add
+          events to it. A member picks a calendar again.
+
+        More values may be added, so treat one you don't know as a problem that saving the calendar again fixes.
+
+    GoogleCalendar:
+      type: object
+      description: A Google calendar the signed-in member can add events to.
+      properties:
+        id:
+          type: string
+          description: Google's calendar id, the `calendarId` to save in the settings.
+          examples: [abc123@group.calendar.google.com]
+        name:
+          type: string
+          description: The calendar's name as the member sees it in Google (their own name for it, if they set one).
+          examples: [Familjen]
+        primary:
+          type: boolean
+          description: Whether this is the member's own main calendar.
+        backgroundColor:
+          type: string
+          pattern: '^#[0-9a-f]{6}$'
+          description: The calendar's colour in the member's Google Calendar, as lowercase `#rrggbb`.
+          examples: ['#9fe1e7']
+      required: [id, name, primary, backgroundColor]
 
     HouseholdSettingsInput:
       type: object
@@ -2294,11 +2346,23 @@ paths:
         The dinner calendar: keeping the same `calendarId` keeps its writer (`connectedByUserId`) and only changes
         the colour. A new `calendarId` makes the caller the writer. The backend then checks with Google, using the
         caller's Google token from Clerk, that the caller can add events to that calendar, and fills in
-        `calendarName`. The answer is `422` if the caller hasn't granted the calendar scopes or can't add events
-        to that calendar. It is not `403`, which on every `/api/v1` operation means no active household. How a
-        client tells those two `422`s apart without reading `detail` is decided in #82. If Google can't be reached
-        during the check, the answer is `500`, the only server error this operation lists. Sending null turns the
-        sync off.
+        `calendarName`. While the saved calendar has a `problem`, saving any `calendarId`, the same one included,
+        counts as a new one: the caller becomes the writer and is checked, which clears the problem. The answer is
+        `422` with `code` `calendarAccessMissing` if the caller's Google account isn't connected or hasn't granted
+        the calendar scopes, and `422` with `code` `calendarNotWritable` if the caller can't add events to that
+        calendar. It is not `403`, which on every `/api/v1` operation means no active household. If Google or Clerk
+        can't be reached during the check, the answer is `500`, the only server error this operation lists.
+        Sending null turns the sync off.
+
+
+        **The entries.** While a calendar is set, the backend writes one all-day entry for each day of the active
+        plan, from today on, that has a dinner. The title is the dinner's emoji (the recipe's own, or its main
+        protein's family's), the recipe and its side; the colour is `colorId`; the description links back to
+        `/?day=YYYY-MM-DD` in the app. Entries follow the plan: they change when a day's dinner changes and are
+        removed when a day loses its dinner or leaves the active plan. Changing the calendar, or turning the sync
+        off, removes the entries from today on from the old calendar. Days before today are never changed. The
+        writing happens in the background, right after the save and the plan change, so no request waits on
+        Google and none fails because of it; a lasting failure shows as the calendar's `problem`.
       tags: [Settings]
       requestBody:
         required: true
@@ -3197,6 +3261,38 @@ paths:
   # ─────────────────────────
   # PLANS
   # ─────────────────────────
+  # ─────────────────────────
+  # CALENDARS
+  # ─────────────────────────
+  /api/v1/calendars:
+    get:
+      operationId: listCalendars
+      summary: List the Google calendars the signed-in member can add events to.
+      description: >-
+        Reads the member's Google calendar list with their Google token from Clerk, and returns the calendars they
+        are a writer or owner of, primary first, then by name. Hidden calendars are left out. `422` with `code`
+        `calendarAccessMissing` when the member's Google account isn't connected or hasn't granted the calendar
+        scopes (not `403`, which means no active household). If Google or Clerk can't be reached, the answer is
+        `500`.
+      tags: [Calendars]
+      responses:
+        '200':
+          description: The member's writable calendars.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GoogleCalendar'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/plans:
     post:
       operationId: createPlan

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
-
-from fastapi import HTTPException, status
+from typing import Protocol
 
 from app.generated.models import DinnerCalendarInput, HouseholdSettings, HouseholdSettingsInput
 from app.repositories.protocols import SettingsRepositoryProtocol, StoredDinnerCalendar, StoredSettings
+from app.services.calendar_trigger import CalendarSyncTriggerProtocol
 from app.services.household import Household
 from app.weekdays import WEEKDAYS
 
@@ -49,14 +49,28 @@ def to_model(settings: StoredSettings) -> HouseholdSettings:
                 "calendarName": calendar.calendar_name,
                 "colorId": calendar.color_id,
                 "connectedByUserId": calendar.connected_by_user_id,
+                "problem": calendar.problem,
             },
         }
     )
 
 
+class CalendarCheckerProtocol(Protocol):
+    async def check_writable(self, household: Household, calendar_id: str) -> str:
+        """The calendar's name, once Google says the caller can add events to it. 422 (with a code) otherwise."""
+        ...
+
+
 class SettingsService:
-    def __init__(self, settings_repo: SettingsRepositoryProtocol) -> None:
+    def __init__(
+        self,
+        settings_repo: SettingsRepositoryProtocol,
+        calendars: CalendarCheckerProtocol,
+        calendar_sync: CalendarSyncTriggerProtocol,
+    ) -> None:
         self._settings_repo = settings_repo
+        self._calendars = calendars
+        self._calendar_sync = calendar_sync
 
     async def get(self, household: Household) -> HouseholdSettings:
         """The household's settings, or the defaults if it has never saved any. Reading never stores anything."""
@@ -77,32 +91,36 @@ class SettingsService:
             always_make_leftovers=update.always_make_leftovers,
             pack_tolerance_percent=update.pack_tolerance_percent,
             default_servings=update.default_servings,
-            dinner_calendar=self._dinner_calendar(update.dinner_calendar, current_calendar),
+            dinner_calendar=await self._dinner_calendar(household, update.dinner_calendar, current_calendar),
         )
         await self._settings_repo.save(household.id, settings)
         logger.info("Settings saved | household=%s user=%s", household.id, household.user_id)
+        if settings.dinner_calendar != current_calendar:
+            self._calendar_sync.wake(household.id)
         return to_model(settings)
 
-    def _dinner_calendar(
+    async def _dinner_calendar(
         self,
+        household: Household,
         choice: DinnerCalendarInput | None,
         current: StoredDinnerCalendar | None,
     ) -> StoredDinnerCalendar | None:
         if choice is None:
             return None
-        if current is not None and choice.calendar_id == current.calendar_id:
-            # The same calendar keeps its name and its writer; only the colour can change.
+        if current is not None and choice.calendar_id == current.calendar_id and current.problem is None:
+            # The same working calendar keeps its name and its writer; only the colour can change.
             return StoredDinnerCalendar(
                 calendar_id=current.calendar_id,
                 calendar_name=current.calendar_name,
                 color_id=choice.color_id.value,
                 connected_by_user_id=current.connected_by_user_id,
             )
-        # TODO(#82): a new calendar needs the caller's Google token from Clerk, to check that they can add events to
-        # it (422 if not, or if they haven't granted the calendar scopes) and to read its name. Pass the caller's
-        # Household in here and store it with connected_by_user_id=household.user_id. Until #82 builds that, a new
-        # calendar can't be saved.
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Google Calendar sync isn't available yet, so a new dinner calendar can't be saved.",
+        # A new calendar, or the same one again while it has a problem: the caller becomes the writer, once Google
+        # says they can add events to it. That clears the problem.
+        name = await self._calendars.check_writable(household, choice.calendar_id)
+        return StoredDinnerCalendar(
+            calendar_id=choice.calendar_id,
+            calendar_name=name,
+            color_id=choice.color_id.value,
+            connected_by_user_id=household.user_id,
         )

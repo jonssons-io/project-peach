@@ -29,6 +29,7 @@ def _columns(settings: StoredSettings) -> dict[str, Any]:
         "dinner_calendar_name": calendar.calendar_name if calendar else None,
         "dinner_calendar_color_id": calendar.color_id if calendar else None,
         "dinner_calendar_connected_by": calendar.connected_by_user_id if calendar else None,
+        "dinner_calendar_problem": calendar.problem if calendar else None,
     }
 
 
@@ -40,6 +41,7 @@ def _from_row(row: HouseholdSettings) -> StoredSettings:
             calendar_name=row.dinner_calendar_name,
             color_id=row.dinner_calendar_color_id,
             connected_by_user_id=row.dinner_calendar_connected_by,
+            problem=row.dinner_calendar_problem,
         )
     return StoredSettings(
         max_cooking_minutes={day: getattr(row, f"max_cooking_minutes_{day}") for day in WEEKDAYS},

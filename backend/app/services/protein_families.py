@@ -13,6 +13,7 @@ from app.repositories.protocols import (
     ProteinFamilyRepositoryProtocol,
     StoredProteinFamily,
 )
+from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, save_named, unprocessable
 from app.services.household import Household
 
@@ -48,8 +49,11 @@ def _fields(body: ProteinFamilyInput) -> ProteinFamilyFields:
 
 
 class ProteinFamilyService:
-    def __init__(self, repo: ProteinFamilyRepositoryProtocol) -> None:
+    def __init__(
+        self, repo: ProteinFamilyRepositoryProtocol, *, calendar_sync: CalendarSyncTriggerProtocol | None = None
+    ) -> None:
         self._repo = repo
+        self._calendar_sync = calendar_sync or NoCalendarSync()
 
     async def list(self, household: Household) -> list[ProteinFamily]:
         return [_model(stored) for stored in await self._repo.list_for_household(household.id)]
@@ -66,6 +70,8 @@ class ProteinFamilyService:
             duplicate=_duplicate(fields.name),
             missing=NOT_FOUND,
         )
+        # Its emoji is the default emoji of its recipes' calendar entries.
+        self._calendar_sync.wake(household.id)
         return _model(stored)
 
     async def delete(self, household: Household, protein_family_id: UUID) -> None:

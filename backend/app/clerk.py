@@ -1,7 +1,8 @@
 """
 A small client for Clerk's Backend API (https://api.clerk.com/v1), authenticated with CLERK_SECRET_KEY.
 
-Only what the API needs: read an organization, check a membership, and add a member. Services depend on
+Only what the API needs: read an organization, check a membership, add a member, and get a member's Google access
+token for the dinner calendar. Services depend on
 `ClerkClientProtocol`, so unit tests swap in a fake (app.dependency_overrides on `get_clerk_client`), and the local
 compose stack points CLERK_API_URL at a fake Clerk (tests/integration/fake_clerk_service.py).
 
@@ -12,6 +13,7 @@ logged. Clerk's own error body is logged only by its codes, not its messages.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -23,6 +25,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_CLERK_API_URL = "https://api.clerk.com/v1"
 TIMEOUT_SECONDS = 10.0
 ADMIN_ROLE = "org:admin"
+GOOGLE_PROVIDER = "oauth_google"
+# Clerk answers 409 resource_locked while another request refreshes the same token; it asks for a retry after a while.
+TOKEN_LOCKED_RETRIES = 3
+TOKEN_LOCKED_WAIT_SECONDS = 0.5
 
 
 class ClerkError(Exception):
@@ -33,6 +39,14 @@ class ClerkError(Exception):
 class ClerkOrganization:
     id: str
     name: str
+
+
+@dataclass(frozen=True)
+class GoogleToken:
+    """A member's Google access token, and the scopes Google granted it. Never stored or logged."""
+
+    token: str
+    scopes: frozenset[str]
 
 
 class ClerkClientProtocol(Protocol):
@@ -46,6 +60,11 @@ class ClerkClientProtocol(Protocol):
 
     async def add_admin(self, organization_id: str, user_id: str) -> None:
         """Add the user to the organization as org:admin. Raises ClerkError if Clerk refuses, also for a member."""
+        ...
+
+    async def google_token(self, user_id: str) -> GoogleToken | None:
+        """The user's Google access token, refreshed by Clerk if needed. None if the user has no Google account in
+        Clerk, or Clerk can no longer get a token for it (access revoked)."""
         ...
 
 
@@ -131,3 +150,34 @@ class HttpClerkClient:
         response = await self._request("POST", path, json={"user_id": user_id, "role": ADMIN_ROLE})
         if response.status_code not in (200, 201):
             raise self._refused("POST", path, response)
+
+    async def google_token(self, user_id: str) -> GoogleToken | None:
+        path = f"/users/{user_id}/oauth_access_tokens/{GOOGLE_PROVIDER}"
+        for attempt in range(TOKEN_LOCKED_RETRIES + 1):
+            response = await self._request("GET", path)
+            if response.status_code != 409 or attempt == TOKEN_LOCKED_RETRIES:
+                break
+            await asyncio.sleep(TOKEN_LOCKED_WAIT_SECONDS)
+        if response.status_code in (400, 404, 422):
+            # No such user, or no token Clerk can give: the Google account is gone or its refresh failed. Logged by
+            # code only, so it can be told from a real Clerk problem.
+            logger.warning(
+                "Clerk has no Google token for %s (%s, codes %s)", user_id, response.status_code, _error_codes(response)
+            )
+            return None
+        if response.status_code != 200:
+            raise self._refused("GET", path, response)
+        try:
+            body = response.json()
+        except ValueError:
+            raise ClerkError("Clerk answered something that isn't JSON") from None
+        if not isinstance(body, list):
+            raise ClerkError("Clerk's OAuth token answer isn't a list")
+        for item in body:
+            if isinstance(item, dict) and isinstance(item.get("token"), str) and item["token"]:
+                scopes = item.get("scopes")
+                return GoogleToken(
+                    token=item["token"],
+                    scopes=frozenset(str(s) for s in scopes) if isinstance(scopes, list) else frozenset(),
+                )
+        return None

@@ -386,7 +386,9 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
 # ───────── confirmPlan ─────────
 
 
-def test_confirm_plan_makes_the_draft_active(client, mock_plan_repository, local_auth_header, local_org_id):
+def test_confirm_plan_makes_the_draft_active(
+    client, mock_plan_repository, local_auth_header, local_org_id, calendar_sync
+):
     mock_plan_repository.get.return_value = plan()
     mock_plan_repository.activate.return_value = plan(status="active")
 
@@ -396,6 +398,7 @@ def test_confirm_plan_makes_the_draft_active(client, mock_plan_repository, local
     assert resp.json()["status"] == "active"
     mock_plan_repository.lock_plans.assert_awaited_once_with(local_org_id)
     mock_plan_repository.activate.assert_awaited_once_with(local_org_id, PLAN_ID)
+    calendar_sync.wake.assert_called_once_with(local_org_id)  # the new active plan's calendar entries
 
 
 def test_confirm_unknown_plan_is_404(client, local_auth_header):
@@ -411,7 +414,7 @@ def test_confirm_plan_with_a_malformed_id_is_422(client, local_auth_header):
     assert resp.status_code == 422
 
 
-def test_confirm_an_active_plan_is_409(client, mock_plan_repository, local_auth_header):
+def test_confirm_an_active_plan_is_409(client, mock_plan_repository, local_auth_header, calendar_sync):
     mock_plan_repository.get.return_value = plan(status="active")
 
     resp = client.post(f"/api/v1/plans/{PLAN_ID}/confirm", headers=local_auth_header)
@@ -419,6 +422,7 @@ def test_confirm_an_active_plan_is_409(client, mock_plan_repository, local_auth_
     assert resp.status_code == 409
     assert resp.json()["code"] == "planNotDraft"
     mock_plan_repository.activate.assert_not_awaited()
+    calendar_sync.wake.assert_not_called()
 
 
 def test_confirm_a_draft_whose_last_day_has_passed_is_422(client, mock_plan_repository, local_auth_header):
@@ -448,7 +452,7 @@ def test_confirm_while_another_plan_is_active_is_409(client, mock_plan_repositor
 # ───────── deletePlan ─────────
 
 
-def test_delete_draft_is_204(client, mock_plan_repository, local_auth_header, local_org_id):
+def test_delete_draft_is_204(client, mock_plan_repository, local_auth_header, local_org_id, calendar_sync):
     mock_plan_repository.get.return_value = plan()
     mock_plan_repository.delete.return_value = True
 
@@ -458,6 +462,7 @@ def test_delete_draft_is_204(client, mock_plan_repository, local_auth_header, lo
     assert resp.content == b""
     mock_plan_repository.lock_plans.assert_awaited_once_with(local_org_id)
     mock_plan_repository.delete.assert_awaited_once_with(local_org_id, PLAN_ID)
+    calendar_sync.wake.assert_called_once_with(local_org_id)
 
 
 def test_delete_active_plan_is_409(client, mock_plan_repository, local_auth_header):
@@ -543,6 +548,7 @@ def test_set_side_stores_one_of_the_recipes_sides(
     mock_ingredient_repository,
     local_auth_header,
     local_org_id,
+    calendar_sync,
     body,
     side,
 ):
@@ -556,6 +562,7 @@ def test_set_side_stores_one_of_the_recipes_sides(
     assert resp.status_code == 200, resp.text
     assert resp.json()["id"] == str(PLAN_ID)
     mock_plan_repository.set_side.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), side)
+    calendar_sync.wake.assert_called_once_with(local_org_id)  # the side is in the day's calendar entry
 
 
 def test_set_side_locks_the_plans_then_the_recipe_then_the_side_before_writing(
@@ -595,7 +602,7 @@ def test_set_side_to_null_removes_it(
 
 
 def test_set_side_to_the_current_one_writes_nothing(
-    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header, calendar_sync
 ):
     _side_plan(mock_plan_repository, side=BROCCOLI)
     _main_with_sides(mock_recipe_repository, BROCCOLI)
@@ -609,6 +616,7 @@ def test_set_side_to_the_current_one_writes_nothing(
     assert resp.status_code == 200, resp.text
     assert resp.json()["days"][1]["dinner"]["side"] == {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
     mock_plan_repository.set_side.assert_not_awaited()
+    calendar_sync.wake.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -1011,6 +1019,7 @@ def test_set_dinner_places_the_recipe_at_the_default_servings_and_clears_the_fla
     mock_settings_repository,
     local_auth_header,
     local_org_id,
+    calendar_sync,
 ):
     mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
     _lockable(mock_recipe_repository, mock_ingredient_repository)
@@ -1025,6 +1034,7 @@ def test_set_dinner_places_the_recipe_at_the_default_servings_and_clears_the_fla
     mock_plan_repository.save_days.assert_awaited_once_with(
         local_org_id, PLAN_ID, _placed(date(2026, 12, 15), SOUP_ID, "Soppa", 6)
     )
+    calendar_sync.wake.assert_called_once_with(local_org_id)  # the day's calendar entry shows the new dinner
 
 
 def test_set_dinner_takes_the_servings_of_the_days_more_servings_event(
@@ -1095,7 +1105,7 @@ def test_set_dinner_replaces_the_dinner_of_a_filled_day(
 
 
 def test_set_dinner_to_the_recipe_the_day_has_changes_nothing(
-    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header, calendar_sync
 ):
     mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days(side=BROCCOLI))
     _lockable(mock_recipe_repository, mock_ingredient_repository)
@@ -1107,6 +1117,7 @@ def test_set_dinner_to_the_recipe_the_day_has_changes_nothing(
     assert resp.status_code == 200, resp.text
     assert resp.json()["days"][1]["dinner"]["side"] == {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
     mock_plan_repository.save_days.assert_not_awaited()
+    calendar_sync.wake.assert_not_called()
 
 
 def test_set_dinner_picks_a_side_that_reuses_what_the_other_days_need(

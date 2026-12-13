@@ -33,8 +33,9 @@ changes the other's database. Use `peach` in the main checkout (the name it alwa
 `peach-<worktree>` in a worktree. Compose stops if it isn't set; without it every checkout would be named `backend`.
 
 This starts `db` (Postgres), `liquibase` (applies the changelog once, then exits), `api` on
-`http://localhost:8000`, and two fakes for the integration tests: `fake-push`, a push service, and `fake-clerk`,
-Clerk's Backend API. Compose doesn't read
+`http://localhost:8000`, and three fakes for the integration tests: `fake-push`, a push service, `fake-clerk`,
+Clerk's Backend API, and `fake-google`, the Google Calendar API (published on a localhost port Docker picks, which
+`scripts/run_integration_tests.sh` looks up). Compose doesn't read
 `.env.local` by itself, so always pass `--env-file .env.local`.
 Each container gets only the variables in its own `environment:` block, and compose stops if one is missing.
 
@@ -203,6 +204,30 @@ organization as `org:admin` through Clerk's Backend API with `CLERK_SECRET_KEY` 
   API allows only with `APP_ENV=local`. To join through your Clerk development instance instead, remove that line and
   set a real `CLERK_SECRET_KEY`.
 
+## Google Calendar
+
+Built in #82. The household's dinners are written to one Google calendar picked in the settings, with the Google
+account of the member who picked it (`connectedByUserId`).
+
+- Google is reached only with members' tokens from Clerk: `GET /v1/users/{id}/oauth_access_tokens/oauth_google`
+  (`app/clerk.py`), which Clerk refreshes. Tokens are fetched for each request or sync and never stored or logged.
+  The frontend asks for the scopes `calendar.events` and `calendar.calendarlist.readonly` on demand (#83).
+- `app/google_calendar.py` is the Google client, behind `GoogleCalendarClientProtocol`. It sorts failures into
+  `GoogleAccessError` (reconnect), `GoogleCalendarRefused` (pick another calendar) and `GoogleError` (try later).
+- `GET /api/v1/calendars` and the settings check (`app/services/calendar.py`) answer `422` with `calendarAccessMissing`
+  or `calendarNotWritable`, and `500` when Google or Clerk can't be reached.
+- The entries are written in the background by `app/calendar_worker.py`, which runs
+  `app/services/calendar_sync.py` for a household after a request that changes them commits (`after_commit` in
+  `app/db`), and for every household with a calendar every five minutes and at startup. A sync reconciles: it works
+  out the entries the active plan should have from today on, compares them with `calendar_entries`, and writes only
+  the difference. Event ids are derived from the household and the day, so a retry never duplicates an entry.
+- A service that changes what entries show calls `calendar_sync.wake(household.id)` (plans, recipes, protein families
+  and settings do). A change that doesn't is still picked up by the five-minute sweep.
+- What only the household can fix is stored as the calendar's `problem` (`reconnect`, `calendarUnavailable`), and the
+  sync leaves that calendar alone until someone saves it again.
+- **Locally**, compose points `GOOGLE_CALENDAR_API_URL` at `fake-google` (`tests/integration/fake_google_service.py`)
+  and `fake-clerk` hands out its tokens. Both are allowed only with `APP_ENV=local`.
+
 ## Database changes
 
 Add a new file under `liquibase/changelog/`, named `NNN-short-description.xml` with a changeset `id` of the same name
@@ -276,5 +301,8 @@ its own stack on every pull request.
 | `VAPID_SUBJECT` | api | `https://…` or `mailto:…`; production uses `https://peach.jonssons.io` |
 | `LOCAL_PUSH_SERVICE_ORIGINS` | api | Local only. Set by compose to the fake push service |
 | `CLERK_API_URL` | api | Local only; production uses the default, `https://api.clerk.com/v1`. Set by compose to the fake Clerk |
+| `APP_URL` | api | The frontend's origin, for the links back from calendar entries. `https://` outside local; production uses `https://peach.jonssons.io`. Set by compose to `http://localhost:5173` |
+| `GOOGLE_CALENDAR_API_URL` | api | Local only; production uses the default, `https://www.googleapis.com/calendar/v3`. Set by compose to the fake Google |
+| `CALENDAR_SYNC_ENABLED` | api | Local only, `false` turns the background calendar sync off (the unit tests do) |
 
 The container's health check is `python /app/scripts/healthcheck.py`, which calls `GET /health` on `PORT`.

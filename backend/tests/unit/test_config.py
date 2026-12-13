@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from app.clerk import DEFAULT_CLERK_API_URL
 from app.config import Settings
+from app.google_calendar import DEFAULT_GOOGLE_CALENDAR_API_URL
 from app.vapid import generate_key_pair
 
 VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY = generate_key_pair()
@@ -19,11 +20,18 @@ REQUIRED = {
     "vapid_private_key": VAPID_PRIVATE_KEY,
     "vapid_public_key": VAPID_PUBLIC_KEY,
     "vapid_subject": "https://peach.example.com",
+    "app_url": "https://peach.example.com",
 }
 
 
 def _settings(**overrides) -> Settings:
-    local_only = {"local_jwt_secret": "", "local_push_service_origins": "", "clerk_api_url": DEFAULT_CLERK_API_URL}
+    local_only = {
+        "local_jwt_secret": "",
+        "local_push_service_origins": "",
+        "clerk_api_url": DEFAULT_CLERK_API_URL,
+        "google_calendar_api_url": DEFAULT_GOOGLE_CALENDAR_API_URL,
+        "calendar_sync_enabled": True,
+    }
     return Settings(_env_file=None, **(REQUIRED | local_only | overrides))
 
 
@@ -43,6 +51,7 @@ def test_local_jwt_secret_is_refused_outside_local():
         "vapid_private_key",
         "vapid_public_key",
         "vapid_subject",
+        "app_url",
     ],
 )
 def test_required_settings_have_no_default(monkeypatch, missing):
@@ -166,3 +175,36 @@ def test_app_version_accepts_an_image_tag(version):
 def test_app_version_refuses_anything_else(version):
     with pytest.raises(ValidationError):
         _settings(app_version=version)
+
+
+def test_app_url_loses_its_trailing_slash():
+    assert _settings(app_url="https://peach.example.com/").app_url == "https://peach.example.com"
+
+
+@pytest.mark.parametrize(
+    ("app_env", "app_url"),
+    [("prod", "http://peach.example.com"), ("prod", "peach.example.com"), ("local", "localhost:5173")],
+)
+def test_app_url_must_be_https_outside_local(app_env, app_url):
+    with pytest.raises(ValidationError, match="APP_URL must be an https:// URL"):
+        _settings(app_env=app_env, app_url=app_url)
+
+
+def test_app_url_may_be_http_locally():
+    assert _settings(app_env="local", app_url="http://localhost:5173").app_url == "http://localhost:5173"
+
+
+def test_google_calendar_api_url_defaults_to_google():
+    assert _settings(app_env="prod").google_calendar_api_url == "https://www.googleapis.com/calendar/v3"
+
+
+def test_another_google_calendar_api_url_is_refused_outside_local():
+    # Members' Google tokens go with every call, so outside local compose they may only go to Google.
+    with pytest.raises(ValidationError, match="GOOGLE_CALENDAR_API_URL is only allowed when APP_ENV=local"):
+        _settings(app_env="prod", google_calendar_api_url="http://fake-google:8080/calendar/v3")
+
+
+def test_turning_the_calendar_sync_off_is_refused_outside_local():
+    with pytest.raises(ValidationError, match="CALENDAR_SYNC_ENABLED=false is only allowed when APP_ENV=local"):
+        _settings(app_env="prod", calendar_sync_enabled=False)
+    assert _settings(app_env="local", calendar_sync_enabled=False).calendar_sync_enabled is False
