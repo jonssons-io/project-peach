@@ -1195,6 +1195,7 @@
       "ok": "OK",
       "loading": "Laddar inköpslistorna…",
       "loadFailed": "Det gick inte att hämta inköpslistorna.",
+      "categoriesFailed": "Det gick inte att hämta butikens kategorier, så varorna kan visas i fel ordning.",
       "noLists": "Inga inköpslistor just nu",
       "noListsDescription": "Listorna skapas när ni bekräftar en plan: en storhandling för första veckan och allt torrt och fryst, och en lista med färskvaror för varje handlingsdag efter det.",
       "toPlanning": "Till planeringen",
