@@ -19,7 +19,11 @@ NOT_FOUND = "Usual item not found."
 
 
 def _model(stored: StoredUsualItem) -> UsualItem:
-    return UsualItem.model_validate({"id": stored.id, "name": stored.name, "storeCategoryId": stored.store_category_id})
+    # TODO(#264): the contract has `unit`, the implementation PR stores it. Until then every item answers null and a
+    # `unit` in a request body is accepted and ignored.
+    return UsualItem.model_validate(
+        {"id": stored.id, "name": stored.name, "storeCategoryId": stored.store_category_id, "unit": None}
+    )
 
 
 def _duplicate(name: str) -> str:
