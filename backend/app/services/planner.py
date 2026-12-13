@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from random import Random
 from uuid import UUID
 
-from app.repositories.protocols import PlanDayFields, PlanDinnerFields
+from app.repositories.protocols import (
+    IngredientSideFields,
+    PlanDayFields,
+    PlanDinnerFields,
+    PreferredSideFields,
+    RecipeSideFields,
+)
 
 
 @dataclass(frozen=True)
@@ -17,6 +23,9 @@ class Candidate:
 
     id: UUID
     name: str
+    # The ingredients on its lines, and its preferred sides in the order they are listed.
+    ingredient_ids: frozenset[UUID] = frozenset()
+    sides: tuple[PreferredSideFields, ...] = ()
 
 
 def days_of(first_day: date, last_day: date) -> list[date]:
@@ -58,3 +67,43 @@ def propose(
             )
         )
     return proposed
+
+
+def side_ingredients(side: PreferredSideFields, side_recipes: Mapping[UUID, frozenset[UUID]]) -> frozenset[UUID]:
+    """The ingredients a side brings: a plain ingredient itself, or a side recipe's lines' ingredients."""
+    match side:
+        case IngredientSideFields(ingredient_id=ingredient_id):
+            return frozenset({ingredient_id})
+        case RecipeSideFields(recipe_id=recipe_id):
+            return side_recipes.get(recipe_id, frozenset())
+
+
+def pick_sides(
+    days: Sequence[PlanDayFields],
+    candidates: Sequence[Candidate],
+    *,
+    side_recipes: Mapping[UUID, frozenset[UUID]],
+    random: Random,
+) -> list[PlanDayFields]:
+    """
+    One side for each dinner whose recipe has preferred sides, in date order; a dinner whose recipe has none gets
+    none.
+
+    A side that reuses an ingredient the plan already needs is preferred: one on a line of any of the period's
+    dinners, or brought by a side picked for an earlier day. Among those, or among all the recipe's sides when none
+    reuses one, the pick is random, in the order the recipe lists them, so a seeded `random` gives the same sides.
+    `side_recipes` holds each side recipe's lines' ingredients.
+    """
+    by_id = {candidate.id: candidate for candidate in candidates}
+    planned = [by_id.get(day.dinner.recipe_id) if day.dinner else None for day in days]
+    needed: set[UUID] = set().union(*(recipe.ingredient_ids for recipe in planned if recipe is not None))
+    with_sides: list[PlanDayFields] = []
+    for day, recipe in zip(days, planned, strict=True):
+        if day.dinner is None or recipe is None or not recipe.sides:
+            with_sides.append(day)
+            continue
+        reusing = [side for side in recipe.sides if side_ingredients(side, side_recipes) & needed]
+        side = random.choice(reusing or recipe.sides)
+        needed |= side_ingredients(side, side_recipes)
+        with_sides.append(replace(day, dinner=replace(day.dinner, side=side)))
+    return with_sides

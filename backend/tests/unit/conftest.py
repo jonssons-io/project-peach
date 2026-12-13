@@ -125,6 +125,7 @@ def mock_recipe_repository() -> MagicMock:
     repo.names_with_ingredient_side = AsyncMock(return_value=[])
     repo.get_locked = AsyncMock(return_value=None)
     repo.list_for_planning = AsyncMock(return_value=[])
+    repo.list_sides_for_planning = AsyncMock(return_value=[])
     return repo
 
 
@@ -154,6 +155,7 @@ def mock_plan_repository() -> MagicMock:
     repo.activate = AsyncMock()
     repo.delete = AsyncMock(return_value=False)
     repo.release_recipe = AsyncMock(return_value=None)
+    repo.set_side = AsyncMock(return_value=None)
     return repo
 
 

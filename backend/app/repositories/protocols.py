@@ -377,6 +377,14 @@ class RecipeRepositoryProtocol(Protocol):
         """
         ...
 
+    async def list_sides_for_planning(self, household_id: str) -> list[StoredRecipe]:
+        """Every side recipe, whole, sorted by id, for the planner to pick sides from.
+
+        Each row is locked FOR KEY SHARE until the transaction ends, as `list_for_planning` does, so a side recipe
+        can't be deleted while a plan that has it as a side is being saved.
+        """
+        ...
+
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
         """The names of the household's recipes that have this ingredient in a line, sorted A–Ö."""
         ...
@@ -513,11 +521,16 @@ class FreezerMealRepositoryProtocol(Protocol):
 
 @dataclass(frozen=True)
 class PlanDinnerFields:
-    """A planned dinner. `recipe_id` is None only on a past day whose recipe has been deleted."""
+    """A planned dinner. `recipe_id` is None only on a past day whose recipe has been deleted.
+
+    `side` is one of the recipe's preferred sides, or None. Read from the database, it is None whenever the stored
+    side is no longer one of the recipe's sides.
+    """
 
     recipe_id: UUID | None
     recipe_name: str
     servings: int
+    side: PreferredSideFields | None = None
 
 
 @dataclass(frozen=True)
@@ -577,4 +590,8 @@ class PlanRepositoryProtocol(Protocol):
     async def release_recipe(self, household_id: str, recipe_id: UUID, today: date) -> None:
         """Before a recipe is deleted: empty the plan days from `today` on that have it, and copy its current name
         onto the earlier days, which keep it once the recipe is gone."""
+        ...
+
+    async def set_side(self, household_id: str, plan_id: UUID, day: date, side: PreferredSideFields | None) -> None:
+        """Store a day's side, or None for no side. The day must have a dinner."""
         ...
