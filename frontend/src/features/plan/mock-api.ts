@@ -625,6 +625,8 @@ export function generateDays(
                 {
                   mealId: meal.id,
                   recipeId: meal.recipeId,
+                  recipeName:
+                    recipes.find((r) => r.id === meal.recipeId)?.name ?? '',
                   servings: meal.servings
                 }
               ]

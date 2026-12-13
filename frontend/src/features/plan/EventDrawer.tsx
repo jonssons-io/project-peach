@@ -1,6 +1,8 @@
 import { useOrganization } from '@clerk/react'
 import { useQuery } from '@tanstack/react-query'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
+import { problemCode } from '@/api/problem'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import type { Recipe } from '@/features/recipes/api'
@@ -39,6 +41,27 @@ type EventDrawerProps = {
   /** The plan's days, for leftovers from an earlier one. */
   days: PlanDay[]
   recipes: Recipe[]
+}
+
+const CONFLICT_CODES = [
+  'eventKindTaken',
+  'eventKindsClash',
+  'leftoversSourceInUse',
+  'leftoversSourceNotCooking',
+  'mealReserved'
+] as const
+
+/**
+ * What went wrong saving: a 409 says which rule the event broke (#207),
+ * anything else is a plain failure.
+ */
+export function conflictMessage(error: unknown, t: TFunction): string {
+  const code = problemCode(error)
+  return code && (CONFLICT_CODES as readonly string[]).includes(code)
+    ? t(
+        `planForms.eventDrawer.conflict.${code as (typeof CONFLICT_CODES)[number]}`
+      )
+    : t('planForms.eventDrawer.saveFailed')
 }
 
 /** Adds, changes or removes an event on a plan day. */
@@ -168,7 +191,7 @@ export function EventDrawer({
           }
           error={
             save.isError
-              ? t('planForms.eventDrawer.saveFailed')
+              ? conflictMessage(save.error, t)
               : remove.isError
                 ? t('planForms.eventDrawer.removeFailed')
                 : undefined

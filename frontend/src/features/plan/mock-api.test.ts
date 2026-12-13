@@ -412,6 +412,7 @@ describe('leftover days (#71)', () => {
       {
         mealId: plannedMealId(first),
         recipeId: REC_KOTTFARSSAS,
+        recipeName: 'Köttfärssås',
         servings: 3
       }
     ])
@@ -991,6 +992,77 @@ describe('createPlanMockHandler', () => {
           })
         ).status
       ).toBe(422)
+    })
+
+    it('refuses a side change on a leftovers day and a freezer day, as the contract says (#207)', async () => {
+      const day = (n: number) => addDays(today(), n)
+      const handle = createPlanMockHandler({
+        recipes: seedRecipes,
+        settings: () => settings,
+        meals: () => [
+          {
+            id: 'm1',
+            recipeId: REC_KOTTFARSSAS,
+            servings: 2,
+            addedOn: '2026-11-01',
+            plannedFor: day(3),
+            plannedFrom: null
+          }
+        ],
+        events: () => [
+          {
+            id: 'e1',
+            date: day(2),
+            note: null,
+            kind: 'needLeftovers',
+            source: {
+              from: 'day',
+              date: day(1)
+            }
+          },
+          {
+            id: 'e2',
+            date: day(3),
+            note: null,
+            kind: 'needLeftovers',
+            source: {
+              from: 'freezer',
+              mealIds: [
+                'm1'
+              ]
+            }
+          }
+        ]
+      })
+      const send = async (path: string, init?: RequestInit) => {
+        const response = await handle(
+          new Request(`http://localhost/api/v1/plans${path}`, init)
+        )
+        if (!response) throw new Error('not handled')
+        return response
+      }
+      const started = await send('', {
+        method: 'POST',
+        body: JSON.stringify({
+          firstDay: day(1),
+          lastDay: day(4)
+        })
+      })
+      const planned = (await started.json()) as Plan
+      const put = (date: string) =>
+        send(`/${planned.id}/days/${date}/side`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            side: null
+          })
+        })
+      expect(planned.days[1].dinner?.leftoversOf).toBe(day(1))
+      expect(planned.days[2].dinner?.fromFreezer).toHaveLength(1)
+      expect(planned.days[2].dinner?.side).toBeNull()
+      expect((await put(day(2))).status).toBe(422)
+      expect((await put(day(3))).status).toBe(422)
+      // The cooking day's side can still be changed.
+      expect((await put(day(1))).status).toBe(200)
     })
 
     it('moves each dinner’s side with it in a swap (#73)', async () => {

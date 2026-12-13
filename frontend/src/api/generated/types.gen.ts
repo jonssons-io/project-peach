@@ -817,7 +817,7 @@ export type PlanDay = {
      */
     dinner: PlanDinner | null;
     /**
-     * The No suitable option flag: set when the planner tried to fill the day and no recipe passed its rules, so the day has no dinner. Null on every other day, including a day with a dinner and a day emptied another way, such as by deleting its recipe. Only the planner sets it, and placing a dinner on the day clears it.
+     * The No suitable option flag: set when the planner tried to fill the day and no recipe passed its rules, so the day has no dinner. Null on every other day, including a day with a dinner and a day emptied another way, such as by deleting its recipe. Only the planner sets it, and placing a dinner on the day (`setPlanDayDinner`) clears it.
      */
     noSuitableOption: NoSuitableOption | null;
 };
@@ -988,6 +988,71 @@ export type PlanDaySideInput = {
      * The day's new side: one of its dinner's recipe's preferred `sides`, or null for no side. Anything else is `422`: a side the recipe doesn't list, including an id the household doesn't have.
      */
     side: PreferredSide | null;
+};
+
+/**
+ * The body of `setPlanDayDinner`.
+ */
+export type PlanDayDinnerInput = {
+    /**
+     * The recipe to place on the day: one of the household's main recipes. A side recipe, or an id the household doesn't have, is `422`.
+     */
+    recipeId: string;
+};
+
+/**
+ * A main recipe that could be placed on a day, with the rules it would break there.
+ */
+export type SlotCandidate = {
+    /**
+     * The recipe, one of the household's main recipes.
+     */
+    recipeId: string;
+    /**
+     * The rules the recipe would break on the day, each at most once, in the order `limitedTime`, `weekdayTime`, `missingTag`, `specialRecipe`, `proteinGap`, `proteinFamilyGap`, `recipeGap`. Empty when the recipe passes every rule.
+     */
+    brokenRules: Array<CandidateRule>;
+};
+
+/**
+ * A rule one recipe would break on a day, told apart by `rule`. These are the rules that can leave a day empty (`SlotRule`), seen from one recipe. A day has one time rule: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with the weekday's limit as the settings have it now. A gap names the recipe's own main protein or its family, so `ingredientIds` and `proteinFamilyIds` hold exactly one id. The special rule is split in two, because a recipe can break it either way: `missingTag` on a special day and `specialRecipe` on an ordinary one.
+ */
+export type CandidateRule = ({
+    rule: 'limitedTime';
+} & LimitedTimeRule) | ({
+    rule: 'weekdayTime';
+} & WeekdayTimeRule) | ({
+    rule: 'missingTag';
+} & MissingTagRule) | ({
+    rule: 'specialRecipe';
+} & SpecialRecipeRule) | ({
+    rule: 'proteinGap';
+} & ProteinGapRule) | ({
+    rule: 'proteinFamilyGap';
+} & ProteinFamilyGapRule) | ({
+    rule: 'recipeGap';
+} & RecipeGapRule);
+
+/**
+ * The day is a special dinner, and the recipe doesn't have its tag (compared ignoring case).
+ */
+export type MissingTagRule = {
+    rule: 'missingTag';
+    /**
+     * The special day's tag, as the event has it.
+     */
+    tag: SpecialTag;
+};
+
+/**
+ * The day is an ordinary day, and the recipe has special tags, so the planner never proposes it there.
+ */
+export type SpecialRecipeRule = {
+    rule: 'specialRecipe';
+    /**
+     * The recipe's special tags, as the recipe has them.
+     */
+    tags: Array<SpecialTag>;
 };
 
 /**
@@ -3009,3 +3074,102 @@ export type UpdateEventResponses = {
 };
 
 export type UpdateEventResponse = UpdateEventResponses[keyof UpdateEventResponses];
+
+export type ListSlotCandidatesData = {
+    body?: never;
+    path: {
+        planId: string;
+        /**
+         * The day, as `YYYY-MM-DD`.
+         */
+        date: string;
+    };
+    query?: {
+        /**
+         * Keep only the recipes whose main protein is this ingredient (its id), or `none` for the recipes without a main protein. An id that is no recipe's main protein gives an empty list.
+         */
+        protein?: string;
+    };
+    url: '/api/v1/plans/{planId}/days/{date}/candidates';
+};
+
+export type ListSlotCandidatesErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListSlotCandidatesError = ListSlotCandidatesErrors[keyof ListSlotCandidatesErrors];
+
+export type ListSlotCandidatesResponses = {
+    /**
+     * The day's candidates, fewest broken rules first.
+     */
+    200: Array<SlotCandidate>;
+};
+
+export type ListSlotCandidatesResponse = ListSlotCandidatesResponses[keyof ListSlotCandidatesResponses];
+
+export type SetPlanDayDinnerData = {
+    body: PlanDayDinnerInput;
+    path: {
+        planId: string;
+        /**
+         * The day, as `YYYY-MM-DD`.
+         */
+        date: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/{planId}/days/{date}/dinner';
+};
+
+export type SetPlanDayDinnerErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type SetPlanDayDinnerError = SetPlanDayDinnerErrors[keyof SetPlanDayDinnerErrors];
+
+export type SetPlanDayDinnerResponses = {
+    /**
+     * The whole plan, with the day's new dinner.
+     */
+    200: Plan;
+};
+
+export type SetPlanDayDinnerResponse = SetPlanDayDinnerResponses[keyof SetPlanDayDinnerResponses];
