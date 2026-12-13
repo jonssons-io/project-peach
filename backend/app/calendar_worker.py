@@ -1,11 +1,16 @@
 """
-The background worker that keeps households' Google calendars in step with their plans (app/services/calendar_sync.py).
+The background workers: one keeps households' Google calendars in step with their plans (app/services/calendar_sync.py),
+the other sends their thaw reminders (app/services/thaw_reminders.py). Both are a `CalendarWorker`.
 
 One asyncio task in the API process. It syncs a household when a request wakes it (after the request's changes are
 committed, through CalendarSyncTrigger), and sweeps every household with a calendar every five minutes and at startup,
 which catches what no request woke it for: a new day, a restart, a run Google stopped, or a change from code that
 doesn't wake it. Households are synced one at a time, so two runs for one household never overlap. The API runs as a
 single container; a second one would only repeat writes, which the entry ids make harmless.
+
+The thaw reminder worker is the same, woken by the same trigger and by its own sweep, every minute because a reminder
+should come at its moment, not up to five minutes after it. A second container would be harmless too: a reminder
+moment is claimed with one UPDATE that only one of them wins.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from app.db import after_commit, async_session_factory
 logger = logging.getLogger(__name__)
 
 SWEEP_SECONDS = 300.0
+THAW_SWEEP_SECONDS = 60.0
 
 
 class CalendarWorker:
@@ -30,7 +36,9 @@ class CalendarWorker:
         households: Callable[[], Awaitable[list[str]]],
         *,
         sweep_seconds: float = SWEEP_SECONDS,
+        name: str = "calendar-sync",
     ) -> None:
+        self._name = name
         self._sync = sync
         self._households = households
         self._sweep_seconds = sweep_seconds
@@ -44,7 +52,7 @@ class CalendarWorker:
 
     def start(self) -> None:
         if self._task is None:
-            self._task = asyncio.create_task(self._run(), name="calendar-sync")
+            self._task = asyncio.create_task(self._run(), name=self._name)
 
     async def stop(self) -> None:
         if self._task is not None:
@@ -61,14 +69,14 @@ class CalendarWorker:
             try:
                 self._due.update(await self._households())
             except Exception:
-                logger.exception("Calendar sweep couldn't list households")
+                logger.exception("%s sweep couldn't list households", self._name)
         while self._due:
             household_id = self._due.pop()
             try:
                 await self._sync(household_id)
             except Exception:
                 # A database error, or a bug: the next sweep tries again.
-                logger.exception("Calendar sync failed | household=%s", household_id)
+                logger.exception("%s failed | household=%s", self._name, household_id)
 
     async def _run(self) -> None:
         sweep = True
@@ -119,12 +127,46 @@ async def _households_to_sync() -> list[str]:
 calendar_worker = CalendarWorker(_sync_household, _households_to_sync)
 
 
-class CalendarSyncTrigger:
-    """Wakes the worker for a household once the request's session commits. Nothing happens if it rolls back."""
+async def _remind_household(household_id: str) -> None:
+    from app.services.deps import thaw_reminder_service_for
 
-    def __init__(self, session: AsyncSession, worker: CalendarWorker = calendar_worker) -> None:
+    async with async_session_factory() as session:
+        service = thaw_reminder_service_for(session)
+        due = await service.prepare(household_id)
+        # What was claimed is committed before anything is sent, so it is sent at most once.
+        await session.commit()
+        await service.deliver(household_id, due)
+        await session.commit()
+
+
+async def _households_to_remind() -> list[str]:
+    from app.repositories.thaw_reminders import ThawReminderRepository
+    from app.services.thaw_reminders import STOCKHOLM
+
+    async with async_session_factory() as session:
+        repo = ThawReminderRepository(session)
+        return await repo.households_to_check((await repo.now()).astimezone(STOCKHOLM).date())
+
+
+thaw_worker = CalendarWorker(
+    _remind_household, _households_to_remind, sweep_seconds=THAW_SWEEP_SECONDS, name="thaw-reminders"
+)
+
+
+class CalendarSyncTrigger:
+    """Wakes the workers for a household once the request's session commits: the calendar sync, and the thaw reminders,
+    which also follow the active plan's dinners. Nothing happens if the session rolls back."""
+
+    def __init__(
+        self, session: AsyncSession, worker: CalendarWorker = calendar_worker, thaw: CalendarWorker = thaw_worker
+    ) -> None:
         self._session = session
         self._worker = worker
+        self._thaw = thaw
 
     def wake(self, household_id: str) -> None:
-        after_commit(self._session, lambda: self._worker.wake(household_id))
+        after_commit(self._session, lambda: self._wake_workers(household_id))
+
+    def _wake_workers(self, household_id: str) -> None:
+        self._worker.wake(household_id)
+        self._thaw.wake(household_id)

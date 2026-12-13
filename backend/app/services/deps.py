@@ -25,8 +25,14 @@ from app.repositories.deps import (
     get_settings_repository,
     get_status_repository,
     get_store_category_repository,
+    get_thaw_reminder_repository,
     get_usual_item_repository,
 )
+from app.repositories.events import EventRepository
+from app.repositories.freezer_meals import FreezerMealRepository
+from app.repositories.freezer_packs import FreezerPackRepository
+from app.repositories.ingredients import IngredientRepository
+from app.repositories.plans import PlanRepository
 from app.repositories.protocols import (
     EventRepositoryProtocol,
     FreezerMealRepositoryProtocol,
@@ -41,8 +47,13 @@ from app.repositories.protocols import (
     SettingsRepositoryProtocol,
     StatusRepositoryProtocol,
     StoreCategoryRepositoryProtocol,
+    ThawReminderRepositoryProtocol,
     UsualItemRepositoryProtocol,
 )
+from app.repositories.push_subscriptions import PushSubscriptionRepository
+from app.repositories.recipes import RecipeRepository
+from app.repositories.settings import SettingsRepository
+from app.repositories.thaw_reminders import ThawReminderRepository
 from app.services.calendar import CalendarService
 from app.services.calendar_trigger import CalendarSyncTriggerProtocol
 from app.services.clerk_webhooks import ClerkWebhookService
@@ -60,6 +71,7 @@ from app.services.recipes import RecipeService
 from app.services.settings import SettingsService
 from app.services.status import StatusService
 from app.services.store_categories import StoreCategoryService
+from app.services.thaw_reminders import ThawPreferenceService, ThawReminderService
 from app.services.usual_items import UsualItemService
 from app.services.web_push import PushSenderProtocol, WebPushSender
 
@@ -156,9 +168,17 @@ def get_ingredient_service(
     protein_family_repo: Annotated[ProteinFamilyRepositoryProtocol, Depends(get_protein_family_repository)],
     freezer_pack_repo: Annotated[FreezerPackRepositoryProtocol, Depends(get_freezer_pack_repository)],
     recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
+    calendar_sync: Annotated[CalendarSyncTriggerProtocol, Depends(get_calendar_sync_trigger)],
 ) -> IngredientService:
     """Return IngredientService with its repositories bound to the request session."""
-    return IngredientService(ingredient_repo, store_category_repo, protein_family_repo, freezer_pack_repo, recipe_repo)
+    return IngredientService(
+        ingredient_repo,
+        store_category_repo,
+        protein_family_repo,
+        freezer_pack_repo,
+        recipe_repo,
+        calendar_sync=calendar_sync,
+    )
 
 
 def get_protein_family_service(
@@ -240,4 +260,35 @@ def get_event_service(
     """Return EventService with its repositories bound to the request session."""
     return EventService(
         event_repo, plan_repo, recipe_repo, freezer_meal_repo, plan_service, calendar_sync=calendar_sync
+    )
+
+
+def get_thaw_preference_service(
+    thaw_repo: Annotated[ThawReminderRepositoryProtocol, Depends(get_thaw_reminder_repository)],
+) -> ThawPreferenceService:
+    """Return ThawPreferenceService with its repository bound to the request session."""
+    return ThawPreferenceService(thaw_repo)
+
+
+def thaw_reminder_service_for(session: AsyncSession) -> ThawReminderService:
+    """The thaw reminder worker's service, on its own session (app/calendar_worker.py). Not a FastAPI dependency."""
+    recipe_repo = RecipeRepository(session)
+    ingredient_repo = IngredientRepository(session)
+    plans = PlanService(
+        PlanRepository(session),
+        recipe_repo,
+        SettingsRepository(session),
+        ingredient_repo,
+        FreezerPackRepository(session),
+        EventRepository(session),
+        FreezerMealRepository(session),
+    )
+    return ThawReminderService(
+        ThawReminderRepository(session),
+        PushSubscriptionRepository(session),
+        plans,
+        recipe_repo,
+        ingredient_repo,
+        get_clerk_client(),
+        get_push_sender(),
     )

@@ -31,6 +31,7 @@ def _settings(**overrides) -> Settings:
         "clerk_api_url": DEFAULT_CLERK_API_URL,
         "google_calendar_api_url": DEFAULT_GOOGLE_CALENDAR_API_URL,
         "calendar_sync_enabled": True,
+        "thaw_reminders_enabled": True,
     }
     return Settings(_env_file=None, **(REQUIRED | local_only | overrides))
 
@@ -229,3 +230,9 @@ def test_turning_the_calendar_sync_off_is_refused_outside_local():
     with pytest.raises(ValidationError, match="CALENDAR_SYNC_ENABLED=false is only allowed when APP_ENV=local"):
         _settings(app_env="prod", calendar_sync_enabled=False)
     assert _settings(app_env="local", calendar_sync_enabled=False).calendar_sync_enabled is False
+
+
+def test_thaw_reminders_can_only_be_turned_off_locally():
+    with pytest.raises(ValidationError, match="THAW_REMINDERS_ENABLED=false is only allowed when APP_ENV=local"):
+        _settings(app_env="prod", thaw_reminders_enabled=False)
+    assert _settings(app_env="local", thaw_reminders_enabled=False).thaw_reminders_enabled is False

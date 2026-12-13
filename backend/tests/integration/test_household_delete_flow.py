@@ -95,7 +95,7 @@ def _counts(org_id: str) -> dict[str, int]:
     return counts
 
 
-def _fill(client, headers) -> None:
+def _fill(client, headers, org_id: str) -> None:
     """Something in every household table, through the API."""
     assert request(client, "PUT", "/api/v1/settings", headers=headers, json=settings_body()).status_code == 200
     endpoint = f"{FAKE_PUSH}/push/delete-{uuid.uuid4().hex}"
@@ -229,6 +229,12 @@ def _fill(client, headers) -> None:
         },
     )
     assert event.status_code == 201, event.text
+    # A sent thaw reminder: the API arms only moments the plan wants and still ahead, which a test can't rely on the
+    # clock for, and deletes an unsent row the plan doesn't want.
+    _query(
+        "INSERT INTO thaw_reminders (household_id, moment, sent_at) VALUES ($1, now() + interval '1 day', now())",
+        org_id,
+    )
 
 
 def test_every_household_table_is_deleted_with_its_household():
@@ -268,8 +274,8 @@ def test_every_household_table_is_deleted_with_its_household():
 def test_organization_deleted_deletes_the_household_and_everything_it_owns(client, local_jwt_secret):
     org_id, headers = _household(local_jwt_secret)
     other_id, other_headers = _household(local_jwt_secret)
-    _fill(client, headers)
-    _fill(client, other_headers)
+    _fill(client, headers, org_id)
+    _fill(client, other_headers, other_id)
 
     before = _counts(org_id)
     empty = sorted(table for table, count in before.items() if count == 0)
@@ -288,8 +294,8 @@ def test_organization_deleted_deletes_the_household_and_everything_it_owns(clien
 def test_the_same_event_again_and_an_unknown_organization_change_nothing(client, local_jwt_secret):
     org_id, headers = _household(local_jwt_secret)
     other_id, other_headers = _household(local_jwt_secret)
-    _fill(client, headers)
-    _fill(client, other_headers)
+    _fill(client, headers, org_id)
+    _fill(client, other_headers, other_id)
     other_before = _counts(other_id)
     event = _organization_deleted(org_id)
 
@@ -303,7 +309,7 @@ def test_the_same_event_again_and_an_unknown_organization_change_nothing(client,
 
 def test_a_bad_signature_is_refused_and_deletes_nothing(client, local_jwt_secret):
     org_id, headers = _household(local_jwt_secret)
-    _fill(client, headers)
+    _fill(client, headers, org_id)
     before = _counts(org_id)
 
     wrong_secret = _webhook(client, _organization_deleted(org_id), secret="whsec_bm90LXRoZS1zaWduaW5nLXNlY3JldA==")
@@ -321,7 +327,7 @@ def test_a_bad_signature_is_refused_and_deletes_nothing(client, local_jwt_secret
 
 def test_other_events_are_acknowledged_and_ignored(client, local_jwt_secret):
     org_id, headers = _household(local_jwt_secret)
-    _fill(client, headers)
+    _fill(client, headers, org_id)
     before = _counts(org_id)
 
     resp = _webhook(client, {"type": "organization.updated", "data": {"id": org_id, "object": "organization"}})
