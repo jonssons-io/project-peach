@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     # refused unless APP_ENV=local.
     calendar_sync_enabled: bool = True
 
+    # The fresh-first ranking (app/services/planner.py, `Freshness`), in days since the latest shopping day: up to
+    # FRESH_EARLY_MAX_DAYS, recipes with a fresh ingredient rank first; from FRESH_LATE_MIN_DAYS, recipes without one
+    # do. Perishables are taken to keep from one weekly shop to the next, so by default every day is early.
+    fresh_early_max_days: int = Field(default=7, ge=0)
+    fresh_late_min_days: int = Field(default=8, ge=1)
+
     # Local auth (HS256) for local development only
     local_jwt_secret: str = ""
 
@@ -145,6 +151,12 @@ class Settings(BaseSettings):
             self.app_url.startswith("http://") and self.app_env != "local"
         ):
             raise ValueError("APP_URL must be an https:// URL (http:// only when APP_ENV=local)")
+        return self
+
+    @model_validator(mode="after")
+    def validate_fresh_windows(self) -> "Settings":
+        if self.fresh_late_min_days <= self.fresh_early_max_days:
+            raise ValueError("FRESH_LATE_MIN_DAYS must be greater than FRESH_EARLY_MAX_DAYS")
         return self
 
     @model_validator(mode="after")
