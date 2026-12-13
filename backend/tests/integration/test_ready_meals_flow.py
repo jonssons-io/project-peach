@@ -470,6 +470,47 @@ def test_removing_the_limited_time_event_proposes_the_day_again_and_frees_the_bo
     assert _planned_for(client, headers)[older] is None
 
 
+def test_an_event_on_the_day_may_choose_the_boxes_the_planner_gave_it(client, household, today):
+    _, headers = household
+    kitchen = Kitchen(client, headers)
+    lasagne = kitchen.recipe("Lasagne", freezable=True, minutes=60)
+    held = _box(client, headers, lasagne, 4)
+    day = today + timedelta(days=1)
+    _weekday_limit(client, headers, day, 10)
+    plan = kitchen.start(day, 1)
+    assert [p["mealId"] for p in _dinner(plan, day)["fromFreezer"]] == [held]
+    body = {"kind": "needLeftovers", "note": None, "source": {"from": "freezer", "mealIds": [held]}}
+
+    elsewhere = request(
+        client, "POST", EVENTS, headers=headers, json=body | {"date": (day + timedelta(days=2)).isoformat()}
+    )
+    own = request(client, "POST", EVENTS, headers=headers, json=body | {"date": day.isoformat()})
+
+    assert elsewhere.status_code == 409 and elsewhere.json()["code"] == "mealReserved", elsewhere.text
+    assert own.status_code == 201, own.text
+    assert [p["mealId"] for p in _dinner(_current(client, headers), day)["fromFreezer"]] == [held]
+    assert _planned_for(client, headers) == {held: day.isoformat()}
+
+
+def test_a_past_day_cant_be_edited_and_keeps_its_boxes(client, household, stocked):
+    _, headers = household
+    _, (older, _), days, plan = stocked
+    confirmed = request(client, "POST", f"/api/v1/plans/{plan['id']}/confirm", headers=headers)
+    assert confirmed.status_code == 200, confirmed.text
+    # The plan's days move five days back, as if they had passed.
+    for table in ("plan_days", "plan_day_freezer_meals"):
+        _query(f"UPDATE {table} SET day = day - 5 WHERE plan_id = $1", uuid.UUID(plan["id"]))
+    _query("UPDATE plans SET first_day = first_day - 5, last_day = last_day - 5 WHERE id = $1", uuid.UUID(plan["id"]))
+    past = days[1] - timedelta(days=5)
+
+    results = [_reroll(client, headers, plan, past), _clear(client, headers, plan, past)]
+    placed = _put_dinner(client, headers, plan, past, plan["days"][0]["dinner"]["recipeId"])
+
+    assert [resp.status_code for resp in (*results, placed)] == [422, 422, 422]
+    assert _planned_for(client, headers)[older] == past.isoformat()
+    assert request(client, "DELETE", f"{MEALS}/{older}", headers=headers).status_code == 409
+
+
 def test_a_freezer_event_on_the_day_replaces_what_the_planner_made(client, household, today):
     _, headers = household
     kitchen = Kitchen(client, headers)

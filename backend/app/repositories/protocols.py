@@ -563,8 +563,11 @@ class FreezerMealRepositoryProtocol(Protocol):
         `meal_ids` is None), by meal id."""
         ...
 
-    async def planner_reserved(self, household_id: str, meal_ids: Sequence[UUID]) -> set[UUID]:
-        """The meals among `meal_ids` that a plan day has reserved, not an event."""
+    async def planner_reserved(
+        self, household_id: str, meal_ids: Sequence[UUID], *, except_day: date | None = None
+    ) -> set[UUID]:
+        """The meals among `meal_ids` that a plan day has reserved, not an event, leaving out the ones reserved for
+        `except_day`."""
         ...
 
     async def count_for_recipe(self, household_id: str, recipe_id: UUID) -> int:

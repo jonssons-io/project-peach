@@ -154,14 +154,17 @@ class FreezerMealRepository:
                 days[meal_id] = day
         return days
 
-    async def planner_reserved(self, household_id: str, meal_ids: Sequence[UUID]) -> set[UUID]:
-        result = await self._session.scalars(
-            select(PlanDayFreezerMeal.freezer_meal_id).where(
-                PlanDayFreezerMeal.household_id == household_id,
-                PlanDayFreezerMeal.freezer_meal_id.in_(list(meal_ids)),
-                _live(),
-            )
+    async def planner_reserved(
+        self, household_id: str, meal_ids: Sequence[UUID], *, except_day: date | None = None
+    ) -> set[UUID]:
+        stmt = select(PlanDayFreezerMeal.freezer_meal_id).where(
+            PlanDayFreezerMeal.household_id == household_id,
+            PlanDayFreezerMeal.freezer_meal_id.in_(list(meal_ids)),
+            _live(),
         )
+        if except_day is not None:
+            stmt = stmt.where(PlanDayFreezerMeal.day != except_day)
+        result = await self._session.scalars(stmt)
         return set(result)
 
     async def count_for_recipe(self, household_id: str, recipe_id: UUID) -> int:
