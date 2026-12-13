@@ -9,6 +9,7 @@ import {
   REC_GONE
 } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
+import { unitShort } from '@/features/ingredients/labels'
 import type { Recipe } from '@/features/recipes/api'
 import { tk } from '@/test/tk'
 import {
@@ -75,16 +76,18 @@ describe('sizeChips', () => {
       'a'
     ])
     expect(chipLabel(chips[0], ingredient('i', 'I')).replace(/\s/g, ' ')).toBe(
-      '2 × 900 g'
+      `2 × 900 ${unitShort('g')}`
     )
-    expect(chipLabel(chips[1], ingredient('i', 'I'))).toBe('450 g')
+    expect(chipLabel(chips[1], ingredient('i', 'I'))).toBe(
+      `450 ${unitShort('g')}`
+    )
   })
 })
 
 describe('formatSize', () => {
   it('adds the base unit', () => {
     expect(formatSize(1500, ingredient('a', 'A')).replace(/\s/g, ' ')).toBe(
-      '1 500 g'
+      `1 500 ${unitShort('g')}`
     )
     expect(
       formatSize(
@@ -93,7 +96,7 @@ describe('formatSize', () => {
           baseUnit: 'pieces'
         })
       )
-    ).toBe('8 st')
+    ).toBe(`8 ${unitShort('pieces')}`)
   })
 })
 

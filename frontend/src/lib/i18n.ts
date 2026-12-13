@@ -1,6 +1,6 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import { svTranslation } from '@/locales/resources'
+import sv from '@/locales/sv.json'
 
 export const DEFAULT_LOCALE = 'sv'
 
@@ -8,7 +8,7 @@ declare module 'i18next' {
   interface CustomTypeOptions {
     defaultNS: 'translation'
     resources: {
-      translation: typeof svTranslation
+      translation: typeof sv
     }
   }
 }
@@ -18,7 +18,7 @@ declare module 'i18next' {
 void i18n.use(initReactI18next).init({
   resources: {
     sv: {
-      translation: svTranslation
+      translation: sv
     }
   },
   lng: DEFAULT_LOCALE,

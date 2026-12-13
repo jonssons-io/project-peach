@@ -1,17 +1,15 @@
 import { useForm, useStore } from '@tanstack/react-form'
 import { Trash2Icon } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { CheckboxGroupField } from '@/components/form/CheckboxGroupField'
 import { NumberField } from '@/components/form/NumberField'
 import { RadioGroupField } from '@/components/form/RadioGroupField'
 import { SelectField } from '@/components/form/SelectField'
 import { TextField } from '@/components/form/TextField'
 import { Button } from '@/components/ui/button'
+import { t } from '@/lib/i18n'
 import { addDays } from './dates'
-import {
-  EVENT_KIND_DESCRIPTIONS,
-  EVENT_KIND_LABELS,
-  kindBlockedOn
-} from './events'
+import { eventKindDescription, eventKindLabel, kindBlockedOn } from './events'
 import {
   EVENT_KINDS,
   MAX_NOTE_LENGTH,
@@ -56,13 +54,17 @@ function wholeNumberError(
     min: number
     max: number
   },
-  what: string
+  /** The message for an empty field. */
+  missing: string
 ) {
   const text = value.trim()
-  if (!text) return `Fyll i ${what}.`
+  if (!text) return missing
   const number = Number(text)
   if (!Number.isInteger(number) || number < min || number > max) {
-    return `Skriv ett heltal från ${min} till ${max}.`
+    return t('planForms.eventForm.wholeNumber', {
+      min,
+      max
+    })
   }
   return undefined
 }
@@ -174,17 +176,18 @@ export function EventForm({
   deleting = false,
   error
 }: EventFormProps) {
+  const { t } = useTranslation()
   const dayBefore = addDays(date, -1)
   const canUseDayBefore = sourceDays.some((day) => day.date === dayBefore)
   const leftovers = event?.kind === 'needLeftovers' ? event.source : undefined
   const freezerBlocked =
     freezerMeals.length === 0
-      ? 'Inga lediga matlådor i frysen'
+      ? t('planForms.eventForm.noFreeBoxes')
       : events.some(
             (e) =>
               e.date === date && e.id !== event?.id && e.kind === 'moreServings'
           )
-        ? 'Går inte ihop med fler portioner: matlådorna bestämmer portionerna'
+        ? t('planForms.eventForm.freezerNotWithMoreServings')
         : undefined
   const form = useForm({
     defaultValues: {
@@ -219,12 +222,12 @@ export function EventForm({
     const blocked =
       kindBlockedOn(value, date, events, event?.id) ??
       (value === 'special' && tags.length === 0
-        ? 'Inga recept har en specialtagg än. Tagga ett recept först.'
+        ? t('planForms.eventForm.noSpecialTags')
         : undefined)
     return {
       value,
-      label: EVENT_KIND_LABELS[value],
-      description: blocked ?? EVENT_KIND_DESCRIPTIONS[value],
+      label: eventKindLabel(value),
+      description: blocked ?? eventKindDescription(value),
       disabled: blocked !== undefined && value !== event?.kind
     }
   })
@@ -258,13 +261,13 @@ export function EventForm({
           }}
           validators={{
             onSubmit: ({ value }) =>
-              value ? undefined : 'Välj vad som händer den här dagen.'
+              value ? undefined : t('planForms.eventForm.kindMissing')
           }}
         >
           {(field) => (
             <RadioGroupField
               field={field}
-              label="Villkor"
+              label={t('planForms.eventForm.kindLabel')}
               required
               options={options}
             />
@@ -279,17 +282,19 @@ export function EventForm({
                 wholeNumberError(
                   value,
                   EVENT_LIMITS.servings,
-                  'antal portioner'
+                  t('planForms.eventForm.servingsMissing')
                 )
             }}
           >
             {(field) => (
               <NumberField
                 field={field}
-                label="Antal portioner"
+                label={t('planForms.eventForm.servingsLabel')}
                 required
-                unit="port."
-                assistiveText={`Alla portioner den dagen. Vanligtvis ${defaultServings}.`}
+                unit={t('planForms.eventForm.servingsUnit')}
+                assistiveText={t('planForms.eventForm.servingsHelp', {
+                  servings: defaultServings
+                })}
                 className="max-w-40"
               />
             )}
@@ -301,21 +306,28 @@ export function EventForm({
             name="maxMinutes"
             validators={{
               onChange: ({ value }) =>
-                wholeNumberError(value, EVENT_LIMITS.maxMinutes, 'en tid')
+                wholeNumberError(
+                  value,
+                  EVENT_LIMITS.maxMinutes,
+                  t('planForms.eventForm.maxMinutesMissing')
+                )
             }}
           >
             {(field) => (
               <NumberField
                 field={field}
-                label="Längsta tillagningstid"
+                label={t('planForms.eventForm.maxMinutesLabel')}
                 required
-                unit="min"
+                unit={t('planForms.eventForm.maxMinutesUnit')}
                 assistiveText={
                   normalMaxMinutes === null
-                    ? 'Annars ingen gräns den här dagen'
-                    : `Vanligtvis ${normalMaxMinutes} min på ${weekdayPlural(date)}`
+                    ? t('planForms.eventForm.maxMinutesHelpNoLimit')
+                    : t('planForms.eventForm.maxMinutesHelpNormal', {
+                        minutes: normalMaxMinutes,
+                        weekdays: weekdayPlural(date)
+                      })
                 }
-                info="Gäller i stället för den vanliga gränsen i inställningarna, så den kan vara både kortare och längre. Recept som tar längre föreslås inte."
+                info={t('planForms.eventForm.maxMinutesInfo')}
                 className="max-w-40"
               />
             )}
@@ -333,31 +345,33 @@ export function EventForm({
             }}
             validators={{
               onSubmit: ({ value }) =>
-                value ? undefined : 'Välj var resterna kommer från.'
+                value ? undefined : t('planForms.eventForm.sourceMissing')
             }}
           >
             {(field) => (
               <RadioGroupField
                 field={field}
-                label="Resterna kommer från"
+                label={t('planForms.eventForm.sourceLabel')}
                 required
                 options={[
                   {
                     value: 'day',
-                    label: 'En tidigare dag i planen',
+                    label: t('planForms.eventForm.sourceDay'),
                     description:
                       sourceDays.length === 0
-                        ? `Planen har ingen dag ${FRIDGE_DAYS} dagar före, från idag`
-                        : 'Den dagen lagas större, med den här dagens portioner',
+                        ? t('planForms.eventForm.sourceDayNone', {
+                            days: FRIDGE_DAYS
+                          })
+                        : t('planForms.eventForm.sourceDayDescription'),
                     disabled:
                       sourceDays.length === 0 && leftovers?.from !== 'day'
                   },
                   {
                     value: 'freezer',
-                    label: 'Frysen',
+                    label: t('planForms.eventForm.sourceFreezer'),
                     description:
                       freezerBlocked ??
-                      'Färdiga matlådor. Dagens portioner blir lådornas summa',
+                      t('planForms.eventForm.sourceFreezerDescription'),
                     disabled:
                       freezerBlocked !== undefined &&
                       leftovers?.from !== 'freezer'
@@ -372,15 +386,18 @@ export function EventForm({
           <form.Field
             name="sourceDate"
             validators={{
-              onChange: ({ value }) => (value ? undefined : 'Välj en dag.')
+              onChange: ({ value }) =>
+                value ? undefined : t('planForms.eventForm.sourceDateMissing')
             }}
           >
             {(field) => (
               <SelectField
                 field={field}
-                label="Dag"
+                label={t('planForms.eventForm.sourceDateLabel')}
                 required
-                assistiveText={`Högst ${FRIDGE_DAYS} dagar före, så att resterna håller`}
+                assistiveText={t('planForms.eventForm.sourceDateHelp', {
+                  days: FRIDGE_DAYS
+                })}
                 options={sourceDays.map((day) => ({
                   value: day.date,
                   label: day.label
@@ -396,17 +413,21 @@ export function EventForm({
             name="mealIds"
             validators={{
               onChange: ({ value }) =>
-                value.length > 0 ? undefined : 'Välj minst en matlåda.',
+                value.length > 0
+                  ? undefined
+                  : t('planForms.eventForm.mealsMissing'),
               onSubmit: ({ value }) =>
-                value.length > 0 ? undefined : 'Välj minst en matlåda.'
+                value.length > 0
+                  ? undefined
+                  : t('planForms.eventForm.mealsMissing')
             }}
           >
             {(field) => (
               <CheckboxGroupField
                 field={field}
-                label="Matlådor"
+                label={t('planForms.eventForm.mealsLabel')}
                 required
-                assistiveText="Lådorna reserveras för den här dagen"
+                assistiveText={t('planForms.eventForm.mealsHelp')}
                 options={freezerMeals.map((meal) => ({
                   value: meal.id,
                   label: meal.label,
@@ -422,15 +443,15 @@ export function EventForm({
             name="tag"
             validators={{
               onChange: ({ value }) =>
-                value ? undefined : 'Välj en specialtagg.'
+                value ? undefined : t('planForms.eventForm.tagMissing')
             }}
           >
             {(field) => (
               <SelectField
                 field={field}
-                label="Specialtagg"
+                label={t('planForms.eventForm.tagLabel')}
                 required
-                assistiveText="Bara recept med taggen föreslås"
+                assistiveText={t('planForms.eventForm.tagHelp')}
                 options={[
                   // A tag no recipe has any more stays pickable on its event.
                   ...(field.state.value && !tags.includes(field.state.value)
@@ -454,16 +475,20 @@ export function EventForm({
           validators={{
             onChange: ({ value }) =>
               value.trim().length > MAX_NOTE_LENGTH
-                ? `Korta anteckningen till högst ${MAX_NOTE_LENGTH} tecken.`
+                ? t('planForms.eventForm.noteTooLong', {
+                    max: MAX_NOTE_LENGTH
+                  })
                 : undefined
           }}
         >
           {(field) => (
             <TextField
               field={field}
-              label="Anteckning"
-              placeholder="t.ex. Mormor kommer"
-              assistiveText={`Valfri, högst ${MAX_NOTE_LENGTH} tecken`}
+              label={t('planForms.eventForm.noteLabel')}
+              placeholder={t('planForms.eventForm.notePlaceholder')}
+              assistiveText={t('planForms.eventForm.noteHelp', {
+                max: MAX_NOTE_LENGTH
+              })}
             />
           )}
         </form.Field>
@@ -494,7 +519,9 @@ export function EventForm({
                   onClick={onDelete}
                 >
                   <Trash2Icon />
-                  {deleting ? 'Tar bort…' : 'Ta bort'}
+                  {deleting
+                    ? t('planForms.eventForm.removing')
+                    : t('common.remove')}
                 </Button>
               ) : null}
               <div className="ml-auto flex gap-2">
@@ -502,13 +529,17 @@ export function EventForm({
                   variant="outline"
                   onClick={onCancel}
                 >
-                  Avbryt
+                  {t('common.cancel')}
                 </Button>
                 <Button
                   type="submit"
                   disabled={!canSubmit || isSubmitting || deleting}
                 >
-                  {isSubmitting ? 'Sparar…' : event ? 'Spara' : 'Lägg till'}
+                  {isSubmitting
+                    ? t('common.saving')
+                    : event
+                      ? t('common.save')
+                      : t('common.add')}
                 </Button>
               </div>
             </div>

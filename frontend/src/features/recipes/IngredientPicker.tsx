@@ -1,5 +1,6 @@
 import { PlusIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ControlProps } from '@/components/form/Field'
 import { Input } from '@/components/ui/input'
 import type { Ingredient } from '@/features/ingredients/api'
@@ -46,6 +47,7 @@ export function IngredientPicker({
   onBlur,
   onAddNew
 }: IngredientPickerProps) {
+  const { t } = useTranslation()
   const listId = useId()
   const selected = ingredients.find((i) => i.id === value)
   const [query, setQuery] = useState(selected?.name ?? '')
@@ -113,7 +115,7 @@ export function IngredientPicker({
         aria-controls={listId}
         aria-activedescendant={open ? optionId(activeIndex) : undefined}
         autoComplete="off"
-        placeholder="Sök ingrediens"
+        placeholder={t('recipes.ingredientPicker.placeholder')}
         value={query}
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
@@ -165,7 +167,7 @@ export function IngredientPicker({
         <div
           id={listId}
           role="listbox"
-          aria-label="Ingredienser"
+          aria-label={t('recipes.ingredientPicker.listLabel')}
           className="absolute top-full right-0 left-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
         >
           {options.map((option, index) => (
@@ -199,8 +201,10 @@ export function IngredientPicker({
                   <PlusIcon className="size-4 text-muted-foreground" />
                   <span className="truncate">
                     {option.name
-                      ? `Lägg till ”${option.name}” som ny ingrediens`
-                      : 'Ny ingrediens'}
+                      ? t('recipes.newIngredientOption.named', {
+                          name: option.name
+                        })
+                      : t('recipes.newIngredientOption.unnamed')}
                   </span>
                 </>
               )}

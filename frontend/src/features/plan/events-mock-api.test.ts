@@ -7,9 +7,11 @@ import {
 } from '@/api/mock-ids'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
+import { tk } from '@/test/tk'
 import { addDays, today } from './dates'
 import {
   canCombine,
+  dayName,
   kindBlockedBy,
   kindBlockedOn,
   sourceBlockedBy
@@ -87,12 +89,16 @@ describe('event combinations', () => {
       kindBlockedBy('special', [
         'special'
       ])
-    ).toMatch('Finns redan')
+    ).toBe(tk('plan.events.blocked.alreadyOnDay'))
     expect(
       kindBlockedBy('limitedTime', [
         'noDinner'
       ])
-    ).toMatch('ingen middag')
+    ).toBe(
+      tk('plan.events.blocked.cannotCombineWith', {
+        kind: tk('plan.events.kindInSentence.noDinner')
+      })
+    )
     expect(
       kindBlockedBy('special', [
         'moreServings'
@@ -453,14 +459,16 @@ describe('leftovers rules', () => {
     })
   ]
   it('keeps a source day cooking', () => {
-    expect(kindBlockedOn('noDinner', '2026-12-14', events)).toMatch(
-      'Rester tas härifrån ons 16 dec'
+    expect(kindBlockedOn('noDinner', '2026-12-14', events)).toBe(
+      tk('plan.events.blocked.leftoversTakenFromHere', {
+        day: dayName('2026-12-16')
+      })
     )
     expect(kindBlockedOn('limitedTime', '2026-12-14', events)).toBeUndefined()
   })
   it('lets freezer boxes set the servings', () => {
-    expect(kindBlockedOn('moreServings', '2026-12-17', events)).toMatch(
-      'matlådorna'
+    expect(kindBlockedOn('moreServings', '2026-12-17', events)).toBe(
+      tk('plan.events.blocked.servingsFromFreezer')
     )
     expect(kindBlockedOn('moreServings', '2026-12-16', events)).toBeUndefined()
   })
@@ -474,7 +482,12 @@ describe('leftovers rules', () => {
         '2026-12-17',
         events
       )
-    ).toMatch('rester')
+    ).toBe(
+      tk('plan.events.blocked.sourceDayHas', {
+        day: dayName('2026-12-16'),
+        kind: tk('plan.events.kindInSentence.needLeftovers')
+      })
+    )
     expect(
       sourceBlockedBy(
         {
@@ -486,7 +499,11 @@ describe('leftovers rules', () => {
         '2026-12-15',
         events
       )
-    ).toMatch('redan planerad tor 17 dec')
+    ).toBe(
+      tk('plan.events.blocked.mealAlreadyPlanned', {
+        day: dayName('2026-12-17')
+      })
+    )
     expect(
       sourceBlockedBy(
         {

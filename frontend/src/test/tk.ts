@@ -29,7 +29,5 @@ export function tk(key: ParseKeys, values?: Record<string, unknown>): string {
       ([name, value]) => !I18NEXT_OPTIONS.has(name) && value !== undefined
     )
   )
-  return Object.keys(shown).length > 0
-    ? `${key} ${JSON.stringify(shown)}`
-    : key
+  return Object.keys(shown).length > 0 ? `${key} ${JSON.stringify(shown)}` : key
 }

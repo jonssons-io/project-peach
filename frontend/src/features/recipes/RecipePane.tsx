@@ -10,6 +10,7 @@ import {
   XIcon
 } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -60,6 +61,7 @@ type FrameProps = {
  * with a back arrow; beside the list it closes with an X.
  */
 function PaneFrame({ title, actions, onClose, children }: FrameProps) {
+  const { t } = useTranslation()
   return (
     <div className="flex h-full min-h-0 flex-col bg-background lg:rounded-lg lg:border">
       <div className="flex shrink-0 items-stretch gap-2 border-b p-2 lg:pl-4">
@@ -67,7 +69,7 @@ function PaneFrame({ title, actions, onClose, children }: FrameProps) {
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Tillbaka till recepten"
+            aria-label={t('recipes.pane.backToRecipes')}
             onClick={onClose}
           >
             <ArrowLeftIcon />
@@ -79,7 +81,7 @@ function PaneFrame({ title, actions, onClose, children }: FrameProps) {
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Stäng"
+            aria-label={t('common.close')}
             className="hidden lg:inline-flex"
             onClick={onClose}
           >
@@ -111,6 +113,7 @@ export function RecipePane({
   onStopEditing,
   onClose
 }: RecipePaneProps) {
+  const { t } = useTranslation()
   const recipe = useQuery(recipeQueryOptions(recipeId))
   const ingredients = useQuery(ingredientsQueryOptions())
   // Only for the protein families: the recipe shows without them.
@@ -129,10 +132,12 @@ export function RecipePane({
   if (recipe.isPending || ingredients.isPending) {
     return (
       <PaneFrame
-        title={<span className="sr-only">Recept</span>}
+        title={<span className="sr-only">{t('recipes.pane.hiddenTitle')}</span>}
         onClose={onClose}
       >
-        <p className="p-4 text-muted-foreground text-sm">Laddar receptet…</p>
+        <p className="p-4 text-muted-foreground text-sm">
+          {t('recipes.pane.loading')}
+        </p>
       </PaneFrame>
     )
   }
@@ -140,14 +145,14 @@ export function RecipePane({
   if (recipe.isError || ingredients.isError) {
     return (
       <PaneFrame
-        title={<span className="sr-only">Recept</span>}
+        title={<span className="sr-only">{t('recipes.pane.hiddenTitle')}</span>}
         onClose={onClose}
       >
         <div
           role="alert"
           className="grid justify-items-start gap-3 p-4 text-sm"
         >
-          <p>Det gick inte att hämta receptet.</p>
+          <p>{t('recipes.pane.loadFailed')}</p>
           <Button
             variant="outline"
             onClick={() => {
@@ -155,7 +160,7 @@ export function RecipePane({
               void ingredients.refetch()
             }}
           >
-            Försök igen
+            {t('common.retry')}
           </Button>
         </div>
       </PaneFrame>
@@ -165,7 +170,11 @@ export function RecipePane({
   if (editing) {
     return (
       <PaneFrame
-        title={<h2 className="truncate font-semibold">Redigera recept</h2>}
+        title={
+          <h2 className="truncate font-semibold">
+            {t('recipes.pane.titleEdit')}
+          </h2>
+        }
         onClose={onClose}
       >
         <RecipeEditor
@@ -202,7 +211,7 @@ export function RecipePane({
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label="Fler val för receptet"
+                  aria-label={t('recipes.pane.moreActions')}
                 >
                   <EllipsisVerticalIcon />
                 </Button>
@@ -211,19 +220,19 @@ export function RecipePane({
                 {recipe.data.freezable ? (
                   <DropdownMenuItem onSelect={() => setFreezing(true)}>
                     <FrozenIcon />
-                    Lägg i frysen
+                    {t('recipes.pane.freeze')}
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuItem onSelect={onEdit}>
                   <PencilIcon />
-                  Redigera
+                  {t('common.edit')}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onSelect={startDelete}
                   className="text-destructive focus:text-destructive [&_svg]:text-destructive"
                 >
                   <Trash2Icon />
-                  Ta bort
+                  {t('common.remove')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -232,8 +241,8 @@ export function RecipePane({
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Lägg receptet i frysen som färdig rätt"
-              title="Lägg i frysen"
+              aria-label={t('recipes.pane.freezeLabel')}
+              title={t('recipes.pane.freeze')}
               className="hidden lg:inline-flex"
               onClick={() => setFreezing(true)}
             >
@@ -243,8 +252,8 @@ export function RecipePane({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Redigera receptet"
-            title="Redigera"
+            aria-label={t('recipes.pane.editRecipe')}
+            title={t('common.edit')}
             className="hidden lg:inline-flex"
             onClick={onEdit}
           >
@@ -253,8 +262,8 @@ export function RecipePane({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Ta bort receptet"
-            title="Ta bort"
+            aria-label={t('recipes.pane.removeRecipe')}
+            title={t('common.remove')}
             className="hidden lg:inline-flex"
             onClick={startDelete}
           >
@@ -284,10 +293,12 @@ export function RecipePane({
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
-        title={`Ta bort ${recipe.data.name}?`}
-        description="Receptet tas bort för hela hushållet, och planerade middagar med det från i dag tas bort ur planen. Det går inte att ångra."
-        confirmLabel="Ta bort"
-        pendingLabel="Tar bort…"
+        title={t('recipes.deleteDialog.title', {
+          name: recipe.data.name
+        })}
+        description={t('recipes.deleteDialog.description')}
+        confirmLabel={t('common.remove')}
+        pendingLabel={t('recipes.deleteDialog.pending')}
         destructive
         pending={remove.isPending}
         error={
@@ -316,9 +327,12 @@ export function NewRecipePane({
   onClose: () => void
   onCreated: (recipe: Recipe) => void
 }) {
+  const { t } = useTranslation()
   return (
     <PaneFrame
-      title={<h2 className="truncate font-semibold">Nytt recept</h2>}
+      title={
+        <h2 className="truncate font-semibold">{t('recipes.pane.titleNew')}</h2>
+      }
       onClose={onClose}
     >
       <RecipeEditor
@@ -354,6 +368,7 @@ export function RecipeView({
    */
   onOpenRecipe?: (recipeId: string) => void
 }) {
+  const { t } = useTranslation()
   const servingsId = useId()
   // A side's mains: the recipes that list it as a side, A–Ö.
   const mains = recipe.isSide
@@ -398,7 +413,7 @@ export function RecipeView({
               </option>
             ))}
           </select>
-          <label htmlFor={servingsId}>portioner</label>
+          <label htmlFor={servingsId}>{t('recipes.view.servingsLabel')}</label>
           {servings !== recipe.servings ? (
             <Button
               variant="ghost"
@@ -406,7 +421,9 @@ export function RecipeView({
               className="text-muted-foreground"
               onClick={() => setServings(recipe.servings)}
             >
-              Tillbaka till {recipe.servings}
+              {t('recipes.view.backToServings', {
+                servings: recipe.servings
+              })}
             </Button>
           ) : null}
         </div>
@@ -415,7 +432,9 @@ export function RecipeView({
             aria-hidden
             className="size-4"
           />
-          {recipe.cookingMinutes} min
+          {t('recipes.minutesShort', {
+            minutes: recipe.cookingMinutes
+          })}
         </span>
       </div>
 
@@ -427,7 +446,7 @@ export function RecipeView({
           id={`${servingsId}-ingredients`}
           className="font-medium text-muted-foreground text-sm uppercase tracking-wide"
         >
-          Ingredienser
+          {t('recipes.view.ingredients')}
         </h3>
         <ul
           className="divide-y rounded-lg border"
@@ -443,7 +462,7 @@ export function RecipeView({
                 className="flex items-baseline justify-between gap-4 px-4 py-2.5"
               >
                 <span className={ingredient ? undefined : 'italic'}>
-                  {ingredient?.name ?? 'Okänd ingrediens'}
+                  {ingredient?.name ?? t('recipes.unknownIngredient')}
                 </span>
                 <span className="shrink-0 text-right tabular-nums">
                   {ingredient
@@ -468,7 +487,7 @@ export function RecipeView({
             id={`${servingsId}-sides`}
             className="font-medium text-muted-foreground text-sm uppercase tracking-wide"
           >
-            Tillbehör
+            {t('recipes.view.sides')}
           </h3>
           <ul className="flex flex-wrap gap-1.5">
             {recipe.sides.map((side) => {
@@ -485,7 +504,9 @@ export function RecipeView({
                     >
                       <SideIcon className="size-3.5 shrink-0" />
                       {name}
-                      <span className="sr-only"> (recept)</span>
+                      <span className="sr-only">
+                        {t('recipes.recipeSuffix')}
+                      </span>
                     </button>
                   ) : side.kind === 'recipe' && name ? (
                     <Link
@@ -497,15 +518,17 @@ export function RecipeView({
                     >
                       <SideIcon className="size-3.5 shrink-0" />
                       {name}
-                      <span className="sr-only"> (recept)</span>
+                      <span className="sr-only">
+                        {t('recipes.recipeSuffix')}
+                      </span>
                     </Link>
                   ) : (
                     <span className={chip}>
                       <span className={name ? undefined : 'italic'}>
                         {name ??
                           (side.kind === 'recipe'
-                            ? 'Okänt recept'
-                            : 'Okänd ingrediens')}
+                            ? t('recipes.unknownRecipe')
+                            : t('recipes.unknownIngredient'))}
                       </span>
                     </span>
                   )}
@@ -525,7 +548,7 @@ export function RecipeView({
             id={`${servingsId}-mains`}
             className="font-medium text-muted-foreground text-sm uppercase tracking-wide"
           >
-            Tillbehör till
+            {t('recipes.view.sideFor')}
           </h3>
           {mains.length > 0 ? (
             <ul className="flex flex-wrap gap-1.5">
@@ -559,8 +582,7 @@ export function RecipeView({
             </ul>
           ) : (
             <p className="text-muted-foreground text-sm">
-              Inget recept har det som tillbehör än. Lägg till det under
-              Tillbehör på ett huvudrecept.
+              {t('recipes.view.noMains')}
             </p>
           )}
         </section>
@@ -569,7 +591,7 @@ export function RecipeView({
       {recipe.instructions ? (
         <section className="grid gap-2">
           <h3 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">
-            Gör så här
+            {t('recipes.view.instructions')}
           </h3>
           <p className="whitespace-pre-line">{recipe.instructions}</p>
         </section>
@@ -583,7 +605,7 @@ export function RecipeView({
           className="flex items-center gap-1.5 justify-self-start text-sm underline-offset-4 hover:underline"
         >
           <ExternalLinkIcon className="size-4" />
-          Originalrecept
+          {t('recipes.view.source')}
         </a>
       ) : null}
     </article>

@@ -28,7 +28,9 @@ export function MealDrawer({
       open={open}
       onOpenChange={onOpenChange}
       title={
-        meal ? t('freezer.mealDrawer.titleEdit') : t('freezer.mealDrawer.titleAdd')
+        meal
+          ? t('freezer.mealDrawer.titleEdit')
+          : t('freezer.mealDrawer.titleAdd')
       }
       description={
         meal
@@ -61,7 +63,9 @@ function MealPanel({
   const save = useSaveFreezerMeal()
 
   if (recipes.isPending) {
-    return <p className="p-4 text-muted-foreground text-sm">{t('common.loading')}</p>
+    return (
+      <p className="p-4 text-muted-foreground text-sm">{t('common.loading')}</p>
+    )
   }
 
   if (recipes.isError) {

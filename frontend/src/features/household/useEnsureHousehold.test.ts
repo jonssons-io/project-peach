@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { tk } from '@/test/tk'
 import { householdName, useEnsureHousehold } from './useEnsureHousehold'
 
 type MockOrganization = {
@@ -112,7 +113,9 @@ describe('useEnsureHousehold', () => {
     )
     expect(clerk.createOrganization).toHaveBeenCalledTimes(1)
     expect(clerk.createOrganization).toHaveBeenCalledWith({
-      name: 'Lovelaces hushåll'
+      name: tk('household.name', {
+        name: 'Lovelace'
+      })
     })
   })
 
@@ -219,18 +222,38 @@ describe('useEnsureHousehold: in a shared household and others (#148)', () => {
 
 describe('householdName', () => {
   it('uses the last name, in Swedish', () => {
-    expect(householdName('Jonsson')).toBe('Jonssons hushåll')
-    expect(householdName(' Lovelace ')).toBe('Lovelaces hushåll')
+    expect(householdName('Jonsson')).toBe(
+      tk('household.name', {
+        name: 'Jonsson'
+      })
+    )
+    expect(householdName(' Lovelace ')).toBe(
+      tk('household.name', {
+        name: 'Lovelace'
+      })
+    )
   })
 
   it('adds no s after s, x or z', () => {
-    expect(householdName('Lars')).toBe('Lars hushåll')
-    expect(householdName('Marx')).toBe('Marx hushåll')
-    expect(householdName('Diaz')).toBe('Diaz hushåll')
+    expect(householdName('Lars')).toBe(
+      tk('household.nameAfterS', {
+        name: 'Lars'
+      })
+    )
+    expect(householdName('Marx')).toBe(
+      tk('household.nameAfterS', {
+        name: 'Marx'
+      })
+    )
+    expect(householdName('Diaz')).toBe(
+      tk('household.nameAfterS', {
+        name: 'Diaz'
+      })
+    )
   })
 
   it('has a name without a last name', () => {
-    expect(householdName(null)).toBe('Vårt hushåll')
-    expect(householdName('  ')).toBe('Vårt hushåll')
+    expect(householdName(null)).toBe(tk('household.defaultName'))
+    expect(householdName('  ')).toBe(tk('household.defaultName'))
   })
 })

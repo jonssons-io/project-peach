@@ -1,6 +1,7 @@
 // How the plan talks about the freezer packs a dinner uses (#69).
 import { formatSize, unknownIngredient } from '@/features/freezer/labels'
 import type { Ingredient } from '@/features/ingredients/api'
+import { t } from '@/lib/i18n'
 import type { FreezerCoverage, PlannedPack } from './api'
 
 /**
@@ -14,7 +15,11 @@ export function plannedPackLabel(
   const ingredient = ingredients.find((i) => i.id === pack.ingredientId)
   const name = ingredient?.name ?? unknownIngredient()
   return pack.amount < pack.size
-    ? `${name} ${formatSize(pack.amount)} av ${formatSize(pack.size, ingredient)}`
+    ? t('plan.freezerPacks.partOfPack', {
+        name,
+        amount: formatSize(pack.amount),
+        size: formatSize(pack.size, ingredient)
+      })
     : `${name} ${formatSize(pack.size, ingredient)}`
 }
 
@@ -38,14 +43,14 @@ export function plannedPackLines(
 
 /** "1 förp. från frysen" */
 export function packsSummary(count: number): string {
-  return `${count} förp. från frysen`
+  return t('plan.freezerPacks.packsSummary', {
+    count
+  })
 }
 
 /** The picker's coverage chip; nothing for no coverage. */
-export const COVERAGE_LABELS: Record<
-  Exclude<FreezerCoverage, 'none'>,
-  string
-> = {
-  full: 'Allt i frysen',
-  partial: 'Delvis i frysen'
+export function coverageLabel(
+  coverage: Exclude<FreezerCoverage, 'none'>
+): string {
+  return t(`plan.freezerPacks.coverage.${coverage}`)
 }

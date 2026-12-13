@@ -1,26 +1,27 @@
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { ProfileMenu } from './ProfileMenu'
 
 const NAV_LINKS = [
   {
     to: '/',
-    label: 'Planering'
+    labelKey: 'layout.nav.plan'
   },
   {
     to: '/shopping',
-    label: 'Handla'
+    labelKey: 'layout.nav.shopping'
   },
   {
     to: '/recipes',
-    label: 'Recept'
+    labelKey: 'layout.nav.recipes'
   },
   {
     to: '/ingredients',
-    label: 'Ingredienser'
+    labelKey: 'layout.nav.ingredients'
   },
   {
     to: '/freezer',
-    label: 'Frysen'
+    labelKey: 'layout.nav.freezer'
   }
 ] as const
 
@@ -34,6 +35,7 @@ type TopBarProps = {
 
 /** The bar at the top of every signed-in page. */
 export function TopBar({ offline = false }: TopBarProps) {
+  const { t } = useTranslation()
   const links = offline
     ? NAV_LINKS.filter((link) => link.to === '/shopping')
     : NAV_LINKS
@@ -44,10 +46,10 @@ export function TopBar({ offline = false }: TopBarProps) {
           to="/"
           className="font-semibold text-lg"
         >
-          Foodie
+          {t('app.name')}
         </Link>
         <nav
-          aria-label="Huvudmeny"
+          aria-label={t('layout.nav.label')}
           className="flex min-w-0 flex-1 items-center gap-4 overflow-x-auto whitespace-nowrap text-sm"
         >
           {links.map((link) => (
@@ -62,7 +64,7 @@ export function TopBar({ offline = false }: TopBarProps) {
                 className: 'font-medium text-foreground'
               }}
             >
-              {link.label}
+              {t(link.labelKey)}
             </Link>
           ))}
         </nav>

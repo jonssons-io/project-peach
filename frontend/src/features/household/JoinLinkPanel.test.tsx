@@ -9,6 +9,7 @@ import {
   waitFor
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { tk } from '@/test/tk'
 import { expiresText, JoinLinkPanel } from './MembersDrawer'
 
 // What the server holds. GET answers only `expiresAt`, like the real one.
@@ -68,10 +69,10 @@ function renderPanel(
 async function createLink() {
   fireEvent.click(
     await screen.findByRole('button', {
-      name: 'Skapa länk'
+      name: tk('household.joinLink.create')
     })
   )
-  return screen.findByLabelText('Inbjudningslänk')
+  return screen.findByLabelText(tk('household.joinLink.urlLabel'))
 }
 
 afterEach(() => {
@@ -90,11 +91,13 @@ describe('JoinLinkPanel', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ta bort länken'
+        name: tk('household.joinLink.remove')
       })
     )
     await waitFor(() =>
-      expect(screen.queryByLabelText('Inbjudningslänk')).toBeNull()
+      expect(
+        screen.queryByLabelText(tk('household.joinLink.urlLabel'))
+      ).toBeNull()
     )
   })
 
@@ -105,7 +108,11 @@ describe('JoinLinkPanel', () => {
     await act(() => queryClient.invalidateQueries())
 
     expect(
-      (screen.getByLabelText('Inbjudningslänk') as HTMLInputElement).value
+      (
+        screen.getByLabelText(
+          tk('household.joinLink.urlLabel')
+        ) as HTMLInputElement
+      ).value
     ).toBe(`${window.location.origin}/join#tok123`)
   })
 
@@ -117,16 +124,24 @@ describe('JoinLinkPanel', () => {
     renderPanel()
 
     expect(
-      await screen.findByText('Det finns en länk som gäller till 19 december.')
+      await screen.findByText(
+        tk('household.joinLink.exists', {
+          date: '19 december'
+        })
+      )
     ).toBeTruthy()
-    expect(screen.queryByLabelText('Inbjudningslänk')).toBeNull()
+    expect(
+      screen.queryByLabelText(tk('household.joinLink.urlLabel'))
+    ).toBeNull()
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Skapa ny länk'
+        name: tk('household.joinLink.createNew')
       })
     )
-    expect(await screen.findByLabelText('Inbjudningslänk')).toBeTruthy()
+    expect(
+      await screen.findByLabelText(tk('household.joinLink.urlLabel'))
+    ).toBeTruthy()
   })
 
   it('stops showing its link once the other member made a new one', async () => {
@@ -140,9 +155,15 @@ describe('JoinLinkPanel', () => {
     await act(() => queryClient.invalidateQueries())
 
     expect(
-      await screen.findByText('Det finns en länk som gäller till 20 december.')
+      await screen.findByText(
+        tk('household.joinLink.exists', {
+          date: '20 december'
+        })
+      )
     ).toBeTruthy()
-    expect(screen.queryByLabelText('Inbjudningslänk')).toBeNull()
+    expect(
+      screen.queryByLabelText(tk('household.joinLink.urlLabel'))
+    ).toBeNull()
   })
 })
 
@@ -157,7 +178,7 @@ describe('JoinLinkPanel: copying', () => {
     renderPanel()
     await createLink()
     const copy = await screen.findByRole('button', {
-      name: 'Kopiera länken'
+      name: tk('household.joinLink.copy')
     })
 
     vi.useFakeTimers()
@@ -168,7 +189,9 @@ describe('JoinLinkPanel: copying', () => {
       expect(writeText).toHaveBeenCalledWith(
         `${window.location.origin}/join#tok123`
       )
-      expect(screen.getByRole('status').textContent).toBe('Länken är kopierad.')
+      expect(screen.getByRole('status').textContent).toBe(
+        tk('household.joinLink.copied')
+      )
       expect(copy.querySelector('.lucide-check')).not.toBeNull()
 
       act(() => {
@@ -185,7 +208,9 @@ describe('JoinLinkPanel: copying', () => {
 describe('expiresText', () => {
   it('says when the link stops working, in Swedish', () => {
     expect(expiresText('2026-12-19T12:00:00Z')).toBe(
-      'Gäller till 19 december. Kan användas en gång.'
+      tk('household.joinLink.expires', {
+        date: '19 december'
+      })
     )
   })
 })

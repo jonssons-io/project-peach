@@ -1,5 +1,6 @@
 import { useOrganization } from '@clerk/react'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import type { Recipe } from '@/features/recipes/api'
@@ -49,6 +50,7 @@ export function EventDrawer({
   days,
   recipes
 }: EventDrawerProps) {
+  const { t } = useTranslation()
   const save = useSaveEvent()
   const remove = useDeleteEvent()
   const { organization } = useOrganization()
@@ -73,7 +75,8 @@ export function EventDrawer({
     ? `${weekdayShort(target.date)} ${formatDay(target.date)}`
     : ''
   const recipeName = (id: string) =>
-    recipes.find((recipe) => recipe.id === id)?.name ?? 'Borttaget recept'
+    recipes.find((recipe) => recipe.id === id)?.name ??
+    t('planForms.eventDrawer.removedRecipe')
   const leftovers = event?.kind === 'needLeftovers' ? event.source : undefined
 
   // Leftovers can come from a day from today on that cooks, at most
@@ -95,7 +98,9 @@ export function EventDrawer({
         .map((d) => ({
           date: d.date,
           label: `${weekdayShort(d.date)} ${formatDay(d.date)} · ${
-            d.dinner ? recipeName(d.dinner.recipeId) : 'inget förslag'
+            d.dinner
+              ? recipeName(d.dinner.recipeId)
+              : t('planForms.eventDrawer.noSuggestion')
           }`
         }))
     : []
@@ -114,19 +119,34 @@ export function EventDrawer({
     )
     .map((meal) => ({
       id: meal.id,
-      label: `${recipeName(meal.recipeId)} · ${meal.servings} port.`,
+      label: t('planForms.eventDrawer.mealLabel', {
+        recipe: recipeName(meal.recipeId),
+        servings: meal.servings
+      }),
       description: meal.plannedFrom
-        ? `Fryses in ${weekdayShort(meal.plannedFrom).toLowerCase()} ${formatDay(meal.plannedFrom)}`
-        : `Inlagd ${formatDay(meal.addedOn)}`
+        ? t('planForms.eventDrawer.mealFrozenOn', {
+            day: `${weekdayShort(meal.plannedFrom).toLowerCase()} ${formatDay(meal.plannedFrom)}`
+          })
+        : t('planForms.eventDrawer.mealAddedOn', {
+            day: formatDay(meal.addedOn)
+          })
     }))
 
   return (
     <DrawerShell
       open={open}
       onOpenChange={setOpen}
-      title={event ? 'Ändra villkor' : 'Nytt villkor'}
+      title={
+        event
+          ? t('planForms.eventDrawer.titleEdit')
+          : t('planForms.eventDrawer.titleAdd')
+      }
       description={
-        target ? `${day}. Dagen föreslås om när ni sparar.` : undefined
+        target
+          ? t('planForms.eventDrawer.description', {
+              day
+            })
+          : undefined
       }
     >
       {open && target ? (
@@ -148,9 +168,9 @@ export function EventDrawer({
           }
           error={
             save.isError
-              ? 'Det gick inte att spara villkoret. Försök igen.'
+              ? t('planForms.eventDrawer.saveFailed')
               : remove.isError
-                ? 'Det gick inte att ta bort villkoret. Försök igen.'
+                ? t('planForms.eventDrawer.removeFailed')
                 : undefined
           }
           deleting={remove.isPending}

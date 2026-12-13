@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { tk } from '@/test/tk'
 import { Field } from './Field'
 
 afterEach(cleanup)
@@ -65,7 +66,9 @@ describe('Field', () => {
     })
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Mer om Portioner'
+        name: tk('form.moreAbout', {
+          label: 'Portioner'
+        })
       })
     )
     expect(

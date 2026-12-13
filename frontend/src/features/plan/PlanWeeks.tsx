@@ -29,6 +29,7 @@ import {
   UtensilsCrossedIcon
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -62,16 +63,19 @@ import {
 } from '@/features/recipes/api'
 import { SideIcon } from '@/features/recipes/RecipeDetails'
 import { sideName } from '@/features/recipes/SidePicker'
+import { t as translate } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { Plan, PlanDay, PlanDayExtra } from './api'
 import {
   formatDay,
+  formatWeekdayAndDay,
   isoWeek,
-  WEEKDAY_HEADERS,
+  weekdayHeaders,
   weekdayShort,
+  weekdayShortLower,
   weeksOf
 } from './dates'
-import { dayName, EVENT_KIND_LABELS, eventSummary, sortEvents } from './events'
+import { dayName, eventKindLabel, eventSummary, sortEvents } from './events'
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { packsSummary, plannedPackLines } from './freezer-packs'
 import { leftoversDaysFor } from './leftovers'
@@ -154,30 +158,41 @@ function plannedLeftovers(day: PlanDay, events: PlanEvent[]): boolean {
 
 /** A day as a leftovers line names it, e.g. "tis 15" (#71). */
 const shortDay = (date: string) =>
-  `${weekdayShort(date).toLocaleLowerCase('sv')} ${Number(date.slice(8))}`
+  translate('planWeeks.shortDay', {
+    weekday: weekdayShortLower(date),
+    date: Number(date.slice(8))
+  })
 
 /** "tis 15 dec", for the middle of a sentence. */
-const dayText = (date: string) =>
-  `${weekdayShort(date).toLocaleLowerCase('sv')} ${formatDay(date)}`
+const dayText = (date: string) => formatWeekdayAndDay(date)
 
 const announcements: Announcements = {
   onDragStart: ({ active }) =>
-    `Tog upp middagen ${dayText(String(active.id))}.`,
+    translate('planWeeks.drag.pickedUp', {
+      day: dayText(String(active.id))
+    }),
   onDragOver: ({ active, over }) =>
     over
-      ? `Middagen ${dayText(String(active.id))} är över ${dayText(String(over.id))}.`
-      : `Middagen ${dayText(String(active.id))} är inte över någon dag.`,
+      ? translate('planWeeks.drag.over', {
+          day: dayText(String(active.id)),
+          over: dayText(String(over.id))
+        })
+      : translate('planWeeks.drag.overNothing', {
+          day: dayText(String(active.id))
+        }),
   onDragEnd: ({ active, over }) =>
     over && over.id !== active.id
-      ? `Middagen ${dayText(String(active.id))} flyttades till ${dayText(String(over.id))}.`
-      : `Middagen ${dayText(String(active.id))} ligger kvar.`,
+      ? translate('planWeeks.drag.moved', {
+          day: dayText(String(active.id)),
+          to: dayText(String(over.id))
+        })
+      : translate('planWeeks.drag.stayed', {
+          day: dayText(String(active.id))
+        }),
   onDragCancel: ({ active }) =>
-    `Flytten av middagen ${dayText(String(active.id))} avbröts.`
-}
-
-const screenReaderInstructions = {
-  draggable:
-    'Tryck mellanslag eller Enter för att ta upp middagen. Flytta den till en annan dag med piltangenterna och släpp med mellanslag eller Enter, så byter dagarna middag. Escape avbryter.'
+    translate('planWeeks.drag.cancelled', {
+      day: dayText(String(active.id))
+    })
 }
 
 /**
@@ -204,6 +219,7 @@ export function PlanWeeks({
   plannedMeals = [],
   busy = false
 }: PlanWeeksProps) {
+  const { t } = useTranslation()
   const byDate = new Map(
     plan.days.map((day) => [
       day.date,
@@ -244,7 +260,7 @@ export function PlanWeeks({
         replaces:
           other.dinner && !other.dinner.leftoversOf
             ? (recipes.find((r) => r.id === other.dinner?.recipeId)?.name ??
-              'Borttaget recept')
+              t('planWeeks.removedRecipe'))
             : undefined
       })),
       freezable: !!recipes.find((r) => r.id === day.dinner?.recipeId)
@@ -293,7 +309,9 @@ export function PlanWeeks({
       sensors={sensors}
       accessibility={{
         announcements,
-        screenReaderInstructions
+        screenReaderInstructions: {
+          draggable: t('planWeeks.drag.instructions')
+        }
       }}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
@@ -304,18 +322,22 @@ export function PlanWeeks({
           aria-hidden="true"
           className="hidden grid-cols-7 gap-2 px-1 font-medium text-muted-foreground text-xs md:grid"
         >
-          {WEEKDAY_HEADERS.map((weekday) => (
+          {weekdayHeaders().map((weekday) => (
             <span key={weekday}>{weekday}</span>
           ))}
         </div>
         {weeks.map((week) => (
           <section
             key={week[0]}
-            aria-label={`Vecka ${isoWeek(week[0])}`}
+            aria-label={t('planWeeks.week', {
+              week: isoWeek(week[0])
+            })}
             className="grid gap-2"
           >
             <h2 className="font-medium text-muted-foreground text-sm">
-              Vecka {isoWeek(week[0])}
+              {t('planWeeks.week', {
+                week: isoWeek(week[0])
+              })}
             </h2>
             <ol className="grid gap-2 md:grid-cols-7">
               {week.map((date) => {
@@ -410,7 +432,7 @@ export function PlanWeeks({
         {dragging ? (
           <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2 font-medium text-sm shadow-lg">
             <GripVerticalIcon className="size-4 text-muted-foreground" />
-            {draggedRecipe?.name ?? 'Borttaget recept'}
+            {draggedRecipe?.name ?? t('planWeeks.removedRecipe')}
           </div>
         ) : null}
       </DragOverlay>
@@ -428,6 +450,7 @@ type DayMove =
 
 /** The grip that drags a day's dinner to another day (#67). */
 function DragGrip({ date }: { date: string }) {
+  const { t } = useTranslation()
   const { setNodeRef, attributes, listeners } = useDraggable({
     id: date
   })
@@ -437,8 +460,10 @@ function DragGrip({ date }: { date: string }) {
       type="button"
       {...attributes}
       {...listeners}
-      aria-label={`Flytta middagen ${dayText(date)}`}
-      title="Dra till en annan dag för att byta"
+      aria-label={t('planWeeks.drag.gripLabel', {
+        day: dayText(date)
+      })}
+      title={t('planWeeks.drag.gripTitle')}
       className={cn(
         iconButton,
         '-ml-1 cursor-grab touch-none active:cursor-grabbing'
@@ -486,10 +511,13 @@ function DayMenu({
     onEdit: (event: PlanEvent) => void
   }
 }) {
+  const { t } = useTranslation()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Fler val ${dayText(date)}`}
+        aria-label={t('planWeeks.menu.label', {
+          day: dayText(date)
+        })}
         className={cn(iconButton, '-mr-1 cursor-pointer')}
       >
         <EllipsisIcon />
@@ -506,7 +534,7 @@ function DayMenu({
         {onPickRecipe ? (
           <DropdownMenuItem onSelect={onPickRecipe}>
             <PlusIcon />
-            Välj maträtt
+            {t('planWeeks.pickRecipe')}
           </DropdownMenuItem>
         ) : null}
         {changeSide ? <SideItem {...changeSide} /> : null}
@@ -515,14 +543,14 @@ function DayMenu({
           <DropdownMenuSub>
             <DropdownMenuSubTrigger disabled={move.targets.length === 0}>
               <ArrowRightLeftIcon />
-              Flytta till
+              {t('planWeeks.menu.moveTo')}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="max-h-72">
               {move.targets.map((target) => {
                 const name = target.dinner
                   ? (recipes.find((r) => r.id === target.dinner?.recipeId)
-                      ?.name ?? 'Borttaget recept')
-                  : 'tom dag'
+                      ?.name ?? t('planWeeks.removedRecipe'))
+                  : t('planWeeks.menu.emptyDay')
                 return (
                   <DropdownMenuItem
                     key={target.date}
@@ -544,7 +572,7 @@ function DayMenu({
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               <CalendarPlusIcon />
-              Editera villkor
+              {t('planWeeks.menu.editConditions')}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
               {editEvents.events.map((event) => (
@@ -554,7 +582,10 @@ function DayMenu({
                 >
                   {KIND_ICONS[event.kind]}
                   <span className="truncate">
-                    {EVENT_KIND_LABELS[event.kind]}: {eventSummary(event)}
+                    {t('planWeeks.condition.kindWithSummary', {
+                      kind: eventKindLabel(event.kind),
+                      summary: eventSummary(event)
+                    })}
                   </span>
                 </DropdownMenuItem>
               ))}
@@ -563,7 +594,7 @@ function DayMenu({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={onAddEvent}>
                     <PlusIcon />
-                    Lägg till villkor
+                    {t('planWeeks.menu.addCondition')}
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -572,7 +603,7 @@ function DayMenu({
         ) : onAddEvent ? (
           <DropdownMenuItem onSelect={onAddEvent}>
             <CalendarPlusIcon />
-            Lägg till villkor
+            {t('planWeeks.menu.addCondition')}
           </DropdownMenuItem>
         ) : null}
         {onClear ? (
@@ -580,7 +611,7 @@ function DayMenu({
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onClear}>
               <Trash2Icon />
-              Ta bort middagen
+              {t('planWeeks.menu.removeDinner')}
             </DropdownMenuItem>
           </>
         ) : null}
@@ -607,11 +638,12 @@ const NO_SIDE = 'none'
  * checked (#73).
  */
 function SideItem({ options, current, onChange }: SideChange) {
+  const { t } = useTranslation()
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
         <SideIcon />
-        Byt tillbehör
+        {t('planWeeks.menu.changeSide')}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="max-h-72">
         <DropdownMenuRadioGroup
@@ -633,7 +665,7 @@ function SideItem({ options, current, onChange }: SideChange) {
           ))}
           <DropdownMenuSeparator />
           <DropdownMenuRadioItem value={NO_SIDE}>
-            Inget tillbehör
+            {t('planWeeks.menu.noSide')}
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuSubContent>
@@ -664,11 +696,12 @@ type ExtraChange = {
  * window, the freezer, or nowhere (#71).
  */
 function ExtraItem(change: ExtraChange) {
+  const { t } = useTranslation()
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
         <RepeatIcon />
-        Rester
+        {t('planWeeks.menu.leftovers')}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="max-h-72">
         <ExtraOptions {...change} />
@@ -685,6 +718,7 @@ function ExtraOptions({
   eatenOn,
   onChange
 }: ExtraChange) {
+  const { t } = useTranslation()
   return (
     <DropdownMenuRadioGroup
       value={current}
@@ -708,10 +742,16 @@ function ExtraOptions({
           disabled={!!eatenOn}
         >
           <span className="flex flex-col">
-            <span>Ät {dayText(day.date)}</span>
+            <span>
+              {t('planWeeks.extra.eatOn', {
+                day: dayText(day.date)
+              })}
+            </span>
             {day.replaces ? (
               <span className="text-muted-foreground text-xs">
-                I stället för {day.replaces}
+                {t('planWeeks.extra.insteadOf', {
+                  name: day.replaces
+                })}
               </span>
             ) : null}
           </span>
@@ -720,10 +760,12 @@ function ExtraOptions({
       {freezable ? (
         <DropdownMenuRadioItem value="freezer">
           <span className="flex flex-col">
-            <span>Frys in</span>
+            <span>{t('planWeeks.extra.freeze')}</span>
             {eatenOn ? (
               <span className="text-muted-foreground text-xs">
-                Lådan äts {dayText(eatenOn)}. Ändra Rester där först.
+                {t('planWeeks.extra.boxEatenOn', {
+                  day: dayText(eatenOn)
+                })}
               </span>
             ) : null}
           </span>
@@ -734,7 +776,7 @@ function ExtraOptions({
         value="none"
         disabled={!!eatenOn}
       >
-        Inga rester
+        {t('planWeeks.extra.none')}
       </DropdownMenuRadioItem>
     </DropdownMenuRadioGroup>
   )
@@ -755,6 +797,7 @@ function ExtraLine({
   icon: ReactNode
   text: string
 }) {
+  const { t } = useTranslation()
   if (!change) {
     return (
       <p className={className}>
@@ -766,7 +809,9 @@ function ExtraLine({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Ändra rester: ${text}`}
+        aria-label={t('planWeeks.extra.change', {
+          text
+        })}
         className={cn(
           className,
           'cursor-pointer rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50'
@@ -797,6 +842,7 @@ function RerollItem({
   current?: string
   onReroll: () => void
 }) {
+  const { t } = useTranslation()
   const candidates = useQuery(slotCandidatesQueryOptions(planId, date))
   // Until the candidates are in, the item stays usable; a failed re-roll
   // shows an alert instead.
@@ -812,8 +858,10 @@ function RerollItem({
       onSelect={onReroll}
     >
       <ShuffleIcon />
-      Nytt förslag
-      {none ? <span className="sr-only">, {NO_OTHER_RECIPE}</span> : null}
+      {t('planWeeks.menu.reroll')}
+      {none ? (
+        <span className="sr-only">, {t('planWeeks.menu.noOtherRecipe')}</span>
+      ) : null}
     </DropdownMenuItem>
   )
   return none ? (
@@ -822,14 +870,14 @@ function RerollItem({
       <TooltipTrigger asChild>
         <div>{item}</div>
       </TooltipTrigger>
-      <TooltipContent side="left">{NO_OTHER_RECIPE}</TooltipContent>
+      <TooltipContent side="left">
+        {t('planWeeks.menu.noOtherRecipe')}
+      </TooltipContent>
     </Tooltip>
   ) : (
     item
   )
 }
-
-const NO_OTHER_RECIPE = 'Inget annat recept passar dagens regler.'
 
 /** A recipe's name: opens it in a drawer, or links to its page. */
 function RecipeName({
@@ -872,9 +920,10 @@ function SideLine({
   /** Opens the side recipe, or its id to link to; none for an ingredient. */
   onOpen?: (() => void) | string
 }) {
+  const { t } = useTranslation()
   const label = (
     <>
-      <span className="sr-only">Tillbehör: </span>
+      <span className="sr-only">{t('planWeeks.side.srPrefix')} </span>
       {name}
     </>
   )
@@ -952,12 +1001,14 @@ function ListPopover({
 function footerText(event: PlanEvent): string {
   switch (event.kind) {
     case 'limitedTime':
-      return `Max ${event.maxMinutes} min`
+      return translate('planWeeks.condition.maxMinutes', {
+        minutes: event.maxMinutes
+      })
     // The comment, e.g. "Mormor fyller 80", says more than the tag.
     case 'special':
       return event.note ?? event.tag
     default:
-      return EVENT_KIND_LABELS[event.kind]
+      return eventKindLabel(event.kind)
   }
 }
 
@@ -977,20 +1028,30 @@ function EventChip({
   event: PlanEvent
   onEdit?: (event: PlanEvent) => void
 }) {
+  const { t } = useTranslation()
   const className = cn(
     'inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs [&_svg]:size-3 [&_svg]:shrink-0',
     // Neutral, so they don't compete with the day's coloured edge; the
     // icon tells the kinds apart.
     'bg-muted text-foreground'
   )
-  const label = `${EVENT_KIND_LABELS[event.kind]}: ${eventSummary(event)}${event.note ? `, ${event.note}` : ''}`
+  const label = event.note
+    ? t('planWeeks.condition.kindWithSummaryAndNote', {
+        kind: eventKindLabel(event.kind),
+        summary: eventSummary(event),
+        note: event.note
+      })
+    : t('planWeeks.condition.kindWithSummary', {
+        kind: eventKindLabel(event.kind),
+        summary: eventSummary(event)
+      })
   const content = (
     <>
       {KIND_ICONS[event.kind]}
       <span className="truncate">
         {/* The footer line already says which day (#71). */}
         {event.kind === 'needLeftovers'
-          ? EVENT_KIND_LABELS.needLeftovers
+          ? eventKindLabel('needLeftovers')
           : eventSummary(event)}
       </span>
     </>
@@ -998,7 +1059,9 @@ function EventChip({
   return onEdit ? (
     <button
       type="button"
-      aria-label={`Ändra villkor: ${label}`}
+      aria-label={t('planWeeks.condition.change', {
+        label
+      })}
       title={label}
       onClick={() => onEdit(event)}
       className={cn(
@@ -1076,6 +1139,7 @@ function DayCell({
   /** Whether a dinner being dragged can be dropped here. */
   receive?: boolean
 }) {
+  const { t } = useTranslation()
   const ref = useRef<HTMLLIElement>(null)
   const { setNodeRef: setDropRef, isOver } = useDroppable({
     id: day.date,
@@ -1106,7 +1170,10 @@ function DayCell({
   ]
   // The planner found no recipe for the day (#63).
   const flagged = !noDinner && day.dinner === null && !!day.noSuitableOption
-  const dayLabel = `${weekdayShort(day.date)} ${formatDay(day.date)}`
+  const dayLabel = t('planWeeks.dayLabel', {
+    weekday: weekdayShort(day.date),
+    day: formatDay(day.date)
+  })
   // A plan cached before #67 has no broken rules yet.
   const brokenRules = day.brokenRules ?? []
   // The dinner's side (#73): a cooking or leftovers day's, never a
@@ -1114,7 +1181,7 @@ function DayCell({
   const side = fromFreezer.length === 0 ? (day.dinner?.side ?? null) : null
   const ingredients = names?.ingredients ?? []
   const nameOf = (option: PreferredSide) =>
-    sideName(option, ingredients, recipes) ?? 'Okänt tillbehör'
+    sideName(option, ingredients, recipes) ?? t('planWeeks.unknownSide')
   const sideOptions = recipe?.sides.flatMap((option) =>
     option.kind === 'ingredient' ||
     recipes.some((r) => r.id === option.recipeId && r.isSide)
@@ -1200,11 +1267,12 @@ function DayCell({
         label={
           <>
             <TriangleAlertIcon aria-hidden="true" />
-            Bryter mot {brokenRules.length}{' '}
-            {brokenRules.length === 1 ? 'regel' : 'regler'}
+            {t('planWeeks.day.brokenRules', {
+              count: brokenRules.length
+            })}
           </>
         }
-        title="Middagen bryter mot"
+        title={t('planWeeks.day.brokenRulesTitle')}
         lines={brokenRules.map((rule) =>
           candidateRuleLabel(rule, day.date, names)
         )}
@@ -1214,8 +1282,8 @@ function DayCell({
       <ListPopover
         key="why"
         className="text-violet-700 dark:text-violet-300"
-        label="Varför?"
-        title="Därför blev dagen tom"
+        label={t('planWeeks.day.why')}
+        title={t('planWeeks.day.whyTitle')}
         lines={noSuitableOptionLines(day.noSuitableOption, day.date, names)}
       />
     ) : null,
@@ -1226,13 +1294,20 @@ function DayCell({
       (() => {
         const text =
           leftovers.source.from === 'day'
-            ? `Rester från ${shortDay(leftovers.source.date)}`
-            : 'Från frysen'
+            ? t('planWeeks.day.leftoversFrom', {
+                day: shortDay(leftovers.source.date)
+              })
+            : t('planWeeks.day.fromFreezer')
         return onEditEvent && !confirmed ? (
           <button
             key="leftovers"
             type="button"
-            aria-label={`Ändra villkor: ${EVENT_KIND_LABELS.needLeftovers}: ${text}`}
+            aria-label={t('planWeeks.condition.change', {
+              label: t('planWeeks.condition.kindWithSummary', {
+                kind: eventKindLabel('needLeftovers'),
+                summary: text
+              })
+            })}
             onClick={() => onEditEvent(leftovers)}
             className={cn(leftoversLine, leftoversText, lineButton)}
           >
@@ -1255,7 +1330,9 @@ function DayCell({
         change={sourceExtra}
         className={cn(leftoversLine, leftoversText)}
         icon={<RepeatIcon aria-hidden="true" />}
-        text={`Rester från ${shortDay(leftoversOf)}`}
+        text={t('planWeeks.day.leftoversFrom', {
+          day: shortDay(leftoversOf)
+        })}
       />
     ) : null,
     day.dinner?.extra?.use === 'freezer' ? (
@@ -1264,9 +1341,16 @@ function DayCell({
         change={changeExtra}
         className={cn(leftoversLine, FROZEN_TEXT)}
         icon={<FrozenIcon />}
-        text={`${day.dinner.extra.servings} port till frysen${
-          frozenEatenOn ? `, äts ${shortDay(frozenEatenOn)}` : ''
-        }`}
+        text={
+          frozenEatenOn
+            ? t('planWeeks.day.toFreezerEatenOn', {
+                servings: day.dinner.extra.servings,
+                day: shortDay(frozenEatenOn)
+              })
+            : t('planWeeks.day.toFreezer', {
+                servings: day.dinner.extra.servings
+              })
+        }
       />
     ) : null,
     leftoversTo.length > 0 ? (
@@ -1275,7 +1359,9 @@ function DayCell({
         change={changeExtra}
         className={cn(leftoversLine, leftoversText)}
         icon={<RepeatIcon aria-hidden="true" />}
-        text={`Rester till ${leftoversTo.map(shortDay).join(', ')}`}
+        text={t('planWeeks.day.leftoversTo', {
+          days: leftoversTo.map(shortDay).join(', ')
+        })}
       />
     ) : null,
     // A confirmed plan's conditions, as information. Ingen middag already
@@ -1328,7 +1414,9 @@ function DayCell({
           {move ? <DragGrip date={day.date} /> : null}
           <span className="truncate text-muted-foreground">{dayLabel}</span>
           {isToday ? (
-            <span className="font-medium text-primary">Idag</span>
+            <span className="font-medium text-primary">
+              {t('planWeeks.day.today')}
+            </span>
           ) : null}
           <span className="flex-1" />
           {onReroll ||
@@ -1359,7 +1447,9 @@ function DayCell({
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 py-2 pr-2 pl-3">
         <div className="flex min-w-0 flex-col gap-0.5">
           {noDinner ? (
-            <p className="text-muted-foreground text-sm">Ingen middag</p>
+            <p className="text-muted-foreground text-sm">
+              {t('planWeeks.day.noDinner')}
+            </p>
           ) : day.dinner === null ? (
             <>
               <p
@@ -1371,12 +1461,14 @@ function DayCell({
                 )}
               >
                 {flagged
-                  ? 'Inget passande recept'
+                  ? t('planWeeks.day.noSuitableRecipe')
                   : leftovers?.kind !== 'needLeftovers'
-                    ? 'Inget förslag'
+                    ? t('planWeeks.day.noSuggestion')
                     : leftovers.source.from === 'freezer'
-                      ? 'Matlådorna finns inte kvar i frysen'
-                      : `Inga rester från ${dayName(leftovers.source.date)}`}
+                      ? t('planWeeks.day.freezerMealsGone')
+                      : t('planWeeks.day.noLeftoversFrom', {
+                          day: dayName(leftovers.source.date)
+                        })}
               </p>
               {pick && emptyDay ? (
                 <Button
@@ -1387,11 +1479,13 @@ function DayCell({
                     flagged &&
                       'border-violet-500/60 text-violet-700 hover:bg-violet-500/10 hover:text-violet-800 dark:text-violet-300 dark:hover:text-violet-200'
                   )}
-                  aria-label={`Välj maträtt ${dayLabel}`}
+                  aria-label={t('planWeeks.pickRecipeOn', {
+                    day: dayLabel
+                  })}
                   onClick={pick}
                 >
                   <PlusIcon />
-                  Välj maträtt
+                  {t('planWeeks.pickRecipe')}
                 </Button>
               ) : null}
             </>
@@ -1419,14 +1513,16 @@ function DayCell({
                           }
                         />
                       ) : (
-                        'Borttaget recept'
+                        t('planWeeks.removedRecipe')
                       )}
                     </span>
                   )
                 })}
               </p>
               <p className="text-muted-foreground">
-                {day.dinner.servings} port
+                {t('planWeeks.day.servings', {
+                  servings: day.dinner.servings
+                })}
               </p>
             </>
           ) : (
@@ -1445,7 +1541,7 @@ function DayCell({
                 </p>
               ) : (
                 <p className="text-muted-foreground text-sm">
-                  Borttaget recept
+                  {t('planWeeks.removedRecipe')}
                 </p>
               )}
               {side ? (
@@ -1467,8 +1563,13 @@ function DayCell({
               ) : null}
               <p className="text-muted-foreground">
                 {recipe && !leftoversOf
-                  ? `${day.dinner.servings} port · ${recipe.cookingMinutes} min`
-                  : `${day.dinner.servings} port`}
+                  ? t('planWeeks.day.servingsAndMinutes', {
+                      servings: day.dinner.servings,
+                      minutes: recipe.cookingMinutes
+                    })
+                  : t('planWeeks.day.servings', {
+                      servings: day.dinner.servings
+                    })}
               </p>
             </>
           )}
@@ -1489,7 +1590,7 @@ function DayCell({
                     {packsSummary(packs.length)}
                   </>
                 }
-                title="Från frysen"
+                title={t('planWeeks.day.packsTitle')}
                 lines={plannedPackLines(packs, names?.ingredients)}
               />
             ) : null}

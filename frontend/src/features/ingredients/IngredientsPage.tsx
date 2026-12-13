@@ -21,6 +21,7 @@ import {
   Trash2Icon
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { isConflict } from '@/api/problem'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
@@ -31,6 +32,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import {
   type Ingredient,
@@ -60,6 +62,7 @@ type DrawerState = {
 
 /** The household's ingredients, grouped by store category. */
 export function IngredientsPage() {
+  const { t } = useTranslation()
   const ingredients = useQuery(ingredientsQueryOptions())
   const categories = useQuery(storeCategoriesQueryOptions())
   const families = useQuery(proteinFamiliesQueryOptions())
@@ -93,21 +96,23 @@ export function IngredientsPage() {
   return (
     <section className="grid gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-semibold text-2xl">Ingredienser</h1>
+        <h1 className="font-semibold text-2xl">
+          {t('ingredients.page.title')}
+        </h1>
         <Button onClick={openNew}>
           <PlusIcon />
-          Ny ingrediens
+          {t('ingredients.page.new')}
         </Button>
       </div>
 
       {ingredients.isPending || categories.isPending || families.isPending ? (
-        <p className="text-muted-foreground">Laddar ingredienser…</p>
+        <p className="text-muted-foreground">{t('ingredients.page.loading')}</p>
       ) : ingredients.isError || categories.isError || families.isError ? (
         <div
           role="alert"
           className="grid justify-items-start gap-3"
         >
-          <p>Det gick inte att hämta ingredienserna.</p>
+          <p>{t('ingredients.page.loadFailed')}</p>
           <Button
             variant="outline"
             onClick={() => {
@@ -116,19 +121,18 @@ export function IngredientsPage() {
               void families.refetch()
             }}
           >
-            Försök igen
+            {t('common.retry')}
           </Button>
         </div>
       ) : ingredients.data.length === 0 ? (
         <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
-          <p className="font-medium">Inga ingredienser än</p>
+          <p className="font-medium">{t('ingredients.page.emptyTitle')}</p>
           <p className="text-muted-foreground text-sm">
-            Lägg till det ni brukar laga mat med. Listan växer efter hand, t.ex.
-            när ni lägger in recept.
+            {t('ingredients.page.emptyDescription')}
           </p>
           <Button onClick={openNew}>
             <PlusIcon />
-            Lägg till den första
+            {t('ingredients.page.addFirst')}
           </Button>
         </div>
       ) : (
@@ -140,8 +144,8 @@ export function IngredientsPage() {
             />
             <Input
               type="search"
-              aria-label="Sök ingrediens"
-              placeholder="Sök ingrediens"
+              aria-label={t('ingredients.page.search')}
+              placeholder={t('ingredients.page.search')}
               className="pl-9"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -189,10 +193,16 @@ export function IngredientsPage() {
         onOpenChange={(open) => {
           if (!open) setDeleting(undefined)
         }}
-        title={`Ta bort ${deleting?.name ?? 'ingrediensen'}?`}
-        description="Den tas bort från hushållets ingredienslista. Det går inte att ångra."
-        confirmLabel="Ta bort"
-        pendingLabel="Tar bort…"
+        title={
+          deleting
+            ? t('ingredients.page.confirmRemove.title', {
+                name: deleting.name
+              })
+            : t('ingredients.page.confirmRemove.titleFallback')
+        }
+        description={t('ingredients.page.confirmRemove.description')}
+        confirmLabel={t('common.remove')}
+        pendingLabel={t('ingredients.page.confirmRemove.pending')}
         destructive
         pending={remove.isPending}
         error={
@@ -200,7 +210,7 @@ export function IngredientsPage() {
             ? undefined
             : isConflict(remove.error)
               ? ingredientInUseMessage(remove.variables.name)
-              : 'Det gick inte att ta bort ingrediensen. Försök igen.'
+              : t('ingredients.page.confirmRemove.failed')
         }
         onConfirm={() => {
           if (!deleting) return
@@ -230,31 +240,47 @@ type DragData = {
 }
 
 function dragName(data: unknown): string {
-  return (data as DragData | undefined)?.ingredient.name ?? 'Ingrediensen'
+  return (
+    (data as DragData | undefined)?.ingredient.name ??
+    t('ingredients.page.drag.ingredientFallback')
+  )
 }
 
 function dropName(data: unknown): string {
-  return (data as DropData | undefined)?.category ?? 'kategorin'
+  return (
+    (data as DropData | undefined)?.category ??
+    t('ingredients.page.drag.categoryFallback')
+  )
 }
 
 // Read by screen readers while dragging with the keyboard (or a pointer).
 const announcements: Announcements = {
-  onDragStart: ({ active }) => `Tog upp ${dragName(active.data.current)}.`,
+  onDragStart: ({ active }) =>
+    t('ingredients.page.drag.start', {
+      name: dragName(active.data.current)
+    }),
   onDragOver: ({ active, over }) =>
     over
-      ? `${dragName(active.data.current)} är över ${dropName(over.data.current)}.`
-      : `${dragName(active.data.current)} är inte över någon kategori.`,
+      ? t('ingredients.page.drag.over', {
+          name: dragName(active.data.current),
+          category: dropName(over.data.current)
+        })
+      : t('ingredients.page.drag.overNothing', {
+          name: dragName(active.data.current)
+        }),
   onDragEnd: ({ active, over }) =>
     over
-      ? `${dragName(active.data.current)} släpptes i ${dropName(over.data.current)}.`
-      : `${dragName(active.data.current)} släpptes utanför kategorierna.`,
+      ? t('ingredients.page.drag.dropped', {
+          name: dragName(active.data.current),
+          category: dropName(over.data.current)
+        })
+      : t('ingredients.page.drag.droppedOutside', {
+          name: dragName(active.data.current)
+        }),
   onDragCancel: ({ active }) =>
-    `Flytten av ${dragName(active.data.current)} avbröts.`
-}
-
-const screenReaderInstructions = {
-  draggable:
-    'Tryck mellanslag eller Enter för att ta upp ingrediensen. Flytta den till en annan kategori med piltangenterna och släpp med mellanslag eller Enter. Escape avbryter.'
+    t('ingredients.page.drag.cancelled', {
+      name: dragName(active.data.current)
+    })
 }
 
 /**
@@ -268,6 +294,7 @@ function IngredientGroups({
   onDelete,
   onRenameCategory
 }: GroupsProps) {
+  const { t } = useTranslation()
   const move = useMoveIngredient()
   const [dragging, setDragging] = useState<Ingredient>()
   const sensors = useSensors(
@@ -302,9 +329,7 @@ function IngredientGroups({
 
   if (groups.length === 0) {
     return (
-      <p className="text-muted-foreground">
-        Inga ingredienser matchar sökningen.
-      </p>
+      <p className="text-muted-foreground">{t('ingredients.page.noMatches')}</p>
     )
   }
 
@@ -313,7 +338,9 @@ function IngredientGroups({
       sensors={sensors}
       accessibility={{
         announcements,
-        screenReaderInstructions
+        screenReaderInstructions: {
+          draggable: t('ingredients.page.drag.instructions')
+        }
       }}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
@@ -324,8 +351,9 @@ function IngredientGroups({
           role="alert"
           className="text-destructive text-sm"
         >
-          Det gick inte att flytta {move.variables?.ingredient.name}. Försök
-          igen.
+          {t('ingredients.page.moveFailed', {
+            name: move.variables?.ingredient.name ?? ''
+          })}
         </p>
       ) : null}
       <div className="grid gap-6">
@@ -375,6 +403,7 @@ function CategoryGroup({
   onRename: (category: StoreCategory) => void
   children: ReactNode
 }) {
+  const { t } = useTranslation()
   const { setNodeRef, isOver } = useDroppable({
     id: group.categoryId ?? 'uncategorised',
     // Ingredients can't be moved into "Utan kategori".
@@ -403,7 +432,9 @@ function CategoryGroup({
             variant="ghost"
             size="icon"
             className="size-8 text-muted-foreground"
-            aria-label={`Byt namn på ${group.category}`}
+            aria-label={t('ingredients.page.renameCategory', {
+              name: group.category
+            })}
             onClick={() =>
               onRename({
                 id: group.categoryId as string,
@@ -427,7 +458,7 @@ function CategoryGroup({
           <ul className="divide-y">{children}</ul>
         ) : (
           <p className="px-4 py-3 text-muted-foreground text-sm">
-            Inga ingredienser. Dra hit en för att flytta den hit.
+            {t('ingredients.page.emptyCategory')}
           </p>
         )}
       </div>
@@ -446,6 +477,7 @@ function IngredientRow({
   onEdit: (ingredient: Ingredient) => void
   onDelete: (ingredient: Ingredient) => void
 }) {
+  const { t } = useTranslation()
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: ingredient.id,
     data: {
@@ -465,7 +497,9 @@ function IngredientRow({
         type="button"
         {...attributes}
         {...listeners}
-        aria-label={`Flytta ${ingredient.name}`}
+        aria-label={t('ingredients.page.move', {
+          name: ingredient.name
+        })}
         className="flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing [&_svg]:size-4"
       >
         <GripVerticalIcon />
@@ -489,7 +523,9 @@ function IngredientRow({
           <Button
             variant="ghost"
             size="icon"
-            aria-label={`Fler val för ${ingredient.name}`}
+            aria-label={t('ingredients.page.moreActions', {
+              name: ingredient.name
+            })}
           >
             <EllipsisVerticalIcon />
           </Button>
@@ -497,14 +533,14 @@ function IngredientRow({
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => onEdit(ingredient)}>
             <PencilIcon />
-            Redigera
+            {t('common.edit')}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => onDelete(ingredient)}
             className="text-destructive focus:text-destructive [&_svg]:text-destructive"
           >
             <Trash2Icon />
-            Ta bort
+            {t('common.remove')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

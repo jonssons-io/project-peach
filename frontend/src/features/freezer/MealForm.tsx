@@ -1,9 +1,11 @@
 import { useForm } from '@tanstack/react-form'
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { NumberField } from '@/components/form/NumberField'
 import { SelectField } from '@/components/form/SelectField'
 import { Button } from '@/components/ui/button'
 import type { Recipe } from '@/features/recipes/api'
+import { t as translate } from '@/lib/i18n'
 import { freezableRecipes } from './labels'
 import type { FreezerMeal, FreezerMealInput } from './meals-api'
 
@@ -56,7 +58,10 @@ export function toInput(values: FormValues): MealFormValues {
 function wholeNumberError(value: string, min: number, max: number) {
   const n = Number(value.trim())
   if (value.trim() === '' || !Number.isInteger(n) || n < min || n > max) {
-    return `Ange ett heltal mellan ${min} och ${max.toLocaleString('sv')}.`
+    return translate('freezer.form.wholeNumber', {
+      min,
+      max: max.toLocaleString('sv')
+    })
   }
   return undefined
 }
@@ -86,6 +91,7 @@ export function MealForm({
   onCancel,
   saveFailed = false
 }: MealFormProps) {
+  const { t } = useTranslation()
   const freezable = freezableRecipes(recipes)
   // An edited meal keeps its recipe listed, even if it's no longer tagged
   // freezable.
@@ -106,16 +112,15 @@ export function MealForm({
   if (options.length === 0) {
     return (
       <div className="grid justify-items-start gap-3 p-4 text-sm">
-        <p>Inga recept är markerade att de kan frysas.</p>
+        <p>{t('freezer.mealForm.noneFreezable')}</p>
         <p className="text-muted-foreground">
-          Bocka i ”Går att frysa” på ett recept för att kunna lägga det i
-          frysen.
+          {t('freezer.mealForm.noneFreezableHint')}
         </p>
         <Link
           to="/recipes"
           className="font-medium underline underline-offset-4"
         >
-          Till recepten
+          {t('freezer.mealForm.toRecipes')}
         </Link>
       </div>
     )
@@ -135,7 +140,7 @@ export function MealForm({
           name="recipeId"
           validators={{
             onChange: ({ value }) =>
-              value ? undefined : 'Välj vilken rätt som ska i frysen.'
+              value ? undefined : t('freezer.mealForm.recipeRequired')
           }}
           listeners={{
             onChange: ({ value }) => {
@@ -155,13 +160,13 @@ export function MealForm({
           {(field) => (
             <SelectField
               field={field}
-              label="Recept"
+              label={t('freezer.mealForm.recipeLabel')}
               required
-              assistiveText="Bara recept som går att frysa visas"
+              assistiveText={t('freezer.mealForm.recipeHint')}
               options={[
                 {
                   value: '',
-                  label: 'Välj recept'
+                  label: t('freezer.mealForm.recipePlaceholder')
                 },
                 ...options.map((r) => ({
                   value: r.id,
@@ -182,14 +187,14 @@ export function MealForm({
           {(field) => (
             <NumberField
               field={field}
-              label="Portioner"
+              label={t('freezer.mealForm.servingsLabel')}
               required
-              unit="port."
-              placeholder="t.ex. 4"
+              unit={t('freezer.servingsShort')}
+              placeholder={t('freezer.mealForm.servingsPlaceholder')}
               assistiveText={
                 meal
-                  ? 'Hur många portioner som finns kvar'
-                  : 'Hur många portioner varje låda räcker till'
+                  ? t('freezer.mealForm.servingsHintEdit')
+                  : t('freezer.mealForm.servingsHintAdd')
               }
               className="max-w-48"
             />
@@ -207,10 +212,10 @@ export function MealForm({
             {(field) => (
               <NumberField
                 field={field}
-                label="Antal lådor"
+                label={t('freezer.mealForm.countLabel')}
                 required
-                unit="st"
-                assistiveText="Lika stora lådor läggs till en och en"
+                unit={t('freezer.form.countUnit')}
+                assistiveText={t('freezer.mealForm.countHint')}
                 className="max-w-48"
               />
             )}
@@ -224,7 +229,7 @@ export function MealForm({
             role="alert"
             className="text-destructive text-sm"
           >
-            Det gick inte att spara. Försök igen.
+            {t('freezer.form.saveFailed')}
           </p>
         ) : null}
         <form.Subscribe
@@ -239,13 +244,13 @@ export function MealForm({
                 variant="outline"
                 onClick={onCancel}
               >
-                Avbryt
+                {t('common.cancel')}
               </Button>
               <Button
                 type="submit"
                 disabled={!canSubmit || isSubmitting}
               >
-                {isSubmitting ? 'Sparar…' : 'Spara'}
+                {isSubmitting ? t('common.saving') : t('common.save')}
               </Button>
             </div>
           )}

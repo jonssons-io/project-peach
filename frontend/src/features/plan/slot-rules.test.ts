@@ -12,6 +12,7 @@ import {
   DEFAULT_SETTINGS,
   type HouseholdSettings
 } from '@/features/settings/settings'
+import { tk } from '@/test/tk'
 import type { PlanDay, SlotRule } from './api'
 import type { PlanEvent } from './events-api'
 import { generateDays } from './mock-api'
@@ -418,12 +419,23 @@ describe('slotRuleLabel', () => {
       }
     ]
     expect(rules.map((rule) => slotRuleLabel(rule, tuesday, names))).toEqual([
-      'Tidsgräns: max 20 min',
-      'Max 30 min på tisdagar',
-      'Inget recept har taggen Fest',
-      'Samma protein nyligen: bacon och kycklingfilé',
-      'Samma proteinfamilj nyligen: fläsk',
-      'Samma recept nyligen'
+      tk('plan.slotRules.limitedTime', {
+        minutes: 20
+      }),
+      tk('plan.slotRules.weekdayTime', {
+        minutes: 30,
+        weekdays: tk('plan.slotRules.weekdayPlural.tuesday')
+      }),
+      tk('plan.slotRules.special', {
+        tag: 'Fest'
+      }),
+      tk('plan.slotRules.proteinGapNamed', {
+        names: 'bacon och kycklingfilé'
+      }),
+      tk('plan.slotRules.proteinFamilyGapNamed', {
+        names: 'fläsk'
+      }),
+      tk('plan.slotRules.recipeGap')
     ])
   })
 
@@ -438,7 +450,7 @@ describe('slotRuleLabel', () => {
         },
         '2026-12-15'
       )
-    ).toBe('Samma protein nyligen')
+    ).toBe(tk('plan.slotRules.proteinGap'))
   })
 
   it('explains a flag with no rule', () => {
@@ -450,7 +462,7 @@ describe('slotRuleLabel', () => {
         '2026-12-15'
       )
     ).toEqual([
-      'Receptbanken har inga huvudrätter'
+      tk('plan.slotRules.noMainRecipes')
     ])
   })
 })
@@ -465,7 +477,11 @@ describe('candidateRuleLabel (#65)', () => {
         },
         '2026-12-15'
       )
-    ).toBe('Saknar taggen Kräftor')
+    ).toBe(
+      tk('plan.slotRules.missingTag', {
+        tag: 'Kräftor'
+      })
+    )
     expect(
       candidateRuleLabel(
         {
@@ -477,7 +493,11 @@ describe('candidateRuleLabel (#65)', () => {
         },
         '2026-12-15'
       )
-    ).toBe('Specialrecept (Fest och Jul)')
+    ).toBe(
+      tk('plan.slotRules.specialRecipe', {
+        tags: 'Fest och Jul'
+      })
+    )
   })
 
   it('labels the other rules like the flag', () => {
@@ -489,6 +509,11 @@ describe('candidateRuleLabel (#65)', () => {
         },
         '2026-12-15'
       )
-    ).toBe('Max 30 min på tisdagar')
+    ).toBe(
+      tk('plan.slotRules.weekdayTime', {
+        minutes: 30,
+        weekdays: tk('plan.slotRules.weekdayPlural.tuesday')
+      })
+    )
   })
 })

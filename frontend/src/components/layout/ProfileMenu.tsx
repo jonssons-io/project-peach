@@ -9,6 +9,7 @@ import {
   UsersIcon
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/avatar'
 import {
   DropdownMenu,
@@ -28,23 +29,23 @@ import { clearOfflineData } from '@/features/offline/offline-session'
 import { SettingsDrawer } from '@/features/settings/SettingsDrawer'
 import { type ThemePreference, useTheme } from '@/features/theme/theme'
 
-const THEME_OPTIONS: {
-  value: ThemePreference
-  label: string
-}[] = [
+const THEME_OPTIONS = [
   {
     value: 'light',
-    label: 'Ljust'
+    labelKey: 'layout.profileMenu.theme.light'
   },
   {
     value: 'dark',
-    label: 'Mörkt'
+    labelKey: 'layout.profileMenu.theme.dark'
   },
   {
     value: 'system',
-    label: 'Som systemet'
+    labelKey: 'layout.profileMenu.theme.system'
   }
-]
+] as const satisfies readonly {
+  value: ThemePreference
+  labelKey: string
+}[]
 
 function isThemePreference(value: string): value is ThemePreference {
   return THEME_OPTIONS.some((option) => option.value === value)
@@ -52,6 +53,7 @@ function isThemePreference(value: string): value is ThemePreference {
 
 /** The signed-in user's picture, opening a menu with members, settings, theme and sign-out. */
 export function ProfileMenu() {
+  const { t } = useTranslation()
   const { user } = useUser()
   const { signOut } = useClerk()
   const queryClient = useQueryClient()
@@ -84,7 +86,9 @@ export function ProfileMenu() {
   if (!user) return null
 
   const name =
-    user.fullName ?? user.primaryEmailAddress?.emailAddress ?? 'Profil'
+    user.fullName ??
+    user.primaryEmailAddress?.emailAddress ??
+    t('layout.profileMenu.fallbackName')
 
   const handleSignOut = async () => {
     await signOut({
@@ -99,7 +103,7 @@ export function ProfileMenu() {
       <DropdownMenu>
         <DropdownMenuTrigger
           className="cursor-pointer rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          aria-label="Öppna profilmenyn"
+          aria-label={t('layout.profileMenu.open')}
         >
           <Avatar
             src={user.imageUrl}
@@ -119,16 +123,16 @@ export function ProfileMenu() {
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setMembersOpen(true)}>
             <UsersIcon />
-            Medlemmar
+            {t('layout.profileMenu.members')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
             <SettingsIcon />
-            Inställningar
+            {t('layout.profileMenu.settings')}
           </DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               <SunMoonIcon />
-              Utseende
+              {t('layout.profileMenu.appearance')}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
               <DropdownMenuRadioGroup
@@ -142,7 +146,7 @@ export function ProfileMenu() {
                     key={option.value}
                     value={option.value}
                   >
-                    {option.label}
+                    {t(option.labelKey)}
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
@@ -156,12 +160,12 @@ export function ProfileMenu() {
             }
           >
             <ActivityIcon />
-            Systemstatus
+            {t('layout.profileMenu.status')}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={handleSignOut}>
             <LogOutIcon />
-            Logga ut
+            {t('layout.profileMenu.signOut')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
