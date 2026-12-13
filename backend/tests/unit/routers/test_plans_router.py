@@ -124,7 +124,12 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
 
     assert resp.status_code == 201, resp.text
     assert resp.json()["days"] == [
-        {"date": "2026-12-14", "dinner": None, "noSuitableOption": {"reasons": [{"rule": "recipeGap"}]}},
+        {
+            "date": "2026-12-14",
+            "dinner": None,
+            "noSuitableOption": {"reasons": [{"rule": "recipeGap"}]},
+            "brokenRules": [],
+        },
         {
             "date": "2026-12-15",
             "dinner": {
@@ -136,6 +141,7 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
                 "fromFreezer": [],
             },
             "noSuitableOption": None,
+            "brokenRules": [],
         },
     ]
     # The look-back reaches as far as the longest gap, here the protein gap.
@@ -337,6 +343,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                         "fromFreezer": [],
                     },
                     "noSuitableOption": None,
+                    "brokenRules": [],
                 }
             ],
         },
@@ -357,8 +364,9 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                         "fromFreezer": [],
                     },
                     "noSuitableOption": None,
+                    "brokenRules": [],
                 },
-                {"date": "2026-12-15", "dinner": None, "noSuitableOption": None},
+                {"date": "2026-12-15", "dinner": None, "noSuitableOption": None, "brokenRules": []},
             ],
         },
     }

@@ -545,6 +545,7 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking
         "dinner": None,
         # Gryta is too slow, and it was also planned three days before.
         "noSuitableOption": {"reasons": [{"rule": "limitedTime", "maxMinutes": 10}, {"rule": "recipeGap"}]},
+        "brokenRules": [],
     }
     assert days[d[4].isoformat()]["noSuitableOption"] == {"reasons": [{"rule": "limitedTime", "maxMinutes": 30}]}
 
@@ -571,4 +572,4 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking
     resp = request(client, "PUT", f"{EVENTS}/{limited['id']}", headers=headers, json=_event(d[3], "noDinner"))
     assert resp.status_code == 200, resp.text
     day = next(day for day in _draft(client, headers)["days"] if day["date"] == d[3].isoformat())
-    assert day == {"date": d[3].isoformat(), "dinner": None, "noSuitableOption": None}
+    assert day == {"date": d[3].isoformat(), "dinner": None, "noSuitableOption": None, "brokenRules": []}

@@ -232,6 +232,8 @@ def to_model(plan: StoredPlan, events: Sequence[StoredEvent]) -> Plan:
                     "noSuitableOption": None
                     if day.no_suitable_option is None or by_day[day.day].keys() & NOT_COOKING
                     else {"reasons": [_slot_rule(reason) for reason in day.no_suitable_option]},
+                    # TODO(#66): the rules the day's dinner breaks, worked out as the plan is read.
+                    "brokenRules": [],
                 }
                 for day in plan.days
             ],

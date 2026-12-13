@@ -176,6 +176,8 @@ components:
         - `leftoversSourceNotCooking`: the leftovers' source day doesn't cook, because it has a `noDinner` or
           `needLeftovers` event.
         - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
+        - `noPassingRecipe`: a re-roll found no other main recipe that passes every rule of the day
+          (`rerollPlanDay`).
 
         More codes may be added, so treat one you don't know as no code.
       enum:
@@ -191,6 +193,7 @@ components:
         - leftoversSourceInUse
         - leftoversSourceNotCooking
         - mealReserved
+        - noPassingRecipe
       examples: [duplicateName]
 
     # ───────── Health ─────────
@@ -1260,7 +1263,8 @@ components:
         dinner:
           description: >-
             The day's dinner, or null when the day has none: it has a `noDinner` event, no recipe could be placed
-            there (see `noSuitableOption`), its recipe was deleted while the day was today or later, or it is a
+            there (see `noSuitableOption`), its recipe was deleted while the day was today or later, the household
+            took its dinner away (`clearPlanDayDinner`) or moved it to another day (`swapPlanDays`), or it is a
             leftovers day with nothing to eat (its cooking day has no dinner of its own or is outside the plan, or
             its ready-made meals are gone).
           oneOf:
@@ -1270,12 +1274,31 @@ components:
           description: >-
             The No suitable option flag: set when the planner tried to fill the day and no recipe passed its rules,
             so the day has no dinner. Null on every other day, including a day with a dinner and a day emptied
-            another way, such as by deleting its recipe. Only the planner sets it, and placing a dinner on the day
-            (`setPlanDayDinner`) clears it.
+            another way, such as by deleting its recipe or by hand. Only the planner sets it. Placing a dinner on
+            the day (`setPlanDayDinner`, `rerollPlanDay`, or a dinner moved there by `swapPlanDays`) clears it, and
+            so does taking the day's dinner away (`clearPlanDayDinner`).
           oneOf:
             - $ref: '#/components/schemas/NoSuitableOption'
             - type: 'null'
-      required: [date, dinner, noSuitableOption]
+        brokenRules:
+          type: array
+          description: >-
+            The rules the day's own dinner breaks, worked out every time the plan is read, from the plan as it
+            stands: the household's settings, the day's events, each recipe's main protein and family now, and the
+            other days' dinners. So it follows changes to other days, to recipes and to the settings, and is empty
+            again once the dinner no longer breaks anything. They are the rules `listSlotCandidates` gives the
+            day's recipe there, checked the same way and in the same order (see `CandidateRule`): the gaps look
+            both ways, to the plan's other cooking days and the active plans' days outside this plan's period, so
+            two days too close together both list the gap.
+
+
+            Empty on a day that cooks no recipe of its own: a day without a dinner, a leftovers day and a freezer
+            day. The planner's own proposals break nothing, so a dinner breaks a rule only after a change by hand
+            (`swapPlanDays`, `setPlanDayDinner`, a dinner kept while other days were proposed again) or a change
+            to a recipe or the settings. A dinner whose recipe has been deleted (`recipeId` null) breaks nothing.
+          items:
+            $ref: '#/components/schemas/CandidateRule'
+      required: [date, dinner, noSuitableOption, brokenRules]
 
     NoSuitableOption:
       type: object
@@ -1466,6 +1489,14 @@ components:
         date, and its earlier date when it moves. Every other day keeps its recipe and its side, and the gaps are
         then kept towards the days on both sides. A cooking day's servings follow its leftovers days, and a
         leftovers day eats whatever its cooking day cooks, as the plan is read.
+
+        **Editing by hand**, on the draft and the active plan, from today on: `swapPlanDays` swaps two days'
+        dinners or moves one to an empty day, `rerollPlanDay` gives a day another recipe that passes its rules,
+        `setPlanDayDinner` places any main, `clearPlanDayDinner` takes a dinner away, and `setPlanDaySide` changes
+        a side. A dinner placed by hand is kept when other days are proposed again, and `brokenRules` shows any
+        rule it breaks. A day emptied by hand (`clearPlanDayDinner`, or the day a dinner was moved away from) stays
+        empty, unflagged, until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or
+        `swapPlanDays`): proposing the day again after an event change leaves it empty.
       properties:
         id:
           type: string
@@ -1590,6 +1621,26 @@ components:
           items:
             $ref: '#/components/schemas/SpecialTag'
       required: [rule, tags]
+
+    PlanSwap:
+      type: object
+      description: >-
+        The body of `swapPlanDays`: two different days of the plan, both today or later, as `YYYY-MM-DD`. `from`
+        cooks a recipe of its own; `to` cooks one too, or is empty.
+      properties:
+        from:
+          type: string
+          format: date
+          description: The day whose dinner moves. It must cook a recipe of its own.
+          examples: ['2026-12-15']
+        to:
+          type: string
+          format: date
+          description: >-
+            The day it moves to: a day that cooks a recipe of its own, whose dinner moves to `from`, or an empty
+            day, which leaves `from` empty.
+          examples: ['2026-12-17']
+      required: [from, to]
 
     CurrentPlans:
       type: object
@@ -3185,6 +3236,63 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/plans/{planId}/swap:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: swapPlanDays
+      summary: Swap two days' dinners, or move a dinner to an empty day.
+      description: |-
+        Works on the draft and the active plan, on two days from today on. Only the recipes move, each with its
+        side: events stay on their dates, and servings follow the day. Each day keeps its own servings (its
+        more-servings event's, or the default it was planned with), and a leftovers day that names a day as its
+        source keeps it, so it eats whatever that day now cooks.
+
+        - `from` must cook a recipe of its own: not a day without a dinner, and not a day with a no-dinner or
+          need-leftovers event.
+        - When `to` cooks a recipe of its own too, the two dinners swap.
+        - When `to` is empty (flagged, emptied by hand, or emptied by deleting its recipe), the dinner moves there,
+          at that day's servings (its more-servings event's, otherwise the household's `defaultServings` now), and
+          `from` is left empty, with `noSuitableOption` null. It then stays empty like a day emptied by hand (see
+          `Plan`).
+        - A day with a no-dinner or need-leftovers event can't be `to`.
+
+        A swap is allowed whatever rules it breaks: each day's `brokenRules` shows them. Every other day keeps its
+        dinner.
+
+        `404` for a plan the household doesn't have. `422` for `from` and `to` on the same day, a day outside the
+        plan's period or before today, a `from` that doesn't cook a recipe of its own, and a `to` with a no-dinner
+        or need-leftovers event.
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanSwap'
+      responses:
+        '200':
+          description: The whole plan, with the two days changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/plans/{planId}/days/{date}/side:
     parameters:
       - name: planId
@@ -3236,7 +3344,6 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
-
   # ─────────────────────────
   # EVENTS
   # ─────────────────────────
@@ -3511,6 +3618,92 @@ paths:
           $ref: '#/components/responses/NoActiveHousehold'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: clearPlanDayDinner
+      summary: Take a day's dinner away.
+      description: >-
+        Empties a day of the draft or the active plan, from today on: its `dinner` becomes null, with its side, and
+        its `noSuitableOption` null. The day stays empty until a dinner is placed there by hand
+        (`setPlanDayDinner`, `rerollPlanDay` or `swapPlanDays`): proposing it again after an event change leaves it
+        empty (see `Plan`). Every other day keeps its dinner. A leftovers day that eats from this day has nothing
+        to eat until it cooks again (see `PlanDay`); its event stays. Taking the dinner away from a day that is
+        already empty changes nothing but that: the day then stays empty too, and loses its `noSuitableOption`.
+
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
+        today, and a day with a no-dinner or need-leftovers event (those change only through their event).
+      tags: [Plans]
+      responses:
+        '200':
+          description: The whole plan, with the day empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/days/{date}/reroll:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    post:
+      operationId: rerollPlanDay
+      summary: Give a day another recipe that passes its rules.
+      description: >-
+        Replaces the day's dinner with a main picked at random among the household's mains that pass every rule
+        of the day, other than the recipe the day has: those that `listSlotCandidates` gives with an empty
+        `brokenRules` for the day, checked the same way. The day's own dinner doesn't count for its gaps, every
+        other day of the plan does, both ways, and so do the active plans' days outside this plan's period. The
+        dinner gets the day's servings and a new side, as `setPlanDayDinner` gives them, and the day's
+        `noSuitableOption` becomes null. Every other day keeps its dinner; a leftovers day that eats from this day
+        follows it. Works on a day that cooks a recipe of its own and on an empty day (flagged, emptied by hand or
+        emptied by deleting its recipe).
+
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
+        today, and a day with a no-dinner or need-leftovers event (those change only through their event). `409`
+        with the code `noPassingRecipe` when no other main passes every rule of the day; the plan is then
+        unchanged.
+      tags: [Plans]
+      responses:
+        '200':
+          description: The whole plan, with the day's new dinner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
