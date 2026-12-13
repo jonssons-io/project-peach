@@ -32,4 +32,5 @@
     <include file="changelog/022-calendar-entries.xml" relativeToChangelogFile="true"/>
     <include file="changelog/023-plan-keep-later-dinners.xml" relativeToChangelogFile="true"/>
     <include file="changelog/024-leftover-days.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/025-thaw-reminders.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

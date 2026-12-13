@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
 from app.auth import get_auth_context
-from app.calendar_worker import calendar_worker
+from app.calendar_worker import calendar_worker, thaw_worker
 from app.config import settings
 from app.db import engine
 from app.household import get_current_household
@@ -64,9 +64,12 @@ async def lifespan(app: FastAPI):
     logger.info("%s %s is ready (APP_ENV=%s)", settings.app_name, settings.app_version, settings.app_env)
     if settings.calendar_sync_enabled:
         calendar_worker.start()
+    if settings.thaw_reminders_enabled:
+        thaw_worker.start()
     yield
     logger.info("Shutting down %s...", settings.app_name)
     await calendar_worker.stop()
+    await thaw_worker.stop()
     await engine.dispose()
     logger.info("Shutdown complete")
 

@@ -16,6 +16,7 @@ from app.repositories.protocols import (
     StoredIngredient,
     UnknownProteinFamilyError,
 )
+from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, save_named, unprocessable
 from app.services.household import Household
 
@@ -96,12 +97,16 @@ class IngredientService:
         protein_family_repo: ProteinFamilyRepositoryProtocol,
         freezer_pack_repo: FreezerPackRepositoryProtocol,
         recipe_repo: RecipeRepositoryProtocol,
+        *,
+        calendar_sync: CalendarSyncTriggerProtocol | None = None,
     ) -> None:
         self._ingredients = ingredient_repo
         self._store_categories = store_category_repo
         self._protein_families = protein_family_repo
         self._freezer_packs = freezer_pack_repo
         self._recipes = recipe_repo
+        # A changed thaw setting moves the thaw reminders (and, in #246, the thaw line of the calendar entries).
+        self._calendar_sync = calendar_sync or NoCalendarSync()
 
     async def list(self, household: Household) -> list[Ingredient]:
         return [_model(stored) for stored in await self._ingredients.list_for_household(household.id)]
@@ -128,6 +133,8 @@ class IngredientService:
             )
         except UnknownProteinFamilyError:
             raise unprocessable(UNKNOWN_FAMILY) from None
+        if (current.can_be_frozen, current.thaw_days_ahead) != (fields.can_be_frozen, fields.thaw_days_ahead):
+            self._calendar_sync.wake(household.id)
         return _model(stored)
 
     async def delete(self, household: Household, ingredient_id: UUID) -> None:

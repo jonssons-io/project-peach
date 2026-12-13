@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, Response, status
 
 from app.generated.models import PushSubscription, TestPushResult, ThawReminders, ThawRemindersInput
 from app.household import CurrentHousehold
-from app.services.deps import get_push_service
-from app.services.errors import not_implemented
+from app.services.deps import get_push_service, get_thaw_preference_service
 from app.services.push import PushService
+from app.services.thaw_reminders import ThawPreferenceService
 from app.services.web_push import endpoint_origin
 
 logger = logging.getLogger(__name__)
@@ -47,12 +47,19 @@ async def send_test_push(
     return await service.send_test(household)
 
 
-# TODO(#244): replace the two stubs below with the real preference, which the implementation PR adds.
 @router.get("/thaw-reminders", operation_id="getThawReminders", response_model=ThawReminders)
-async def get_thaw_reminders(household: CurrentHousehold) -> ThawReminders:
-    raise not_implemented()
+async def get_thaw_reminders(
+    household: CurrentHousehold,
+    service: Annotated[ThawPreferenceService, Depends(get_thaw_preference_service)],
+) -> ThawReminders:
+    return await service.get(household)
 
 
 @router.put("/thaw-reminders", operation_id="updateThawReminders", response_model=ThawReminders)
-async def update_thaw_reminders(body: ThawRemindersInput, household: CurrentHousehold) -> ThawReminders:
-    raise not_implemented()
+async def update_thaw_reminders(
+    body: ThawRemindersInput,
+    household: CurrentHousehold,
+    service: Annotated[ThawPreferenceService, Depends(get_thaw_preference_service)],
+) -> ThawReminders:
+    logger.info("updateThawReminders | household=%s user=%s enabled=%s", household.id, household.user_id, body.enabled)
+    return await service.save(household, body)

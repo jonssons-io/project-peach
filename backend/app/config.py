@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # The background sync of dinner entries to Google (app/calendar_worker.py). Only unit tests turn it off: false is
     # refused unless APP_ENV=local.
     calendar_sync_enabled: bool = True
+    # The background thaw reminders (app/calendar_worker.py, app/services/thaw_reminders.py). Only unit tests turn it
+    # off: false is refused unless APP_ENV=local.
+    thaw_reminders_enabled: bool = True
 
     # The fresh-first ranking (app/services/planner.py, `Freshness`), in days since the latest shopping day: up to
     # FRESH_EARLY_MAX_DAYS, recipes with a fresh ingredient rank first; from FRESH_LATE_MIN_DAYS, recipes without one
@@ -147,6 +150,8 @@ class Settings(BaseSettings):
             raise ValueError("GOOGLE_CALENDAR_API_URL is only allowed when APP_ENV=local")
         if not self.calendar_sync_enabled and self.app_env != "local":
             raise ValueError("CALENDAR_SYNC_ENABLED=false is only allowed when APP_ENV=local")
+        if not self.thaw_reminders_enabled and self.app_env != "local":
+            raise ValueError("THAW_REMINDERS_ENABLED=false is only allowed when APP_ENV=local")
         if not self.app_url.startswith(("https://", "http://")) or (
             self.app_url.startswith("http://") and self.app_env != "local"
         ):
