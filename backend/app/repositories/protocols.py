@@ -660,6 +660,8 @@ class StoredPlan:
     first_day: date
     last_day: date
     days: tuple[PlanDayFields, ...]
+    # A draft's choice for the active plan's days after its last day: kept, or deleted when it is confirmed (#84).
+    keep_later_dinners: bool = True
 
 
 class PlanRepositoryProtocol(Protocol):
@@ -686,9 +688,31 @@ class PlanRepositoryProtocol(Protocol):
         ...
 
     async def replace_draft(
-        self, household_id: str, first_day: date, last_day: date, days: Sequence[PlanDayFields]
+        self,
+        household_id: str,
+        first_day: date,
+        last_day: date,
+        days: Sequence[PlanDayFields],
+        keep_later_dinners: bool = True,
     ) -> StoredPlan:
         """Delete the household's draft, if any, and save a new one with these days."""
+        ...
+
+    async def merge_draft(
+        self,
+        household_id: str,
+        active_id: UUID,
+        draft_id: UUID,
+        *,
+        start: date,
+        drop_through: date | None,
+        gaps: Sequence[PlanDayFields],
+        first_day: date,
+        last_day: date,
+    ) -> StoredPlan:
+        """Merge the draft into the active plan, which keeps its id: delete the active plan's days from `start` to
+        `drop_through` (to its end when None), move the draft's days from `start` on into it, add the empty `gaps`,
+        delete the draft and give the active plan its new period. Returns the merged plan."""
         ...
 
     async def activate(self, household_id: str, plan_id: UUID) -> StoredPlan:
