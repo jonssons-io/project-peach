@@ -5,7 +5,7 @@ change."""
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from random import Random
@@ -581,6 +581,30 @@ class _Freezer:
                     taken.append(Taken(pack.id, pack.ingredient_id, pack.size, amount, deducted=True))
             if taken:
                 fixed[key] = sorted(taken, key=lambda pack: position[pack.pack_id])
+        # A day that holds packs but is short of an ingredient (no pack of it, or less than a loose one needs) is
+        # topped up from what is left, before the days that hold nothing: only the shortfall, never another day's hold.
+        topping: list[tuple[Hashable, Sequence[Need]]] = []
+        for claim in claims:
+            key = (claim.plan_id, claim.day)
+            if key not in fixed:
+                continue
+            held: dict[UUID, int] = {}
+            for pack in fixed[key]:
+                held[pack.ingredient_id] = held.get(pack.ingredient_id, 0) + pack.amount
+            short: list[Need] = []
+            for need in self.needs(claim.recipe_id, claim.servings, claim.side):
+                have = held.get(need.ingredient_id, 0)
+                if need.mode == FreezerMode.WHOLE_PACK:
+                    # Any pack covers a whole-pack need, so only a day with none of it is short.
+                    if have == 0:
+                        short.append(need)
+                elif have < need.amount:
+                    short.append(Need(need.ingredient_id, need.amount - have, need.mode))
+            if short:
+                topping.append((("top", *key), short))
+        topped = assign(topping, left)
+        for (_, *key), packs in topped.items():
+            fixed[tuple(key)] = sorted([*fixed[tuple(key)], *packs], key=lambda pack: position[pack.pack_id])
         assigned = assign(
             [
                 ((claim.plan_id, claim.day), self.needs(claim.recipe_id, claim.servings, claim.side))
@@ -589,7 +613,7 @@ class _Freezer:
             ],
             left,
         )
-        return {**fixed, **assigned}, left, set(fixed)
+        return {**fixed, **assigned}, left, {key for key in fixed}
 
 
 class PlanService:
@@ -1389,11 +1413,11 @@ class PlanService:
         add = []
         for claim in claims:
             key = (claim.plan_id, claim.day)
-            if key in kept:
-                continue
             amounts: dict[UUID, int] = {}
+            # What isn't deducted yet: the packs of a day that holds nothing, and a held day's top-up.
             for pack in assigned.get(key, ()):
-                amounts[pack.pack_id] = amounts.get(pack.pack_id, 0) + pack.amount
+                if not pack.deducted:
+                    amounts[pack.pack_id] = amounts.get(pack.pack_id, 0) + pack.amount
             add.extend(
                 StoredDeduction(claim.plan_id, claim.day, pack_id, amount, _signature(claim))
                 for pack_id, amount in amounts.items()

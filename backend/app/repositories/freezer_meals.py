@@ -79,7 +79,7 @@ class FreezerMealRepository:
         result = await self._session.execute(
             select(*_COLUMNS)
             .join(Recipe, and_(Recipe.id == FreezerMeal.recipe_id, Recipe.household_id == FreezerMeal.household_id))
-            .where(FreezerMeal.household_id == household_id, ~_deducted())
+            .where(FreezerMeal.household_id == household_id, FreezerMeal.eaten_on.is_(None), ~_deducted())
             .order_by(
                 Recipe.name.collate(SORT_COLLATION),
                 Recipe.id,
@@ -93,7 +93,7 @@ class FreezerMealRepository:
     async def get_locked(self, household_id: str, meal_id: UUID) -> StoredFreezerMeal | None:
         result = await self._session.execute(
             select(*_COLUMNS)
-            .where(FreezerMeal.id == meal_id, FreezerMeal.household_id == household_id)
+            .where(FreezerMeal.id == meal_id, FreezerMeal.household_id == household_id, FreezerMeal.eaten_on.is_(None))
             .with_for_update()
         )
         row = result.one_or_none()
@@ -102,7 +102,11 @@ class FreezerMealRepository:
     async def lock_for_reserving(self, household_id: str, meal_ids: Sequence[UUID]) -> set[UUID]:
         result = await self._session.execute(
             select(FreezerMeal.id)
-            .where(FreezerMeal.household_id == household_id, FreezerMeal.id.in_(list(meal_ids)))
+            .where(
+                FreezerMeal.household_id == household_id,
+                FreezerMeal.id.in_(list(meal_ids)),
+                FreezerMeal.eaten_on.is_(None),
+            )
             .order_by(FreezerMeal.id)
             .with_for_update(read=True)
         )
@@ -140,6 +144,7 @@ class FreezerMealRepository:
             .join(Recipe, and_(Recipe.id == FreezerMeal.recipe_id, Recipe.household_id == FreezerMeal.household_id))
             .where(
                 FreezerMeal.household_id == household_id,
+                FreezerMeal.eaten_on.is_(None),
                 or_(FreezerMeal.planned_from.is_(None), FreezerMeal.planned_from < today),
                 ~by_event,
                 ~exists().where(by_day),
@@ -200,7 +205,17 @@ class FreezerMealRepository:
             .where(
                 FreezerMeal.household_id == household_id,
                 FreezerMeal.recipe_id == recipe_id,
+                FreezerMeal.eaten_on.is_(None),
                 or_(FreezerMeal.planned_from.is_(None), FreezerMeal.planned_from < today),
+            )
+        )
+
+    async def delete_eaten_for_recipe(self, household_id: str, recipe_id: UUID) -> None:
+        await self._session.execute(
+            delete(FreezerMeal).where(
+                FreezerMeal.household_id == household_id,
+                FreezerMeal.recipe_id == recipe_id,
+                FreezerMeal.eaten_on.is_not(None),
             )
         )
 
@@ -268,8 +283,8 @@ class FreezerMealRepository:
             )
 
     async def eat_past(self, household_id: str, today: date) -> bool:
-        # A box reserved for a day before today has been eaten: an event's, or the active plan's freezer day's. Their
-        # reservations go with them (ON DELETE CASCADE). A draft's past day lets go of its boxes instead.
+        # A box reserved for a day before today has been eaten: an event's, or the active plan's freezer day's. It
+        # stays as a row, marked eaten, so the day keeps its meals. A draft's past day lets go of its boxes instead.
         by_event = (
             select(EventFreezerMeal.freezer_meal_id)
             .join(
@@ -288,8 +303,13 @@ class FreezerMealRepository:
             )
         )
         eaten = await self._session.scalars(
-            delete(FreezerMeal)
-            .where(FreezerMeal.household_id == household_id, or_(FreezerMeal.id.in_(by_event), FreezerMeal.id.in_(by_day)))
+            update(FreezerMeal)
+            .where(
+                FreezerMeal.household_id == household_id,
+                FreezerMeal.eaten_on.is_(None),
+                or_(FreezerMeal.id.in_(by_event), FreezerMeal.id.in_(by_day)),
+            )
+            .values(eaten_on=today, planned_from=None, updated_at=func.now())
             .returning(FreezerMeal.id)
         )
         gone = bool(eaten.all())

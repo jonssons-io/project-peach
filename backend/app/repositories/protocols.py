@@ -728,8 +728,13 @@ class FreezerMealRepositoryProtocol(Protocol):
 
     async def eat_past(self, household_id: str, today: date) -> bool:
         """The boxes reserved for a day before `today`, by an event or by a day of the active plan, have been eaten:
-        delete them and their reservations. A planned box made on a day before `today` becomes an ordinary box
-        (`planned_from` null). True when a box was deleted. The caller holds the household's plans lock."""
+        mark them (`eaten_on`), and keep their reservations so the day keeps its meals. A planned box made on a day
+        before `today` becomes an ordinary box (`planned_from` null). True when a box was marked. The caller holds
+        the household's plans lock."""
+        ...
+
+    async def delete_eaten_for_recipe(self, household_id: str, recipe_id: UUID) -> None:
+        """Delete the recipe's eaten boxes (with their reservations), so the recipe can be deleted."""
         ...
 
     async def sync_planned(

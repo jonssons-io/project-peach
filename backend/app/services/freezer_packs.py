@@ -8,9 +8,9 @@ from uuid import UUID
 from app.generated.models import FreezerPack, FreezerPackGroup, FreezerPackInput
 from app.repositories.protocols import (
     FreezerPackFields,
-    PackTooBigError,
     FreezerPackRepositoryProtocol,
     IngredientRepositoryProtocol,
+    PackTooBigError,
     StoredFreezerPack,
 )
 from app.services.errors import not_found, unprocessable

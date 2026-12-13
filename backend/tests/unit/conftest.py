@@ -119,6 +119,7 @@ def mock_freezer_pack_repository() -> MagicMock:
     repo.list_for_household = AsyncMock(return_value=[])
     repo.count_for_ingredient = AsyncMock(return_value=0)
     repo.protein_totals = AsyncMock(return_value={})
+
     # Locking the packs returns what `list_for_household` does, whatever a test sets it to.
     async def lock_all(household_id: str):
         return await repo.list_for_household(household_id)
@@ -178,6 +179,7 @@ def mock_freezer_meal_repository() -> MagicMock:
     repo.planned_box = AsyncMock(return_value=None)
     repo.sync_planned = AsyncMock()
     repo.eat_past = AsyncMock(return_value=False)
+    repo.delete_eaten_for_recipe = AsyncMock()
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)

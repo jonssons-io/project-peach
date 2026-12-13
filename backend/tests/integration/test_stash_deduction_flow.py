@@ -9,6 +9,7 @@ this process (`PlanService.settle`, the stash worker's one call). Every response
 openapi/peach.yaml. Every test uses its own household.
 """
 
+# ruff: noqa: F811 (the imported fixtures are used by name)
 from __future__ import annotations
 
 import asyncio
@@ -195,9 +196,7 @@ def test_a_swap_and_a_re_roll_put_the_packs_back_and_take_them_again(client, hou
     first = today + timedelta(days=1)
     filet = freezer.pack("filet", "Fläskfilé", 600)
     tortillas = freezer.pack("tortillas", "Tortilla", 8)
-    plan = _confirm(
-        client, headers, _draft_with(client, headers, freezer, first, ["Filégryta", "Tacos", None])["id"]
-    )
+    plan = _confirm(client, headers, _draft_with(client, headers, freezer, first, ["Filégryta", "Tacos", None])["id"])
     assert _listed(client, headers) == {}
 
     swapped = request(
@@ -213,11 +212,16 @@ def test_a_swap_and_a_re_roll_put_the_packs_back_and_take_them_again(client, hou
     assert _held(days, first) == []
     assert _held(days, first + timedelta(days=2)) == [(filet, 600, True)]
     assert _listed(client, headers) == {}
-    assert _rows(plan["id"]) == sorted([(first + timedelta(days=1), tortillas, 8), (first + timedelta(days=2), filet, 600)])
+    assert _rows(plan["id"]) == sorted(
+        [(first + timedelta(days=1), tortillas, 8), (first + timedelta(days=2), filet, 600)]
+    )
 
     # A re-roll of the tacos day: the picked recipe takes its own packs, so the tortillas are free if it takes none.
     only_tacos = request(
-        client, "POST", f"/api/v1/plans/{plan['id']}/days/{(first + timedelta(days=1)).isoformat()}/reroll", headers=headers
+        client,
+        "POST",
+        f"/api/v1/plans/{plan['id']}/days/{(first + timedelta(days=1)).isoformat()}/reroll",
+        headers=headers,
     )
     assert only_tacos.status_code == 200, only_tacos.text
     held = {pack for _, pack, _ in _rows(plan["id"])}
@@ -239,7 +243,8 @@ def test_a_merge_returns_the_packs_of_replaced_and_deleted_days_and_deducts_kept
 ):
     _, headers = household
     first = today + timedelta(days=1)
-    packs = [freezer.pack(f"p{n}", "Fläskfilé", 600) for n in range(4)]
+    for n in range(4):
+        freezer.pack(f"p{n}", "Fläskfilé", 600)
     plan = _confirm(
         client,
         headers,
@@ -293,7 +298,9 @@ def test_confirming_a_merge_twice_is_a_404_and_deducts_nothing_more(client, hous
 # ───────── The edits a held pack survives, and the ones it doesn't ─────────
 
 
-def test_a_pack_edit_changes_what_is_left_and_a_delete_makes_the_day_take_other_stock(client, household, freezer, today):
+def test_a_pack_edit_changes_what_is_left_and_a_delete_makes_the_day_take_other_stock(
+    client, household, freezer, today
+):
     org_id, headers = household
     first = today + timedelta(days=1)
     tortillas = freezer.pack("tortillas", "Tortilla", 12)
@@ -373,9 +380,7 @@ def test_a_ready_made_meal_a_planned_day_eats_is_deducted_and_comes_back_when_th
     first = today + timedelta(days=1)
     freezer.recipe("Lasagne", {"Salt": 5}, freezable=True)
     recipe = {"id": freezer.recipes["Lasagne"]}
-    box = request(
-        client, "POST", MEALS, headers=headers, json={"recipeId": recipe["id"], "servings": 4}
-    ).json()["id"]
+    box = request(client, "POST", MEALS, headers=headers, json={"recipeId": recipe["id"], "servings": 4}).json()["id"]
     plan = _confirm(client, headers, _draft_with(client, headers, freezer, first, ["Annan", "Annan"])["id"])
 
     # The planner's freezer day: its reservation is written as the planner writes it.
@@ -398,13 +403,15 @@ def test_a_ready_made_meal_a_planned_day_eats_is_deducted_and_comes_back_when_th
 # ───────── Days that have passed ─────────
 
 
-def test_a_day_that_has_passed_is_eaten_its_packs_shrink_for_good_and_its_boxes_go(client, household, freezer, today):
+def test_a_day_that_has_passed_is_eaten_its_packs_shrink_for_good_and_its_boxes_stay_as_history(
+    client, household, freezer, today
+):
     org_id, headers = household
     yesterday = today - timedelta(days=1)
     freezer.recipe("Lasagne", {"Salt": 5}, freezable=True)
     tortillas = freezer.pack("tortillas", "Tortilla", 12)
     whole = freezer.pack("whole", "Fläskfilé", 600)
-    plan_id = _plan(org_id, freezer, {yesterday: "Tacos", today: "Annan"})
+    plan_id = _plan(org_id, freezer, {yesterday: None, today: "Annan"})
     lasagne = freezer.recipes["Lasagne"]
     eaten, planned, kept = (
         request(client, "POST", MEALS, headers=headers, json={"recipeId": lasagne, "servings": 4}).json()["id"]
@@ -427,9 +434,7 @@ def test_a_day_that_has_passed_is_eaten_its_packs_shrink_for_good_and_its_boxes_
         yesterday,
         uuid.UUID(eaten),
     )
-    _query(
-        "UPDATE freezer_meals SET planned_from = $2, added_on = $2 WHERE id = $1", uuid.UUID(planned), yesterday
-    )
+    _query("UPDATE freezer_meals SET planned_from = $2, added_on = $2 WHERE id = $1", uuid.UUID(planned), yesterday)
     assert _listed(client, headers) == {tortillas: 4}  # the whole pack is deducted, the loose one shrunk
 
     _settle(org_id)
@@ -439,12 +444,24 @@ def test_a_day_that_has_passed_is_eaten_its_packs_shrink_for_good_and_its_boxes_
     assert _query("SELECT count(*) AS n FROM freezer_packs WHERE id = $1", uuid.UUID(whole))[0]["n"] == 0
     assert _rows(plan_id) == []
     meals = request(client, "GET", MEALS, headers=headers).json()
+    # The eaten box is out of the list and can't be reached any more, a planned box is an ordinary box now.
     assert sorted(meal["id"] for group in meals for meal in group["meals"]) == sorted([planned, kept])
-    assert all(
-        meal["plannedFrom"] is None for group in meals for meal in group["meals"]
-    ), "a planned box of a past day is an ordinary box"
+    assert all(meal["plannedFrom"] is None for group in meals for meal in group["meals"]), (
+        "a planned box of a past day is an ordinary box"
+    )
+    for resp in (
+        request(client, "PUT", f"{MEALS}/{eaten}", headers=headers, json={"recipeId": lasagne, "servings": 2}),
+        request(client, "DELETE", f"{MEALS}/{eaten}", headers=headers),
+    ):
+        assert resp.status_code == 404, resp.text
+    # The past day keeps what it ate.
+    yesterdays = _days(client, headers)[yesterday.isoformat()]["dinner"]
+    assert [meal["mealId"] for meal in yesterdays["fromFreezer"]] == [eaten]
     _settle(org_id)
     assert _listed(client, headers) == {tortillas: 4}
+    assert [meal["mealId"] for meal in _days(client, headers)[yesterday.isoformat()]["dinner"]["fromFreezer"]] == [
+        eaten
+    ]
 
 
 # ───────── A plan confirmed before this change ─────────
@@ -565,9 +582,7 @@ def test_a_stash_pass_racing_a_confirm_a_swap_and_a_pack_edit_loses_and_double_d
             await connection.execute("SELECT 1 FROM households WHERE id = $1 FOR NO KEY UPDATE", org_id)
             with ThreadPoolExecutor(max_workers=4) as pool:
                 pending = [
-                    asyncio.wrap_future(
-                        pool.submit(_own, "POST", headers, f"/api/v1/plans/{draft['id']}/confirm")
-                    ),
+                    asyncio.wrap_future(pool.submit(_own, "POST", headers, f"/api/v1/plans/{draft['id']}/confirm")),
                     asyncio.wrap_future(
                         pool.submit(
                             _own,
@@ -580,7 +595,8 @@ def test_a_stash_pass_racing_a_confirm_a_swap_and_a_pack_edit_loses_and_double_d
                     asyncio.wrap_future(pool.submit(_settle, org_id)),
                 ]
                 try:
-                    await _waiting_on_a_lock(connection, count=3)
+                    # The two requests wait; the pass in this process queues behind them.
+                    await _waiting_on_a_lock(connection, count=2)
                     # The packs are free while they wait: the household's plans are taken first, then the packs.
                     free = await connection.fetchval(
                         "SELECT count(*) FROM (SELECT 1 FROM freezer_packs WHERE household_id = $1"
@@ -602,7 +618,10 @@ def test_a_stash_pass_racing_a_confirm_a_swap_and_a_pack_edit_loses_and_double_d
     by_pack: dict[str, int] = {}
     for _, pack, amount in rows:
         by_pack[pack] = by_pack.get(pack, 0) + amount
-    sizes = {row["id"].hex: row["size"] for row in _query("SELECT id, size FROM freezer_packs WHERE household_id = $1", org_id)}
+    sizes = {
+        row["id"].hex: row["size"]
+        for row in _query("SELECT id, size FROM freezer_packs WHERE household_id = $1", org_id)
+    }
     assert all(by_pack[pack] <= sizes[uuid.UUID(pack).hex] for pack in by_pack)
     assert _listed(client, headers).get(tortillas, 20) in {12, 20}
 
@@ -620,11 +639,11 @@ def test_a_pack_edit_waits_for_a_confirm_that_holds_the_packs(client, household,
         try:
             transaction = connection.transaction()
             await transaction.start()
-            await connection.execute(
-                "SELECT 1 FROM freezer_packs WHERE household_id = $1 FOR UPDATE", org_id
-            )
+            await connection.execute("SELECT 1 FROM freezer_packs WHERE household_id = $1 FOR UPDATE", org_id)
             with ThreadPoolExecutor(max_workers=2) as pool:
-                confirm = asyncio.wrap_future(pool.submit(_own, "POST", headers, f"/api/v1/plans/{draft['id']}/confirm"))
+                confirm = asyncio.wrap_future(
+                    pool.submit(_own, "POST", headers, f"/api/v1/plans/{draft['id']}/confirm")
+                )
                 try:
                     await _waiting_on_a_lock(connection, count=1)
                 except BaseException:
@@ -657,3 +676,66 @@ def test_a_pack_edit_waits_for_a_confirm_that_holds_the_packs(client, household,
     assert [row["amount"] for row in rows] == [8]
     size = _query("SELECT size FROM freezer_packs WHERE id = $1", uuid.UUID(tortillas))[0]["size"]
     assert (size, _listed(client, headers)[tortillas]) in {(30, 22), (38, 30)}
+
+
+def test_an_eaten_box_doesnt_stop_its_recipe_from_being_deleted_and_goes_with_it(client, household, freezer, today):
+    org_id, headers = household
+    yesterday = today - timedelta(days=1)
+    freezer.recipe("Lasagne", {"Salt": 5}, freezable=True)
+    lasagne = freezer.recipes["Lasagne"]
+    plan_id = _plan(org_id, freezer, {yesterday: None, today: "Annan"})
+    eaten = request(client, "POST", MEALS, headers=headers, json={"recipeId": lasagne, "servings": 4}).json()["id"]
+    _query(
+        "INSERT INTO plan_day_freezer_meals (plan_id, household_id, day, position, freezer_meal_id)"
+        " VALUES ($1, $2, $3, 0, $4)",
+        plan_id,
+        org_id,
+        yesterday,
+        uuid.UUID(eaten),
+    )
+    freezer.pack("filet", "Fläskfilé", 600)  # a household with packs, so the pass has work
+    _settle(org_id)
+    assert _query("SELECT eaten_on FROM freezer_meals WHERE id = $1", uuid.UUID(eaten))[0]["eaten_on"] == today
+
+    assert request(client, "DELETE", f"/api/v1/recipes/{lasagne}", headers=headers).status_code == 204
+    assert _query("SELECT count(*) AS n FROM freezer_meals WHERE id = $1", uuid.UUID(eaten))[0]["n"] == 0
+    assert _days(client, headers)[yesterday.isoformat()]["dinner"] is None
+
+
+def test_a_day_that_was_short_is_topped_up_from_a_pack_added_later_and_keeps_what_it_holds(
+    client, household, freezer, today
+):
+    org_id, headers = household
+    first = today + timedelta(days=1)
+    small = freezer.pack("small", "Tortilla", 5)
+    plan = _confirm(client, headers, _draft_with(client, headers, freezer, first, ["Tacos"])["id"])
+    # The tacos need 8 and only 5 were there: the day holds 5.
+    assert _rows(plan["id"]) == [(first, small, 5)]
+    assert _listed(client, headers) == {}
+
+    later = freezer.pack("later", "Tortilla", 20)
+    # The new pack is claimed on read for the shortfall, as a pack not deducted yet, and listed whole.
+    days = _days(client, headers)
+    assert sorted(_held(days, first)) == sorted([(small, 5, True), (later, 3, False)])
+    assert _listed(client, headers) == {later: 20}
+
+    _settle(org_id)
+
+    assert _rows(plan["id"]) == sorted([(first, small, 5), (first, later, 3)])
+    assert _listed(client, headers) == {later: 17}
+    # A pack that appears afterwards isn't taken: the day holds all it needs.
+    freezer.pack("another", "Tortilla", 20)
+    _settle(org_id)
+    assert _rows(plan["id"]) == sorted([(first, small, 5), (first, later, 3)])
+
+
+def test_the_freezer_list_says_what_the_plan_holds_of_a_pack(client, household, freezer, today):
+    _, headers = household
+    first = today + timedelta(days=1)
+    tortillas = freezer.pack("tortillas", "Tortilla", 12)
+    _confirm(client, headers, _draft_with(client, headers, freezer, first, ["Tacos"])["id"])
+
+    resp = request(client, "GET", PACKS, headers=headers)
+    assert resp.status_code == 200, resp.text
+    [pack] = [pack for group in resp.json() for pack in group["packs"]]
+    assert (pack["id"], pack["size"], pack["heldAmount"]) == (tortillas, 4, 8)

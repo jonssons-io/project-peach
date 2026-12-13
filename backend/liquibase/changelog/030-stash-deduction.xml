@@ -15,6 +15,10 @@
             (PlanService._hold). A pack's rows add up to at most its size, which the service keeps under the
             household's plans lock and the packs' row locks (a CHECK can't span rows).
 
+            A box that has been eaten (freezer_meals.eaten_on, the day it was eaten) stays as a row, so a past freezer day
+            keeps its meals and an event keeps its mealIds; it is out of the freezer list, can't be reserved and
+            doesn't count as a box in the freezer (the recipe's delete removes it).
+
             No data is moved. A plan confirmed before this change has no rows: its days keep claiming packs when the
             plan is read, exactly as before, and the stash worker's first sweep after the release deducts them.
 
@@ -40,6 +44,7 @@
             );
             CREATE INDEX freezer_pack_deductions_household_id_idx ON freezer_pack_deductions (household_id);
             CREATE INDEX freezer_pack_deductions_pack_id_idx ON freezer_pack_deductions (pack_id);
+            ALTER TABLE freezer_meals ADD COLUMN eaten_on DATE;
         </sql>
     </changeSet>
 </databaseChangeLog>

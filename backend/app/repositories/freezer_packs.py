@@ -7,7 +7,8 @@ from dataclasses import asdict
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import and_, delete, exists, func, insert, select, text, tuple_, update
+from sqlalchemy import and_, delete, exists, func, insert, select, tuple_, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -129,9 +130,15 @@ class FreezerPackRepository:
                 )
             )
         if add:
+            # A day topped up on a pack it already holds some of takes the difference on top.
+            stmt = pg_insert(FreezerPackDeduction).values(
+                [{"household_id": household_id, **asdict(row)} for row in add]
+            )
             await self._session.execute(
-                insert(FreezerPackDeduction),
-                [{"household_id": household_id, **asdict(row)} for row in add],
+                stmt.on_conflict_do_update(
+                    index_elements=["plan_id", "day", "pack_id"],
+                    set_={"amount": FreezerPackDeduction.amount + stmt.excluded.amount},
+                )
             )
 
     async def settle_past(self, household_id: str, today: date) -> None:
@@ -141,9 +148,12 @@ class FreezerPackRepository:
             .where(FreezerPackDeduction.household_id == household_id, past)
             .group_by(FreezerPackDeduction.pack_id)
         )
-        sizes = {pack_id: size for pack_id, size in await self._session.execute(
-            select(FreezerPack.id, FreezerPack.size).where(FreezerPack.household_id == household_id)
-        )}
+        sizes = {
+            pack_id: size
+            for pack_id, size in await self._session.execute(
+                select(FreezerPack.id, FreezerPack.size).where(FreezerPack.household_id == household_id)
+            )
+        }
         for pack_id, amount in (await self._session.execute(eaten)).all():
             # Whatever other days hold of the pack is still in its rows, so it is used up only with no rows left.
             if amount >= sizes[pack_id]:
@@ -173,6 +183,10 @@ class FreezerPackRepository:
             .join(
                 Event, and_(Event.id == EventFreezerMeal.event_id, Event.household_id == EventFreezerMeal.household_id)
             )
+            .join(
+                FreezerMeal,
+                and_(FreezerMeal.id == EventFreezerMeal.freezer_meal_id, FreezerMeal.eaten_on.is_(None)),
+            )
             .where(Event.day < today)
         )
         eaten_by_day = (
@@ -180,6 +194,10 @@ class FreezerPackRepository:
             .join(
                 Plan,
                 and_(Plan.id == PlanDayFreezerMeal.plan_id, Plan.household_id == PlanDayFreezerMeal.household_id),
+            )
+            .join(
+                FreezerMeal,
+                and_(FreezerMeal.id == PlanDayFreezerMeal.freezer_meal_id, FreezerMeal.eaten_on.is_(None)),
             )
             .where(PlanDayFreezerMeal.day < today, Plan.status == "active")
         )
