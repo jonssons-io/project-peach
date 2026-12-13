@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
 import { REC_WRAPS } from '@/api/mock-ids'
 import { createMockHandler } from '@/features/ingredients/mock-api'
+import { tk } from '@/test/tk'
 import { createRecipeMockHandler } from './mock-api'
 import { type RecipePaneTarget, RecipesPage } from './RecipesPage'
 
@@ -90,18 +91,30 @@ describe('RecipesPage', () => {
       )
         .getAllByRole('link')
         .map((link) => link.querySelector('.font-medium')?.textContent)
-    expect(names('Huvudrätter')).toEqual([
+    expect(names(tk('recipes.page.mains'))).toEqual([
       'Baconwraps',
       'Fläskfilé med gräddsås',
       'Köttfärssås'
     ])
     // Sides get a section of their own, under the mains.
-    expect(names('Tillbehör')).toEqual([
+    expect(names(tk('recipes.page.sides'))).toEqual([
       'Ugnsrostad broccoli'
     ])
     const wraps = await row('Baconwraps')
-    expect(within(wraps).getByText('20 minuter')).toBeTruthy()
-    expect(within(wraps).getByText('2 portioner')).toBeTruthy()
+    expect(
+      within(wraps).getByText(
+        tk('recipes.list.minutesLong', {
+          minutes: 20
+        })
+      )
+    ).toBeTruthy()
+    expect(
+      within(wraps).getByText(
+        tk('recipes.list.servingsLong', {
+          servings: 2
+        })
+      )
+    ).toBeTruthy()
   })
 
   it('shows the emoji, the tags and the main protein', async () => {
@@ -111,17 +124,21 @@ describe('RecipesPage', () => {
     expect(within(sauce).getByText('🍝')).toBeTruthy()
     expect(await within(sauce).findByText('Nötfärs')).toBeTruthy()
     expect(within(sauce).queryByText('Bacon')).toBeNull()
-    expect(within(sauce).getByText('Restvänlig')).toBeTruthy()
-    expect(within(sauce).getByText('Går att frysa')).toBeTruthy()
+    expect(
+      within(sauce).getByText(tk('recipes.tags.leftoverFriendly'))
+    ).toBeTruthy()
+    expect(within(sauce).getByText(tk('recipes.tags.freezable'))).toBeTruthy()
 
     const pork = await row('Fläskfilé med gräddsås')
     // No emoji of its own: the main protein family's.
     expect(await within(pork).findByText('🐷')).toBeTruthy()
-    expect(within(pork).queryByText('Går att frysa')).toBeNull()
+    expect(within(pork).queryByText(tk('recipes.tags.freezable'))).toBeNull()
 
     const wraps = await row('Baconwraps')
     expect(within(wraps).getByText('Fest')).toBeTruthy()
-    expect(within(wraps).queryByText('Restvänlig')).toBeNull()
+    expect(
+      within(wraps).queryByText(tk('recipes.tags.leftoverFriendly'))
+    ).toBeNull()
   })
 
   it('filters by name', async () => {
@@ -143,7 +160,7 @@ describe('RecipesPage', () => {
       editing: false
     })
     const pane = await screen.findByRole('region', {
-      name: 'Receptet'
+      name: tk('recipes.page.paneLabel')
     })
     expect(
       await within(pane).findByRole('heading', {
@@ -161,11 +178,11 @@ describe('RecipesPage', () => {
       editing: true
     })
     const pane = await screen.findByRole('region', {
-      name: 'Receptet'
+      name: tk('recipes.page.paneLabel')
     })
     expect(
       await within(pane).findByRole('heading', {
-        name: 'Redigera recept'
+        name: tk('recipes.pane.titleEdit')
       })
     ).toBeTruthy()
     expect(await within(pane).findByDisplayValue('Baconwraps')).toBeTruthy()

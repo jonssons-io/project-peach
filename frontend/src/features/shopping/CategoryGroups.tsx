@@ -15,6 +15,7 @@ import {
 } from '@dnd-kit/core'
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -50,6 +51,7 @@ const collision: CollisionDetection = (args) => {
  * the sm breakpoint a handle to drag it by.
  */
 export function CategoryGroups({ groups, onMove }: Props) {
+  const { t } = useTranslation()
   const [dragging, setDragging] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
@@ -105,7 +107,13 @@ export function CategoryGroups({ groups, onMove }: Props) {
       direction
     })
     setAnnouncement(
-      `${title(id)} flyttad ${direction === 'up' ? 'upp' : 'ner'}.`
+      direction === 'up'
+        ? t('shopping.categories.movedUp', {
+            name: title(id)
+          })
+        : t('shopping.categories.movedDown', {
+            name: title(id)
+          })
     )
   }
 
@@ -234,6 +242,7 @@ function MovableSection({
   onMove: (direction: Direction) => void
   children: ReactNode
 }) {
+  const { t } = useTranslation()
   const drag = useDraggable({
     id
   })
@@ -267,7 +276,7 @@ function MovableSection({
           ref={drag.setNodeRef}
           {...drag.listeners}
           aria-hidden
-          title="Dra för att flytta"
+          title={t('shopping.categories.dragHandle')}
           className="-ml-1.5 hidden size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent active:cursor-grabbing sm:flex [&_svg]:size-4"
         >
           <GripVerticalIcon />
@@ -280,7 +289,9 @@ function MovableSection({
           size="icon"
           className="size-8 text-muted-foreground"
           data-move={`${id}:up`}
-          aria-label={`Flytta ${title} upp`}
+          aria-label={t('shopping.categories.moveUp', {
+            name: title
+          })}
           disabled={first}
           onClick={() => onMove('up')}
         >
@@ -291,7 +302,9 @@ function MovableSection({
           size="icon"
           className="size-8 text-muted-foreground"
           data-move={`${id}:down`}
-          aria-label={`Flytta ${title} ner`}
+          aria-label={t('shopping.categories.moveDown', {
+            name: title
+          })}
           disabled={last}
           onClick={() => onMove('down')}
         >

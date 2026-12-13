@@ -10,8 +10,15 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ING_BACON, ING_GRADDE, ING_TORTILLA } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
+import { unitShort } from '@/features/ingredients/labels'
+import { tk } from '@/test/tk'
 import type { FreezerPack } from './api'
-import { PackForm, type PackFormProps, type PackFormValues } from './PackForm'
+import {
+  MAX_PACK_SIZE,
+  PackForm,
+  type PackFormProps,
+  type PackFormValues
+} from './PackForm'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, children }: { to: string; children: ReactNode }) => (
@@ -72,6 +79,15 @@ function renderForm(props: Partial<PackFormProps> = {}) {
   }
 }
 
+/** Matches a field's label, which may be followed by a required mark. */
+function startsWith(text: string) {
+  return new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
+}
+
+const INGREDIENT = startsWith(tk('freezer.packForm.ingredientLabel'))
+const SIZE = startsWith(tk('freezer.packForm.sizeLabel'))
+const COUNT = startsWith(tk('freezer.packForm.countLabel'))
+
 function change(label: RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), {
     target: {
@@ -86,10 +102,10 @@ describe('PackForm', () => {
   it('offers only ingredients that can be frozen, A–Ö', () => {
     renderForm()
     const options = Array.from(
-      screen.getByLabelText(/^Ingrediens/).querySelectorAll('option')
+      screen.getByLabelText(INGREDIENT).querySelectorAll('option')
     ).map((o) => o.textContent)
     expect(options).toEqual([
-      'Välj ingrediens',
+      tk('freezer.packForm.ingredientPlaceholder'),
       'Bacon',
       'Tortillabröd'
     ])
@@ -99,12 +115,12 @@ describe('PackForm', () => {
     const { onSubmit } = renderForm({
       initialIngredientId: ING_BACON
     })
-    expect(screen.getByText('g')).toBeTruthy()
-    change(/^Storlek/, '500')
-    change(/^Antal förpackningar/, '3')
+    expect(screen.getByText(unitShort('g'))).toBeTruthy()
+    change(SIZE, '500')
+    change(COUNT, '3')
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Spara'
+        name: tk('common.save')
       })
     )
     await waitFor(() =>
@@ -122,19 +138,29 @@ describe('PackForm', () => {
     const { onSubmit } = renderForm()
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Spara'
+        name: tk('common.save')
       })
     )
-    expect(await screen.findByText('Välj vad som ska i frysen.')).toBeTruthy()
     expect(
-      screen.getByText(/^Ange ett heltal mellan 1 och 100\s000\.$/)
+      await screen.findByText(tk('freezer.packForm.ingredientRequired'))
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        tk('freezer.form.wholeNumber', {
+          min: 1,
+          max: MAX_PACK_SIZE.toLocaleString('sv')
+          // getByText reads the non-breaking space as a plain one.
+        }).replace(/\s/g, ' ')
+      )
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('has no date field: the app sets when a pack was added', () => {
     renderForm()
-    expect(screen.queryByLabelText(/^Lades i frysen/)).toBeNull()
+    expect(document.querySelector('input[type="date"]')).toBeNull()
+    // Only the ingredient, size and count fields.
+    expect(document.querySelectorAll('input, select')).toHaveLength(3)
   })
 
   it('edits one pack, without a count', async () => {
@@ -147,12 +173,12 @@ describe('PackForm', () => {
     const { onSubmit } = renderForm({
       pack
     })
-    expect(screen.queryByLabelText(/^Antal förpackningar/)).toBeNull()
-    expect(screen.getByText('Hur mycket som finns i påsen')).toBeTruthy()
-    change(/^Storlek/, '6')
+    expect(screen.queryByLabelText(COUNT)).toBeNull()
+    expect(screen.getByText(tk('freezer.packForm.sizeHintLoose'))).toBeTruthy()
+    change(SIZE, '6')
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Spara'
+        name: tk('common.save')
       })
     )
     await waitFor(() =>
@@ -174,7 +200,7 @@ describe('PackForm', () => {
     })
     expect(
       screen.getByRole('link', {
-        name: 'Till ingredienserna'
+        name: tk('freezer.packForm.toIngredients')
       })
     ).toBeTruthy()
   })

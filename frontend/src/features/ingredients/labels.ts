@@ -1,4 +1,5 @@
 import { isConflict, problemCode } from '@/api/problem'
+import { t } from '@/lib/i18n'
 import type {
   BaseUnit,
   FreezerMode,
@@ -7,57 +8,76 @@ import type {
   StoreCategory
 } from './api'
 
-export const BASE_UNITS: {
+const UNITS: BaseUnit[] = [
+  'g',
+  'ml',
+  'pieces'
+]
+
+/** The base units with their names: "Gram" and the short "g". */
+export function baseUnits(): {
   value: BaseUnit
   label: string
   short: string
-}[] = [
-  {
-    value: 'g',
-    label: 'Gram',
-    short: 'g'
-  },
-  {
-    value: 'ml',
-    label: 'Milliliter',
-    short: 'ml'
-  },
-  {
-    value: 'pieces',
-    label: 'Styck',
-    short: 'st'
-  }
+}[] {
+  return UNITS.map((value) => ({
+    value,
+    label: t(`ingredients.units.${value}.label`),
+    short: t(`ingredients.units.${value}.short`)
+  }))
+}
+
+const MODES: FreezerMode[] = [
+  'wholePack',
+  'loose'
 ]
 
-export const FREEZER_MODES: {
+export function freezerModes(): {
   value: FreezerMode
   label: string
   description: string
-}[] = [
-  {
-    value: 'wholePack',
-    label: 'Hel förpackning',
-    description: 'Tinas hel, t.ex. fläskfilé eller färs.'
-  },
-  {
-    value: 'loose',
-    label: 'Lösvikt',
-    description: 'Tas ur påsen efter behov, t.ex. tortillabröd eller ärtor.'
-  }
-]
+}[] {
+  return MODES.map((value) => ({
+    value,
+    label: t(`ingredients.freezerModes.${value}.label`),
+    description: t(`ingredients.freezerModes.${value}.description`)
+  }))
+}
 
 export function unitShort(unit: BaseUnit): string {
-  return BASE_UNITS.find((u) => u.value === unit)?.short ?? unit
+  return t(`ingredients.units.${unit}.short`)
 }
 
 /** Freezer mode in full, e.g. in the mobile freezer chip. */
 export function freezerLabel(mode: FreezerMode | null): string {
-  return mode === 'loose' ? 'Lösvikt' : 'Hel förpackning'
+  return t(
+    `ingredients.freezerModes.${mode === 'loose' ? 'loose' : 'wholePack'}.label`
+  )
 }
 
 /** Freezer mode, short enough to sit beside an icon in the row. */
 export function freezerShort(mode: FreezerMode | null): string {
-  return mode === 'loose' ? 'Lösvikt' : 'Hel förp.'
+  return t(
+    `ingredients.freezerModes.${mode === 'loose' ? 'loose' : 'wholePack'}.short`
+  )
+}
+
+/** "Kan frysas: hel förpackning", the freezer icon's tooltip in the row. */
+export function frozenTitle(mode: FreezerMode | null): string {
+  return t(
+    `ingredients.details.frozenTitle.${mode === 'loose' ? 'loose' : 'wholePack'}`
+  )
+}
+
+function thawText(
+  form: 'short' | 'phrase' | 'title',
+  days: number | null
+): string | undefined {
+  if (days === null) return undefined
+  if (days === 0) return t(`ingredients.thaw.${form}.sameDay`)
+  return t(`ingredients.thaw.${form}.daysBefore`, {
+    count: days
+  })
 }
 
 /**
@@ -65,20 +85,23 @@ export function freezerShort(mode: FreezerMode | null): string {
  * when it needs no thawing ahead.
  */
 export function thawShort(days: number | null): string | undefined {
-  if (days === null) return undefined
-  if (days === 0) return 'Samma dag'
-  return days === 1 ? '1 dag innan' : `${days} dagar innan`
+  return thawText('short', days)
 }
 
 /** When to thaw, as a phrase: "tina 1 dag innan", "tina samma dag". */
 export function thawPhrase(days: number | null): string | undefined {
-  const short = thawShort(days)
-  return short ? `tina ${short.toLocaleLowerCase('sv')}` : undefined
+  return thawText('phrase', days)
+}
+
+/** When to thaw, as a tooltip: "Tina 1 dag innan", "Tina samma dag". */
+export function thawTitle(days: number | null): string | undefined {
+  return thawText('title', days)
 }
 
 const collator = new Intl.Collator('sv')
 
-export const UNCATEGORISED = 'Utan kategori'
+/** The heading for ingredients whose store category is missing. */
+export const uncategorised = () => t('ingredients.uncategorised')
 
 export type IngredientGroup = {
   /** The store category's id, or null for ingredients without one. */
@@ -117,7 +140,7 @@ export function groupIngredients(
   )
   groups.push({
     categoryId: null,
-    category: UNCATEGORISED,
+    category: uncategorised(),
     ingredients: matches.filter((i) => !known.has(i.storeCategoryId))
   })
 
@@ -138,7 +161,9 @@ export function sortCategories(categories: StoreCategory[]): StoreCategory[] {
  * API (another member added it meanwhile).
  */
 export function duplicateIngredientMessage(name: string): string {
-  return `Det finns redan en ingrediens som heter ${name.trim()}. Välj ett annat namn.`
+  return t('ingredients.errors.duplicateIngredient', {
+    name: name.trim()
+  })
 }
 
 /** What in the household uses an ingredient, as far as the lists show. */
@@ -149,14 +174,8 @@ export type IngredientUsage = {
   packs: number
 }
 
-function countPhrase(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`
-}
-
-function unitLabel(unit: BaseUnit): string {
-  return (
-    BASE_UNITS.find((u) => u.value === unit)?.label ?? unit
-  ).toLocaleLowerCase('sv')
+function unitInSentence(unit: BaseUnit): string {
+  return t(`ingredients.units.${unit}.inSentence`)
 }
 
 /**
@@ -168,14 +187,31 @@ export function unitLockedMessage(
   ingredient: Ingredient,
   usage: IngredientUsage
 ): string | undefined {
-  const uses = [
-    usage.recipes > 0 ? countPhrase(usage.recipes, 'recept', 'recept') : '',
+  const recipes =
+    usage.recipes > 0
+      ? t('ingredients.unitLocked.recipes', {
+          count: usage.recipes
+        })
+      : undefined
+  const packs =
     usage.packs > 0
-      ? `${countPhrase(usage.packs, 'förpackning', 'förpackningar')} i frysen`
-      : ''
-  ].filter(Boolean)
-  if (uses.length === 0) return undefined
-  return `Grundenheten kan inte ändras medan ${uses.join(' och ')} använder ${ingredient.name}. Behåll ${unitLabel(ingredient.baseUnit)}, eller ta bort ${ingredient.name} ur dem först.`
+      ? t('ingredients.unitLocked.packs', {
+          count: usage.packs
+        })
+      : undefined
+  const uses =
+    recipes && packs
+      ? t('ingredients.unitLocked.both', {
+          recipes,
+          packs
+        })
+      : (recipes ?? packs)
+  if (!uses) return undefined
+  return t('ingredients.unitLocked.message', {
+    uses,
+    name: ingredient.name,
+    unit: unitInSentence(ingredient.baseUnit)
+  })
 }
 
 /**
@@ -187,7 +223,10 @@ export function frozenLockedMessage(
   packs: number
 ): string | undefined {
   if (packs === 0) return undefined
-  return `Det ligger ${countPhrase(packs, 'förpackning', 'förpackningar')} ${ingredient.name} i frysen. Ta ut ${packs === 1 ? 'den' : 'dem'} ur frysen innan du bockar ur Kan frysas.`
+  return t('ingredients.frozenLocked', {
+    count: packs,
+    name: ingredient.name
+  })
 }
 
 /**
@@ -202,7 +241,12 @@ export function ingredientSaveErrorMessage(
   ingredient: Ingredient | undefined,
   input: IngredientInput
 ): string {
-  if (!isConflict(error)) return 'Det gick inte att spara. Försök igen.'
+  // A 422 the form can't cause itself: it sends one choice. An older tab or
+  // another client could.
+  if (problemCode(error) === 'freshAndFreezable') {
+    return t('ingredients.errors.freshAndFreezable')
+  }
+  if (!isConflict(error)) return t('ingredients.errors.saveFailed')
   const code =
     problemCode(error) ??
     (!ingredient
@@ -213,18 +257,25 @@ export function ingredientSaveErrorMessage(
           ? 'unitInUse'
           : 'duplicateName')
   if (ingredient && code === 'frozenInUse') {
-    return `Det ligger förpackningar ${ingredient.name} i frysen. Ta ut dem ur frysen, eller bocka i Kan frysas igen.`
+    return t('ingredients.errors.frozenInUse', {
+      name: ingredient.name
+    })
   }
   if (ingredient && code === 'unitInUse') {
-    return `Grundenheten kan inte ändras eftersom recept eller förpackningar i frysen använder ${ingredient.name}. Behåll ${unitLabel(ingredient.baseUnit)}, eller ta bort ${ingredient.name} ur dem först.`
+    return t('ingredients.errors.unitInUse', {
+      name: ingredient.name,
+      unit: unitInSentence(ingredient.baseUnit)
+    })
   }
   if (code === 'duplicateName') return duplicateIngredientMessage(input.name)
-  return 'Det gick inte att spara. Försök igen.'
+  return t('ingredients.errors.saveFailed')
 }
 
 /** A 409 from removing an ingredient that a recipe or the freezer uses. */
 export function ingredientInUseMessage(name: string): string {
-  return `Det går inte att ta bort ${name} eftersom den används, till exempel i ett recept eller i frysen.`
+  return t('ingredients.errors.ingredientInUse', {
+    name
+  })
 }
 
 /**
@@ -232,7 +283,9 @@ export function ingredientInUseMessage(name: string): string {
  * added it after the list was loaded.
  */
 export function duplicateCategoryMessage(name: string): string {
-  return `Det finns redan en kategori som heter ${name.trim()}. Välj den i listan.`
+  return t('ingredients.errors.duplicateCategory', {
+    name: name.trim()
+  })
 }
 
 /**
@@ -240,7 +293,9 @@ export function duplicateCategoryMessage(name: string): string {
  * rename form's own check, or a 409 from the API.
  */
 export function categoryNameTakenMessage(name: string): string {
-  return `Det finns redan en kategori som heter ${name.trim()}. Välj ett annat namn.`
+  return t('ingredients.errors.categoryNameTaken', {
+    name: name.trim()
+  })
 }
 
 /**
@@ -249,9 +304,14 @@ export function categoryNameTakenMessage(name: string): string {
  * then be picked from the list; an edited one needs another name.
  */
 export function duplicateFamilyMessage(name: string, editing: boolean): string {
-  return `Det finns redan en familj som heter ${name.trim()}. ${
-    editing ? 'Välj ett annat namn.' : 'Välj den i listan.'
-  }`
+  return t(
+    editing
+      ? 'ingredients.errors.duplicateFamilyEdit'
+      : 'ingredients.errors.duplicateFamilyNew',
+    {
+      name: name.trim()
+    }
+  )
 }
 
 /** Case-insensitive name match, the way the household thinks of duplicates. */

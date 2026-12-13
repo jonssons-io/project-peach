@@ -8,10 +8,12 @@ import {
   REC_KOTTFARSSAS,
   REC_WRAPS
 } from '@/api/mock-ids'
+import { seedPacks } from '@/features/freezer/mock-api'
+import { seedData } from '@/features/ingredients/mock-api'
 import type { PreferredSide } from '@/features/recipes/api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
-import type { CurrentPlans, Plan, PlanDay } from './api'
+import type { CurrentPlans, Plan, PlanDay, PlanLengthSuggestion } from './api'
 import { addDays, today } from './dates'
 import type { PlanEvent } from './events-api'
 import {
@@ -36,14 +38,18 @@ describe('generateDays', () => {
       },
       {
         recipes: seedRecipes(),
-        settings,
+        settings: {
+          ...settings,
+          recipeGapDays: 3
+        },
         earlier: [],
         random: () => 0
       }
     )
     expect(days).toHaveLength(9)
-    // Two ordinary mains (Baconwraps is tagged Fest) and a two-day gap: two
-    // days filled, then one empty, and again.
+    // Two ordinary mains (Baconwraps is tagged Fest) and a three-day gap: a
+    // recipe can come back three days later, so two days are filled, then
+    // one is empty, and again.
     expect(days.map((d) => d.dinner?.servings ?? null)).toEqual([
       3,
       3,
@@ -674,6 +680,47 @@ describe('createPlanMockHandler', () => {
     ).json()) as CurrentPlans
     expect(current.draft).toBeNull()
     expect(current.active?.id).toBe(draft.id)
+  })
+
+  it('suggests a plan length from the freezer, less what the active plan claims (#74)', async () => {
+    const handle = createPlanMockHandler({
+      recipes: seedRecipes,
+      ingredients: () => seedData().ingredients,
+      packs: () => seedPacks(),
+      settings: () => settings
+    })
+    const suggestion = async () => {
+      const response = await handle(
+        new Request('http://localhost/api/v1/plans/length-suggestion')
+      )
+      return (await response?.json()) as PlanLengthSuggestion
+    }
+
+    const before = await suggestion()
+    expect(before.freezerDinners).toBeGreaterThan(0)
+    expect(before.days).toBe(before.freezerDinners)
+
+    // A confirmed week takes its packs out of the count.
+    const started = await handle(
+      new Request('http://localhost/api/v1/plans', {
+        method: 'POST',
+        body: JSON.stringify({
+          firstDay: today(),
+          lastDay: addDays(today(), 6),
+          keepLaterDinners: true
+        })
+      })
+    )
+    const draft = (await started?.json()) as Plan
+    expect((await suggestion()).freezerDinners).toBe(before.freezerDinners)
+    await handle(
+      new Request(`http://localhost/api/v1/plans/${draft.id}/confirm`, {
+        method: 'POST'
+      })
+    )
+    expect((await suggestion()).freezerDinners).toBeLessThan(
+      before.freezerDinners
+    )
   })
 
   async function confirmPlan(

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Button } from '@/components/ui/button'
 import { recipesQueryOptions } from '@/features/recipes/api'
@@ -21,15 +22,20 @@ export function MealDrawer({
   meal,
   recipeId
 }: MealDrawerProps) {
+  const { t } = useTranslation()
   return (
     <DrawerShell
       open={open}
       onOpenChange={onOpenChange}
-      title={meal ? 'Redigera färdig rätt' : 'Lägg en färdig rätt i frysen'}
+      title={
+        meal
+          ? t('freezer.mealDrawer.titleEdit')
+          : t('freezer.mealDrawer.titleAdd')
+      }
       description={
         meal
-          ? 'Ändra antalet portioner.'
-          : 'En lagad rätt, nedfryst i en eller flera lådor.'
+          ? t('freezer.mealDrawer.descriptionEdit')
+          : t('freezer.mealDrawer.descriptionAdd')
       }
     >
       {open ? (
@@ -52,11 +58,14 @@ function MealPanel({
   recipeId?: string
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const recipes = useQuery(recipesQueryOptions())
   const save = useSaveFreezerMeal()
 
   if (recipes.isPending) {
-    return <p className="p-4 text-muted-foreground text-sm">Laddar…</p>
+    return (
+      <p className="p-4 text-muted-foreground text-sm">{t('common.loading')}</p>
+    )
   }
 
   if (recipes.isError) {
@@ -65,12 +74,12 @@ function MealPanel({
         role="alert"
         className="grid justify-items-start gap-3 p-4 text-sm"
       >
-        <p>Det gick inte att hämta recepten.</p>
+        <p>{t('freezer.mealDrawer.recipesFailed')}</p>
         <Button
           variant="outline"
           onClick={() => void recipes.refetch()}
         >
-          Försök igen
+          {t('common.retry')}
         </Button>
       </div>
     )

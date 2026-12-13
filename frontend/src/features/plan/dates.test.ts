@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest'
+import { tk } from '@/test/tk'
 import {
   addDays,
+  formatDay,
+  formatLongDay,
   formatPeriod,
+  formatWeekdayAndDay,
   isDay,
   isoWeek,
   periodLength,
   today,
+  weekdayHeaders,
   weekdayShort,
+  weekdayShortLower,
   weeksOf
 } from './dates'
 
@@ -33,8 +39,20 @@ describe('dates', () => {
   })
 
   it('names weekdays from Monday', () => {
-    expect(weekdayShort('2026-12-14')).toBe('Mån')
-    expect(weekdayShort('2026-12-20')).toBe('Sön')
+    expect(weekdayShort('2026-12-14')).toBe(tk('plan.dates.weekdayShort.mon'))
+    expect(weekdayShort('2026-12-20')).toBe(tk('plan.dates.weekdayShort.sun'))
+    expect(weekdayShortLower('2026-12-15')).toBe(
+      tk('plan.dates.weekdayShortLower.tue')
+    )
+    expect(weekdayHeaders()).toEqual([
+      tk('plan.dates.weekdayShort.mon'),
+      tk('plan.dates.weekdayShort.tue'),
+      tk('plan.dates.weekdayShort.wed'),
+      tk('plan.dates.weekdayShort.thu'),
+      tk('plan.dates.weekdayShort.fri'),
+      tk('plan.dates.weekdayShort.sat'),
+      tk('plan.dates.weekdayShort.sun')
+    ])
   })
 
   it('numbers weeks the ISO way', () => {
@@ -51,10 +69,53 @@ describe('dates', () => {
   })
 
   it('formats periods compactly', () => {
-    expect(formatPeriod('2026-12-14', '2026-12-27')).toBe('14–27 dec')
-    expect(formatPeriod('2026-11-30', '2026-12-13')).toBe('30 nov – 13 dec')
+    expect(formatDay('2026-12-27')).toBe(
+      tk('plan.dates.day', {
+        date: 27,
+        month: tk('plan.dates.monthShort.dec')
+      })
+    )
+    expect(formatWeekdayAndDay('2026-12-16')).toBe(
+      tk('plan.dates.weekdayAndDay', {
+        weekday: tk('plan.dates.weekdayShortLower.wed'),
+        day: formatDay('2026-12-16')
+      })
+    )
+    expect(formatPeriod('2026-12-14', '2026-12-27')).toBe(
+      tk('plan.dates.periodSameMonth', {
+        firstDate: 14,
+        lastDay: formatDay('2026-12-27')
+      })
+    )
+    expect(formatPeriod('2026-11-30', '2026-12-13')).toBe(
+      tk('plan.dates.period', {
+        firstDay: formatDay('2026-11-30'),
+        lastDay: formatDay('2026-12-13')
+      })
+    )
     expect(formatPeriod('2026-12-28', '2027-01-10')).toBe(
-      '28 dec 2026 – 10 jan 2027'
+      tk('plan.dates.periodAcrossYears', {
+        firstDay: formatDay('2026-12-28'),
+        firstYear: '2026',
+        lastDay: formatDay('2027-01-10'),
+        lastYear: '2027'
+      })
+    )
+  })
+
+  it('formats long days with the month’s name', () => {
+    expect(formatLongDay('2026-12-18')).toBe(
+      tk('plan.dates.longDay', {
+        date: 18,
+        month: tk('plan.dates.monthLong.dec')
+      })
+    )
+    expect(formatLongDay('2027-01-09', true)).toBe(
+      tk('plan.dates.longDayWithYear', {
+        date: 9,
+        month: tk('plan.dates.monthLong.jan'),
+        year: 2027
+      })
     )
   })
 })

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
+import { tk } from '@/test/tk'
 import { PushPanel } from './PushPanel'
 
 function renderPanel(props: ComponentProps<typeof PushPanel>) {
@@ -31,9 +32,7 @@ describe('PushPanel', () => {
       vapidPublicKey: '',
       support: 'supported'
     })
-    expect(screen.getByRole('alert').textContent).toContain(
-      'VITE_VAPID_PUBLIC_KEY'
-    )
+    expect(screen.getByRole('alert').textContent).toBe(tk('push.notConfigured'))
   })
 
   it('tells iPhone users to add the app to the Home Screen', () => {
@@ -41,10 +40,10 @@ describe('PushPanel', () => {
       vapidPublicKey: 'key',
       support: 'needs-install'
     })
-    expect(screen.getByText(/Add to Home Screen/)).toBeTruthy()
+    expect(screen.getByText(tk('push.needsInstall'))).toBeTruthy()
     expect(
       screen.queryByRole('button', {
-        name: 'Turn on notifications'
+        name: tk('push.turnOn')
       })
     ).toBeNull()
   })
@@ -73,12 +72,14 @@ describe('PushPanel', () => {
     })
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Send test push'
+        name: tk('push.sendTest')
       })
     )
 
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'Test push sent to 2 devices'
+    expect((await screen.findByRole('status')).textContent).toBe(
+      tk('push.testSent', {
+        count: 2
+      })
     )
     const request = fetchMock.mock.calls[0][0] as Request
     expect(request.method).toBe('POST')

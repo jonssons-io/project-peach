@@ -1,4 +1,6 @@
 // The note on a draft that will be merged into the confirmed plan (#85).
+
+import { t } from '@/lib/i18n'
 import type { Plan, PlanDay } from './api'
 import { formatLongPeriod, fromToday } from './dates'
 
@@ -16,15 +18,27 @@ export function mergeNote(
   removed: PlanDay[],
   todayDay: string
 ): string {
-  const intro = `När denna plan bekräftas så läggs det ihop med tidigare plan. Den nya planen sträcker sig ${formatLongPeriod(fromToday(merged.firstDay, todayDay), merged.lastDay)}.`
+  const intro = t('plan.mergeNote.intro', {
+    period: formatLongPeriod(
+      fromToday(merged.firstDay, todayDay),
+      merged.lastDay
+    )
+  })
   if (overwritten.length === 0 && removed.length === 0) {
-    return `${intro} Inga datum i din tidigare plan skrivs över eller tas bort.`
+    return `${intro} ${t('plan.mergeNote.nothingChanged')}`
   }
   if (removed.length === 0) {
-    return `${intro} Planeringen ${range(overwritten)} i din tidigare plan skrivs över.`
+    return `${intro} ${t('plan.mergeNote.overwritten', {
+      overwritten: range(overwritten)
+    })}`
   }
   if (overwritten.length === 0) {
-    return `${intro} Planeringen ${range(removed)} i din tidigare plan tas bort.`
+    return `${intro} ${t('plan.mergeNote.removed', {
+      removed: range(removed)
+    })}`
   }
-  return `${intro} Planeringen ${range(overwritten)} i din tidigare plan skrivs över, och planeringen ${range(removed)} tas bort.`
+  return `${intro} ${t('plan.mergeNote.overwrittenAndRemoved', {
+    overwritten: range(overwritten),
+    removed: range(removed)
+  })}`
 }

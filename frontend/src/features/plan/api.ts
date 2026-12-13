@@ -63,6 +63,12 @@ import {
   useQueryClient
 } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
+import { getPlanLengthSuggestion } from '@/api/generated/sdk.gen'
+import type {
+  NoSuitableOption,
+  PlanLengthSuggestion,
+  SlotRule
+} from '@/api/generated/types.gen'
 import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import type { PreferredSide } from '@/features/recipes/api'
@@ -72,6 +78,10 @@ import {
 } from '@/features/shopping/api'
 import type { CandidateRule } from './slot-picker-api'
 import { reportUnusedBought, type WithUnusedBought } from './unused-bought'
+
+// The slot-emptying rules' types come from the contract (#62, #206), and
+// so does the plan length suggestion (#74).
+export type { NoSuitableOption, PlanLengthSuggestion, SlotRule }
 
 /** The longest plan, in days. */
 export const MAX_PLAN_DAYS = 42
@@ -185,8 +195,8 @@ export type PlanDay = {
   /**
    * Set when the planner tried to fill the day and no recipe passed its
    * rules (the No suitable option flag); null otherwise, including a "no
-   * dinner" day and a leftovers day with nothing to eat.
-   * PROVISIONAL (#63): assumed, see the comment on #62.
+   * dinner" day and a leftovers day with nothing to eat. `reasons` is
+   * empty when the day had no candidates at all. From the contract (#62).
    */
   noSuitableOption: NoSuitableOption | null
   /**
@@ -199,49 +209,6 @@ export type PlanDay = {
    */
   brokenRules: CandidateRule[]
 }
-
-/** Why the planner left a day empty. */
-export type NoSuitableOption = {
-  /**
-   * Every rule that ruled out at least one of the day's candidate recipes,
-   * in the order of `SlotRule` below. Empty when there was no candidate at all
-   * (no main recipes). A special day whose tag no recipe has gets only
-   * `special`.
-   */
-  reasons: SlotRule[]
-}
-
-/** A rule that can leave a day empty (#16). */
-export type SlotRule =
-  | {
-      /** The day's "limited time" event. */
-      rule: 'limitedTime'
-      maxMinutes: number
-    }
-  | {
-      /** The household's longest cooking time for the weekday. */
-      rule: 'weekdayTime'
-      maxMinutes: number
-    }
-  | {
-      /** No recipe has the special event's tag. */
-      rule: 'special'
-      tag: string
-    }
-  | {
-      /** The exact-protein gap; the main proteins it ruled out. */
-      rule: 'proteinGap'
-      ingredientIds: string[]
-    }
-  | {
-      /** The protein-family gap; the families it ruled out. */
-      rule: 'proteinFamilyGap'
-      proteinFamilyIds: string[]
-    }
-  | {
-      /** The recipe gap. */
-      rule: 'recipeGap'
-    }
 
 /**
  * A draft is the app's proposal, which we adjust and then confirm. A
@@ -511,6 +478,31 @@ export const currentPlansQueryOptions = () =>
       'current'
     ],
     queryFn: getCurrentPlans
+  })
+
+/**
+ * How many dinners the freezer covers, and a plan length from it (#74). The
+ * freezer changes often, so it's asked for again every time the start-plan
+ * drawer opens and never kept. It isn't retried: the suggestion is advice,
+ * and the drawer works without it.
+ */
+export const planLengthSuggestionQueryOptions = () =>
+  queryOptions({
+    queryKey: [
+      'plans',
+      'length-suggestion'
+    ],
+    queryFn: async () => {
+      const { data } = await getPlanLengthSuggestion({
+        throwOnError: true
+      })
+      return data
+    },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false
   })
 
 /**

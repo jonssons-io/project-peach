@@ -1,6 +1,7 @@
 import { useAuth } from '@clerk/react'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { saveOfflineCacheNow } from '@/integrations/tanstack-query/persist'
 import {
@@ -114,12 +115,13 @@ export function OfflineSessionSync() {
 
 /** Clerk failed to load and nothing is saved to show. */
 export function ConnectionFailed() {
+  const { t } = useTranslation()
   return (
     <main className="grid justify-items-start gap-3 p-6">
-      <p role="alert">
-        Foodie kunde inte ansluta. Kontrollera uppkopplingen och försök igen.
-      </p>
-      <Button onClick={() => window.location.reload()}>Försök igen</Button>
+      <p role="alert">{t('offline.connectionFailed')}</p>
+      <Button onClick={() => window.location.reload()}>
+        {t('common.retry')}
+      </Button>
     </main>
   )
 }

@@ -62,6 +62,16 @@ class IngredientRepository:
         )
         return [_stored(row) for row in result]
 
+    async def protein_families(self, household_id: str) -> dict[UUID, UUID]:
+        result = await self._session.execute(
+            select(Ingredient.id, Ingredient.protein_family_id).where(
+                Ingredient.household_id == household_id,
+                Ingredient.is_protein.is_(True),
+                Ingredient.protein_family_id.is_not(None),
+            )
+        )
+        return {ingredient_id: family_id for ingredient_id, family_id in result}
+
     async def create(self, household_id: str, fields: IngredientFields) -> StoredIngredient:
         stmt = insert(Ingredient).values(household_id=household_id, **asdict(fields)).returning(*_COLUMNS)
         return _stored(await self._save(stmt))

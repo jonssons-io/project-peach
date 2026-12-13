@@ -4,14 +4,18 @@ import uuid
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
-from unittest.mock import MagicMock, call
+from unittest.mock import ANY, MagicMock, call
 
 import pytest
 
 from app.repositories.protocols import (
+    IngredientSideFields,
+    LockedRecipe,
     PlanDayFields,
     PlanDinnerFields,
     RecipeLineFields,
+    RecipeSideFields,
+    StoredEvent,
     StoredPlan,
     StoredRecipe,
 )
@@ -107,7 +111,9 @@ def test_create_plan_proposes_each_day_at_the_default_servings(
 def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
     client, mock_plan_repository, mock_recipe_repository, mock_settings_repository, local_auth_header, local_org_id
 ):
-    mock_settings_repository.get.return_value = replace(DEFAULT_SETTINGS, default_servings=6, recipe_gap_days=3)
+    mock_settings_repository.get.return_value = replace(
+        DEFAULT_SETTINGS, default_servings=6, recipe_gap_days=3, protein_gap_days=4, protein_family_gap_days=1
+    )
     mock_recipe_repository.list_for_planning.return_value = [recipe(PORK_ID, "Fläskfilé")]
     # Pork was planned on 12 December, so with a 3-day gap it can come back on the 15th.
     mock_plan_repository.last_planned.return_value = {PORK_ID: date(2026, 12, 12)}
@@ -117,12 +123,24 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
     )
 
     assert resp.status_code == 201, resp.text
-    assert [day["dinner"] for day in resp.json()["days"]] == [
-        None,
-        {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 6},
+    assert resp.json()["days"] == [
+        {"date": "2026-12-14", "dinner": None, "noSuitableOption": {"reasons": [{"rule": "recipeGap"}]}},
+        {
+            "date": "2026-12-15",
+            "dinner": {
+                "recipeId": str(PORK_ID),
+                "recipeName": "Fläskfilé",
+                "servings": 6,
+                "side": None,
+                "leftoversOf": None,
+                "fromFreezer": [],
+            },
+            "noSuitableOption": None,
+        },
     ]
+    # The look-back reaches as far as the longest gap, here the protein gap.
     mock_plan_repository.last_planned.assert_awaited_once_with(
-        local_org_id, since=date(2026, 12, 11), before=date(2026, 12, 14)
+        local_org_id, since=date(2026, 12, 10), before=date(2026, 12, 14)
     )
 
 
@@ -145,7 +163,10 @@ def test_create_plan_locks_the_plans_before_checking_and_replacing_the_draft(
         call.find_current(local_org_id, "active", date(2026, 12, 14)),
     ]
     assert calls.mock_calls[2] == call.replace_draft(
-        local_org_id, date(2026, 12, 14), date(2026, 12, 14), [PlanDayFields(day=date(2026, 12, 14), dinner=None)]
+        local_org_id,
+        date(2026, 12, 14),
+        date(2026, 12, 14),
+        [PlanDayFields(day=date(2026, 12, 14), dinner=None, no_suitable_option=())],
     )
 
 
@@ -157,6 +178,69 @@ def test_create_plan_of_42_days_is_allowed(client, local_auth_header):
 
     assert resp.status_code == 201, resp.text
     assert len(resp.json()["days"]) == 42
+
+
+@pytest.mark.usefixtures("save_draft")
+def test_create_plan_flags_a_day_with_the_rules_that_emptied_it(
+    client, mock_recipe_repository, mock_ingredient_repository, mock_settings_repository, local_auth_header
+):
+    bacon, pork = uuid.uuid4(), uuid.uuid4()
+    limits = dict.fromkeys(DEFAULT_SETTINGS.max_cooking_minutes) | {"monday": 45, "tuesday": 45}
+    mock_settings_repository.get.return_value = replace(DEFAULT_SETTINGS, max_cooking_minutes=limits)
+    mock_ingredient_repository.protein_families.return_value = {bacon: pork}
+    mock_recipe_repository.list_for_planning.return_value = [
+        replace(recipe(PORK_ID, "Carbonara"), protein_ingredient_ids=(bacon,)),
+        replace(recipe(TACOS_ID, "Gryta"), cooking_minutes=90),
+    ]
+
+    resp = client.post(
+        "/api/v1/plans", json={"firstDay": "2026-12-14", "lastDay": "2026-12-15"}, headers=local_auth_header
+    )
+
+    assert resp.status_code == 201, resp.text
+    days = resp.json()["days"]
+    # Monday and Tuesday allow 45 minutes, so only Carbonara, on Monday. On Tuesday its bacon, pork and the recipe
+    # itself are too recent (the default gaps: 7, 2 and 14 days), and Gryta takes 90 minutes.
+    assert days[0]["dinner"]["recipeName"] == "Carbonara"
+    assert days[0]["noSuitableOption"] is None
+    assert days[1]["dinner"] is None
+    assert days[1]["noSuitableOption"] == {
+        "reasons": [
+            {"rule": "weekdayTime", "maxMinutes": 45},
+            {"rule": "proteinGap", "ingredientIds": [str(bacon)]},
+            {"rule": "proteinFamilyGap", "proteinFamilyIds": [str(pork)]},
+            {"rule": "recipeGap"},
+        ]
+    }
+
+
+@pytest.mark.usefixtures("save_draft")
+def test_create_plan_names_the_proteins_and_families_a_gap_ruled_out(
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header
+):
+    bacon, pork = uuid.uuid4(), uuid.uuid4()
+    mock_ingredient_repository.protein_families.return_value = {bacon: pork}
+    mock_recipe_repository.list_for_planning.return_value = [
+        replace(recipe(PORK_ID, "Carbonara"), protein_ingredient_ids=(bacon,))
+    ]
+    # Another bacon recipe, a side since, was the dinner yesterday.
+    side_id = uuid.uuid4()
+    mock_plan_repository.last_planned.return_value = {side_id: date(2026, 12, 13)}
+    mock_recipe_repository.get.return_value = replace(
+        recipe(side_id, "Baconchips"), is_side=True, protein_ingredient_ids=(bacon,)
+    )
+
+    resp = client.post(
+        "/api/v1/plans", json={"firstDay": "2026-12-14", "lastDay": "2026-12-14"}, headers=local_auth_header
+    )
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["days"][0]["noSuitableOption"] == {
+        "reasons": [
+            {"rule": "proteinGap", "ingredientIds": [str(bacon)]},
+            {"rule": "proteinFamilyGap", "proteinFamilyIds": [str(pork)]},
+        ]
+    }
 
 
 @pytest.mark.parametrize(
@@ -241,7 +325,20 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "firstDay": "2026-12-13",
             "lastDay": "2026-12-13",
             "status": "active",
-            "days": [{"date": "2026-12-13", "dinner": {"recipeId": None, "recipeName": "Gammal gryta", "servings": 4}}],
+            "days": [
+                {
+                    "date": "2026-12-13",
+                    "dinner": {
+                        "recipeId": None,
+                        "recipeName": "Gammal gryta",
+                        "servings": 4,
+                        "side": None,
+                        "leftoversOf": None,
+                        "fromFreezer": [],
+                    },
+                    "noSuitableOption": None,
+                }
+            ],
         },
         "draft": {
             "id": str(PLAN_ID),
@@ -249,8 +346,19 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "lastDay": "2026-12-15",
             "status": "draft",
             "days": [
-                {"date": "2026-12-14", "dinner": {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 4}},
-                {"date": "2026-12-15", "dinner": None},
+                {
+                    "date": "2026-12-14",
+                    "dinner": {
+                        "recipeId": str(PORK_ID),
+                        "recipeName": "Fläskfilé",
+                        "servings": 4,
+                        "side": None,
+                        "leftoversOf": None,
+                        "fromFreezer": [],
+                    },
+                    "noSuitableOption": None,
+                },
+                {"date": "2026-12-15", "dinner": None, "noSuitableOption": None},
             ],
         },
     }
@@ -352,3 +460,728 @@ def test_delete_unknown_plan_is_404(client, mock_plan_repository, local_auth_hea
 
     assert resp.status_code == 404
     mock_plan_repository.delete.assert_not_awaited()
+
+
+# ───────── Sides ─────────
+
+BROCCOLI_ID = uuid.UUID("00000000-0000-4000-8000-0000000000b1")
+RICE_ID = uuid.UUID("00000000-0000-4000-8000-0000000000b2")
+COLESLAW_ID = uuid.UUID("00000000-0000-4000-8000-0000000000c1")
+BROCCOLI = IngredientSideFields(ingredient_id=BROCCOLI_ID)
+COLESLAW = RecipeSideFields(recipe_id=COLESLAW_ID)
+SIDE_PATH = f"/api/v1/plans/{PLAN_ID}/days/2026-12-14/side"
+
+
+def locked(recipe_id: uuid.UUID, *, is_side: bool = False) -> LockedRecipe:
+    return LockedRecipe(id=recipe_id, name="x", is_side=is_side, freezable=False)
+
+
+@pytest.mark.usefixtures("save_draft")
+def test_create_plan_gives_each_dinner_one_of_its_sides(client, mock_recipe_repository, local_auth_header):
+    pork = replace(recipe(PORK_ID, "Fläskfilé"), sides=(BROCCOLI, COLESLAW))
+    coleslaw = replace(recipe(COLESLAW_ID, "Coleslaw"), is_side=True)
+    mock_recipe_repository.list_for_planning.return_value = [pork]
+    mock_recipe_repository.list_sides_for_planning.return_value = [coleslaw]
+
+    resp = client.post(
+        "/api/v1/plans", json={"firstDay": "2026-12-14", "lastDay": "2026-12-14"}, headers=local_auth_header
+    )
+
+    assert resp.status_code == 201, resp.text
+    side = resp.json()["days"][0]["dinner"]["side"]
+    assert side in (
+        {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)},
+        {"kind": "recipe", "recipeId": str(COLESLAW_ID)},
+    )
+
+
+def _side_plan(mock_plan_repository, *, side=None, days=None):
+    days = days or (
+        PlanDayFields(
+            day=date(2026, 12, 13),
+            dinner=PlanDinnerFields(recipe_id=TACOS_ID, recipe_name="Tacos", servings=4),
+        ),
+        PlanDayFields(
+            day=date(2026, 12, 14),
+            dinner=PlanDinnerFields(recipe_id=PORK_ID, recipe_name="Fläskfilé", servings=4, side=side),
+        ),
+        PlanDayFields(day=date(2026, 12, 15), dinner=None),
+    )
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), last_day=date(2026, 12, 15), days=days)
+
+
+def _main_with_sides(mock_recipe_repository, *sides):
+    mock_recipe_repository.get.return_value = replace(recipe(PORK_ID, "Fläskfilé"), sides=sides)
+
+
+@pytest.mark.parametrize(
+    ("body", "side"),
+    [
+        ({"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}, BROCCOLI),
+        ({"kind": "recipe", "recipeId": str(COLESLAW_ID)}, COLESLAW),
+    ],
+)
+def test_set_side_stores_one_of_the_recipes_sides(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    local_auth_header,
+    local_org_id,
+    body,
+    side,
+):
+    _side_plan(mock_plan_repository)
+    _main_with_sides(mock_recipe_repository, BROCCOLI, COLESLAW)
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: locked(recipe_id)
+    mock_ingredient_repository.get_locked.return_value = MagicMock()
+
+    resp = client.put(SIDE_PATH, json={"side": body}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["id"] == str(PLAN_ID)
+    mock_plan_repository.set_side.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), side)
+
+
+def test_set_side_locks_the_plans_then_the_recipe_then_the_side_before_writing(
+    client, mock_plan_repository, mock_recipe_repository, local_auth_header, local_org_id
+):
+    _side_plan(mock_plan_repository)
+    _main_with_sides(mock_recipe_repository, COLESLAW)
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: locked(recipe_id)
+    calls = MagicMock()
+    calls.attach_mock(mock_plan_repository.lock_plans, "lock_plans")
+    calls.attach_mock(mock_recipe_repository.get_locked, "get_locked")
+    calls.attach_mock(mock_plan_repository.set_side, "set_side")
+
+    resp = client.put(
+        SIDE_PATH, json={"side": {"kind": "recipe", "recipeId": str(COLESLAW_ID)}}, headers=local_auth_header
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert calls.mock_calls == [
+        call.lock_plans(local_org_id),
+        call.get_locked(local_org_id, PORK_ID, for_change=False),
+        call.get_locked(local_org_id, COLESLAW_ID, for_change=False),
+        call.set_side(local_org_id, PLAN_ID, date(2026, 12, 14), COLESLAW),
+    ]
+
+
+def test_set_side_to_null_removes_it(
+    client, mock_plan_repository, mock_recipe_repository, local_auth_header, local_org_id
+):
+    _side_plan(mock_plan_repository, side=BROCCOLI)
+    mock_recipe_repository.get_locked.return_value = locked(PORK_ID)
+
+    resp = client.put(SIDE_PATH, json={"side": None}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    mock_plan_repository.set_side.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), None)
+
+
+def test_set_side_to_the_current_one_writes_nothing(
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header
+):
+    _side_plan(mock_plan_repository, side=BROCCOLI)
+    _main_with_sides(mock_recipe_repository, BROCCOLI)
+    mock_recipe_repository.get_locked.return_value = locked(PORK_ID)
+    mock_ingredient_repository.get_locked.return_value = MagicMock()
+
+    resp = client.put(
+        SIDE_PATH, json={"side": {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}}, headers=local_auth_header
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["days"][1]["dinner"]["side"] == {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
+    mock_plan_repository.set_side.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # Not one of the recipe's sides, although the household has it.
+        {"kind": "ingredient", "ingredientId": str(RICE_ID)},
+        # An id the household doesn't have.
+        {"kind": "recipe", "recipeId": str(uuid.uuid4())},
+    ],
+)
+def test_set_side_that_isnt_one_of_the_recipes_sides_is_422(
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header, body
+):
+    _side_plan(mock_plan_repository)
+    _main_with_sides(mock_recipe_repository, BROCCOLI, COLESLAW)
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: (
+        locked(recipe_id) if recipe_id == PORK_ID else None
+    )
+    mock_ingredient_repository.get_locked.return_value = MagicMock()
+
+    resp = client.put(SIDE_PATH, json={"side": body}, headers=local_auth_header)
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "side is not one of the preferred sides of Fläskfilé."
+    mock_plan_repository.set_side.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("date_", "detail"),
+    [
+        ("2026-12-13", "2026-12-13 is before today (2026-12-14). Days before today can't change."),
+        ("2026-12-15", "2026-12-15 has no dinner, so it has no side."),
+    ],
+)
+def test_set_side_on_a_past_day_or_a_day_without_dinner_is_422(
+    client, mock_plan_repository, mock_recipe_repository, local_auth_header, date_, detail
+):
+    _side_plan(mock_plan_repository)
+    mock_recipe_repository.get_locked.return_value = locked(PORK_ID)
+
+    resp = client.put(f"/api/v1/plans/{PLAN_ID}/days/{date_}/side", json={"side": None}, headers=local_auth_header)
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == detail
+    mock_plan_repository.set_side.assert_not_awaited()
+
+
+def test_set_side_when_the_recipe_was_deleted_meanwhile_is_422(
+    client, mock_plan_repository, mock_recipe_repository, local_auth_header
+):
+    _side_plan(mock_plan_repository)
+
+    resp = client.put(SIDE_PATH, json={"side": None}, headers=local_auth_header)
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "2026-12-14 has no dinner, so it has no side."
+
+
+def test_set_side_on_an_unknown_plan_is_404(client, local_auth_header):
+    resp = client.put(SIDE_PATH, json={"side": None}, headers=local_auth_header)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Plan not found."
+
+
+def test_set_side_on_a_date_outside_the_plan_is_404(client, mock_plan_repository, local_auth_header):
+    _side_plan(mock_plan_repository)
+
+    resp = client.put(f"/api/v1/plans/{PLAN_ID}/days/2026-12-20/side", json={"side": None}, headers=local_auth_header)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "The plan has no day 2026-12-20: it runs from 2026-12-13 to 2026-12-15."
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        (f"/api/v1/plans/{PLAN_ID}/days/1765670400/side", {"side": None}),
+        (f"/api/v1/plans/{PLAN_ID}/days/2026-13-01/side", {"side": None}),
+        ("/api/v1/plans/not-a-uuid/days/2026-12-14/side", {"side": None}),
+        (SIDE_PATH, {}),
+        (SIDE_PATH, {"side": {"kind": "vegetable", "ingredientId": str(BROCCOLI_ID)}}),
+        (SIDE_PATH, {"side": {"kind": "recipe", "ingredientId": str(BROCCOLI_ID)}}),
+    ],
+)
+def test_set_side_with_a_malformed_request_is_422(client, mock_plan_repository, local_auth_header, path, body):
+    resp = client.put(path, json=body, headers=local_auth_header)
+
+    assert resp.status_code == 422
+    mock_plan_repository.set_side.assert_not_awaited()
+
+
+# ───────── getPlanLengthSuggestion ─────────
+
+TENDERLOIN_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
+MINCE_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a2")
+
+
+def protein_recipe(protein_id: uuid.UUID, grams: int, servings: int = 4, *, is_side: bool = False) -> StoredRecipe:
+    return replace(
+        recipe(uuid.uuid4(), "Recept"),
+        servings=servings,
+        lines=(RecipeLineFields(ingredient_id=protein_id, amount=Decimal(grams)),),
+        protein_ingredient_ids=(protein_id,),
+        is_side=is_side,
+    )
+
+
+def test_get_plan_length_suggestion_with_an_empty_freezer_suggests_nothing(
+    client, mock_recipe_repository, local_auth_header
+):
+    resp = client.get("/api/v1/plans/length-suggestion", headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"days": None, "freezerDinners": 0}
+    mock_recipe_repository.list_for_household.assert_not_awaited()
+
+
+def test_get_plan_length_suggestion_counts_dinners_per_protein_at_the_default_servings(
+    client, mock_freezer_pack_repository, mock_recipe_repository, local_auth_header, local_org_id
+):
+    mock_freezer_pack_repository.protein_totals.return_value = {TENDERLOIN_ID: 2400, MINCE_ID: 1000}
+    mock_recipe_repository.list_for_household.return_value = [
+        # 150 g and 200 g a serving: the median is 175 g, so 700 g a dinner at 4 servings and 3 dinners.
+        protein_recipe(TENDERLOIN_ID, 600),
+        protein_recipe(TENDERLOIN_ID, 1200, servings=6),
+        # 125 g a serving: 500 g a dinner and 2 dinners.
+        protein_recipe(MINCE_ID, 500),
+    ]
+
+    resp = client.get("/api/v1/plans/length-suggestion", headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"days": 5, "freezerDinners": 5}
+    mock_freezer_pack_repository.protein_totals.assert_awaited_once_with(local_org_id)
+    mock_recipe_repository.list_for_household.assert_awaited_once_with(local_org_id)
+
+
+def test_get_plan_length_suggestion_uses_the_saved_default_servings(
+    client, mock_freezer_pack_repository, mock_recipe_repository, mock_settings_repository, local_auth_header
+):
+    mock_settings_repository.get.return_value = replace(DEFAULT_SETTINGS, default_servings=2)
+    mock_freezer_pack_repository.protein_totals.return_value = {MINCE_ID: 1000}
+    mock_recipe_repository.list_for_household.return_value = [protein_recipe(MINCE_ID, 500)]
+
+    resp = client.get("/api/v1/plans/length-suggestion", headers=local_auth_header)
+
+    assert resp.json() == {"days": 4, "freezerDinners": 4}
+
+
+def test_get_plan_length_suggestion_is_at_most_42_days(
+    client, mock_freezer_pack_repository, mock_recipe_repository, local_auth_header
+):
+    mock_freezer_pack_repository.protein_totals.return_value = {MINCE_ID: 50_000}
+    mock_recipe_repository.list_for_household.return_value = [protein_recipe(MINCE_ID, 500)]
+
+    resp = client.get("/api/v1/plans/length-suggestion", headers=local_auth_header)
+
+    assert resp.json() == {"days": 42, "freezerDinners": 100}
+
+
+# ───────── The empty-slot picker: listSlotCandidates and setPlanDayDinner ─────────
+
+BACON_ID = uuid.UUID("00000000-0000-4000-8000-0000000000d1")
+PORK_FAMILY_ID = uuid.UUID("00000000-0000-4000-8000-0000000000f1")
+SOUP_ID = uuid.UUID("00000000-0000-4000-8000-000000000003")
+CRAYFISH_ID = uuid.UUID("00000000-0000-4000-8000-000000000004")
+CANDIDATES_PATH = f"/api/v1/plans/{PLAN_ID}/days/2026-12-15/candidates"
+DINNER_PATH = f"/api/v1/plans/{PLAN_ID}/days/2026-12-15/dinner"
+
+
+def _with_bacon(stored: StoredRecipe) -> StoredRecipe:
+    return replace(stored, main_protein_ingredient_id=BACON_ID, protein_ingredient_ids=(BACON_ID,))
+
+
+def _picker_recipes(mock_recipe_repository, mock_ingredient_repository):
+    """Sorted by name, as the repository lists them: a side, a special recipe, a long bacon recipe and a soup."""
+    mock_recipe_repository.list_for_household.return_value = [
+        replace(recipe(COLESLAW_ID, "Coleslaw"), is_side=True),
+        _with_bacon(replace(recipe(PORK_ID, "Fläskfilé"), cooking_minutes=90)),
+        replace(recipe(CRAYFISH_ID, "Kräftor"), special_tags=("Kräftor",)),
+        recipe(SOUP_ID, "Soppa"),
+        _with_bacon(recipe(TACOS_ID, "Tacos")),
+    ]
+    mock_ingredient_repository.protein_families.return_value = {BACON_ID: PORK_FAMILY_ID}
+
+
+def test_candidates_lists_every_main_with_its_broken_rules_fewest_first_then_by_name(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    mock_settings_repository,
+    local_auth_header,
+    local_org_id,
+):
+    stored = plan()
+    mock_plan_repository.get.return_value = stored
+    _picker_recipes(mock_recipe_repository, mock_ingredient_repository)
+    settings = replace(
+        DEFAULT_SETTINGS,
+        max_cooking_minutes=DEFAULT_SETTINGS.max_cooking_minutes | {"tuesday": 60},
+        protein_gap_days=7,
+        protein_family_gap_days=2,
+        recipe_gap_days=14,
+    )
+    mock_settings_repository.get.return_value = settings
+    # Fläskfilé the day before (Monday 14th), and Tacos three days after.
+    mock_plan_repository.cooking_days_around.return_value = [
+        (date(2026, 12, 14), PORK_ID),
+        (date(2026, 12, 18), TACOS_ID),
+    ]
+
+    resp = client.get(CANDIDATES_PATH, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    bacon = {"rule": "proteinGap", "ingredientIds": [str(BACON_ID)]}
+    family = {"rule": "proteinFamilyGap", "proteinFamilyIds": [str(PORK_FAMILY_ID)]}
+    assert resp.json() == [
+        {"recipeId": str(SOUP_ID), "brokenRules": []},
+        {"recipeId": str(CRAYFISH_ID), "brokenRules": [{"rule": "specialRecipe", "tags": ["Kräftor"]}]},
+        {"recipeId": str(TACOS_ID), "brokenRules": [bacon, family, {"rule": "recipeGap"}]},
+        {
+            "recipeId": str(PORK_ID),
+            "brokenRules": [{"rule": "weekdayTime", "maxMinutes": 60}, bacon, family, {"rule": "recipeGap"}],
+        },
+    ]
+    mock_plan_repository.cooking_days_around.assert_awaited_once_with(
+        local_org_id, stored, date(2026, 12, 1), date(2026, 12, 29)
+    )
+    mock_plan_repository.lock_plans.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("protein", "expected"),
+    [(str(BACON_ID), [TACOS_ID, PORK_ID]), ("none", [SOUP_ID, CRAYFISH_ID]), (str(uuid.uuid4()), [])],
+)
+def test_candidates_filtered_by_main_protein(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    local_auth_header,
+    protein,
+    expected,
+):
+    mock_plan_repository.get.return_value = plan()
+    _picker_recipes(mock_recipe_repository, mock_ingredient_repository)
+    mock_plan_repository.cooking_days_around.return_value = [(date(2026, 12, 14), PORK_ID)]
+
+    resp = client.get(CANDIDATES_PATH, params={"protein": protein}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert [candidate["recipeId"] for candidate in resp.json()] == [str(recipe_id) for recipe_id in expected]
+
+
+@pytest.mark.parametrize("protein", ["unclaimed", "", "NONE", "123"])
+def test_candidates_with_a_protein_that_is_no_id_and_not_none_is_422(
+    client, mock_plan_repository, local_auth_header, protein
+):
+    mock_plan_repository.get.return_value = plan()
+
+    resp = client.get(CANDIDATES_PATH, params={"protein": protein}, headers=local_auth_header)
+
+    assert resp.status_code == 422, resp.text
+    assert resp.headers["content-type"] == "application/problem+json"
+
+
+def test_candidates_count_a_recipe_that_became_a_side_with_its_protein(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    mock_settings_repository,
+    local_auth_header,
+):
+    mock_plan_repository.get.return_value = plan()
+    mock_recipe_repository.list_for_household.return_value = [
+        _with_bacon(replace(recipe(COLESLAW_ID, "Baconsallad"), is_side=True)),
+        _with_bacon(recipe(TACOS_ID, "Tacos")),
+    ]
+    mock_ingredient_repository.protein_families.return_value = {BACON_ID: PORK_FAMILY_ID}
+    mock_settings_repository.get.return_value = replace(DEFAULT_SETTINGS, protein_gap_days=7, protein_family_gap_days=0)
+    mock_plan_repository.cooking_days_around.return_value = [(date(2026, 12, 14), COLESLAW_ID)]
+
+    resp = client.get(CANDIDATES_PATH, headers=local_auth_header)
+
+    assert resp.json() == [
+        {"recipeId": str(TACOS_ID), "brokenRules": [{"rule": "proteinGap", "ingredientIds": [str(BACON_ID)]}]}
+    ]
+
+
+def test_candidates_on_an_unknown_plan_or_a_date_outside_it_is_404(client, mock_plan_repository, local_auth_header):
+    assert client.get(CANDIDATES_PATH, headers=local_auth_header).status_code == 404
+    mock_plan_repository.get.return_value = plan()
+    outside = f"/api/v1/plans/{PLAN_ID}/days/2026-12-16/candidates"
+    resp = client.get(outside, headers=local_auth_header)
+    assert resp.status_code == 404, resp.text
+    assert "2026-12-14 to 2026-12-15" in resp.json()["detail"]
+
+
+def test_candidates_follow_the_days_limited_time_and_special_events(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    mock_event_repository,
+    local_auth_header,
+):
+    mock_plan_repository.get.return_value = plan()
+    _picker_recipes(mock_recipe_repository, mock_ingredient_repository)
+    mock_event_repository.list_between.return_value = [
+        StoredEvent(id=uuid.uuid4(), day=date(2026, 12, 15), kind="limitedTime", note=None, max_minutes=20),
+        StoredEvent(id=uuid.uuid4(), day=date(2026, 12, 15), kind="special", note=None, tag="kräftor"),
+    ]
+
+    resp = client.get(CANDIDATES_PATH, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    too_long = {"rule": "limitedTime", "maxMinutes": 20}
+    missing = {"rule": "missingTag", "tag": "kräftor"}
+    assert resp.json() == [
+        {"recipeId": str(CRAYFISH_ID), "brokenRules": [too_long]},
+        {"recipeId": str(PORK_ID), "brokenRules": [too_long, missing]},
+        {"recipeId": str(SOUP_ID), "brokenRules": [too_long, missing]},
+        {"recipeId": str(TACOS_ID), "brokenRules": [too_long, missing]},
+    ]
+    mock_event_repository.list_between.assert_awaited_with(ANY, date(2026, 12, 15), date(2026, 12, 15))
+
+
+def test_candidates_are_listed_for_a_day_before_today_too(client, mock_plan_repository, local_auth_header):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
+
+    resp = client.get(f"/api/v1/plans/{PLAN_ID}/days/2026-12-13/candidates", headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+
+
+def _three_days(side=None):
+    return (
+        PlanDayFields(
+            day=date(2026, 12, 13), dinner=PlanDinnerFields(recipe_id=TACOS_ID, recipe_name="Tacos", servings=4)
+        ),
+        PlanDayFields(
+            day=date(2026, 12, 14),
+            dinner=PlanDinnerFields(recipe_id=PORK_ID, recipe_name="Fläskfilé", servings=4, side=side),
+        ),
+        PlanDayFields(day=date(2026, 12, 15), dinner=None, no_suitable_option=()),
+    )
+
+
+def _lockable(mock_recipe_repository, mock_ingredient_repository, *, sides=frozenset({COLESLAW_ID})):
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: locked(
+        recipe_id, is_side=recipe_id in sides
+    )
+    mock_ingredient_repository.get_locked.return_value = MagicMock()
+
+
+def _recipes(mock_recipe_repository, *recipes):
+    """The household's recipes, as list_for_household gives them: Coleslaw, Fläskfilé and Tacos, plus these."""
+    mock_recipe_repository.list_for_household.return_value = [
+        replace(recipe(COLESLAW_ID, "Coleslaw"), is_side=True),
+        recipe(PORK_ID, "Fläskfilé"),
+        recipe(TACOS_ID, "Tacos"),
+        *recipes,
+    ]
+
+
+def _placed(day, recipe_id, name, servings, side=None):
+    return [
+        PlanDayFields(
+            day=day, dinner=PlanDinnerFields(recipe_id=recipe_id, recipe_name=name, servings=servings, side=side)
+        )
+    ]
+
+
+def test_set_dinner_places_the_recipe_at_the_default_servings_and_clears_the_flag(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    mock_settings_repository,
+    local_auth_header,
+    local_org_id,
+):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
+    _lockable(mock_recipe_repository, mock_ingredient_repository)
+    _recipes(mock_recipe_repository, recipe(SOUP_ID, "Soppa"))
+    mock_settings_repository.get.return_value = replace(DEFAULT_SETTINGS, default_servings=6)
+
+    resp = client.put(DINNER_PATH, json={"recipeId": str(SOUP_ID)}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["id"] == str(PLAN_ID)
+    # A new PlanDayFields has no flag: the day is written whole, so its No suitable option goes in the same write.
+    mock_plan_repository.save_days.assert_awaited_once_with(
+        local_org_id, PLAN_ID, _placed(date(2026, 12, 15), SOUP_ID, "Soppa", 6)
+    )
+
+
+def test_set_dinner_takes_the_servings_of_the_days_more_servings_event(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    mock_event_repository,
+    local_auth_header,
+    local_org_id,
+):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
+    _lockable(mock_recipe_repository, mock_ingredient_repository)
+    _recipes(mock_recipe_repository, recipe(SOUP_ID, "Soppa"))
+    mock_event_repository.list_between.return_value = [
+        StoredEvent(id=uuid.uuid4(), day=date(2026, 12, 15), kind="moreServings", note=None, servings=8)
+    ]
+
+    resp = client.put(DINNER_PATH, json={"recipeId": str(SOUP_ID)}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    mock_plan_repository.save_days.assert_awaited_once_with(
+        local_org_id, PLAN_ID, _placed(date(2026, 12, 15), SOUP_ID, "Soppa", 8)
+    )
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"kind": "noDinner"},
+        {"kind": "needLeftovers", "source_day": date(2026, 12, 14)},
+        {"kind": "needLeftovers", "meal_ids": (uuid.uuid4(),)},
+    ],
+)
+def test_set_dinner_on_a_no_dinner_or_leftovers_day_is_422(
+    client, mock_plan_repository, mock_recipe_repository, mock_event_repository, local_auth_header, event
+):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
+    mock_event_repository.list_between.return_value = [
+        StoredEvent(id=uuid.uuid4(), day=date(2026, 12, 15), note=None, **event)
+    ]
+
+    resp = client.put(DINNER_PATH, json={"recipeId": str(SOUP_ID)}, headers=local_auth_header)
+
+    assert resp.status_code == 422, resp.text
+    assert "only through that event" in resp.json()["detail"]
+    mock_recipe_repository.get_locked.assert_not_awaited()
+    mock_plan_repository.save_days.assert_not_awaited()
+
+
+def test_set_dinner_replaces_the_dinner_of_a_filled_day(
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header, local_org_id
+):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
+    _lockable(mock_recipe_repository, mock_ingredient_repository)
+    _recipes(mock_recipe_repository, recipe(SOUP_ID, "Soppa"))
+
+    resp = client.put(
+        f"/api/v1/plans/{PLAN_ID}/days/2026-12-14/dinner", json={"recipeId": str(SOUP_ID)}, headers=local_auth_header
+    )
+
+    assert resp.status_code == 200, resp.text
+    mock_plan_repository.save_days.assert_awaited_once_with(
+        local_org_id,
+        PLAN_ID,
+        _placed(date(2026, 12, 14), SOUP_ID, "Soppa", DEFAULT_SETTINGS.default_servings),
+    )
+
+
+def test_set_dinner_to_the_recipe_the_day_has_changes_nothing(
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header
+):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days(side=BROCCOLI))
+    _lockable(mock_recipe_repository, mock_ingredient_repository)
+
+    resp = client.put(
+        f"/api/v1/plans/{PLAN_ID}/days/2026-12-14/dinner", json={"recipeId": str(PORK_ID)}, headers=local_auth_header
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["days"][1]["dinner"]["side"] == {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
+    mock_plan_repository.save_days.assert_not_awaited()
+
+
+def test_set_dinner_picks_a_side_that_reuses_what_the_other_days_need(
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header
+):
+    # Monday's Fläskfilé has broccoli as its side, so the soup's broccoli side wins over rice and coleslaw.
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days(side=BROCCOLI))
+    _lockable(mock_recipe_repository, mock_ingredient_repository)
+    _recipes(
+        mock_recipe_repository,
+        replace(recipe(SOUP_ID, "Soppa"), sides=(IngredientSideFields(ingredient_id=RICE_ID), COLESLAW, BROCCOLI)),
+    )
+
+    resp = client.put(DINNER_PATH, json={"recipeId": str(SOUP_ID)}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    [placed] = mock_plan_repository.save_days.await_args.args[2]
+    assert placed.dinner.side == BROCCOLI
+
+
+def test_set_dinner_locks_the_plans_then_the_recipe_then_the_side_before_writing(
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header, local_org_id
+):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
+    _lockable(mock_recipe_repository, mock_ingredient_repository)
+    _recipes(mock_recipe_repository, replace(recipe(SOUP_ID, "Soppa"), sides=(COLESLAW,)))
+    calls = MagicMock()
+    calls.attach_mock(mock_plan_repository.lock_plans, "lock_plans")
+    calls.attach_mock(mock_recipe_repository.get_locked, "get_locked")
+    calls.attach_mock(mock_plan_repository.save_days, "save_days")
+
+    resp = client.put(DINNER_PATH, json={"recipeId": str(SOUP_ID)}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert calls.mock_calls == [
+        call.lock_plans(local_org_id),
+        call.get_locked(local_org_id, SOUP_ID, for_change=False),
+        call.get_locked(local_org_id, COLESLAW_ID, for_change=False),
+        call.save_days(local_org_id, PLAN_ID, _placed(date(2026, 12, 15), SOUP_ID, "Soppa", 4, side=COLESLAW)),
+    ]
+
+
+def test_set_dinner_goes_without_a_side_that_was_deleted_meanwhile(
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header
+):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: (
+        locked(recipe_id) if recipe_id == SOUP_ID else None
+    )
+    _recipes(mock_recipe_repository, replace(recipe(SOUP_ID, "Soppa"), sides=(COLESLAW,)))
+
+    resp = client.put(DINNER_PATH, json={"recipeId": str(SOUP_ID)}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    [placed] = mock_plan_repository.save_days.await_args.args[2]
+    assert placed.dinner.side is None
+
+
+@pytest.mark.parametrize("recipe_id", [COLESLAW_ID, uuid.UUID("00000000-0000-4000-8000-0000000000ff")])
+def test_set_dinner_with_a_side_or_unknown_recipe_is_422(
+    client, mock_plan_repository, mock_recipe_repository, local_auth_header, recipe_id
+):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: (
+        locked(recipe_id, is_side=True) if recipe_id == COLESLAW_ID else None
+    )
+
+    resp = client.put(DINNER_PATH, json={"recipeId": str(recipe_id)}, headers=local_auth_header)
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == "recipeId is not one of the household's main recipes."
+    mock_plan_repository.save_days.assert_not_awaited()
+
+
+def test_set_dinner_on_a_day_before_today_is_422(client, mock_plan_repository, local_auth_header):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
+
+    resp = client.put(
+        f"/api/v1/plans/{PLAN_ID}/days/2026-12-13/dinner", json={"recipeId": str(SOUP_ID)}, headers=local_auth_header
+    )
+
+    assert resp.status_code == 422, resp.text
+    assert "before today" in resp.json()["detail"]
+    mock_plan_repository.save_days.assert_not_awaited()
+
+
+def test_set_dinner_on_an_unknown_plan_or_a_date_outside_it_is_404(client, mock_plan_repository, local_auth_header):
+    body = {"recipeId": str(SOUP_ID)}
+    assert client.put(DINNER_PATH, json=body, headers=local_auth_header).status_code == 404
+    mock_plan_repository.get.return_value = plan()
+    resp = client.put(f"/api/v1/plans/{PLAN_ID}/days/2026-12-16/dinner", json=body, headers=local_auth_header)
+    assert resp.status_code == 404, resp.text
+    mock_plan_repository.save_days.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        (DINNER_PATH, {}),
+        (DINNER_PATH, {"recipeId": "soppa"}),
+        (DINNER_PATH, {"recipeId": None}),
+        (f"/api/v1/plans/{PLAN_ID}/days/15-12-2026/dinner", {"recipeId": str(SOUP_ID)}),
+        ("/api/v1/plans/nope/days/2026-12-15/dinner", {"recipeId": str(SOUP_ID)}),
+    ],
+)
+def test_set_dinner_with_a_malformed_request_is_422(client, mock_plan_repository, local_auth_header, path, body):
+    resp = client.put(path, json=body, headers=local_auth_header)
+
+    assert resp.status_code == 422, resp.text
+    mock_plan_repository.lock_plans.assert_not_awaited()

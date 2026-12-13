@@ -15,6 +15,8 @@ type RadioGroupFieldProps = {
   options: readonly {
     value: string
     label: string
+    /** A small icon before the option's label. */
+    icon?: ReactNode
     /** A short line under the option's label. */
     description?: string
     /** Can't be picked; the description should say why. */
@@ -91,7 +93,10 @@ export function RadioGroupField({
               className="mt-0.5 cursor-pointer accent-primary outline-none disabled:cursor-not-allowed"
             />
             <span className="grid gap-0.5">
-              <span className="font-medium">{option.label}</span>
+              <span className="flex items-center gap-1.5 font-medium [&_svg]:size-4">
+                {option.icon}
+                {option.label}
+              </span>
               {option.description ? (
                 <span className="text-muted-foreground text-xs">
                   {option.description}

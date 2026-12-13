@@ -1,10 +1,16 @@
 import { useAuth, useOrganizationList, useUser } from '@clerk/react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { type ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  StartScreen,
+  StartScreenCard,
+  StartScreenLoading
+} from '@/components/layout/StartScreen'
 import { Button } from '@/components/ui/button'
 import { leavingAllBut, type Membership } from './household-choice'
-import { JoinHouseholdDialog } from './JoinHouseholdDialog'
+import { leavingText } from './JoinHouseholdDialog'
 import {
   acceptJoinLink,
   isLinkGone,
@@ -22,7 +28,7 @@ import { switchHousehold } from './switch-household'
 /**
  * Where a join link lands (#148): `/join#<token>`, signed in. Asks before
  * joining the link's household, since a household the user is alone in is
- * deleted. Declining, or closing the question, changes nothing.
+ * deleted. Declining changes nothing.
  *
  * It sits outside the household gate, so someone brand new isn't given an
  * empty household first; declining sends them to the app, which makes one.
@@ -52,8 +58,27 @@ export function JoinPage() {
   )
 }
 
-/** The question for one link. A new link starts it afresh. */
+type Phase =
+  | {
+      kind: 'ask'
+    }
+  | {
+      /** Kept until the app opens: nothing else is shown meanwhile. */
+      kind: 'joining'
+      householdName: string
+    }
+  | {
+      kind: 'failed'
+      gone: boolean
+    }
+
+/**
+ * The question for one link. A new link starts it afresh. Every step is
+ * shown under the same "Foodie" heading, so only the card or the line under
+ * it changes.
+ */
 function JoinFlow({ token }: { token: string | null }) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { orgId } = useAuth()
@@ -67,6 +92,9 @@ function JoinFlow({ token }: { token: string | null }) {
     ...joinLinkPreviewQueryOptions(token ?? ''),
     enabled: token !== null
   })
+  const [phase, setPhase] = useState<Phase>({
+    kind: 'ask'
+  })
 
   const goHome = () => {
     forgetJoinToken()
@@ -75,9 +103,16 @@ function JoinFlow({ token }: { token: string | null }) {
     })
   }
 
-  const join = useMutation({
-    mutationFn: async () => {
-      if (!user || !setActive || !token) throw new Error('Clerk is not ready')
+  // Not a mutation: switching households clears the whole query cache, and
+  // the page must keep saying "Går med…" until the app opens. Reading the
+  // preview again then would find the link used up.
+  const join = async (householdName: string) => {
+    if (!user || !setActive || !token) return
+    setPhase({
+      kind: 'joining',
+      householdName
+    })
+    try {
       const joined = await acceptJoinLink(token)
       await switchHousehold({
         user,
@@ -87,40 +122,69 @@ function JoinFlow({ token }: { token: string | null }) {
       })
       // The app reads the memberships too; it mustn't see the old ones.
       await userMemberships.revalidate?.()
-    },
-    onSuccess: goHome
-  })
+      await goHome()
+    } catch (error) {
+      setPhase({
+        kind: 'failed',
+        gone: isLinkGone(error)
+      })
+    }
+  }
+
+  if (phase.kind === 'joining') {
+    return (
+      <StartScreen>
+        <StartScreenLoading
+          label={t('household.joinPage.joiningHousehold', {
+            name: phase.householdName
+          })}
+        />
+      </StartScreen>
+    )
+  }
 
   const linkGone =
-    token === null || preview.data === null || isLinkGone(join.error)
+    token === null ||
+    preview.data === null ||
+    (phase.kind === 'failed' && phase.gone)
 
   if (linkGone) {
     return (
-      <JoinLayout>
-        <h2 className="font-semibold text-lg">Länken fungerar inte längre</h2>
-        <p className="text-muted-foreground">
-          En länk gäller i 7 dagar och kan bara användas en gång. Be den som
-          bjöd in dig om en ny.
-        </p>
-        <Button onClick={goHome}>Till Foodie</Button>
-      </JoinLayout>
+      <StartScreen>
+        <StartScreenCard title={t('household.joinPage.linkGoneTitle')}>
+          <p className="text-muted-foreground text-sm">
+            {t('household.joinPage.linkGoneText')}
+          </p>
+          <div className="flex justify-end">
+            <Button onClick={goHome}>{t('household.joinPage.toApp')}</Button>
+          </div>
+        </StartScreenCard>
+      </StartScreen>
     )
   }
 
   if (preview.isError) {
     return (
-      <JoinLayout>
-        <p role="alert">Det gick inte att läsa länken.</p>
-        <Button onClick={() => preview.refetch()}>Försök igen</Button>
-      </JoinLayout>
+      <StartScreen>
+        <StartScreenCard title={t('household.joinPage.readFailedTitle')}>
+          <p className="text-muted-foreground text-sm">
+            {t('household.joinPage.readFailedText')}
+          </p>
+          <div className="flex justify-end">
+            <Button onClick={() => preview.refetch()}>
+              {t('common.retry')}
+            </Button>
+          </div>
+        </StartScreenCard>
+      </StartScreen>
     )
   }
 
   if (!preview.data || !isLoaded || userMemberships.isLoading) {
     return (
-      <JoinLayout>
-        <p className="text-muted-foreground">Läser inbjudan…</p>
-      </JoinLayout>
+      <StartScreen>
+        <StartScreenLoading label={t('household.joinPage.readingInvitation')} />
+      </StartScreen>
     )
   }
 
@@ -134,52 +198,68 @@ function JoinFlow({ token }: { token: string | null }) {
 
   if (memberships.some((m) => m.id === household.organizationId)) {
     return (
-      <JoinLayout>
-        <h2 className="font-semibold text-lg">
-          Du är redan med i {household.householdName}
-        </h2>
-        <Button
-          onClick={async () => {
-            if (orgId !== household.organizationId) {
-              await setActive?.({
-                organization: household.organizationId
-              })
-            }
-            await goHome()
-          }}
+      <StartScreen>
+        <StartScreenCard
+          title={t('household.joinPage.alreadyMemberTitle', {
+            name: household.householdName
+          })}
         >
-          Till Foodie
-        </Button>
-      </JoinLayout>
+          <div className="flex justify-end">
+            <Button
+              onClick={async () => {
+                if (orgId !== household.organizationId) {
+                  await setActive?.({
+                    organization: household.organizationId
+                  })
+                }
+                await goHome()
+              }}
+            >
+              {t('household.joinPage.toApp')}
+            </Button>
+          </div>
+        </StartScreenCard>
+      </StartScreen>
     )
   }
 
+  const leaving = leavingAllBut(memberships, household.organizationId)
   return (
-    <JoinLayout>
-      <JoinHouseholdDialog
-        title={`Gå med i ${household.householdName}?`}
-        intro={`Du är inbjuden till hushållet ${household.householdName}.`}
-        leaving={leavingAllBut(memberships, household.organizationId)}
-        confirmLabel="Gå med"
-        declineLabel="Avböj"
-        pendingDeclineLabel="Avböj"
-        busy={join.isPending ? 'confirm' : null}
-        error={join.isError ? 'Något gick fel. Försök igen.' : undefined}
-        onConfirm={() => join.mutate()}
-        onDecline={goHome}
-        onClose={goHome}
-      />
-    </JoinLayout>
-  )
-}
-
-function JoinLayout({ children }: { children: ReactNode }) {
-  return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-8 p-4">
-      <h1 className="font-semibold text-2xl">Foodie</h1>
-      <div className="grid max-w-sm justify-items-center gap-3 text-center">
-        {children}
-      </div>
-    </main>
+    <StartScreen>
+      <StartScreenCard
+        title={t('household.joinPage.title', {
+          name: household.householdName
+        })}
+      >
+        <p className="text-muted-foreground text-sm">
+          {t('household.joinPage.invited', {
+            name: household.householdName
+          })}{' '}
+          {leavingText(leaving)}
+        </p>
+        {phase.kind === 'failed' ? (
+          <p
+            role="alert"
+            className="text-destructive text-sm"
+          >
+            {t('app.somethingWentWrong')}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            onClick={goHome}
+          >
+            {t('household.joinPage.decline')}
+          </Button>
+          <Button
+            variant={leaving.deleted.length > 0 ? 'destructive' : 'default'}
+            onClick={() => join(household.householdName)}
+          >
+            {t('household.joinPage.join')}
+          </Button>
+        </div>
+      </StartScreenCard>
+    </StartScreen>
   )
 }

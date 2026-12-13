@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="017-plan-day-no-suitable-option" author="project-peach">
+        <comment>
+            Issue #62: the No suitable option flag on a plan day.
+
+            no_suitable_reasons is set when the planner tried to fill the day and no recipe passed its rules: a JSON
+            array of the rules that ruled the day's candidates out, each written as the API's SlotRule
+            ({"rule": "weekdayTime", "maxMinutes": 30}). It can be an empty array, when the day had no candidates.
+            Null on every other day. It is a snapshot of the planner's decision, so it isn't worked out again when
+            read. A flagged day has no dinner, which the CHECK holds. Days saved before this changeset have no flag.
+        </comment>
+        <sql>
+            ALTER TABLE plan_days ADD COLUMN no_suitable_reasons JSONB;
+            ALTER TABLE plan_days ADD CONSTRAINT plan_days_no_suitable_check CHECK (
+                no_suitable_reasons IS NULL
+                OR (jsonb_typeof(no_suitable_reasons) = 'array' AND recipe_id IS NULL AND recipe_name IS NULL)
+            );
+        </sql>
+    </changeSet>
+</databaseChangeLog>

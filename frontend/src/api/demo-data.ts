@@ -5,6 +5,8 @@
 // use. TODO: delete with the mocks once the backend serves everything.
 
 import {
+  MEAL_DEMO_CHILI,
+  MEAL_DEMO_SOPPA,
   REC_CARBONARA,
   REC_CHILI,
   REC_FALUKORV,
@@ -128,7 +130,7 @@ const INGREDIENTS: IngredientSeed[] = [
     'Kycklingfilé',
     CAT_CHARK,
     'g',
-    true,
+    false,
     protein(FAM_KYCKLING)
   ],
   [
@@ -144,7 +146,7 @@ const INGREDIENTS: IngredientSeed[] = [
     'Laxfilé',
     CAT_CHARK,
     'g',
-    true,
+    false,
     protein(FAM_FISK)
   ],
   [
@@ -325,7 +327,7 @@ const INGREDIENTS: IngredientSeed[] = [
     'Hamburgerbröd',
     CAT_BROD,
     'pieces',
-    true,
+    false,
     {
       canBeFrozen: true,
       freezerMode: 'loose',
@@ -908,7 +910,7 @@ export function demoPacks(today = new Date()): FreezerPack[] {
 export function demoMeals(today = new Date()): FreezerMeal[] {
   return [
     {
-      id: 'meal-demo-chili',
+      id: MEAL_DEMO_CHILI,
       recipeId: REC_CHILI,
       servings: 4,
       addedOn: daysAgoIso(16, today),
@@ -916,7 +918,7 @@ export function demoMeals(today = new Date()): FreezerMeal[] {
       plannedFrom: null
     },
     {
-      id: 'meal-demo-soppa',
+      id: MEAL_DEMO_SOPPA,
       recipeId: REC_SOPPA,
       servings: 2,
       addedOn: daysAgoIso(8, today),

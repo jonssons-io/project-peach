@@ -237,9 +237,23 @@ def test_the_recipe_gap_looks_back_into_the_active_plan_before_the_period(client
     assert resp.status_code == 201, resp.text
     # Tacos today; then nothing passes the 3-day gap until Fläskfilé may come back, three days after yesterday.
     assert _dinners(resp.json()) == [
-        {"recipeId": recipes["Tacos"], "recipeName": "Tacos", "servings": 6},
+        {
+            "recipeId": recipes["Tacos"],
+            "recipeName": "Tacos",
+            "servings": 6,
+            "side": None,
+            "leftoversOf": None,
+            "fromFreezer": [],
+        },
         None,
-        {"recipeId": recipes["Fläskfilé"], "recipeName": "Fläskfilé", "servings": 6},
+        {
+            "recipeId": recipes["Fläskfilé"],
+            "recipeName": "Fläskfilé",
+            "servings": 6,
+            "side": None,
+            "leftoversOf": None,
+            "fromFreezer": [],
+        },
     ]
 
 
@@ -263,16 +277,37 @@ def test_deleting_a_recipe_empties_its_days_from_today_and_keeps_its_last_name_b
     assert request(client, "PUT", f"/api/v1/recipes/{gryta}", headers=headers, json=renamed).status_code == 200
 
     before = request(client, "GET", "/api/v1/plans/current", headers=headers).json()
-    assert _dinners(before["active"])[0] == {"recipeId": gryta, "recipeName": "Mormors gryta", "servings": 4}
+    assert _dinners(before["active"])[0] == {
+        "recipeId": gryta,
+        "recipeName": "Mormors gryta",
+        "servings": 4,
+        "side": None,
+        "leftoversOf": None,
+        "fromFreezer": [],
+    }
 
     resp = request(client, "DELETE", f"/api/v1/recipes/{gryta}", headers=headers)
 
     assert resp.status_code == 204
     after = request(client, "GET", "/api/v1/plans/current", headers=headers).json()
     assert _dinners(after["active"]) == [
-        {"recipeId": None, "recipeName": "Mormors gryta", "servings": 4},
+        {
+            "recipeId": None,
+            "recipeName": "Mormors gryta",
+            "servings": 4,
+            "side": None,
+            "leftoversOf": None,
+            "fromFreezer": [],
+        },
         None,
-        {"recipeId": recipes["Tacos"], "recipeName": "Tacos", "servings": 4},
+        {
+            "recipeId": recipes["Tacos"],
+            "recipeName": "Tacos",
+            "servings": 4,
+            "side": None,
+            "leftoversOf": None,
+            "fromFreezer": [],
+        },
     ]
     assert _dinners(after["draft"]) == [None]
 
@@ -383,7 +418,16 @@ def test_a_day_can_have_more_servings_than_a_recipe(client, household, today):
     resp = request(client, "GET", "/api/v1/plans/current", headers=headers)
 
     assert resp.status_code == 200
-    assert _dinners(resp.json()["active"]) == [{"recipeId": recipe_id, "recipeName": "Gryta", "servings": 64}]
+    assert _dinners(resp.json()["active"]) == [
+        {
+            "recipeId": recipe_id,
+            "recipeName": "Gryta",
+            "servings": 64,
+            "side": None,
+            "leftoversOf": None,
+            "fromFreezer": [],
+        }
+    ]
 
 
 def test_the_planner_never_picks_a_side_as_a_dinner(client, household, today):
@@ -397,7 +441,14 @@ def test_the_planner_never_picks_a_side_as_a_dinner(client, household, today):
     # One main and the 14-day gap: it is planned once, and no side fills the other days.
     dinners = _dinners(resp.json())
     assert [dinner for dinner in dinners if dinner] == [
-        {"recipeId": mains["Fläskfilé"], "recipeName": "Fläskfilé", "servings": 4}
+        {
+            "recipeId": mains["Fläskfilé"],
+            "recipeName": "Fläskfilé",
+            "servings": 4,
+            "side": None,
+            "leftoversOf": None,
+            "fromFreezer": [],
+        }
     ]
     assert dinners.count(None) == 13
 
@@ -418,5 +469,168 @@ def test_a_recipe_with_ready_made_meals_is_not_deleted_and_its_plan_days_are_lef
     assert [tuple(row) for row in rows] == [(uuid.UUID(recipe_id), 4)] * 2
     assert (
         _dinners(request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"])
-        == [{"recipeId": recipe_id, "recipeName": "Gryta", "servings": 4}] * 2
+        == [
+            {
+                "recipeId": recipe_id,
+                "recipeName": "Gryta",
+                "servings": 4,
+                "side": None,
+                "leftoversOf": None,
+                "fromFreezer": [],
+            }
+        ]
+        * 2
     )
+
+
+# ───────── Slot-emptying rules and No suitable option (#62) ─────────
+
+
+def _put_settings(client, headers, **changes) -> None:
+    settings = request(client, "GET", "/api/v1/settings", headers=headers).json()
+    settings.update(changes)
+    resp = request(client, "PUT", "/api/v1/settings", headers=headers, json=settings)
+    assert resp.status_code == 200, resp.text
+
+
+def _protein(client, headers, name: str, family: str) -> tuple[str, str]:
+    """A protein ingredient in a new protein family: (ingredient id, family id)."""
+    suffix = uuid.uuid4().hex[:8]
+    family_resp = request(
+        client, "POST", "/api/v1/protein-families", headers=headers, json={"name": f"{family} {suffix}", "emoji": "🐷"}
+    )
+    assert family_resp.status_code == 201, family_resp.text
+    category = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": f"Kött {suffix}"})
+    assert category.status_code == 201, category.text
+    ingredient = request(
+        client,
+        "POST",
+        "/api/v1/ingredients",
+        headers=headers,
+        json={
+            "name": f"{name} {suffix}",
+            "storeCategoryId": category.json()["id"],
+            "baseUnit": "g",
+            "fresh": True,
+            "canBeFrozen": False,
+            "freezerMode": None,
+            "thawDaysAhead": None,
+            "isProtein": True,
+            "proteinFamilyId": family_resp.json()["id"],
+        },
+    )
+    assert ingredient.status_code == 201, ingredient.text
+    return ingredient.json()["id"], family_resp.json()["id"]
+
+
+def _with_protein(ingredient_id: str) -> dict:
+    return {"lines": [{"ingredientId": ingredient_id, "amount": 200}], "mainProteinIngredientId": ingredient_id}
+
+
+def test_a_day_no_recipe_is_quick_enough_for_is_flagged_and_stays_flagged(client, household, today):
+    _, headers = household
+    _recipes(client, headers, "Gryta", "Lasagne")
+    weekday = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")[today.weekday()]
+    limits = request(client, "GET", "/api/v1/settings", headers=headers).json()["maxCookingMinutes"]
+    _put_settings(client, headers, maxCookingMinutes=limits | {weekday: 10})
+
+    resp = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(today, today + timedelta(days=1)))
+
+    assert resp.status_code == 201, resp.text
+    days = resp.json()["days"]
+    assert days[0] == {
+        "date": today.isoformat(),
+        "dinner": None,
+        "noSuitableOption": {"reasons": [{"rule": "weekdayTime", "maxMinutes": 10}]},
+    }
+    # Tomorrow has no limit.
+    assert days[1]["dinner"] is not None
+    assert days[1]["noSuitableOption"] is None
+    current = request(client, "GET", "/api/v1/plans/current", headers=headers)
+    assert current.json()["draft"]["days"] == days
+
+
+def test_the_protein_gaps_look_back_into_the_active_plan_and_skip_recipes_without_protein(client, household, today):
+    org_id, headers = household
+    bacon, pork = _protein(client, headers, "Bacon", "Fläsk")
+    recipes = _recipes(client, headers, "Carbonara", **_with_protein(bacon))
+    recipes |= _recipes(client, headers, "Ärtsoppa med bacon", **_with_protein(bacon))
+    # Carbonara was the dinner yesterday, in a plan that has ended.
+    _active_plan(org_id, {today - timedelta(days=1): recipes["Carbonara"]})
+
+    resp = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(today, today))
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["days"][0]["noSuitableOption"] == {
+        "reasons": [
+            {"rule": "proteinGap", "ingredientIds": [bacon]},
+            {"rule": "proteinFamilyGap", "proteinFamilyIds": [pork]},
+            {"rule": "recipeGap"},
+        ]
+    }
+
+    # A recipe without a protein isn't held back by the bacon.
+    veggie = _recipes(client, headers, "Grönsakssoppa")["Grönsakssoppa"]
+    resp = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(today, today))
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["days"][0]["dinner"]["recipeId"] == veggie
+    assert resp.json()["days"][0]["noSuitableOption"] is None
+
+
+def test_the_family_gap_lets_the_family_back_after_its_days(client, household, today):
+    _, headers = household
+    bacon, _ = _protein(client, headers, "Bacon", "Fläsk")
+    _recipes(client, headers, "Carbonara", **_with_protein(bacon))
+    _put_settings(client, headers, proteinGapDays=2, proteinFamilyGapDays=2, recipeGapDays=0)
+
+    resp = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(today, today + timedelta(days=4)))
+
+    assert resp.status_code == 201, resp.text
+    # Every second day: a gap of 2 lets the protein back two days later.
+    assert [day["dinner"] is not None for day in resp.json()["days"]] == [True, False, True, False, True]
+
+
+def test_a_special_recipe_is_not_planned_on_an_ordinary_day(client, household, today):
+    _, headers = household
+    _recipes(client, headers, "Hummer", specialTags=["Fest"])
+
+    resp = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(today, today))
+
+    assert resp.status_code == 201, resp.text
+    # No candidates at all, so no reasons.
+    assert resp.json()["days"][0] == {"date": today.isoformat(), "dinner": None, "noSuitableOption": {"reasons": []}}
+
+
+def test_a_deleted_protein_and_family_are_left_out_of_the_reasons(client, household, today):
+    org_id, headers = household
+    bacon, pork = _protein(client, headers, "Bacon", "Fläsk")
+    recipes = _recipes(client, headers, "Carbonara", **_with_protein(bacon))
+    recipes |= _recipes(client, headers, "Ärtsoppa med bacon", **_with_protein(bacon))
+    _active_plan(org_id, {today - timedelta(days=1): recipes["Carbonara"]})
+    resp = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(today, today))
+    assert resp.status_code == 201, resp.text
+    assert len(resp.json()["days"][0]["noSuitableOption"]["reasons"]) == 3
+
+    for recipe_id in recipes.values():
+        assert request(client, "DELETE", f"/api/v1/recipes/{recipe_id}", headers=headers).status_code == 204
+    assert request(client, "DELETE", f"/api/v1/ingredients/{bacon}", headers=headers).status_code == 204
+    draft = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["draft"]
+    assert draft["days"][0]["noSuitableOption"] == {
+        "reasons": [{"rule": "proteinFamilyGap", "proteinFamilyIds": [pork]}, {"rule": "recipeGap"}]
+    }
+
+    assert request(client, "DELETE", f"/api/v1/protein-families/{pork}", headers=headers).status_code == 204
+    draft = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["draft"]
+    assert draft["days"][0]["noSuitableOption"] == {"reasons": [{"rule": "recipeGap"}]}
+    # The stored flag is the planner's snapshot and is left as it was.
+    stored = _query("SELECT no_suitable_reasons FROM plan_days WHERE plan_id = $1", uuid.UUID(draft["id"]))
+    assert '"proteinGap"' in stored[0]["no_suitable_reasons"]
+
+
+def test_a_flagged_day_cannot_have_a_dinner_in_the_database(client, household, today):
+    org_id, headers = household
+    recipe_id = _recipes(client, headers, "Gryta")["Gryta"]
+    plan_id = _active_plan(org_id, {today - timedelta(days=1): recipe_id})
+
+    with pytest.raises(asyncpg.CheckViolationError):
+        _query("UPDATE plan_days SET no_suitable_reasons = '[]' WHERE plan_id = $1", plan_id)

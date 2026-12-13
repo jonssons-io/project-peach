@@ -60,7 +60,7 @@ def _body(category_id: str, **changes) -> dict:
         "name": "Fläskfilé",
         "storeCategoryId": category_id,
         "baseUnit": "g",
-        "fresh": True,
+        "fresh": False,
         "canBeFrozen": True,
         "freezerMode": "wholePack",
         "thawDaysAhead": 1,
@@ -294,3 +294,73 @@ def test_saving_the_same_name_at_the_same_moment_gives_one_201_and_409s(local_jw
 
     assert categories == [201] + [409] * 7
     assert ingredients == [201] + [409] * 7
+
+
+# ── Perishable or freezable, never both (#211) ─────────────────
+
+PERISHABLE = {"fresh": True, "canBeFrozen": False, "freezerMode": None, "thawDaysAhead": None}
+NEITHER = {**PERISHABLE, "fresh": False}
+BOTH = {"fresh": True, "canBeFrozen": True}
+
+
+def _flags(ingredient_id: str) -> tuple[bool, bool]:
+    [row] = _fetch("SELECT fresh, can_be_frozen FROM ingredients WHERE id = $1::uuid", ingredient_id)
+    return row["fresh"], row["can_be_frozen"]
+
+
+def test_an_ingredient_is_perishable_freezable_or_neither_never_both(client, headers):
+    chark = _category(client, headers, "Chark")
+    path = "/api/v1/ingredients"
+
+    created = {}
+    for name, changes in (("Grädde", PERISHABLE), ("Ris", NEITHER), ("Fläskfilé", {})):
+        resp = request(client, "POST", path, headers=headers, json=_body(chark["id"], name=name, **changes))
+        assert resp.status_code == 201, resp.text
+        created[name] = resp.json()
+    assert _flags(created["Grädde"]["id"]) == (True, False)
+    assert _flags(created["Ris"]["id"]) == (False, False)
+    assert _flags(created["Fläskfilé"]["id"]) == (False, True)
+
+    # Both is refused with its code, also when the body breaks a freezer rule too. Nothing is saved.
+    for changes in (BOTH, {**BOTH, "freezerMode": None}):
+        resp = request(client, "POST", path, headers=headers, json=_body(chark["id"], name="Bacon", **changes))
+        assert resp.status_code == 422, changes
+        assert resp.json()["code"] == "freshAndFreezable"
+        assert resp.headers["content-type"] == "application/problem+json"
+    assert [i["name"] for i in request(client, "GET", path, headers=headers).json()] == ["Fläskfilé", "Grädde", "Ris"]
+
+    # An update to both is refused the same way, from any of the three, and the ingredient stays as it was.
+    for name, flags in (("Grädde", (True, False)), ("Ris", (False, False)), ("Fläskfilé", (False, True))):
+        ingredient_path = f"{path}/{created[name]['id']}"
+        resp = request(client, "PUT", ingredient_path, headers=headers, json=_body(chark["id"], name=name, **BOTH))
+        assert resp.status_code == 422, name
+        assert resp.json()["code"] == "freshAndFreezable"
+        assert _flags(created[name]["id"]) == flags
+
+    # Moving between the three is allowed: freezable to perishable, perishable to freezable, and to neither.
+    tenderloin = f"{path}/{created['Fläskfilé']['id']}"
+    for changes, flags in ((PERISHABLE, (True, False)), ({}, (False, True)), (NEITHER, (False, False))):
+        resp = request(client, "PUT", tenderloin, headers=headers, json=_body(chark["id"], **changes))
+        assert resp.status_code == 200, resp.text
+        assert (resp.json()["fresh"], resp.json()["canBeFrozen"]) == flags
+        assert resp.json()["freezerMode"] == changes.get("freezerMode", "wholePack")
+        assert _flags(created["Fläskfilé"]["id"]) == flags
+
+
+def test_the_table_refuses_an_ingredient_that_is_both_fresh_and_freezable(client, household):
+    # The service answers 422 first; the CHECK holds even for a write that skips it.
+    org_id, headers = household
+    chark = _category(client, headers, "Chark")
+    resp = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"]))
+    tenderloin = resp.json()
+
+    with pytest.raises(asyncpg.CheckViolationError, match="ingredients_fresh_or_freezable_check"):
+        _fetch(
+            "INSERT INTO ingredients (household_id, name, store_category_id, base_unit, fresh, can_be_frozen,"
+            " freezer_mode, is_protein) VALUES ($1, 'Bacon', $2::uuid, 'g', true, true, 'wholePack', false)",
+            org_id,
+            chark["id"],
+        )
+    with pytest.raises(asyncpg.CheckViolationError, match="ingredients_fresh_or_freezable_check"):
+        _fetch("UPDATE ingredients SET fresh = true WHERE id = $1::uuid", tenderloin["id"])
+    assert _flags(tenderloin["id"]) == (False, True)

@@ -6,6 +6,7 @@ import { StrictMode, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { configureApiClient } from './api/client-config'
 import { enableApiMocks } from './api/mocks'
+import { StartScreen } from './components/layout/StartScreen'
 import {
   ConnectionFailed,
   OfflineMode,
@@ -18,6 +19,7 @@ import { registerStoreOrderMutations } from './features/shopping/store-order'
 import { ThemeProvider } from './features/theme/theme'
 import { persistOptions } from './integrations/tanstack-query/persist'
 import { getRouter } from './router'
+import './lib/i18n'
 import './styles.css'
 
 configureApiClient()
@@ -52,7 +54,8 @@ function App() {
     mode
   ])
 
-  if (mode === 'waiting') return null
+  // The same screen sign-in and join links use, so nothing flashes.
+  if (mode === 'waiting') return <StartScreen />
   if (mode === 'failed') return <ConnectionFailed />
   return (
     <>

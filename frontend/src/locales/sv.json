@@ -1,0 +1,1317 @@
+{
+  "common": {
+    "loading": "Laddar…",
+    "retry": "Försök igen",
+    "save": "Spara",
+    "saving": "Sparar…",
+    "creating": "Skapar…",
+    "cancel": "Avbryt",
+    "close": "Stäng",
+    "remove": "Ta bort",
+    "add": "Lägg till",
+    "edit": "Redigera"
+  },
+  "app": {
+    "name": "Foodie",
+    "somethingWentWrong": "Något gick fel. Försök igen."
+  },
+  "household": {
+    "defaultName": "Vårt hushåll",
+    "name": "{{name}}s hushåll",
+    "nameAfterS": "{{name}} hushåll",
+    "leaving": {
+      "nameList": "{{names}} och {{last}}",
+      "deletedOne": "Ditt nuvarande hushåll {{name}} och allt i det tas bort. Det går inte att ångra.",
+      "deletedMany": "Dina hushåll {{names}} och allt i dem tas bort. Det går inte att ångra.",
+      "left": "Du lämnar {{names}}, som finns kvar för de andra.",
+      "nothing": "Ni delar planering, recept och inköpslistor."
+    },
+    "joinDialog": {
+      "joining": "Går med…"
+    },
+    "joinPage": {
+      "joiningHousehold": "Går med i {{name}}…",
+      "linkGoneTitle": "Länken fungerar inte längre",
+      "linkGoneText": "En länk gäller i 7 dagar och kan bara användas en gång. Be den som bjöd in dig om en ny.",
+      "toApp": "Till Foodie",
+      "readFailedTitle": "Det gick inte att läsa länken",
+      "readFailedText": "Kontrollera att du har internet och försök igen.",
+      "readingInvitation": "Läser inbjudan…",
+      "alreadyMemberTitle": "Du är redan med i {{name}}",
+      "title": "Gå med i {{name}}?",
+      "invited": "Du är inbjuden till hushållet {{name}}.",
+      "decline": "Avböj",
+      "join": "Gå med"
+    },
+    "switchPrompt": {
+      "title": "Byta till {{name}}?",
+      "intro": "Du är med i hushållet {{name}}.",
+      "confirm": "Byt till {{name}}",
+      "decline": "Lämna {{name}}",
+      "declining": "Lämnar…"
+    },
+    "gate": {
+      "failed": "Det gick inte att förbereda ert hushåll.",
+      "preparing": "Förbereder ert hushåll…"
+    },
+    "members": {
+      "title": "Medlemmar",
+      "description": "Alla i hushållet ser samma planering och har samma behörighet.",
+      "unknownName": "Okänd",
+      "you": "{{name}} (du)"
+    },
+    "joinLink": {
+      "heading": "Bjud in med en länk",
+      "description": "Skicka länken till den du vill bjuda in. Hen loggar in med Google och går med i hushållet.",
+      "urlLabel": "Inbjudningslänk",
+      "expires": "Gäller till {{date}}. Kan användas en gång.",
+      "create": "Skapa länk",
+      "createNew": "Skapa ny länk",
+      "share": "Dela länken",
+      "shareTitle": "Gå med i vårt hushåll i Foodie",
+      "copy": "Kopiera länken",
+      "copied": "Länken är kopierad.",
+      "remove": "Ta bort länken",
+      "removing": "Tar bort…",
+      "exists": "Det finns en länk som gäller till {{date}}.",
+      "shownOnce": "Länken visas bara när den skapas. Skapa en ny om du behöver dela den igen."
+    }
+  },
+  "settings": {
+    "title": "Inställningar",
+    "description": "Gäller hela hushållet och styr hur planeringen görs.",
+    "loadFailed": "Det gick inte att hämta inställningarna.",
+    "saveFailed": "Det gick inte att spara. Försök igen.",
+    "weekdays": {
+      "monday": "Måndag",
+      "tuesday": "Tisdag",
+      "wednesday": "Onsdag",
+      "thursday": "Torsdag",
+      "friday": "Fredag",
+      "saturday": "Lördag",
+      "sunday": "Söndag"
+    },
+    "units": {
+      "minutes": "min",
+      "days": "dagar",
+      "pieces": "st"
+    },
+    "validation": {
+      "required": "Fyll i ett värde.",
+      "wholeNumber": "Ange ett heltal mellan {{min}} och {{max}}."
+    },
+    "calendar": {
+      "title": "Google Kalender",
+      "hint": "Bekräftade middagar läggs in som heldagshändelser med emoji, recept och tillbehör. Foodie skriver bara till kalendern och läser aldrig från den.",
+      "connectToChoose": "Koppla ditt Google-konto för att välja kalender. Google frågar om lov att se dina kalendrar och lägga in händelser.",
+      "connectToSwitch": "Vill du byta kalender? Koppla ditt eget Google-konto först.",
+      "label": "Kalender",
+      "info": "Middagarna skrivs med Google-kontot hos den som valde kalendern.",
+      "assistive": "En befintlig kalender, t.ex. familjens",
+      "noSync": "Ingen synk",
+      "primary": "{{name}} (din huvudkalender)",
+      "loadFailed": "Det gick inte att hämta dina kalendrar. Stäng och öppna inställningarna igen.",
+      "loading": "Hämtar dina kalendrar…",
+      "otherMember": "en annan medlem",
+      "connectedBy": "Kopplad av {{name}}.",
+      "connectedBySwitching": "Kopplad av {{name}}. Byter du kalender skrivs middagarna med ditt konto.",
+      "colorLabel": "Färg",
+      "colorAssistive": "För middagarna i kalendern",
+      "connect": "Koppla Google Kalender",
+      "connecting": "Öppnar Google…",
+      "connectFailed": "Det gick inte att öppna Google. Försök igen."
+    },
+    "cookingTime": {
+      "title": "Matlagningstid",
+      "hint": "Längsta tid att laga mat per veckodag. Lämna tomt för ingen gräns.",
+      "noLimit": "Ingen gräns"
+    },
+    "variety": {
+      "title": "Variation",
+      "hint": "Hur många dagar som måste gå innan något får komma tillbaka. Restdagar räknas inte.",
+      "proteinLabel": "Samma protein",
+      "proteinInfo": "Gäller receptets huvudprotein, om det har flera.",
+      "proteinAssistive": "T.ex. bacon",
+      "proteinFamilyLabel": "Samma proteinfamilj",
+      "proteinFamilyInfo": "Bacon och fläskfilé hör båda till fläsk och räknas som samma familj.",
+      "proteinFamilyAssistive": "T.ex. fläsk",
+      "recipeLabel": "Samma recept"
+    },
+    "shopping": {
+      "title": "Handling",
+      "bigLabel": "Storhandling",
+      "bigInfo": "Allt till en ny plan handlas den här veckodagen, senast dagen innan planen börjar.",
+      "bigAssistive": "Inför varje ny plan",
+      "weeklyLabel": "Veckohandling",
+      "weeklyInfo": "Färskvaror för planens kommande vecka handlas den här veckodagen.",
+      "weeklyAssistive": "Färskvaror varje vecka"
+    },
+    "servings": {
+      "title": "Portioner och rester",
+      "defaultLabel": "Portioner",
+      "defaultAssistive": "Till en vanlig middag",
+      "toleranceLabel": "Packtolerans",
+      "toleranceInfo": "Inom toleransen blir portionerna lite större eller mindre. Utanför den ändras antalet portioner efter paketet.",
+      "toleranceAssistive": "Hur mycket ett helt paket får skilja från receptet",
+      "leftoversLabel": "Laga dubbelt av restvänliga recept",
+      "leftoversAssistive": "Det extra fryses in, eller äts inom 2 dagar. Välj per middag under Rester i planen."
+    }
+  },
+  "push": {
+    "heading": "Notifications",
+    "notConfigured": "Push is not configured: VITE_VAPID_PUBLIC_KEY is not set.",
+    "needsInstall": "On iPhone, notifications only work in the installed app. Tap Share, then Add to Home Screen, and open Foodie from there.",
+    "unsupported": "This browser can't receive push notifications.",
+    "turnOn": "Turn on notifications",
+    "turningOn": "Turning on…",
+    "turnedOn": "Notifications are on for this device.",
+    "blocked": "Notifications are blocked. Allow them for Foodie in the settings, then try again.",
+    "turnOnFailed": "Could not turn on notifications.",
+    "sendTest": "Send test push",
+    "sendingTest": "Sending…",
+    "testSent_one": "Test push sent to {{count}} device. Close the app to check it arrives.",
+    "testSent_other": "Test push sent to {{count}} devices. Close the app to check it arrives.",
+    "testFailed": "Could not send the test push."
+  },
+  "offline": {
+    "connectionFailed": "Foodie kunde inte ansluta. Kontrollera uppkopplingen och försök igen."
+  },
+  "auth": {
+    "signingIn": "Loggar in…",
+    "signInToJoin": "Logga in för att gå med i hushållet."
+  },
+  "layout": {
+    "nav": {
+      "label": "Huvudmeny",
+      "plan": "Planering",
+      "shopping": "Handla",
+      "recipes": "Recept",
+      "ingredients": "Ingredienser",
+      "freezer": "Frysen"
+    },
+    "profileMenu": {
+      "open": "Öppna profilmenyn",
+      "fallbackName": "Profil",
+      "members": "Medlemmar",
+      "settings": "Inställningar",
+      "appearance": "Utseende",
+      "theme": {
+        "light": "Ljust",
+        "dark": "Mörkt",
+        "system": "Som systemet"
+      },
+      "status": "Systemstatus",
+      "signOut": "Logga ut"
+    }
+  },
+  "form": {
+    "moreAbout": "Mer om {{label}}"
+  },
+  "status": {
+    "loading": "Loading status…",
+    "unreachable": "Could not reach the backend.",
+    "backendStatus": "Backend status:"
+  },
+  "freezer": {
+    "unknownIngredient": "Okänd ingrediens",
+    "unknownRecipe": "Okänt recept",
+    "servings_one": "{{count, number}} portion",
+    "servings_other": "{{count, number}} portioner",
+    "servingsShort": "port.",
+    "page": {
+      "title": "Frysen",
+      "loading": "Laddar frysen…",
+      "loadFailed": "Det gick inte att hämta frysen.",
+      "emptyTitle": "Frysen är tom",
+      "emptyDescription": "Lägg in färdiga rätter och det ni har av ingredienser, en i taget eller flera lika stora på en gång. Planeringen använder det som finns här.",
+      "addToFreezer": "Lägg i frysen",
+      "readyMeal": "Färdig rätt",
+      "ingredient": "Ingrediens",
+      "mealsTitle": "Färdiga rätter",
+      "wholePacksTitle": "Hela förpackningar",
+      "looseTitle": "Lösvikt"
+    },
+    "confirmRemove": {
+      "titlePack": "Ta bort {{size}} {{name}}?",
+      "titleMeal": "Ta bort lådan med {{servings}} {{name}}?",
+      "titleFallback": "Ta bort förpackningen?",
+      "descriptionPack": "Förpackningen tas bort från frysen. Det går inte att ångra.",
+      "descriptionMeal": "Lådan tas bort från frysen. Det går inte att ångra.",
+      "removing": "Tar bort…",
+      "failedPack": "Det gick inte att ta bort förpackningen. Försök igen.",
+      "failedMeal": "Det gick inte att ta bort lådan. Försök igen."
+    },
+    "stashRow": {
+      "chipLabel": "{{chip}} {{name}}",
+      "editOne": "Redigera en",
+      "removeOne": "Ta bort en",
+      "addPack": "Lägg till förpackning av {{name}}",
+      "addBag": "Lägg till påse av {{name}}",
+      "total": "· {{size}} totalt"
+    },
+    "mealRow": {
+      "box": "Låda med {{servings}} {{name}}",
+      "boxPlanned": "Låda med {{servings}} {{name}}, planerad {{plannedFor}}",
+      "boxPlannedTitle": "Låda planerad {{plannedFor}}",
+      "boxFreezing": "Låda med {{servings}} {{name}}, fryses in {{frozenOn}}",
+      "boxFreezingPlanned": "Låda med {{servings}} {{name}}, fryses in {{frozenOn}}, planerad {{plannedFor}}",
+      "boxFreezingTitle": "Låda som fryses in {{frozenOn}}",
+      "boxFreezingPlannedTitle": "Låda som fryses in {{frozenOn}}, planerad {{plannedFor}}",
+      "addBox": "Lägg till låda med {{name}}"
+    },
+    "form": {
+      "wholeNumber": "Ange ett heltal mellan {{min}} och {{max}}.",
+      "saveFailed": "Det gick inte att spara. Försök igen.",
+      "countUnit": "st"
+    },
+    "mealDrawer": {
+      "titleEdit": "Redigera färdig rätt",
+      "titleAdd": "Lägg en färdig rätt i frysen",
+      "descriptionEdit": "Ändra antalet portioner.",
+      "descriptionAdd": "En lagad rätt, nedfryst i en eller flera lådor.",
+      "recipesFailed": "Det gick inte att hämta recepten."
+    },
+    "mealForm": {
+      "noneFreezable": "Inga recept är markerade att de kan frysas.",
+      "noneFreezableHint": "Bocka i ”Går att frysa” på ett recept för att kunna lägga det i frysen.",
+      "toRecipes": "Till recepten",
+      "recipeRequired": "Välj vilken rätt som ska i frysen.",
+      "recipeLabel": "Recept",
+      "recipeHint": "Bara recept som går att frysa visas",
+      "recipePlaceholder": "Välj recept",
+      "servingsLabel": "Portioner",
+      "servingsPlaceholder": "t.ex. 4",
+      "servingsHintEdit": "Hur många portioner som finns kvar",
+      "servingsHintAdd": "Hur många portioner varje låda räcker till",
+      "countLabel": "Antal lådor",
+      "countHint": "Lika stora lådor läggs till en och en"
+    },
+    "packDrawer": {
+      "titleEdit": "Redigera förpackning",
+      "titleAdd": "Lägg i frysen",
+      "descriptionEdit": "Ändra storlek eller ingrediens.",
+      "descriptionAdd": "Frysen delas av hela hushållet.",
+      "ingredientsFailed": "Det gick inte att hämta ingredienserna."
+    },
+    "packForm": {
+      "noneFreezable": "Inga ingredienser är markerade att de kan frysas.",
+      "noneFreezableHint": "Bocka i ”Kan frysas” på en ingrediens för att kunna lägga den i frysen.",
+      "toIngredients": "Till ingredienserna",
+      "ingredientRequired": "Välj vad som ska i frysen.",
+      "ingredientLabel": "Ingrediens",
+      "ingredientHint": "Bara ingredienser som kan frysas visas",
+      "ingredientPlaceholder": "Välj ingrediens",
+      "sizeLabel": "Storlek",
+      "sizePlaceholderPieces": "t.ex. 8",
+      "sizePlaceholder": "t.ex. 500",
+      "sizeHintLoose": "Hur mycket som finns i påsen",
+      "sizeHintPack": "Hur mycket förpackningen innehåller",
+      "countLabel": "Antal förpackningar",
+      "countHint": "Lika stora förpackningar läggs till en och en"
+    }
+  },
+  "ingredients": {
+    "units": {
+      "g": {
+        "label": "Gram",
+        "short": "g",
+        "inSentence": "gram"
+      },
+      "ml": {
+        "label": "Milliliter",
+        "short": "ml",
+        "inSentence": "milliliter"
+      },
+      "pieces": {
+        "label": "Styck",
+        "short": "st",
+        "inSentence": "styck"
+      }
+    },
+    "freezerModes": {
+      "wholePack": {
+        "label": "Hel förpackning",
+        "short": "Hel förp.",
+        "description": "Tinas hel, t.ex. fläskfilé eller färs."
+      },
+      "loose": {
+        "label": "Lösvikt",
+        "short": "Lösvikt",
+        "description": "Tas ur påsen efter behov, t.ex. tortillabröd eller ärtor."
+      }
+    },
+    "thaw": {
+      "short": {
+        "sameDay": "Samma dag",
+        "daysBefore_one": "{{count}} dag innan",
+        "daysBefore_other": "{{count}} dagar innan"
+      },
+      "phrase": {
+        "sameDay": "tina samma dag",
+        "daysBefore_one": "tina {{count}} dag innan",
+        "daysBefore_other": "tina {{count}} dagar innan"
+      },
+      "title": {
+        "sameDay": "Tina samma dag",
+        "daysBefore_one": "Tina {{count}} dag innan",
+        "daysBefore_other": "Tina {{count}} dagar innan"
+      }
+    },
+    "uncategorised": "Utan kategori",
+    "errors": {
+      "saveFailed": "Det gick inte att spara. Försök igen.",
+      "duplicateIngredient": "Det finns redan en ingrediens som heter {{name}}. Välj ett annat namn.",
+      "frozenInUse": "Det ligger förpackningar {{name}} i frysen. Ta ut dem ur frysen, eller välj Kan frysas igen.",
+      "freshAndFreezable": "En ingrediens kan inte vara både färskvara och kunna frysas. Välj ett av dem under Hållbarhet.",
+      "unitInUse": "Grundenheten kan inte ändras eftersom recept eller förpackningar i frysen använder {{name}}. Behåll {{unit}}, eller ta bort {{name}} ur dem först.",
+      "ingredientInUse": "Det går inte att ta bort {{name}} eftersom den används, till exempel i ett recept eller i frysen.",
+      "duplicateCategory": "Det finns redan en kategori som heter {{name}}. Välj den i listan.",
+      "categoryNameTaken": "Det finns redan en kategori som heter {{name}}. Välj ett annat namn.",
+      "duplicateFamilyNew": "Det finns redan en familj som heter {{name}}. Välj den i listan.",
+      "duplicateFamilyEdit": "Det finns redan en familj som heter {{name}}. Välj ett annat namn."
+    },
+    "unitLocked": {
+      "recipes_one": "{{count}} recept",
+      "recipes_other": "{{count}} recept",
+      "packs_one": "{{count}} förpackning i frysen",
+      "packs_other": "{{count}} förpackningar i frysen",
+      "both": "{{recipes}} och {{packs}}",
+      "message": "Grundenheten kan inte ändras medan {{uses}} använder {{name}}. Behåll {{unit}}, eller ta bort {{name}} ur dem först."
+    },
+    "frozenLocked_one": "Det ligger {{count}} förpackning {{name}} i frysen. Ta ut den ur frysen innan du väljer något annat än Kan frysas.",
+    "frozenLocked_other": "Det ligger {{count}} förpackningar {{name}} i frysen. Ta ut dem ur frysen innan du väljer något annat än Kan frysas.",
+    "details": {
+      "protein": "Protein",
+      "proteinTitle": "Protein: {{family}}",
+      "proteinChip": "Protein · {{family}}",
+      "fresh": "Färskvara",
+      "frozenTitle": {
+        "wholePack": "Kan frysas: hel förpackning",
+        "loose": "Kan frysas: lösvikt"
+      }
+    },
+    "drawer": {
+      "titleEdit": "Redigera ingrediens",
+      "titleAdd": "Ny ingrediens",
+      "descriptionEdit": "Ändringen gäller i alla recept som använder den.",
+      "descriptionAdd": "Ingredienslistan delas av hela hushållet.",
+      "loadFailed": "Det gick inte att hämta kategorierna och proteinfamiljerna."
+    },
+    "categoryDrawer": {
+      "title": "Byt namn på kategori",
+      "description": "Det nya namnet syns på alla ingredienser i kategorin.",
+      "nameLabel": "Namn",
+      "namePlaceholder": "t.ex. Chark",
+      "nameRequired": "Fyll i ett namn.",
+      "nameTooLong": "Korta namnet till högst 100 tecken."
+    },
+    "form": {
+      "name": {
+        "label": "Namn",
+        "placeholder": "t.ex. Bacon",
+        "required": "Fyll i ett namn.",
+        "tooLong": "Korta namnet till högst 100 tecken."
+      },
+      "category": {
+        "label": "Butikskategori",
+        "assistiveText": "Var i butiken den finns",
+        "info": "Inköpslistan grupperas efter butikskategori.",
+        "required": "Välj en kategori.",
+        "placeholder": "Välj kategori",
+        "new": "Ny kategori",
+        "newPlaceholder": "t.ex. Chark",
+        "newNameRequired": "Fyll i ett namn på kategorin.",
+        "addFailed": "Det gick inte att lägga till kategorin. Försök igen.",
+        "adding": "Lägger till…"
+      },
+      "baseUnit": {
+        "label": "Grundenhet",
+        "info": "Mängder i recept, frysen och inköpslistan anges i den här enheten."
+      },
+      "protein": {
+        "label": "Protein",
+        "assistiveText": "Kött, fisk eller annat som rätten byggs kring",
+        "info": "Planeringen undviker samma protein, och samma proteinfamilj, för tätt inpå varandra. Hur tätt ställer ni in under Inställningar.",
+        "familyRequired": "Välj en familj, eller lägg till en ny."
+      },
+      "shelfLife": {
+        "label": "Hållbarhet",
+        "info": "Planeringen lägger rätter med färskvaror tidigt efter en handling.",
+        "options": {
+          "neither": {
+            "label": "Varken eller",
+            "description": "Skafferivara som håller länge, och som inte behöver frysas"
+          },
+          "fresh": {
+            "label": "Färskvara",
+            "description": "Kort hållbarhet, handlas nära dagen den lagas"
+          },
+          "frozen": {
+            "label": "Kan frysas",
+            "description": "Kan ligga i frysen och planeras därifrån"
+          }
+        }
+      },
+      "freezerMode": {
+        "label": "Frysläge"
+      },
+      "thawMode": {
+        "label": "Tina i förväg",
+        "info": "Appen påminner er om att ta fram den ur frysen.",
+        "options": {
+          "daysAhead": {
+            "label": "Dagar innan",
+            "description": "Påminnelse några dagar innan den lagas"
+          },
+          "sameDay": {
+            "label": "Samma dag",
+            "description": "Påminnelse på morgonen samma dag"
+          },
+          "none": {
+            "label": "Behöver inte tinas",
+            "description": "Kan tas direkt ur frysen, t.ex. ärtor"
+          }
+        }
+      },
+      "thawDays": {
+        "label": "Antal dagar innan",
+        "unit": "dagar",
+        "assistiveText": "1–{{max}} dagar",
+        "invalid": "Ange ett heltal mellan 1 och {{max}}."
+      }
+    },
+    "family": {
+      "label": "Proteinfamilj",
+      "assistiveText": "T.ex. Fläsk för bacon och fläskfilé",
+      "info": "Planeringen sprider ut middagar ur samma familj, och familjens emoji visas i kalendern.",
+      "placeholder": "Välj familj",
+      "edit": "Redigera {{name}}",
+      "new": "Ny familj",
+      "nameLabel": "Namn på familjen",
+      "namePlaceholder": "t.ex. Fläsk",
+      "nameRequired": "Fyll i ett namn på familjen.",
+      "nameTooLong": "Korta namnet till högst 50 tecken.",
+      "emojiLabel": "Emoji",
+      "emojiRequired": "Välj en emoji, eller skriv in en egen.",
+      "emojiDescription": "Visas för familjens middagar i planen och kalendern",
+      "customEmojiLabel": "Egen emoji",
+      "customEmojiPlaceholder": "Egen",
+      "editNote": "Ändringen gäller alla ingredienser i familjen.",
+      "saveFailed": "Det gick inte att spara familjen. Försök igen.",
+      "addFailed": "Det gick inte att lägga till familjen. Försök igen.",
+      "adding": "Lägger till…",
+      "save": "Spara familj",
+      "add": "Lägg till familj",
+      "emojis": {
+        "pig": "Gris",
+        "cow": "Ko",
+        "chicken": "Kyckling",
+        "turkey": "Kalkon",
+        "duck": "Anka",
+        "lamb": "Lamm",
+        "game": "Vilt",
+        "fish": "Fisk",
+        "shellfish": "Skaldjur",
+        "egg": "Ägg",
+        "cheese": "Ost",
+        "beans": "Bönor",
+        "vegetarian": "Vegetariskt"
+      }
+    },
+    "page": {
+      "title": "Ingredienser",
+      "new": "Ny ingrediens",
+      "loading": "Laddar ingredienser…",
+      "loadFailed": "Det gick inte att hämta ingredienserna.",
+      "emptyTitle": "Inga ingredienser än",
+      "emptyDescription": "Lägg till det ni brukar laga mat med. Listan växer efter hand, t.ex. när ni lägger in recept.",
+      "addFirst": "Lägg till den första",
+      "search": "Sök ingrediens",
+      "noMatches": "Inga ingredienser matchar sökningen.",
+      "emptyCategory": "Inga ingredienser. Dra hit en för att flytta den hit.",
+      "renameCategory": "Byt namn på {{name}}",
+      "move": "Flytta {{name}}",
+      "moreActions": "Fler val för {{name}}",
+      "moveFailed": "Det gick inte att flytta {{name}}. Försök igen.",
+      "confirmRemove": {
+        "title": "Ta bort {{name}}?",
+        "titleFallback": "Ta bort ingrediensen?",
+        "description": "Den tas bort från hushållets ingredienslista. Det går inte att ångra.",
+        "pending": "Tar bort…",
+        "failed": "Det gick inte att ta bort ingrediensen. Försök igen."
+      },
+      "drag": {
+        "ingredientFallback": "Ingrediensen",
+        "categoryFallback": "kategorin",
+        "start": "Tog upp {{name}}.",
+        "over": "{{name}} är över {{category}}.",
+        "overNothing": "{{name}} är inte över någon kategori.",
+        "dropped": "{{name}} släpptes i {{category}}.",
+        "droppedOutside": "{{name}} släpptes utanför kategorierna.",
+        "cancelled": "Flytten av {{name}} avbröts.",
+        "instructions": "Tryck mellanslag eller Enter för att ta upp ingrediensen. Flytta den till en annan kategori med piltangenterna och släpp med mellanslag eller Enter. Escape avbryter."
+      }
+    }
+  },
+  "plan": {
+    "dates": {
+      "weekdayShort": {
+        "mon": "Mån",
+        "tue": "Tis",
+        "wed": "Ons",
+        "thu": "Tor",
+        "fri": "Fre",
+        "sat": "Lör",
+        "sun": "Sön"
+      },
+      "weekdayShortLower": {
+        "mon": "mån",
+        "tue": "tis",
+        "wed": "ons",
+        "thu": "tor",
+        "fri": "fre",
+        "sat": "lör",
+        "sun": "sön"
+      },
+      "monthShort": {
+        "jan": "jan",
+        "feb": "feb",
+        "mar": "mar",
+        "apr": "apr",
+        "may": "maj",
+        "jun": "jun",
+        "jul": "jul",
+        "aug": "aug",
+        "sep": "sep",
+        "oct": "okt",
+        "nov": "nov",
+        "dec": "dec"
+      },
+      "monthLong": {
+        "jan": "januari",
+        "feb": "februari",
+        "mar": "mars",
+        "apr": "april",
+        "may": "maj",
+        "jun": "juni",
+        "jul": "juli",
+        "aug": "augusti",
+        "sep": "september",
+        "oct": "oktober",
+        "nov": "november",
+        "dec": "december"
+      },
+      "day": "{{date}} {{month}}",
+      "weekdayAndDay": "{{weekday}} {{day}}",
+      "longDay": "{{date}} {{month}}",
+      "longDayWithYear": "{{date}} {{month}} {{year}}",
+      "longPeriodOneDay": "den {{day}}",
+      "longPeriod": "från {{firstDay}} till {{lastDay}}",
+      "period": "{{firstDay}} – {{lastDay}}",
+      "periodSameMonth": "{{firstDate}}–{{lastDay}}",
+      "periodAcrossYears": "{{firstDay}} {{firstYear}} – {{lastDay}} {{lastYear}}"
+    },
+    "events": {
+      "kindLabel": {
+        "moreServings": "Fler portioner",
+        "limitedTime": "Tidsgräns",
+        "needLeftovers": "Rester",
+        "special": "Specialmiddag",
+        "noDinner": "Ingen middag"
+      },
+      "kindInSentence": {
+        "moreServings": "fler portioner",
+        "limitedTime": "tidsgräns",
+        "needLeftovers": "rester",
+        "special": "specialmiddag",
+        "noDinner": "ingen middag"
+      },
+      "kindDescription": {
+        "moreServings": "Middagen lagas till fler, t.ex. när det kommer gäster",
+        "limitedTime": "Mer eller mindre tid att laga mat än vanligt",
+        "needLeftovers": "Ni äter rester från en tidigare dag eller matlådor från frysen",
+        "special": "Bara recept med en viss specialtagg, t.ex. Fest",
+        "noDinner": "Ni äter ute eller är borta, så dagen planeras inte"
+      },
+      "blocked": {
+        "alreadyOnDay": "Finns redan den här dagen",
+        "cannotCombineWith": "Går inte ihop med {{kind}}",
+        "servingsFromFreezer": "Portionerna kommer från matlådorna i frysen",
+        "leftoversTakenFromHere": "Rester tas härifrån {{day}}",
+        "sourceDayHas": "{{day}} har {{kind}}",
+        "freezerWithMoreServings": "Går inte ihop med fler portioner: matlådorna bestämmer portionerna",
+        "mealAlreadyPlanned": "En matlåda är redan planerad {{day}}"
+      },
+      "summary": {
+        "servings": "{{servings}} port.",
+        "maxMinutes": "≤ {{minutes}} min",
+        "fromFreezer": "Från frysen",
+        "fromDay": "Från {{weekday}}"
+      }
+    },
+    "freezerPacks": {
+      "partOfPack": "{{name}} {{amount}} av {{size}}",
+      "packsSummary_one": "{{count}} förp. från frysen",
+      "packsSummary_other": "{{count}} förp. från frysen",
+      "coverage": {
+        "full": "Allt i frysen",
+        "partial": "Delvis i frysen"
+      }
+    },
+    "mergeNote": {
+      "intro": "När denna plan bekräftas så läggs det ihop med tidigare plan. Den nya planen sträcker sig {{period}}.",
+      "nothingChanged": "Inga datum i din tidigare plan skrivs över eller tas bort.",
+      "overwritten": "Planeringen {{overwritten}} i din tidigare plan skrivs över.",
+      "removed": "Planeringen {{removed}} i din tidigare plan tas bort.",
+      "overwrittenAndRemoved": "Planeringen {{overwritten}} i din tidigare plan skrivs över, och planeringen {{removed}} tas bort."
+    },
+    "slotRules": {
+      "weekdayPlural": {
+        "monday": "måndagar",
+        "tuesday": "tisdagar",
+        "wednesday": "onsdagar",
+        "thursday": "torsdagar",
+        "friday": "fredagar",
+        "saturday": "lördagar",
+        "sunday": "söndagar"
+      },
+      "limitedTime": "Tidsgräns: max {{minutes}} min",
+      "weekdayTime": "Max {{minutes}} min på {{weekdays}}",
+      "special": "Inget recept har taggen {{tag}}",
+      "proteinGap": "Samma protein nyligen",
+      "proteinGapNamed": "Samma protein nyligen: {{names}}",
+      "proteinFamilyGap": "Samma proteinfamilj nyligen",
+      "proteinFamilyGapNamed": "Samma proteinfamilj nyligen: {{names}}",
+      "recipeGap": "Samma recept nyligen",
+      "noCandidates": "Inga recept att välja bland",
+      "noMainRecipes": "Receptbanken har inga huvudrätter",
+      "missingTag": "Saknar taggen {{tag}}",
+      "specialRecipe": "Specialrecept ({{tags}})"
+    },
+    "unusedBought": {
+      "dinnerOnDay": "{{recipe}} ({{day}})",
+      "dinnerMoved": "{{recipe}} ({{from}} → {{to}})",
+      "leadNoDinner": "Efter ändringen behövs inte allt som redan är köpt:",
+      "lead_one": "{{dinners}} är inte längre planerad, men det som köptes till den behövs inte nu:",
+      "lead_other": "{{dinners}} är inte längre planerade, men det som köptes till dem behövs inte nu:",
+      "staleLeadNoDinner": "Det här är redan köpt men behövs först senare, och kan hinna bli dåligt:",
+      "staleLeadOneDinner": "{{recipe}} flyttades från {{from}} till {{to}}. Färskvarorna till den är redan köpta och kan hinna bli dåliga:",
+      "staleLeadManyDinners": "{{dinners}} flyttades. Färskvarorna till dem är redan köpta och kan hinna bli dåliga:"
+    }
+  },
+  "planForms": {
+    "eventForm": {
+      "servingsMissing": "Fyll i antal portioner.",
+      "maxMinutesMissing": "Fyll i en tid.",
+      "wholeNumber": "Skriv ett heltal från {{min}} till {{max}}.",
+      "noFreeBoxes": "Inga lediga matlådor i frysen",
+      "freezerNotWithMoreServings": "Går inte ihop med fler portioner: matlådorna bestämmer portionerna",
+      "noSpecialTags": "Inga recept har en specialtagg än. Tagga ett recept först.",
+      "kindMissing": "Välj vad som händer den här dagen.",
+      "kindLabel": "Villkor",
+      "servingsLabel": "Antal portioner",
+      "servingsUnit": "port.",
+      "servingsHelp": "Alla portioner den dagen. Vanligtvis {{servings}}.",
+      "maxMinutesLabel": "Längsta tillagningstid",
+      "maxMinutesUnit": "min",
+      "maxMinutesHelpNoLimit": "Annars ingen gräns den här dagen",
+      "maxMinutesHelpNormal": "Vanligtvis {{minutes}} min på {{weekdays}}",
+      "maxMinutesInfo": "Gäller i stället för den vanliga gränsen i inställningarna, så den kan vara både kortare och längre. Recept som tar längre föreslås inte.",
+      "sourceMissing": "Välj var resterna kommer från.",
+      "sourceLabel": "Resterna kommer från",
+      "sourceDay": "En tidigare dag i planen",
+      "sourceDayNone": "Planen har ingen dag {{days}} dagar före, från idag",
+      "sourceDayDescription": "Den dagen lagas större, med den här dagens portioner",
+      "sourceFreezer": "Frysen",
+      "sourceFreezerDescription": "Färdiga matlådor. Dagens portioner blir lådornas summa",
+      "sourceDateMissing": "Välj en dag.",
+      "sourceDateLabel": "Dag",
+      "sourceDateHelp": "Högst {{days}} dagar före, så att resterna håller",
+      "mealsMissing": "Välj minst en matlåda.",
+      "mealsLabel": "Matlådor",
+      "mealsHelp": "Lådorna reserveras för den här dagen",
+      "tagMissing": "Välj en specialtagg.",
+      "tagLabel": "Specialtagg",
+      "tagHelp": "Bara recept med taggen föreslås",
+      "noteTooLong": "Korta anteckningen till högst {{max}} tecken.",
+      "noteLabel": "Anteckning",
+      "notePlaceholder": "t.ex. Mormor kommer",
+      "noteHelp": "Valfri, högst {{max}} tecken",
+      "removing": "Tar bort…"
+    },
+    "eventDrawer": {
+      "removedRecipe": "Borttaget recept",
+      "noSuggestion": "inget förslag",
+      "mealLabel": "{{recipe}} · {{servings}} port.",
+      "mealFrozenOn": "Fryses in {{day}}",
+      "mealAddedOn": "Inlagd {{day}}",
+      "titleEdit": "Ändra villkor",
+      "titleAdd": "Nytt villkor",
+      "description": "{{day}}. Dagen föreslås om när ni sparar.",
+      "saveFailed": "Det gick inte att spara villkoret. Försök igen.",
+      "removeFailed": "Det gick inte att ta bort villkoret. Försök igen."
+    },
+    "startPlanForm": {
+      "firstDayMissing": "Välj första dagen.",
+      "firstDayTooEarly": "Välj idag ({{today}}) eller en senare dag.",
+      "lastDayMissing": "Välj sista dagen.",
+      "lastDayBeforeFirst": "Välj samma dag som första dagen eller senare.",
+      "lastDayTooLate": "En plan kan vara högst {{max}} dagar. Välj senast {{day}}.",
+      "lengthUnknown": "Planen slutar efter middagen den dagen",
+      "length_one": "Planen blir {{count}} dag",
+      "length_other": "Planen blir {{count}} dagar",
+      "freezerCovers_one": "Frysen räcker till {{count}} middag",
+      "freezerCovers_other": "Frysen räcker till {{count}} middagar",
+      "freezerCoversHelp": "Räknat på proteinet i frysen och antalet portioner i inställningarna, utan hänsyn till planeringsreglerna.",
+      "useSuggestion_one": "Planera {{count}} dag",
+      "useSuggestion_other": "Planera {{count}} dagar",
+      "removesLater": "Om ni bekräftar denna plan så kommer planering efter {{lastDay}} att tas bort.",
+      "overwritesAndRemovesLater": "Perioden överlappar med en bekräftad plan. Om ni bekräftar denna plan så kommer all tidigare planering från {{firstDay}} att skrivas över, och planering efter {{lastDay}} kommer att tas bort.",
+      "overwrites": "Perioden överlappar med en bekräftad plan. Om ni bekräftar denna plan så kommer all tidigare planering {{period}} att skrivas över.",
+      "firstDayLabel": "Första dagen",
+      "firstDayHelp": "Dagen för planens första middag",
+      "lastDayLabel": "Sista dagen",
+      "keepLater": "Behåll planerade middagar {{period}}",
+      "keepLaterHelp": "Avmarkera för att ta bort dem när ni bekräftar",
+      "saveFailed": "Det gick inte att ta fram ett förslag. Försök igen.",
+      "submitting": "Föreslår…",
+      "submit": "Föreslå plan"
+    },
+    "startPlanDrawer": {
+      "titleEdit": "Ändra period",
+      "titleNew": "Ny plan",
+      "descriptionEdit": "Förslaget görs om för den nya perioden.",
+      "descriptionNew": "Välj period, så föreslår appen en middag per dag."
+    },
+    "slotPicker": {
+      "title": "Välj maträtt",
+      "description": "{{day}}. Maträtterna som bryter minst regler står först.",
+      "placeFailed": "Det gick inte att lägga in maträtten. Försök igen.",
+      "takeFailed": "Det gick inte att ta matlådorna från frysen. Försök igen.",
+      "loadingEvents": "Laddar villkoren…",
+      "noProtein": "Utan protein",
+      "reasonsTitle": "Därför blev dagen tom",
+      "searchLabel": "Sök",
+      "searchPlaceholder": "Maträttens namn",
+      "proteinLabel": "Protein",
+      "allProteins": "Alla proteiner",
+      "inFreezer": "I frysen",
+      "readyMadeFilter": "Färdiga matlådor i frysen ({{recipes}})",
+      "loadingRecipes": "Laddar recepten…",
+      "loadFailed": "Det gick inte att hämta recepten.",
+      "noMains": "Receptbanken har inga huvudrätter.",
+      "noMatches": "Inga maträtter matchar filtret.",
+      "listLabel": "Recept",
+      "placing": "Lägger in…",
+      "minutes": "{{minutes}} min",
+      "breaks": "Bryter mot:",
+      "breaksNone": "Bryter inga regler",
+      "fromFreezer": "Från frysen:",
+      "readyTotal": "{{servings}} port. färdiga i frysen",
+      "cook": "Laga",
+      "cookLabel": "Laga {{name}}",
+      "take": "Ta {{servings}} port. från frysen",
+      "takeLabel": "Ta {{servings}} port. {{name}} från frysen"
+    },
+    "recipeDrawer": {
+      "titleFallback": "Recept",
+      "side": "Tillbehör",
+      "loading": "Laddar receptet…",
+      "loadFailed": "Det gick inte att hämta receptet."
+    },
+    "unusedBought": {
+      "unknownRecipe": "Okänt recept",
+      "unusedTitle": "Köpta varor blir över",
+      "unusedHint": "Nytt förslag väljer helst recept som går att laga av det som är köpt eller finns i frysen.",
+      "staleTitle": "Färskvaror kan bli dåliga",
+      "staleHint": "De står på inköpslistan igen, märkta Köpt tidigare. Håller de fortfarande kan ni bocka av dem som hemma i Inventera.",
+      "close": "Stäng varningen"
+    }
+  },
+  "planWeeks": {
+    "week": "Vecka {{week}}",
+    "dayLabel": "{{weekday}} {{day}}",
+    "shortDay": "{{weekday}} {{date}}",
+    "removedRecipe": "Borttaget recept",
+    "unknownSide": "Okänt tillbehör",
+    "pickRecipe": "Välj maträtt",
+    "pickRecipeOn": "Välj maträtt {{day}}",
+    "drag": {
+      "gripLabel": "Flytta middagen {{day}}",
+      "gripTitle": "Dra till en annan dag för att byta",
+      "instructions": "Tryck mellanslag eller Enter för att ta upp middagen. Flytta den till en annan dag med piltangenterna och släpp med mellanslag eller Enter, så byter dagarna middag. Escape avbryter.",
+      "pickedUp": "Tog upp middagen {{day}}.",
+      "over": "Middagen {{day}} är över {{over}}.",
+      "overNothing": "Middagen {{day}} är inte över någon dag.",
+      "moved": "Middagen {{day}} flyttades till {{to}}.",
+      "stayed": "Middagen {{day}} ligger kvar.",
+      "cancelled": "Flytten av middagen {{day}} avbröts."
+    },
+    "menu": {
+      "label": "Fler val {{day}}",
+      "reroll": "Nytt förslag",
+      "noOtherRecipe": "Inget annat recept passar dagens regler.",
+      "moveTo": "Flytta till",
+      "emptyDay": "tom dag",
+      "editConditions": "Editera villkor",
+      "addCondition": "Lägg till villkor",
+      "removeDinner": "Ta bort middagen",
+      "changeSide": "Byt tillbehör",
+      "noSide": "Inget tillbehör",
+      "leftovers": "Rester"
+    },
+    "extra": {
+      "eatOn": "Ät {{day}}",
+      "insteadOf": "I stället för {{name}}",
+      "freeze": "Frys in",
+      "boxEatenOn": "Lådan äts {{day}}. Ändra Rester där först.",
+      "none": "Inga rester",
+      "change": "Ändra rester: {{text}}"
+    },
+    "side": {
+      "srPrefix": "Tillbehör:"
+    },
+    "condition": {
+      "kindWithSummary": "{{kind}}: {{summary}}",
+      "kindWithSummaryAndNote": "{{kind}}: {{summary}}, {{note}}",
+      "change": "Ändra villkor: {{label}}",
+      "maxMinutes": "Max {{minutes}} min"
+    },
+    "day": {
+      "today": "Idag",
+      "noDinner": "Ingen middag",
+      "noSuitableRecipe": "Inget passande recept",
+      "noSuggestion": "Inget förslag",
+      "freezerMealsGone": "Matlådorna finns inte kvar i frysen",
+      "noLeftoversFrom": "Inga rester från {{day}}",
+      "servings": "{{servings}} port",
+      "servingsAndMinutes": "{{servings}} port · {{minutes}} min",
+      "brokenRules_one": "Bryter mot {{count}} regel",
+      "brokenRules_other": "Bryter mot {{count}} regler",
+      "brokenRulesTitle": "Middagen bryter mot",
+      "why": "Varför?",
+      "whyTitle": "Därför blev dagen tom",
+      "leftoversFrom": "Rester från {{day}}",
+      "fromFreezer": "Från frysen",
+      "toFreezer": "{{servings}} port till frysen",
+      "toFreezerEatenOn": "{{servings}} port till frysen, äts {{day}}",
+      "leftoversTo": "Rester till {{days}}",
+      "packsTitle": "Från frysen"
+    }
+  },
+  "planPage": {
+    "title": "Planering",
+    "newPlan": "Ny plan",
+    "dayNotInPlan": "{{day}} finns inte i någon aktuell plan. Planen kan vara avslutad eller borttagen.",
+    "loading": "Laddar planen…",
+    "loadFailed": "Det gick inte att hämta planen.",
+    "unknownRecipe": "Okänt recept",
+    "empty": {
+      "title": "Ingen plan just nu",
+      "description": "Välj vilka dagar planen ska gälla, så föreslår appen en middag per dag från receptbanken. Sedan kan ni se över förslaget och bekräfta det.",
+      "noMainCourses": "Receptbanken har inga huvudrätter, så förslaget blir tomt. Lägg till recept först.",
+      "start": "Planera middagar"
+    },
+    "errors": {
+      "events": "Det gick inte att hämta villkoren.",
+      "swap": "Det gick inte att flytta middagen. Försök igen.",
+      "reroll": "Det gick inte att ta fram ett nytt förslag. Försök igen.",
+      "extra": "Det gick inte att ändra resterna. Försök igen.",
+      "clear": "Det gick inte att ta bort middagen. Försök igen.",
+      "side": "Det gick inte att byta tillbehör. Försök igen.",
+      "confirm": "Det gick inte att bekräfta planen. Försök igen.",
+      "discard": "Det gick inte att slänga förslaget. Försök igen."
+    },
+    "recipeDrawer": {
+      "sideDescription": "Tillbehör · {{day}}"
+    },
+    "plan": {
+      "statusDraft": "Förslag",
+      "statusConfirmed": "Bekräftad",
+      "draftHint": "Se över förslaget och bekräfta det när det ser bra ut.",
+      "days_one": "{{count}} dag, en middag per dag.",
+      "days_other": "{{count}} dagar, en middag per dag.",
+      "daysLeft_one": "{{count}} dag kvar, en middag per dag.",
+      "daysLeft_other": "{{count}} dagar kvar, en middag per dag.",
+      "discard": "Släng förslaget",
+      "changePeriod": "Ändra period",
+      "confirm": "Bekräfta plan",
+      "confirming": "Bekräftar…",
+      "shoppingLists": "Inköpslistor"
+    },
+    "discardDialog": {
+      "title": "Släng förslaget?",
+      "description": "Förslaget för {{period}} tas bort. Ni kan starta en ny plan efteråt.",
+      "confirm": "Släng",
+      "pending": "Slänger…"
+    },
+    "overlapDialog": {
+      "title": "Skriva över planerade middagar?",
+      "description": "De här dagarna i den bekräftade planen ändras. Frysvaror som var avsatta för dem går tillbaka till frysen, och deras kalenderhändelser tas bort.",
+      "overwritten": "Skrivs över av den nya planen",
+      "removed": "Tas bort"
+    }
+  },
+  "recipes": {
+    "unknownIngredient": "Okänd ingrediens",
+    "unknownRecipe": "Okänt recept",
+    "proteinPrefix": "Protein: ",
+    "tagsPrefix": "Taggar: ",
+    "recipeSuffix": " (recept)",
+    "minutesShort": "{{minutes}} min",
+    "errors": {
+      "saveFailed": "Det gick inte att spara. Försök igen.",
+      "duplicateName": "Det finns redan ett recept som heter {{name}}. Välj ett annat namn.",
+      "deleteInUse": "Det går inte att ta bort {{name}} eftersom det finns färdiga portioner av receptet i frysen. Ta ut dem ur frysen först.",
+      "deleteFailed": "Det gick inte att ta bort receptet. Försök igen."
+    },
+    "tags": {
+      "leftoverFriendly": "Restvänlig",
+      "freezable": "Går att frysa",
+      "side": "Tillbehör"
+    },
+    "newIngredientOption": {
+      "named": "Lägg till ”{{name}}” som ny ingrediens",
+      "unnamed": "Ny ingrediens"
+    },
+    "deleteDialog": {
+      "title": "Ta bort {{name}}?",
+      "titleUnnamed": "Ta bort receptet?",
+      "description": "Receptet tas bort för hela hushållet, och planerade middagar med det från i dag tas bort ur planen. Det går inte att ångra.",
+      "pending": "Tar bort…",
+      "fallbackName": "receptet"
+    },
+    "page": {
+      "title": "Recept",
+      "newRecipe": "Nytt recept",
+      "loading": "Laddar recept…",
+      "loadFailed": "Det gick inte att hämta recepten.",
+      "emptyTitle": "Inga recept än",
+      "emptyText": "Skriv in rätterna ni brukar laga, så kan de planeras in.",
+      "addFirst": "Lägg till det första",
+      "search": "Sök recept",
+      "paneLabel": "Receptet",
+      "noMatches": "Inga recept matchar sökningen.",
+      "mains": "Huvudrätter",
+      "sides": "Tillbehör"
+    },
+    "list": {
+      "minutesLong": "{{minutes}} minuter",
+      "servingsLong": "{{servings}} portioner",
+      "moreActions": "Fler val för {{name}}"
+    },
+    "pane": {
+      "backToRecipes": "Tillbaka till recepten",
+      "hiddenTitle": "Recept",
+      "loading": "Laddar receptet…",
+      "loadFailed": "Det gick inte att hämta receptet.",
+      "titleEdit": "Redigera recept",
+      "titleNew": "Nytt recept",
+      "moreActions": "Fler val för receptet",
+      "freeze": "Lägg i frysen",
+      "freezeLabel": "Lägg receptet i frysen som färdig rätt",
+      "editRecipe": "Redigera receptet",
+      "removeRecipe": "Ta bort receptet"
+    },
+    "view": {
+      "servingsLabel": "portioner",
+      "backToServings": "Tillbaka till {{servings}}",
+      "ingredients": "Ingredienser",
+      "sides": "Tillbehör",
+      "sideFor": "Tillbehör till",
+      "noMains": "Inget recept har det som tillbehör än. Lägg till det under Tillbehör på ett huvudrecept.",
+      "instructions": "Gör så här",
+      "source": "Originalrecept"
+    },
+    "editor": {
+      "ingredientsFailed": "Det gick inte att hämta ingredienserna."
+    },
+    "ingredientPicker": {
+      "placeholder": "Sök ingrediens",
+      "listLabel": "Ingredienser"
+    },
+    "sidePicker": {
+      "placeholder": "Sök ingrediens eller recept",
+      "placeholderFull": "Högst {{max}} tillbehör",
+      "listLabel": "Tillbehör",
+      "kindRecipe": "Recept",
+      "kindIngredient": "Ingrediens",
+      "pickedLabel": "Valda tillbehör",
+      "remove": "Ta bort {{name}}",
+      "removeUnnamed": "Ta bort tillbehöret"
+    },
+    "specialTags": {
+      "label": "Specialtaggar",
+      "assistiveText": "T.ex. Fest eller Kräftskiva. Enter lägger till taggen.",
+      "info": "En specialdag i planen tar bara recept med dagens tagg, och recept med en tagg planeras aldrig in på vanliga dagar.",
+      "tooLong": "Korta taggen till högst {{max}} tecken.",
+      "tooMany": "Ett recept kan ha högst {{max}} taggar. Ta bort en först.",
+      "pickedLabel": "Valda taggar",
+      "placeholder": "Ny tagg",
+      "used": "Används:",
+      "addTag": "Lägg till taggen {{tag}}",
+      "removeTag": "Ta bort taggen {{tag}}"
+    },
+    "emojiField": {
+      "legend": "Emoji",
+      "default": "Standard",
+      "defaultLabel": "Standard: {{label}}",
+      "custom": "Egen emoji",
+      "customPlaceholder": "Egen",
+      "description": "Visas för receptet i listan, planen och kalendern",
+      "dishes": {
+        "pasta": "Pasta",
+        "pizza": "Pizza",
+        "taco": "Taco",
+        "wrap": "Wrap",
+        "burger": "Hamburgare",
+        "stew": "Gryta",
+        "pan": "Panna",
+        "curry": "Curry",
+        "noodleSoup": "Nudelsoppa",
+        "sushi": "Sushi",
+        "crayfish": "Kräftor",
+        "salad": "Sallad",
+        "pie": "Paj",
+        "fryingPan": "Stekpanna"
+      }
+    },
+    "form": {
+      "name": {
+        "label": "Namn",
+        "placeholder": "t.ex. Fläskfilé med gräddsås",
+        "required": "Fyll i ett namn.",
+        "tooLong": "Korta namnet till högst {{max}} tecken."
+      },
+      "kind": {
+        "label": "Typ",
+        "info": "Ett tillbehör, t.ex. coleslaw, väljs som tillbehör till huvudrätter och planeras aldrig in som middag på egen hand."
+      },
+      "kinds": {
+        "main": {
+          "label": "Huvudrätt",
+          "description": "Planeras in som middag"
+        },
+        "side": {
+          "label": "Tillbehör",
+          "description": "Serveras till en huvudrätt"
+        }
+      },
+      "servings": {
+        "label": "Portioner",
+        "unit": "port.",
+        "assistiveText": "Mängderna gäller för så många",
+        "invalid": "Ange ett heltal mellan {{min}} och {{max}}."
+      },
+      "cookingMinutes": {
+        "label": "Tillagningstid",
+        "unit": "min",
+        "assistiveText": "Från start till servering",
+        "info": "Planeringen jämför den med hur mycket tid ni har att laga mat varje dag.",
+        "invalid": "Ange minuter, {{min}}–{{max}}."
+      },
+      "leftoverFriendly": {
+        "label": "Restvänlig",
+        "assistiveText": "Blir lika gott att äta dagen efter",
+        "info": "Planeringen kan lägga in en restdag efter den."
+      },
+      "freezable": {
+        "label": "Går att frysa",
+        "assistiveText": "Tål att frysas när den är lagad",
+        "info": "Planeringen kan föreslå att ni lagar dubbelt och fryser resten."
+      },
+      "lines": {
+        "legend": "Ingredienser",
+        "description": "Mängden för hela receptet, i ingrediensens enhet",
+        "required": "Lägg till minst en ingrediens.",
+        "add": "Lägg till ingrediens"
+      },
+      "line": {
+        "ingredientLabel": "Ingrediens",
+        "ingredientRequired": "Välj en ingrediens i listan, eller lägg till den som ny.",
+        "ingredientGone": "Ingrediensen finns inte längre. Välj en annan.",
+        "amountLabel": "Mängd",
+        "amountInvalid": "Ange en mängd över 0, t.ex. 250 eller 1,5.",
+        "remove": "Ta bort {{name}}",
+        "removeUnnamed": "Ta bort raden",
+        "protein": "Protein",
+        "proteinWithFamily": "Protein · {{family}}"
+      },
+      "mainProtein": {
+        "label": "Huvudprotein",
+        "labelName": ": {{name}}",
+        "required": "Markera vilket protein receptet planeras efter.",
+        "hint": "Flera proteiner: markera huvudproteinet. Bara det sprids ut i planen, så bacon som smaksättning stoppar inte en kycklingrätt."
+      },
+      "sides": {
+        "label": "Tillbehör",
+        "assistiveText": "En ingrediens eller ett recept som går att servera till",
+        "info": "Planeringen lägger till ett av dem, helst ett som använder något som redan står på inköpslistan."
+      },
+      "emoji": {
+        "invalid": "Välj en emoji, eller skriv in en egen.",
+        "noProtein": "inget protein"
+      },
+      "instructions": {
+        "label": "Gör så här",
+        "placeholder": "Ett steg per rad",
+        "tooLong": "Korta texten till högst 10 000 tecken."
+      },
+      "sourceUrl": {
+        "label": "Källa",
+        "placeholder": "https://…",
+        "assistiveText": "Länk till var receptet kommer ifrån",
+        "tooLong": "Korta länken till högst {{max}} tecken.",
+        "invalid": "Ange en hel länk som börjar med https://, eller lämna tomt."
+      }
+    }
+  },
+  "shopping": {
+    "unknownIngredient": "Okänd ingrediens",
+    "namesJoined": "{{first}} och {{last}}",
+    "listTitle": {
+      "big": "Storhandling",
+      "perishables": "Färskvaror v. {{week}}",
+      "perishablesShort": "v. {{week}}"
+    },
+    "listState": {
+      "finished": "Klart",
+      "empty": "Inget att handla",
+      "left": "{{items}} kvar"
+    },
+    "page": {
+      "title": "Handla",
+      "offline": "Ingen uppkoppling. Ni kan bocka av ändå: det sparas på telefonen och skickas när ni är online igen.",
+      "offlinePending_one": "Ingen uppkoppling. En ändring sparas på telefonen och skickas när ni är online igen.",
+      "offlinePending_other": "Ingen uppkoppling. {{count}} ändringar sparas på telefonen och skickas när ni är online igen.",
+      "orderFailed": "Det gick inte att spara ordningen på kategorierna, så den förra ordningen är tillbaka. Försök igen.",
+      "ok": "OK",
+      "loading": "Laddar inköpslistorna…",
+      "loadFailed": "Det gick inte att hämta inköpslistorna.",
+      "noLists": "Inga inköpslistor just nu",
+      "noListsDescription": "Listorna skapas när ni bekräftar en plan: en storhandling för första veckan och allt torrt och fryst, och en lista med färskvaror för varje handlingsdag efter det.",
+      "toPlanning": "Till planeringen",
+      "daysLabel": "Handlingsdagar"
+    },
+    "mode": {
+      "legend": "Läge",
+      "list": "Lista",
+      "shop": "Handla",
+      "inventory": "Inventera"
+    },
+    "list": {
+      "heading": "{{title}}, {{day}}",
+      "descriptionBig": "Middagarna {{period}}: färskvaror för första veckan och allt torrt och fryst.",
+      "descriptionPerishables": "Färskvaror för middagarna {{period}}.",
+      "hintList": "Här syns det som är kvar att köpa.",
+      "hintShop": "Bocka av det ni lägger i korgen.",
+      "addItem": "Lägg till vara",
+      "finish": "Handla klart",
+      "finishForEveryone": "Handla klart för alla",
+      "basketNotice_one": "En vara ligger i korgen. Tryck på Handla klart i Handla när ni är färdiga.",
+      "basketNotice_other": "{{count}} varor ligger i korgen. Tryck på Handla klart i Handla när ni är färdiga.",
+      "basketNoticeOthers_one": "{{names}} handlar fortfarande. En vara i den gemensamma korgen räknas som köpta när alla handlat klart.",
+      "basketNoticeOthers_other": "{{names}} handlar fortfarande. {{count}} varor i den gemensamma korgen räknas som köpta när alla handlat klart.",
+      "allBought": "Allt på den här listan är handlat.",
+      "nothingThisDay": "Inget att handla den här dagen.",
+      "addIfNeeded": "Lägg till en vara om ni behöver något mer.",
+      "nothingLeft": "Inget kvar att köpa på den här listan.",
+      "nextTime": "Nästa gång",
+      "nextTimeLabel": "Köp {{name}} nästa gång",
+      "atHomeWaiting_one": "En vara har markerats som hemma och väntar på att inventeringen bekräftas.",
+      "atHomeWaiting_other": "{{count}} varor har markerats som hemma och väntar på att inventeringen bekräftas.",
+      "nextTimeTitle": "Köp nästa gång ({{items}})",
+      "nextTimeDescriptionList": "Kommer tillbaka på listan när ni handlat klart.",
+      "nextTimeDescriptionShop": "Kommer tillbaka på listan när ni handlat klart. Bocka ur för att handla det nu ändå.",
+      "inBasketTitle": "I korgen ({{items}})"
+    },
+    "finish": {
+      "title": "Handla klart?",
+      "titleForEveryone": "Handla klart för alla?",
+      "othersStillShopping": "{{names}} handlar fortfarande. Det du lagt i korgen ligger kvar i den gemensamma korgen tills alla handlat klart.",
+      "forEveryone": "{{names}} handlar fortfarande. Allt i den gemensamma korgen räknas som köpt, också det {{names}} lagt i den.",
+      "inBasket_one": "En vara i korgen tas bort från listan.",
+      "inBasket_other": "{{count}} varor i korgen tas bort från listan.",
+      "nextTime_one": "En vara som ni köper nästa gång läggs tillbaka på listan.",
+      "nextTime_other": "{{count}} varor som ni köper nästa gång läggs tillbaka på listan.",
+      "nothingLeft": "Sedan finns inget mer att handla på den här listan.",
+      "left_one": "En vara som inte är avbockade står kvar.",
+      "left_other": "{{count}} varor som inte är avbockade står kvar."
+    },
+    "inventory": {
+      "title": "Inventering av alla listor",
+      "description": "Bocka av det ni redan har hemma, eller ange hur mycket ni har om det bara räcker en bit. Bekräfta inventeringen när ni är klara, så tas det bort från listorna.",
+      "nothingLeft": "Inget kvar att inventera.",
+      "atHomeTitle": "Har hemma ({{items}})",
+      "confirm": "Bekräfta inventeringen",
+      "confirmTitle": "Bekräfta inventeringen?",
+      "confirmAtHome_one": "En vara som ni har hemma tas bort från listorna.",
+      "confirmAtHome_other": "{{count}} varor som ni har hemma tas bort från listorna.",
+      "confirmPartial_one": "En vara som ni har en del av minskas till det som fattas.",
+      "confirmPartial_other": "{{count}} varor som ni har en del av minskas till det som fattas.",
+      "confirmLabel": "Bekräfta",
+      "removeTitle": "Ta bort {{name}}?",
+      "removeTitleNoName": "Ta bort varan?",
+      "removeDescription": "Varan tas bort från listan.",
+      "removeDescriptionAll": "Varan tas bort från alla listor den står på.",
+      "atHomeNote": "{{amount}} hemma",
+      "part": "Har en del",
+      "partLabel": "Har en del av {{name}} hemma",
+      "removeItem": "Ta bort {{name}}"
+    },
+    "partForm": {
+      "invalid": "Ange ett tal, t.ex. 800.",
+      "tooMuch": "Det räcker till allt: bocka av raden i stället.",
+      "label": "Har hemma",
+      "assistive": "Tomt eller 0 tar bort det"
+    },
+    "item": {
+      "extraTitle": "Extra vara",
+      "extraSrOnly": "(extra vara)",
+      "boughtBefore": "Köpt tidigare – kolla om det håller"
+    },
+    "move": {
+      "toList": "Flytta {{name}} till {{list}}",
+      "toAnother": "Flytta {{name}} till en annan lista",
+      "label": "Flytta"
+    },
+    "categories": {
+      "movedUp": "{{name}} flyttad upp.",
+      "movedDown": "{{name}} flyttad ner.",
+      "dragHandle": "Dra för att flytta",
+      "moveUp": "Flytta {{name}} upp",
+      "moveDown": "Flytta {{name}} ner"
+    },
+    "extraItem": {
+      "title": "Lägg till vara",
+      "description": "På {{list}}, {{day}}.",
+      "nameLabel": "Vara",
+      "namePlaceholder": "t.ex. Tandkräm",
+      "nameAssistive": "Det som står på listan",
+      "nameRequired": "Skriv vad ni ska köpa.",
+      "nameTooLong": "Högst {{max}} tecken.",
+      "amountLabel": "Mängd",
+      "amountPlaceholder": "t.ex. 2",
+      "amountAssistive": "Valfritt",
+      "amountInvalid": "Ange ett tal mellan 0 och {{max}}, eller lämna tomt.",
+      "unitLabel": "Enhet",
+      "categoryLabel": "Butikskategori",
+      "categoryAssistive": "Var i butiken, så hamnar den rätt på listan"
+    }
+  },
+  "calendar": {
+    "eventColors": {
+      "lavender": "Lavendel",
+      "sage": "Salvia",
+      "grape": "Druva",
+      "flamingo": "Flamingo",
+      "banana": "Banan",
+      "tangerine": "Mandarin",
+      "peacock": "Påfågel",
+      "graphite": "Grafit",
+      "blueberry": "Blåbär",
+      "basil": "Basilika",
+      "tomato": "Tomat"
+    }
+  }
+}

@@ -23,6 +23,9 @@ import {
   REC_WRAPS
 } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
+import { unitShort } from '@/features/ingredients/labels'
+import { familyLabel } from '@/features/ingredients/ProteinFamilyField'
+import { tk } from '@/test/tk'
 import type { Recipe, RecipeInput } from './api'
 import { RecipeForm, type RecipeFormProps } from './RecipeForm'
 
@@ -120,12 +123,12 @@ function type(element: HTMLElement, value: string) {
 }
 
 /** The side picker, told apart from the ingredient lines' pickers. */
-const sidePicker = () => control('Tillbehör')
+const sidePicker = () => control(tk('recipes.form.sides.label'))
 
 function sideOptions() {
   return within(
     screen.getByRole('listbox', {
-      name: 'Tillbehör'
+      name: tk('recipes.sidePicker.listLabel')
     })
   )
     .getAllByRole('option')
@@ -135,7 +138,7 @@ function sideOptions() {
 const save = () =>
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Spara'
+      name: tk('common.save')
     })
   )
 
@@ -148,30 +151,35 @@ describe('RecipeForm', () => {
     renderForm({
       defaultServings: 6
     })
-    expect(control('Portioner').value).toBe('6')
+    expect(control(tk('recipes.form.servings.label')).value).toBe('6')
   })
 
   it('does not save without a name, time, ingredient and amount', async () => {
     const { onSubmit } = renderForm()
     save()
-    expect(await screen.findByText('Fyll i ett namn.')).toBeTruthy()
-    expect(screen.getByText('Ange minuter, 1–600.')).toBeTruthy()
+    expect(
+      await screen.findByText(tk('recipes.form.name.required'))
+    ).toBeTruthy()
     expect(
       screen.getByText(
-        'Välj en ingrediens i listan, eller lägg till den som ny.'
+        tk('recipes.form.cookingMinutes.invalid', {
+          min: 1,
+          max: 600
+        })
       )
     ).toBeTruthy()
     expect(
-      screen.getByText('Ange en mängd över 0, t.ex. 250 eller 1,5.')
+      screen.getByText(tk('recipes.form.line.ingredientRequired'))
     ).toBeTruthy()
+    expect(screen.getByText(tk('recipes.form.line.amountInvalid'))).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('picks an ingredient by typing and saves the amount', async () => {
     const { onSubmit } = renderForm()
-    type(control('Namn'), ' Pasta carbonara ')
-    type(control('Tillagningstid'), '25')
-    const picker = control('Ingrediens')
+    type(control(tk('recipes.form.name.label')), ' Pasta carbonara ')
+    type(control(tk('recipes.form.cookingMinutes.label')), '25')
+    const picker = control(tk('recipes.form.line.ingredientLabel'))
     fireEvent.focus(picker)
     type(picker, 'bac')
     fireEvent.keyDown(picker, {
@@ -179,9 +187,9 @@ describe('RecipeForm', () => {
     })
     expect(picker.value).toBe('Bacon')
     // The amount field shows the ingredient's unit.
-    expect(screen.getByText('g')).toBeTruthy()
-    type(control('Mängd'), '1,5')
-    fireEvent.click(control('Restvänlig'))
+    expect(screen.getByText(unitShort('g'))).toBeTruthy()
+    type(control(tk('recipes.form.line.amountLabel')), '1,5')
+    fireEvent.click(control(tk('recipes.form.leftoverFriendly.label')))
     save()
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
@@ -209,13 +217,15 @@ describe('RecipeForm', () => {
 
   it('offers to add an ingredient that is not in the list', () => {
     renderForm()
-    const picker = control('Ingrediens')
+    const picker = control(tk('recipes.form.line.ingredientLabel'))
     fireEvent.focus(picker)
     type(picker, 'Parmesan')
     const listbox = screen.getByRole('listbox')
     expect(
       within(listbox).getByRole('option', {
-        name: 'Lägg till ”Parmesan” som ny ingrediens'
+        name: tk('recipes.newIngredientOption.named', {
+          name: 'Parmesan'
+        })
       })
     ).toBeTruthy()
   })
@@ -246,10 +256,12 @@ describe('RecipeForm', () => {
     })
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till ingrediens'
+        name: tk('recipes.form.lines.add')
       })
     )
-    const pickers = screen.getAllByLabelText(/^Ingrediens[*]?$/)
+    const pickers = screen.getAllByLabelText(
+      new RegExp(`^${tk('recipes.form.line.ingredientLabel')}[*]?$`)
+    )
     expect(pickers[0]).toHaveProperty('value', 'Bacon')
     fireEvent.focus(pickers[1])
     const names = within(screen.getByRole('listbox'))
@@ -261,11 +273,13 @@ describe('RecipeForm', () => {
 
   it('catches a duplicate name before saving, ignoring case (#140)', async () => {
     const { onSubmit } = renderForm()
-    type(control('Namn'), 'baconwraps ')
+    type(control(tk('recipes.form.name.label')), 'baconwraps ')
     save()
     expect(
       await screen.findByText(
-        'Det finns redan ett recept som heter baconwraps. Välj ett annat namn.'
+        tk('recipes.errors.duplicateName', {
+          name: 'baconwraps'
+        })
       )
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
@@ -275,25 +289,33 @@ describe('RecipeForm', () => {
     const { onSubmit } = renderForm({
       recipe: recipe('rec', 'Gräddsås')
     })
-    type(control('Gör så här'), 'x'.repeat(10_001))
-    type(control('Källa'), `https://recept.se/${'x'.repeat(2000)}`)
+    type(control(tk('recipes.form.instructions.label')), 'x'.repeat(10_001))
+    type(
+      control(tk('recipes.form.sourceUrl.label')),
+      `https://recept.se/${'x'.repeat(2000)}`
+    )
     save()
     expect(
-      await screen.findByText('Korta texten till högst 10 000 tecken.')
+      await screen.findByText(tk('recipes.form.instructions.tooLong'))
     ).toBeTruthy()
     expect(
-      screen.getByText('Korta länken till högst 2000 tecken.')
+      screen.getByText(
+        tk('recipes.form.sourceUrl.tooLong', {
+          max: 2000
+        })
+      )
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('shows why the last save failed', () => {
-    renderForm({
-      saveError: 'Det finns redan ett recept som heter Tacos.'
+    const saveError = tk('recipes.errors.duplicateName', {
+      name: 'Tacos'
     })
-    expect(screen.getByRole('alert').textContent).toBe(
-      'Det finns redan ett recept som heter Tacos.'
-    )
+    renderForm({
+      saveError
+    })
+    expect(screen.getByRole('alert').textContent).toBe(saveError)
   })
 
   it('fills in a recipe to edit and rejects a link that is not http', async () => {
@@ -321,13 +343,11 @@ describe('RecipeForm', () => {
     const { onSubmit } = renderForm({
       recipe: editing
     })
-    expect(control('Mängd').value).toBe('2,5')
-    type(control('Källa'), 'recept.se')
+    expect(control(tk('recipes.form.line.amountLabel')).value).toBe('2,5')
+    type(control(tk('recipes.form.sourceUrl.label')), 'recept.se')
     save()
     expect(
-      await screen.findByText(
-        'Ange en hel länk som börjar med https://, eller lämna tomt.'
-      )
+      await screen.findByText(tk('recipes.form.sourceUrl.invalid'))
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
   })
@@ -336,9 +356,11 @@ describe('RecipeForm', () => {
     renderForm()
     fireEvent.focus(sidePicker())
     const names = sideOptions()
-    expect(names).toContain('BearnaisesåsRecept')
-    expect(names).toContain('ColeslawRecept')
-    expect(names).toContain('BaconIngrediens')
+    expect(names).toContain(
+      `Bearnaisesås${tk('recipes.sidePicker.kindRecipe')}`
+    )
+    expect(names).toContain(`Coleslaw${tk('recipes.sidePicker.kindRecipe')}`)
+    expect(names).toContain(`Bacon${tk('recipes.sidePicker.kindIngredient')}`)
     expect(names.some((name) => name?.startsWith('Baconwraps'))).toBe(false)
   })
 
@@ -366,11 +388,13 @@ describe('RecipeForm', () => {
       false
     )
     const chips = screen.getByRole('list', {
-      name: 'Valda tillbehör'
+      name: tk('recipes.sidePicker.pickedLabel')
     })
     fireEvent.click(
       within(chips).getByRole('button', {
-        name: 'Ta bort Tortillabröd'
+        name: tk('recipes.sidePicker.remove', {
+          name: 'Tortillabröd'
+        })
       })
     )
     save()
@@ -408,7 +432,7 @@ describe('RecipeForm', () => {
     })
     expect(
       screen.queryByRole('list', {
-        name: 'Valda tillbehör'
+        name: tk('recipes.sidePicker.pickedLabel')
       })
     ).toBeNull()
   })
@@ -428,11 +452,11 @@ describe('RecipeForm', () => {
       screen.getByRole('radio', {
         name: new RegExp(`^${name}`)
       }) as HTMLInputElement
-    expect(kind('Huvudrätt').checked).toBe(true)
-    fireEvent.click(kind('Tillbehör'))
+    expect(kind(tk('recipes.form.kinds.main.label')).checked).toBe(true)
+    fireEvent.click(kind(tk('recipes.form.kinds.side.label')))
     expect(
       screen.queryByRole('combobox', {
-        name: 'Tillbehör'
+        name: tk('recipes.form.sides.label')
       })
     ).toBeNull()
     save()
@@ -449,7 +473,11 @@ describe('RecipeForm', () => {
     const picker = sidePicker()
     fireEvent.focus(picker)
     type(picker, 'Ris')
-    expect(sideOptions()).toContain('Lägg till ”Ris” som ny ingrediens')
+    expect(sideOptions()).toContain(
+      tk('recipes.newIngredientOption.named', {
+        name: 'Ris'
+      })
+    )
   })
 
   describe('tags, protein and emoji', () => {
@@ -511,10 +539,16 @@ describe('RecipeForm', () => {
         ingredients: proteinIngredients,
         families
       })
-      expect(screen.getByText('Protein · 🐮 Nöt')).toBeTruthy()
+      expect(
+        screen.getByText(
+          tk('recipes.form.line.proteinWithFamily', {
+            family: familyLabel(families[1])
+          })
+        )
+      ).toBeTruthy()
       expect(
         screen.queryByRole('radio', {
-          name: /Huvudprotein/
+          name: new RegExp(tk('recipes.form.mainProtein.label'))
         })
       ).toBeNull()
       save()
@@ -542,14 +576,12 @@ describe('RecipeForm', () => {
       })
       expect(
         screen.getAllByRole('radio', {
-          name: /^Huvudprotein/
+          name: new RegExp(`^${tk('recipes.form.mainProtein.label')}`)
         })
       ).toHaveLength(2)
       save()
       expect(
-        await screen.findByText(
-          'Markera vilket protein receptet planeras efter.'
-        )
+        await screen.findByText(tk('recipes.form.mainProtein.required'))
       ).toBeTruthy()
       expect(onSubmit).not.toHaveBeenCalled()
 
@@ -576,13 +608,17 @@ describe('RecipeForm', () => {
           )
         })
       })
-      const tagBox = control('Specialtaggar')
+      const tagBox = control(tk('recipes.specialTags.label'))
       type(tagBox, 'Midsommar')
       fireEvent.keyDown(tagBox, {
         key: 'Enter'
       })
       expect(
-        screen.getByText('Ett recept kan ha högst 20 taggar. Ta bort en först.')
+        screen.getByText(
+          tk('recipes.specialTags.tooMany', {
+            max: 20
+          })
+        )
       ).toBeTruthy()
       expect(screen.queryByText('Midsommar')).toBeNull()
     })
@@ -597,7 +633,7 @@ describe('RecipeForm', () => {
           'Kräftskiva'
         ]
       })
-      const tagBox = control('Specialtaggar')
+      const tagBox = control(tk('recipes.specialTags.label'))
       type(tagBox, ' Midsommar ')
       fireEvent.keyDown(tagBox, {
         key: 'Enter'
@@ -609,28 +645,36 @@ describe('RecipeForm', () => {
       })
       expect(
         screen.queryByRole('button', {
-          name: 'Lägg till taggen Fest'
+          name: tk('recipes.specialTags.addTag', {
+            tag: 'Fest'
+          })
         })
       ).toBeNull()
       fireEvent.click(
         screen.getByRole('button', {
-          name: 'Lägg till taggen Kräftskiva'
+          name: tk('recipes.specialTags.addTag', {
+            tag: 'Kräftskiva'
+          })
         })
       )
       fireEvent.click(
         screen.getByRole('button', {
-          name: 'Ta bort taggen Midsommar'
+          name: tk('recipes.specialTags.removeTag', {
+            tag: 'Midsommar'
+          })
         })
       )
       // The default emoji is the main protein family's.
       expect(
         screen.getByRole('button', {
-          name: 'Standard: Nöt'
+          name: tk('recipes.emojiField.defaultLabel', {
+            label: 'Nöt'
+          })
         })
       ).toHaveProperty('ariaPressed', 'true')
       fireEvent.click(
         screen.getByRole('button', {
-          name: 'Pasta'
+          name: tk('recipes.emojiField.dishes.pasta')
         })
       )
       save()
