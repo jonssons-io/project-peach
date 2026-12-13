@@ -66,6 +66,8 @@ class Taken:
     ingredient_id: UUID
     size: int
     amount: int
+    # The active plan has taken it out of the freezer already (stored, 030-stash-deduction), not just claimed it.
+    deducted: bool = False
 
 
 # One recipe's part of a dinner: its lines (ingredient, amount for its own servings), those servings, and the servings
@@ -184,11 +186,13 @@ def pack_servings(needs: Sequence[Need], stock: Stock, servings: int, tolerance_
 
 
 def claimed_totals(assigned: Mapping[Hashable, Sequence[Taken]]) -> dict[UUID, int]:
-    """How much of each ingredient the assigned dinners take."""
+    """How much of each ingredient the assigned dinners claim. What a day has deducted is out of the freezer already,
+    so it isn't counted."""
     totals: dict[UUID, int] = {}
     for packs in assigned.values():
         for pack in packs:
-            totals[pack.ingredient_id] = totals.get(pack.ingredient_id, 0) + pack.amount
+            if not pack.deducted:
+                totals[pack.ingredient_id] = totals.get(pack.ingredient_id, 0) + pack.amount
     return totals
 
 

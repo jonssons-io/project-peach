@@ -10,7 +10,7 @@ from uuid import UUID
 from sqlalchemy import and_, delete, exists, func, insert, or_, select, text, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Event, EventFreezerMeal, FreezerMeal, Plan, PlanDayFreezerMeal, Recipe
+from app.db.models import Event, EventFreezerMeal, FreezerMeal, Plan, PlanDay, PlanDayFreezerMeal, Recipe
 from app.repositories.names import SORT_COLLATION
 from app.repositories.protocols import FreezerMealFields, PlannedBoxFields, ReadyMeal, StoredFreezerMeal
 
@@ -37,6 +37,30 @@ def _live():
     )
 
 
+def _deducted(today=_TODAY):
+    """The meal is deducted: a day of the active plan from today on has reserved it, the planner's freezer day or an
+    event's (030-stash-deduction). It is out of the freezer list until the day lets go of it."""
+    by_day = exists().where(
+        PlanDayFreezerMeal.freezer_meal_id == FreezerMeal.id,
+        PlanDayFreezerMeal.day >= today,
+        Plan.id == PlanDayFreezerMeal.plan_id,
+        Plan.household_id == PlanDayFreezerMeal.household_id,
+        Plan.status == "active",
+    )
+    by_event = exists().where(
+        EventFreezerMeal.freezer_meal_id == FreezerMeal.id,
+        Event.id == EventFreezerMeal.event_id,
+        Event.household_id == EventFreezerMeal.household_id,
+        Event.day >= today,
+        PlanDay.household_id == Event.household_id,
+        PlanDay.day == Event.day,
+        Plan.id == PlanDay.plan_id,
+        Plan.household_id == PlanDay.household_id,
+        Plan.status == "active",
+    )
+    return or_(by_day, by_event)
+
+
 def _stored(row) -> StoredFreezerMeal:
     return StoredFreezerMeal(
         id=row.id,
@@ -55,7 +79,7 @@ class FreezerMealRepository:
         result = await self._session.execute(
             select(*_COLUMNS)
             .join(Recipe, and_(Recipe.id == FreezerMeal.recipe_id, Recipe.household_id == FreezerMeal.household_id))
-            .where(FreezerMeal.household_id == household_id)
+            .where(FreezerMeal.household_id == household_id, ~_deducted())
             .order_by(
                 Recipe.name.collate(SORT_COLLATION),
                 Recipe.id,
@@ -242,6 +266,40 @@ class FreezerMealRepository:
                     planned_from=day,
                 )
             )
+
+    async def eat_past(self, household_id: str, today: date) -> bool:
+        # A box reserved for a day before today has been eaten: an event's, or the active plan's freezer day's. Their
+        # reservations go with them (ON DELETE CASCADE). A draft's past day lets go of its boxes instead.
+        by_event = (
+            select(EventFreezerMeal.freezer_meal_id)
+            .join(
+                Event, and_(Event.id == EventFreezerMeal.event_id, Event.household_id == EventFreezerMeal.household_id)
+            )
+            .where(EventFreezerMeal.household_id == household_id, Event.day < today)
+        )
+        by_day = (
+            select(PlanDayFreezerMeal.freezer_meal_id)
+            .join(
+                Plan,
+                and_(Plan.id == PlanDayFreezerMeal.plan_id, Plan.household_id == PlanDayFreezerMeal.household_id),
+            )
+            .where(
+                PlanDayFreezerMeal.household_id == household_id, PlanDayFreezerMeal.day < today, Plan.status == "active"
+            )
+        )
+        eaten = await self._session.scalars(
+            delete(FreezerMeal)
+            .where(FreezerMeal.household_id == household_id, or_(FreezerMeal.id.in_(by_event), FreezerMeal.id.in_(by_day)))
+            .returning(FreezerMeal.id)
+        )
+        gone = bool(eaten.all())
+        # A planned box whose cooking day has passed is a real box now.
+        await self._session.execute(
+            update(FreezerMeal)
+            .where(FreezerMeal.household_id == household_id, FreezerMeal.planned_from < today)
+            .values(planned_from=None, updated_at=func.now())
+        )
+        return gone
 
     async def create(self, household_id: str, fields: FreezerMealFields) -> StoredFreezerMeal:
         stmt = insert(FreezerMeal).values(household_id=household_id, **asdict(fields)).returning(*_COLUMNS)

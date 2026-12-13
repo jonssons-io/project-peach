@@ -43,6 +43,7 @@ for _key, _value in {
     # The background calendar sync would reach for the database; unit tests call the sync service directly instead.
     "CALENDAR_SYNC_ENABLED": "false",
     "THAW_REMINDERS_ENABLED": "false",
+    "STASH_WORKER_ENABLED": "false",
 }.items():
     os.environ.setdefault(_key, _value)
 

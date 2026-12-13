@@ -411,10 +411,13 @@ def test_two_members_placing_dinners_at_once_cannot_claim_one_pack_twice(client,
 
     assert [resp.status_code for resp in responses] == [200, 200], [resp.text for resp in responses]
     days = _days(client, headers)
+    # The day placed first holds the pack (deducted, #20), whichever date it has: the other day finds none.
     claimed = [day for day in (first, second) if days[day.isoformat()]["dinner"]["packs"]]
-    assert claimed == [first]
-    assert _packs(days, first) == [(freezer.packs["filet"], 600, 600)]
-    assert days[second.isoformat()]["dinner"]["packs"] == []
+    assert len(claimed) == 1
+    assert _packs(days, claimed[0]) == [(freezer.packs["filet"], 600, 600)]
+    assert days[claimed[0].isoformat()]["dinner"]["packs"][0]["deducted"] is True
+    other = second if claimed[0] == first else first
+    assert days[other.isoformat()]["dinner"]["packs"] == []
 
 
 def _draft_of_one_day(client, headers, day: date, recipe_id: str, **body) -> dict:

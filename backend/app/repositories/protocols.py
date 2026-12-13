@@ -551,24 +551,72 @@ class FreezerPackFields:
 
 @dataclass(frozen=True)
 class StoredFreezerPack(FreezerPackFields):
+    """A pack. `size` is what it held when it was added, `taken` what the active plan's days have deducted of it
+    (030-stash-deduction); what is left is `size - taken`."""
+
     id: UUID
     added_on: date
+    taken: int = 0
+
+    @property
+    def left(self) -> int:
+        return self.size - self.taken
+
+
+@dataclass(frozen=True)
+class StoredDeduction:
+    """What one day of the active plan took of one pack, for the dinner `signature` names."""
+
+    plan_id: UUID
+    day: date
+    pack_id: UUID
+    amount: int
+    signature: str
+
+
+class PackTooBigError(Exception):
+    """The size to save, plus what the active plan has taken of the pack, is more than a pack can hold."""
 
 
 class FreezerPackRepositoryProtocol(Protocol):
     """Protocol for freezer pack data access — implement or mock in tests. Every call is scoped to one household."""
 
     async def list_for_household(self, household_id: str) -> list[StoredFreezerPack]:
-        """Every pack in the household, by ingredient name A–Ö, then oldest first (added_on, then when created)."""
+        """Every pack in the household, by ingredient name A–Ö, then oldest first (added_on, then when created), with
+        what the active plan has deducted of each (`taken`)."""
         ...
 
     async def count_for_ingredient(self, household_id: str, ingredient_id: UUID) -> int:
-        """How many packs of this ingredient the household has."""
+        """How many packs of this ingredient the household has, the ones the active plan has taken all of included."""
         ...
 
     async def protein_totals(self, household_id: str) -> dict[UUID, int]:
-        """The total size of the household's packs per ingredient that is a protein now, in its base unit. Proteins
+        """What is left of the household's packs per ingredient that is a protein now, in its base unit. Proteins
         without packs are left out."""
+        ...
+
+    async def lock_all(self, household_id: str) -> list[StoredFreezerPack]:
+        """Lock every pack FOR UPDATE until the transaction ends (in id order, after the household's plans lock), and
+        return them as `list_for_household` does."""
+        ...
+
+    async def deductions(self, household_id: str) -> list[StoredDeduction]:
+        """Every row of what the active plan's days took."""
+        ...
+
+    async def write_deductions(
+        self, household_id: str, remove: Collection[tuple[UUID, date]], add: Sequence[StoredDeduction]
+    ) -> None:
+        """Delete the rows of these days (plan and date), then insert `add`."""
+        ...
+
+    async def settle_past(self, household_id: str, today: date) -> None:
+        """Make the rows of days before `today` real: each pack shrinks by them (and goes when nothing is left), and the
+        rows are deleted. The caller has locked the packs."""
+        ...
+
+    async def households_to_settle(self, today: date) -> list[str]:
+        """The households that may have something to settle: rows, an active plan and packs, or eaten boxes."""
         ...
 
     async def create(self, household_id: str, fields: FreezerPackFields) -> StoredFreezerPack:
@@ -576,7 +624,9 @@ class FreezerPackRepositoryProtocol(Protocol):
         ...
 
     async def update(self, household_id: str, pack_id: UUID, fields: FreezerPackFields) -> StoredFreezerPack | None:
-        """Replace a pack's ingredient and size, keeping its date, or return None if the household has none."""
+        """Replace a pack's ingredient and what is left of it (`fields.size`), keeping its date, or return None if the
+        household has none. What the active plan took stays, unless the ingredient changes: then its rows go.
+        PackTooBigError when the size and what stays add up to more than a pack holds (100 000)."""
         ...
 
     async def delete(self, household_id: str, pack_id: UUID) -> bool:
@@ -674,6 +724,12 @@ class FreezerMealRepositoryProtocol(Protocol):
 
     async def planned_box(self, household_id: str, day: date) -> UUID | None:
         """The id of the planned box that `day` cooks, or None."""
+        ...
+
+    async def eat_past(self, household_id: str, today: date) -> bool:
+        """The boxes reserved for a day before `today`, by an event or by a day of the active plan, have been eaten:
+        delete them and their reservations. A planned box made on a day before `today` becomes an ordinary box
+        (`planned_from` null). True when a box was deleted. The caller holds the household's plans lock."""
         ...
 
     async def sync_planned(

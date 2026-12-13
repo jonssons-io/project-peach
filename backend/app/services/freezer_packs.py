@@ -8,6 +8,7 @@ from uuid import UUID
 from app.generated.models import FreezerPack, FreezerPackGroup, FreezerPackInput
 from app.repositories.protocols import (
     FreezerPackFields,
+    PackTooBigError,
     FreezerPackRepositoryProtocol,
     IngredientRepositoryProtocol,
     StoredFreezerPack,
@@ -19,14 +20,14 @@ NOT_FOUND = "Freezer pack not found."
 
 
 def _model(stored: StoredFreezerPack) -> FreezerPack:
+    """The pack as the API shows it: `size` is what is left of it, after what the active plan took (#20)."""
     return FreezerPack.model_validate(
         {
             "id": stored.id,
             "ingredientId": stored.ingredient_id,
-            "size": stored.size,
+            "size": stored.left,
             "addedOn": stored.added_on,
-            # TODO(#20): what the active plan holds of the pack.
-            "heldAmount": 0,
+            "heldAmount": stored.taken,
         }
     )
 
@@ -43,7 +44,9 @@ class FreezerPackService:
         stored = await self._packs.list_for_household(household.id)
         return [
             FreezerPackGroup(ingredientId=ingredient_id, packs=[_model(pack) for pack in packs])
-            for ingredient_id, packs in groupby(stored, key=lambda pack: pack.ingredient_id)
+            for ingredient_id, packs in groupby(
+                (pack for pack in stored if pack.left > 0), key=lambda pack: pack.ingredient_id
+            )
         ]
 
     async def create(self, household: Household, body: FreezerPackInput) -> FreezerPack:
@@ -52,7 +55,10 @@ class FreezerPackService:
 
     async def update(self, household: Household, pack_id: UUID, body: FreezerPackInput) -> FreezerPack:
         fields = await self._fields(household, body)
-        stored = await self._packs.update(household.id, pack_id, fields)
+        try:
+            stored = await self._packs.update(household.id, pack_id, fields)
+        except PackTooBigError:
+            raise unprocessable("size is too big: the active plan has taken part of this pack.") from None
         if stored is None:
             raise not_found(NOT_FOUND)
         return _model(stored)

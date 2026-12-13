@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="030-stash-deduction" author="project-peach">
+        <comment>
+            Issue #20: stash deduction. The active plan's cooking days take their packs out of the freezer, and what a
+            day took is a row here: the day (plan and date), the pack and the amount. A pack's size stays what it was
+            when it was added; what is left of it is size minus its rows, so returning a day's packs is deleting its
+            rows, and a pack keeps its id. The signature is the dinner the rows were taken for (recipe, servings and
+            side): a day whose dinner changed no longer matches it, and its rows are put back and taken again
+            (PlanService._hold). A pack's rows add up to at most its size, which the service keeps under the
+            household's plans lock and the packs' row locks (a CHECK can't span rows).
+
+            No data is moved. A plan confirmed before this change has no rows: its days keep claiming packs when the
+            plan is read, exactly as before, and the stash worker's first sweep after the release deducts them.
+
+            A plan's foreign key frees the rows when the plan goes (ON DELETE CASCADE), and a deleted pack takes its rows
+            with it (ON DELETE CASCADE): the day then holds nothing of it and claims other stock at the next settle.
+            There is no foreign key to plan_days, because saving a day rewrites its row.
+        </comment>
+        <sql>
+            CREATE UNIQUE INDEX IF NOT EXISTS freezer_packs_id_household_id_key ON freezer_packs (id, household_id);
+            CREATE TABLE freezer_pack_deductions (
+                plan_id UUID NOT NULL,
+                day DATE NOT NULL,
+                pack_id UUID NOT NULL,
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                amount INTEGER NOT NULL CHECK (amount BETWEEN 1 AND 100000),
+                signature TEXT NOT NULL,
+                PRIMARY KEY (plan_id, day, pack_id),
+                CONSTRAINT freezer_pack_deductions_plan_fkey
+                    FOREIGN KEY (plan_id, household_id) REFERENCES plans (id, household_id) ON DELETE CASCADE,
+                CONSTRAINT freezer_pack_deductions_pack_fkey
+                    FOREIGN KEY (pack_id, household_id) REFERENCES freezer_packs (id, household_id)
+                    ON DELETE CASCADE
+            );
+            CREATE INDEX freezer_pack_deductions_household_id_idx ON freezer_pack_deductions (household_id);
+            CREATE INDEX freezer_pack_deductions_pack_id_idx ON freezer_pack_deductions (pack_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

@@ -276,19 +276,24 @@ def get_thaw_preference_service(
     return ThawPreferenceService(thaw_repo)
 
 
-def thaw_reminder_service_for(session: AsyncSession) -> ThawReminderService:
-    """The thaw reminder worker's service, on its own session (app/calendar_worker.py). Not a FastAPI dependency."""
-    recipe_repo = RecipeRepository(session)
-    ingredient_repo = IngredientRepository(session)
-    plans = PlanService(
+def plan_service_for(session: AsyncSession) -> PlanService:
+    """A PlanService on its own session, for the workers (app/calendar_worker.py). Not a FastAPI dependency."""
+    return PlanService(
         PlanRepository(session),
-        recipe_repo,
+        RecipeRepository(session),
         SettingsRepository(session),
-        ingredient_repo,
+        IngredientRepository(session),
         FreezerPackRepository(session),
         EventRepository(session),
         FreezerMealRepository(session),
     )
+
+
+def thaw_reminder_service_for(session: AsyncSession) -> ThawReminderService:
+    """The thaw reminder worker's service, on its own session (app/calendar_worker.py). Not a FastAPI dependency."""
+    recipe_repo = RecipeRepository(session)
+    ingredient_repo = IngredientRepository(session)
+    plans = plan_service_for(session)
     return ThawReminderService(
         ThawReminderRepository(session),
         PushSubscriptionRepository(session),
