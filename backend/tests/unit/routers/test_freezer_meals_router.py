@@ -31,6 +31,7 @@ def meal_json(meal: StoredFreezerMeal) -> dict:
         "servings": meal.servings,
         "addedOn": meal.added_on.isoformat(),
         "plannedFor": None,
+        "plannedFrom": None,
     }
 
 

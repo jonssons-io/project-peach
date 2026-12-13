@@ -183,6 +183,10 @@ components:
         - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
         - `noPassingRecipe`: a re-roll found no other main recipe that passes every rule of the day
           (`rerollPlanDay`).
+        - `plannedMeal`: a planned freezer box (`FreezerMeal.plannedFrom`) follows the dinner that makes it, so it
+          can't be changed or removed on the freezer list (`updateFreezerMeal`, `deleteFreezerMeal`).
+        - `plannedMealReserved`: the dinner's extra can't leave the freezer while a later day's event has reserved its
+          planned box (`setPlanDayExtra`).
         - `calendarAccessMissing` (`422`): the caller's Google account isn't connected to Clerk, or hasn't granted
           the calendar scopes. The client asks the member to connect Google Calendar again (re-authorize).
         - `calendarNotWritable` (`422`): the caller can't add events to that calendar, or it isn't in their Google
@@ -203,6 +207,8 @@ components:
         - leftoversSourceNotCooking
         - mealReserved
         - noPassingRecipe
+        - plannedMeal
+        - plannedMealReserved
         - calendarAccessMissing
         - calendarNotWritable
       examples: [duplicateName]
@@ -487,7 +493,10 @@ components:
           description: The weekly shop for perishables. Default saturday.
         alwaysMakeLeftovers:
           type: boolean
-          description: Cook a leftover-friendly recipe bigger and plan the next day as leftovers. Default false.
+          description: >-
+            Cook a leftover-friendly recipe double: the planner proposes an extra for it (`PlanDinner.extra`), a box in
+            the freezer for a freezable recipe and otherwise a leftovers day within 2 days. Off, it proposes no extra,
+            and the household can still choose one for each dinner. Default false.
         packTolerancePercent:
           $ref: '#/components/schemas/Percent'
           description: How far a whole pack may differ from the need, in percent, before the servings change. Default 20.
@@ -1068,10 +1077,33 @@ components:
               description: >-
                 The day of the `needLeftovers` event that reserved this meal (`LeftoversFromFreezer`), as
                 `YYYY-MM-DD`, or null when the meal is free. Set by the backend; another day can't take a reserved
-                meal. A reserved meal can still be edited and removed, and the day that reserved it then eats what
-                is left of its meals. Deleting or changing the event frees the meal.
+                meal. A reserved meal can still be edited and removed (a planned box, `plannedFrom`, excepted), and the
+                day that reserved it then eats what is left of its meals. Deleting or changing the event frees the meal. A planned box (`plannedFrom`) can
+                be reserved only for a day after `plannedFrom`.
               examples: [null]
-          required: [addedOn, plannedFor]
+            plannedFrom:
+              type: [string, 'null']
+              format: date
+              description: >-
+                A *planned* box is one a plan will freeze: its value is the plan day that cooks and freezes it, as
+                `YYYY-MM-DD`. Null on a box that is in the freezer. Set by the backend. A dinner whose `extra` goes to
+                the freezer (`PlanExtra`, `use` `freezer`) has a planned box from the moment the extra is chosen, in
+                the draft and in the active plan. Its `recipeId` is the dinner's recipe, its `servings` the extra's
+                servings, and its `addedOn` the cooking day, so oldest first still holds. It is a box like any other
+                for a `needLeftovers` event with `source.from` `freezer` (`plannedFor`), but only on a day after
+                `plannedFrom` (`422` otherwise).
+
+                It follows its dinner, so it can't be changed or removed here: `updateFreezerMeal` and
+                `deleteFreezerMeal` answer `409` with `code` `plannedMeal`. It goes away when its dinner changes: a
+                re-roll, a picked recipe, a swap, taking the dinner away, a new recipe for the day, or the extra
+                going somewhere else (`setPlanDayExtra`), and the day that ate it then has nothing to eat
+                (`FreezerPortion` lists only meals that are still there). An event that had reserved the box loses it: the
+                id leaves the event's `mealIds`, and an event left with no meal at all is deleted, so the day it was on
+                is planned as usual again (an event with some meals left stays, with those). Where a draft overlaps the active plan, the
+                draft's day decides. The box keeps its id when the draft is confirmed. Once the day is cooked, stash
+                deduction (#20) makes it a real box and `plannedFrom` becomes null.
+              examples: [null]
+          required: [addedOn, plannedFor, plannedFrom]
 
     FreezerMealGroup:
       type: object
@@ -1257,9 +1289,13 @@ components:
       type: object
       description: |-
         The dinner planned for a day. A day is one of three kinds:
-        - **A cooking day** cooks its own recipe. `leftoversOf` is null and `fromFreezer` is empty.
-        - **A leftovers day from a day** (a `needLeftovers` event from an earlier day) eats what that day cooks:
-          `leftoversOf` is the cooking day, `recipeId` and `recipeName` are that day's, and `fromFreezer` is empty.
+        - **A cooking day** cooks its own recipe. `leftoversOf` is null and `fromFreezer` is empty. It may cook extra
+          servings (`extra`).
+        - **A leftovers day from a day** eats what an earlier day cooks: `leftoversOf` is the cooking day, `recipeId`
+          and `recipeName` are that day's, and `fromFreezer` is empty. Either a `needLeftovers` event from a day
+          makes it (the event decides the day), or the planner does, as the cooking day's `extra` (`use` `day`, no
+          event; see `PlanExtra`). The two look the same here. A client tells them apart by the day's `needLeftovers`
+          event, and only the planner's can be given a dinner of its own again.
         - **A freezer day** (a `needLeftovers` event from the freezer) eats ready-made meals: `fromFreezer` lists them,
           `recipeId` and `recipeName` are the first meal's, and `leftoversOf` is null.
 
@@ -1285,8 +1321,13 @@ components:
           description: >-
             How many servings the day's dinner is. A day's own servings are its `moreServings` event's, or else the
             household's `defaultServings` from the settings when the day was proposed. A cooking day adds the
-            servings of every leftovers day that eats from it, since it is cooked bigger for them. A freezer day's
-            servings are its meals' total.
+            servings of every leftovers day that eats from it, since it is cooked bigger for them, and its `extra`'s
+            servings, whether they go to a leftovers day or to the freezer. A freezer day's servings are its meals'
+            total. A leftovers day's servings are its own: the extra's, when the planner made it.
+
+            A cooking day's servings can also follow the pack (see **Extra servings and packs** in `Plan`): beyond the
+            pack tolerance they are what the pack gives, worked out when the dinner is placed or proposed, like its
+            own servings, so they don't change when the freezer does.
         side:
           description: >-
             The side served with the dinner: one of the recipe's preferred `sides`, or null when the recipe has
@@ -1304,7 +1345,9 @@ components:
           type: [string, 'null']
           format: date
           description: >-
-            On a leftovers day from a day, the cooking day it eats from, as `YYYY-MM-DD`; null on every other day.
+            On a leftovers day from a day, the cooking day it eats from, as `YYYY-MM-DD`, whoever made the day (an
+            event or the planner); null on every other day. A leftovers day always keeps its cooking day's date, so
+            after a swap it eats what that date now cooks.
           examples: [null]
         fromFreezer:
           type: array
@@ -1319,12 +1362,63 @@ components:
             The freezer packs the dinner uses, as `Plan` works them out every time the plan is read (see **Freezer
             packs** there). Only a cooking day from today on lists packs: a leftovers day, a freezer day, a day
             without a dinner and a day before today have none, and a cooking day whose recipe (or side recipe) has
-            no freezable ingredient in stock has none either. A cooking day's packs cover its own servings and those
-            of the leftovers days eating from it, and its side recipe's freezable lines too. In the order the freezer
+            no freezable ingredient in stock has none either. A cooking day's packs cover `servings`: its own servings,
+            those of the leftovers days eating from it and its `extra`'s, and its side recipe's freezable lines too.
+            They are chosen for the servings before the pack adjusts them (see **Extra servings and packs** in
+            `Plan`), and `servings` then follows the pack. In the order the freezer
             lists its packs (`listFreezerPacks`): by ingredient A–Ö, and each ingredient's packs oldest first.
           items:
             $ref: '#/components/schemas/PlannedPack'
-      required: [recipeId, recipeName, servings, side, leftoversOf, fromFreezer, packs]
+        extra:
+          description: >-
+            The extra servings a cooking day cooks besides its own, and where they go (see `PlanExtra`). Null on a
+            day that cooks no recipe of its own (a leftovers day, a freezer day, a day without a dinner), on a day
+            that a `needLeftovers` event takes leftovers from (the event decides that day), and on a dinner that has
+            none to place: its recipe isn't `leftoverFriendly`, and no leftovers day eats from it and none of its
+            servings are going to the freezer. Otherwise it is set, with `use` `none` when nothing extra is cooked.
+          oneOf:
+            - $ref: '#/components/schemas/PlanExtra'
+            - type: 'null'
+      required: [recipeId, recipeName, servings, side, leftoversOf, fromFreezer, packs, extra]
+
+    PlanExtra:
+      type: object
+      description: |-
+        Where a cooking day's extra servings go. The household chooses this for each dinner (`setPlanDayExtra`), and
+        the planner proposes it:
+        - `day`: the next days. One day within 2 days after the cooking day eats them (leftovers keep 2 days in the
+          fridge; a constant for now, which may become a setting). That day's dinner has `leftoversOf` set to the
+          cooking day, and it has no event.
+        - `freezer`: a ready-made meal in the freezer, for a `freezable` recipe only. The freezer list gets a planned
+          box for it at once (`FreezerMeal.plannedFrom`), which a later day of the plan can eat. Once the day is cooked,
+          stash deduction (#20) makes it a real box.
+        - `none`: nothing extra is cooked.
+
+        `servings` is the extra cooked, which `PlanDinner.servings` includes: the leftovers day's servings for `day`,
+        the dinner's own servings again for `freezer` (at most 50, a meal's limit), and 0 for `none`.
+
+        The choice is kept while the day keeps the same recipe. A new recipe, from a re-roll, a picked recipe
+        (`setPlanDayDinner`) or the planner proposing the day again, gets a fresh proposal, and a swap moves the
+        choice with the dinner (see `swapPlanDays`).
+      properties:
+        use:
+          type: string
+          enum: [day, freezer, none]
+          description: Where the extra servings go.
+        servings:
+          type: integer
+          format: int32
+          minimum: 0
+          description: The extra servings cooked. 0 only for `none`, and for a `day` or a `freezer` that has been shrunk to nothing by a small pack, which is shown as `none`.
+          examples: [4]
+        date:
+          type: [string, 'null']
+          format: date
+          description: >-
+            For `day`, the leftovers day that eats the extra, as `YYYY-MM-DD`; null for `freezer` and `none`. It is
+            the day whose dinner has `leftoversOf` set to this cooking day.
+          examples: ['2026-12-16']
+      required: [use, servings, date]
 
     PlannedPack:
       type: object
@@ -1566,7 +1660,8 @@ components:
 
         **How the planner proposes the days** (`createPlan`): each day gets one main recipe (never a side) at the
         household's default servings, picked at random among the day's candidates that pass every rule that can
-        leave a day empty (`SlotRule`). The candidates on an ordinary day are the mains without a special tag. Four
+        leave a day empty (`SlotRule`), with an extra for a leftover-friendly recipe (see **Extra servings and
+        packs**). The candidates on an ordinary day are the mains without a special tag. Four
         rules come from the settings. The weekday time (`maxCookingMinutes`): a recipe's `cookingMinutes` is at most
         the limit for the day's weekday, and a weekday whose limit is null has none. The exact-protein gap
         (`proteinGapDays`): a recipe whose main protein (bacon) was planned on an earlier day doesn't come back until
@@ -1604,18 +1699,64 @@ components:
           (the older pack, and a single pack before a pair, on a tie); a `loose` one takes a pack whose remainder is
           exactly the need, otherwise empties the smallest remainders first and takes the last part from the next.
           Within a kind, older packs (`addedOn`, then the order they were added) come first. A need the stock
-          can't cover takes what is there. Packs don't change a dinner's servings here. The pack tolerance
-          (`packTolerancePercent` in the settings) is not used by this choice: servings that follow the pack beyond
-          the tolerance, and a pack's extra servings, come with #70, which also makes `PlanDinner.servings` include
-          the extra. The packs and the coverage then follow `PlanDinner.servings`.
+          can't cover takes what is there. The packs are chosen for the dinner's servings with its extra
+          (`PlanDinner.servings` before the pack adjusts them: own, leftovers days' and the extra's). Then the
+          dinner's servings follow the pack, within the pack tolerance or beyond it (see **Extra servings and packs**).
+          The packs and the coverage follow `PlanDinner.servings`.
         - *Coverage.* `listSlotCandidates` gives each recipe `full`, `partial` or `none` (see `FreezerCoverage`), from
-          the stock the other days leave. `rerollPlanDay` and the planner use the same stock and coverage, and
-          `setPlanDayDinner` places whatever recipe it is given.
+          the stock the other days leave, at the servings the dinner would be proposed at: the day's own and its
+          leftovers days', and the extra the planner would propose for that recipe on that day (doubled for a
+          leftover-friendly recipe when `alwaysMakeLeftovers` is on; see **Extra servings and packs**). `rerollPlanDay`
+          and the planner use the same stock and coverage, and `setPlanDayDinner` places whatever recipe it is given.
+
+        **Extra servings and packs** (#70). A cooking day can cook more than it eats (`PlanDinner.extra`), and a pack
+        can give it more or fewer servings than it needs. Both change the servings, and the same rules apply
+        whenever a dinner is placed: when the planner proposes a day (`createPlan`, and an event proposing days
+        again), and for `rerollPlanDay` and `setPlanDayDinner`. They are worked out then and stored with the
+        dinner, like its own servings, so they don't move when the freezer does. So `packs` and `coverage`, which are
+        worked out on every read from the freezer as it is, can change while the servings stay: a dinner cooked at 8
+        servings for a pack that has since been used or removed still shows 8, until it is placed or proposed again.
+        - *Own servings.* The dinner's own servings are what `servings` is without the leftovers days' and the
+          extra's: the day's own servings, or the pack's when a bigger pack left servings with nowhere to go (then
+          they are the dinner's own, and stay so: the dinner is cooked at 6 for a pack that gives 6, not 4 and 2
+          extra). They are stored, and `setPlanDayExtra` never works them out again: `freezer` takes the dinner's own
+          servings as they are stored (6, in that example) as the extra, and going back to `none` leaves them at 6. A
+          pack surplus that went to a `day` extra is part of that leftovers day's servings; choosing `freezer` or
+          `none` instead lets it go (the dinner is cooked at its own servings plus the new extra), and choosing
+          another day gives that day the household's `defaultServings`, not the surplus.
+        - *The proposal.* A recipe with the `leftoverFriendly` tag gets an extra, and a recipe without it none. With
+          `alwaysMakeLeftovers` on, the proposal is the freezer for a `freezable` recipe, otherwise the first free day
+          within 2 days after the cooking day, and otherwise none. With it off, the proposal is none, and the
+          household can still choose. The extra's servings are the dinner's own servings again for the freezer, and the
+          eating day's own servings, the household's `defaultServings`, for a day. A day is *free* when it is in the
+          plan, from today on, has no event, eats no other day's leftovers, is no other day's cooking day, and is
+          still to be proposed (`createPlan` and an event proposing days again), or is empty (re-roll and
+          `setPlanDayDinner`: no dinner, not emptied by hand). So a hand-placed dinner and a day emptied by hand are
+          never taken. The day after a leftovers day is planned as usual: there are no chains, and no leftovers day
+          lies past the plan's last day.
+        - *Within the tolerance.* The dinner's whole-pack ingredient with the largest need (the one the others
+          follow) gets its closest pack or pair. When that pack differs from the need by at most `packTolerancePercent`
+          of the need, the servings stay and the amounts scale to the pack.
+        - *A bigger pack.* Beyond the tolerance, the servings follow the pack: they are the servings the pack gives,
+          which is the servings times the pack's size over the need, rounded. The servings beyond what the dinner
+          had go to the extra. A dinner with a `day` or `freezer` extra gets them added to it. Otherwise, a
+          `leftoverFriendly` recipe gets a leftovers day (the first free day within 2 days, with the surplus as its
+          servings), and failing that, when it is also `freezable`, the freezer. A recipe that isn't
+          `leftoverFriendly` sends nothing to the freezer either. When the servings have nowhere to go, they are the
+          dinner's own servings. The planner and `rerollPlanDay` rank a recipe whose pack surplus has nowhere to go
+          lower, right after freezer coverage and before the fresh-first ordering, and `listSlotCandidates` sorts it the same way. Days with more servings
+          get the oversized packs first, as they get their pick of the packs first.
+        - *A smaller pack.* Beyond the tolerance, the shortfall comes off the extra first, down to nothing, and then
+          off the dinner's own servings, which never go below 1 and the servings of the leftovers days that
+          `needLeftovers` events send to the day. An extra shrunk to nothing is `none`: a `day` extra then leaves its
+          eating day an empty day, planned like any other.
+        - A loose ingredient never changes the servings.
 
         **Fresh-first ordering:** among the recipes that pass, the planner prefers fresh ones just after a shopping
         day and ones without fresh ingredients late in the week. It only ranks: it never leaves a day empty, never
         makes a recipe that breaks a rule beat one that doesn't, never makes a recipe with worse freezer `coverage`
-        beat one with better, and when no recipe is favoured it changes nothing.
+        beat one with better, never makes a recipe whose oversized pack's surplus has nowhere to go beat one where it
+        has somewhere (see **Extra servings and packs**), and when no recipe is favoured it changes nothing.
         - *Shopping days.* The big shop (`bigShoppingDay`) is on the last such weekday on or before the plan's first
           day, but not before today when the plan hasn't started. The weekly shop (`weeklyShoppingDay`) is on every
           such weekday after the big shop. A day's distance is the days since the latest shopping day on or before
@@ -1632,7 +1773,7 @@ components:
           `rerollPlanDay` pick at random among the favoured recipes of those with the best freezer `coverage` of
           those that pass every rule: freshness ranks after coverage, never above it. The picker
           (`listSlotCandidates`) lists the favoured recipes before the others among those that break equally many
-          rules and have the same `coverage`. Nothing else changes: `setPlanDayDinner` takes whatever recipe the household picks.
+          rules and have the same `coverage` and surplus placement. Nothing else changes: `setPlanDayDinner` takes whatever recipe the household picks.
 
         **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
         recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one
@@ -1669,15 +1810,28 @@ components:
         empty, unflagged, until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or
         `swapPlanDays`): proposing the day again after an event change leaves it empty.
 
-        **Leftovers days the planner makes** (#70, which adds them; none exist before it): a day that eats an
-        earlier dinner's leftovers without a `needLeftovers` event. It cooks no recipe of its own, so it can't be a
-        swap's `from`, but it is no locked day: `rerollPlanDay` and `setPlanDayDinner` give it a recipe of its own,
-        a swap's `to` gives it the moved dinner, and `clearPlanDayDinner` empties it by hand. In each case it then
-        eats no leftovers any more, and its source dinner is no longer cooked bigger for it. How a dinner's choice
-        of where its extra servings go (a leftovers day or a box in the freezer) follows a swap is left to #70's
-        contract; the intent is that the choice goes with the dinner, and a leftovers day keeps its source date.
-        A day with a `needLeftovers` event is different: the event decides it, and it changes only through the
-        event.
+        **Leftovers days the planner makes** (#70): a day that eats an earlier dinner's leftovers without a
+        `needLeftovers` event, because the cooking day's `extra` is `day` (`PlanExtra`). It cooks no recipe of its
+        own, so it can't be a swap's `from`, but it is no locked day: `rerollPlanDay` and `setPlanDayDinner` give it
+        a recipe of its own, a swap's `to` gives it the moved dinner, and `clearPlanDayDinner` empties it by hand. In
+        each case it then eats no leftovers any more, and its cooking day's `extra` becomes `none`. It counts for no
+        gap, and it is exempt from the protein and recipe gaps like an event's leftovers day: it breaks no rule.
+        `setPlanDayExtra` moves the extra to another day, to the freezer or to none. A day with a `needLeftovers`
+        event is different: the event decides it, and it changes only through the event. A `needLeftovers` event
+        added to a leftovers day the planner made replaces it, and the day is proposed again as the event says; a
+        `moreServings` or other event on one does too, since the day then has an event and is no free day.
+
+        **Where an extra goes in an edit**, the household's choice and the planner's proposal:
+        - A dinner's choice stays while it keeps the recipe. `rerollPlanDay`, `setPlanDayDinner` (with another recipe)
+          and the planner proposing the day again make a fresh proposal, and the leftovers day or planned box of the
+          earlier choice is gone: its leftovers day is planned again, and a planned box is dropped with its
+          reservations.
+        - `swapPlanDays` moves a dinner with its `freezer` and `none` choice, and drops and makes anew the planned
+          boxes of both days (a box follows its dinner, not its date). A `day` choice stays with its date: the
+          leftovers day keeps its source date and eats what that date now cooks, and so does the extra's servings
+          (see `swapPlanDays`).
+        - `clearPlanDayDinner` drops the planned box and leaves the leftovers day without a dinner, which then has
+          nothing to eat: its dinner is null, and it is an ordinary empty day until someone places a dinner there.
       properties:
         id:
           type: string
@@ -1737,6 +1891,53 @@ components:
             household doesn't have, is `422`.
           examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
       required: [recipeId]
+
+    PlanDayExtraDay:
+      type: object
+      description: The extra servings go to a leftovers day.
+      properties:
+        use:
+          type: string
+          enum: [day]
+        date:
+          type: string
+          format: date
+          description: >-
+            The day that eats them, as `YYYY-MM-DD`: one to 2 days after the cooking day, in the plan, and today
+            or later.
+          examples: ['2026-12-16']
+      required: [use, date]
+
+    PlanDayExtraFreezer:
+      type: object
+      description: The extra servings go to the freezer, as a ready-made meal. For a `freezable` recipe only.
+      properties:
+        use:
+          type: string
+          enum: [freezer]
+      required: [use]
+
+    PlanDayExtraNone:
+      type: object
+      description: Nothing extra is cooked.
+      properties:
+        use:
+          type: string
+          enum: [none]
+      required: [use]
+
+    PlanDayExtraInput:
+      description: The body of `setPlanDayExtra`, told apart by `use`.
+      oneOf:
+        - $ref: '#/components/schemas/PlanDayExtraDay'
+        - $ref: '#/components/schemas/PlanDayExtraFreezer'
+        - $ref: '#/components/schemas/PlanDayExtraNone'
+      discriminator:
+        propertyName: use
+        mapping:
+          day: '#/components/schemas/PlanDayExtraDay'
+          freezer: '#/components/schemas/PlanDayExtraFreezer'
+          none: '#/components/schemas/PlanDayExtraNone'
 
     SlotCandidate:
       type: object
@@ -1979,7 +2180,8 @@ components:
           description: >-
             The ready-made meals, in the order they are shown. Each must be one of the household's meals in the
             freezer, and an id twice is `422`. A meal another event has reserved is `409` with `code`
-            `mealReserved`.
+            `mealReserved`. A planned box (`FreezerMeal.plannedFrom`) can be reserved like any box, but only for a day
+            after `plannedFrom`, otherwise `422`.
           items:
             type: string
             format: uuid
@@ -3065,7 +3267,7 @@ paths:
       summary: List the ready-made meals in the household's freezer, grouped per recipe.
       description: >-
         One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are
-        oldest first.
+        oldest first. Planned boxes (`plannedFrom`), the ones a plan will freeze, are listed among the others.
       tags: [FreezerMeals]
       responses:
         '200':
@@ -3125,7 +3327,7 @@ paths:
       description: >-
         Both fields are replaced. A new recipe must be tagged freezable, otherwise the answer is `422`; keeping
         the meal's recipe is allowed even if the recipe has lost the tag since. A reserved meal can be changed
-        too.
+        too. A planned box (`plannedFrom`) follows its dinner and can't be: `409` with `code` `plannedMeal`.
       tags: [FreezerMeals]
       requestBody:
         required: true
@@ -3146,6 +3348,8 @@ paths:
           $ref: '#/components/responses/NoActiveHousehold'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
@@ -3153,7 +3357,9 @@ paths:
     delete:
       operationId: deleteFreezerMeal
       summary: Remove a ready-made meal from the household's freezer.
-      description: A reserved meal can be removed too.
+      description: >-
+        A reserved meal can be removed too. A planned box (`plannedFrom`) follows its dinner and can't be: `409` with
+        `code` `plannedMeal`.
       tags: [FreezerMeals]
       responses:
         '204':
@@ -3164,6 +3370,8 @@ paths:
           $ref: '#/components/responses/NoActiveHousehold'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
@@ -3541,11 +3749,28 @@ paths:
           `from` is left empty, with `noSuitableOption` null. It then stays empty like a day emptied by hand (see
           `Plan`).
         - When `to` eats leftovers the planner made (#70, see `Plan`), it is treated as an empty day: the dinner
-          replaces the leftovers there, and its source is no longer cooked bigger for it.
+          replaces the leftovers there, and its source's `extra` becomes `none`.
         - A day with a no-dinner or need-leftovers event can't be `to`.
 
         A swap is allowed whatever rules it breaks: each day's `brokenRules` shows them. Every other day keeps its
-        dinner. How a dinner's extra-servings choice (#70) follows it is left to #70's contract (see `Plan`).
+        dinner.
+
+        **The extra (`PlanDinner.extra`) and a swap.** The extra's choice goes with the dinner, except where it is a
+        leftovers day, which keeps its source date. A dinner moves with a `freezer` or `none` choice, and with the
+        extra's servings, and its planned box is dropped on the date it leaves and made anew on the date it
+        arrives on (a box follows its dinner, so any day that ate it has nothing to eat). A leftovers day, from the
+        planner or from an event, keeps its cooking day's date: it eats whatever that date now cooks, and the
+        servings that go with the leftovers day stay with the date. When a dinner arrives on a date that has a
+        leftovers day, the date's leftovers day decides: the dinner's own `freezer` extra is dropped (its planned
+        box with it), and its `extra` is `day`. When a dinner moves to an empty day, it takes a `freezer` or `none`
+        choice with it, and the date it left keeps its leftovers day, which then has nothing to eat until that date
+        cooks again.
+
+        Example. Dinner A, on the 14th, has a `day` extra eaten on the 15th, and dinner B, on the 17th, has a
+        `freezer` extra. After swapping the 14th and the 17th, B is on the 14th and A on the 17th. The 15th still eats
+        the 14th, which now cooks B, so B's `extra` is `day` on the 15th, and B's `freezer` extra is dropped with its
+        planned box. A, now on the 17th, has `extra` `none` (not a new proposal): the household can choose again with
+        `setPlanDayExtra`. Had the 14th had no leftovers day, B would have arrived with its `freezer` extra.
 
         `404` for a plan the household doesn't have. `422` for `from` and `to` on the same day, a day outside the
         plan's period or before today, a `from` that doesn't cook a recipe of its own, and a `to` with a no-dinner
@@ -3626,6 +3851,77 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/days/{date}/extra:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The cooking day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    put:
+      operationId: setPlanDayExtra
+      summary: Choose where a dinner's extra servings go.
+      description: |-
+        Sets the `extra` of a cooking day's dinner (`PlanExtra`): a leftovers day within 2 days after it, the freezer
+        (a freezable recipe only), or nowhere. It works on the draft and the active plan, on a day from today on, and
+        changes nothing else: every other day keeps its dinner and its side.
+
+        - `day`: the chosen day gives up its own dinner, if it has one, and becomes the leftovers day, with
+          `leftoversOf` set to this day. The extra's servings are that day's own servings (the household's
+          `defaultServings`, since a day with an event can't be chosen). The day that ate the extra before is planned
+          again.
+        - `freezer`: the extra's servings are the dinner's own servings again (at most 50), and the freezer list gets
+          a planned box for them at once (`FreezerMeal.plannedFrom`). A leftovers day that ate the extra is planned
+          again.
+        - `none`: no extra is cooked, the leftovers day that ate it is planned again, and a planned box is dropped.
+
+        Sending the choice the dinner already has changes nothing. The pack's servings are not worked out again:
+        the extra's servings come from the dinner's own servings (see **Extra servings and packs** in `Plan`).
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `409` with `code`
+        `plannedMealReserved` when the extra leaves `freezer` (to `day` or `none`) while a later day's event has
+        reserved its planned box; the problem names that day. `422` for a day before today, a day that doesn't cook
+        a recipe of its own, a dinner whose `extra` is null (a recipe that isn't `leftoverFriendly`, with no leftovers day eating
+        from it and no freezer extra: once such a dinner's extra is `none`, a `freezer` can't be chosen later, and a
+        leftovers day for it only comes from a swap or an event), `freezer` for a recipe that isn't `freezable`, and a
+        `day` that isn't one or two days after the cooking day or isn't in the plan, is before today, has an event,
+        eats another day's leftovers, or is the cooking day of leftovers days itself.
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDayExtraInput'
+      responses:
+        '200':
+          description: The whole plan, with the dinner's new extra.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   # ─────────────────────────
   # EVENTS
   # ─────────────────────────
@@ -3794,9 +4090,10 @@ paths:
         The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would
         break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special
         tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then
-        better freezer coverage (`full`, `partial`, `none`), then the recipes the day's fresh-first ordering favours
-        (see `Plan`: recipes with fresh ingredients just after a shopping day, ones without them late in the week),
-        then the recipe's name A–Ö (Swedish order).
+        better freezer coverage (`full`, `partial`, `none`), then recipes whose oversized pack's surplus has
+        somewhere to go before those where it has none (see **Extra servings and packs** in `Plan`), then the
+        recipes the day's fresh-first ordering favours (see `Plan`: recipes with fresh ingredients just after a
+        shopping day, ones without them late in the week), then the recipe's name A–Ö (Swedish order).
 
 
         **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings,
@@ -3810,8 +4107,11 @@ paths:
 
         **Freezer coverage:** each recipe's `coverage` and `packs` come from the stock the plan's other days leave
         (see **Freezer packs** in `Plan`), at the day's servings: its `moreServings` event's, or else the household's
-        `defaultServings`, plus the servings of every leftovers day eating from the day. The day's own dinner gives
-        its packs back, like it doesn't count for the gaps. A day before today is answered the same way, from the
+        `defaultServings`, plus the servings of every leftovers day eating from the day, plus the extra the planner
+        would propose for that recipe on that day (see **Extra servings and packs** in `Plan`): doubled for a
+        leftover-friendly recipe when `alwaysMakeLeftovers` is on, so a candidate's `coverage` and `packs` are
+        worked out at the servings the placed dinner would have, before its pack adjusts them. The day's own dinner
+        gives its packs back, like it doesn't count for the gaps. A day before today is answered the same way, from the
         stock the plans claim from today on.
 
 
@@ -3888,7 +4188,12 @@ paths:
         what the plan already needs. The day's `noSuitableOption` becomes null. Every other day keeps its dinner; a
         leftovers day that eats this day's dinner follows it, and the day is cooked bigger by its servings, as for
         any cooking day (see `PlanDinner`). Placing the recipe the day already has changes
-        nothing: the dinner keeps its servings and its side.
+        nothing: the dinner keeps its servings, its side and its extra.
+
+        The dinner gets a fresh proposal for its extra and its servings from the pack (see **Extra servings and
+        packs** in `Plan`), and the extra of the dinner the day had is gone: a leftovers day it fed is planned again,
+        and its planned box is dropped. A day that eats leftovers the planner made (#70) is no locked day: placing a
+        recipe there makes it a cooking day with a dinner of its own, and its cooking day's `extra` becomes `none`.
 
 
         `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
@@ -3929,7 +4234,9 @@ paths:
         to eat until it cooks again (see `PlanDay`); its event stays. Taking the dinner away from a day that is
         already empty changes nothing but that: the day then stays empty too, and loses its `noSuitableOption`. A
         day that eats leftovers the planner made (#70, see `Plan`) is emptied the same way, and eats no leftovers
-        any more.
+        any more, and its cooking day's `extra` becomes `none`. Emptying a cooking day with an `extra` leaves its
+        planner-made leftovers day with nothing to eat (an empty day) and drops its planned box (see **Where an extra
+        goes in an edit** in `Plan`).
 
 
         `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
@@ -3982,8 +4289,12 @@ paths:
         replaces the weekday's, and on a special day only the mains with its tag pass. The day's own dinner
         doesn't count for its gaps, every other day of the plan does, both ways, and so do the active plans' days
         outside this plan's period. The
-        dinner gets the day's servings and a new side, as `setPlanDayDinner` gives them, and the day's
-        `noSuitableOption` becomes null. Every other day keeps its dinner; a leftovers day that eats from this day
+        dinner gets the day's servings and a new side, as `setPlanDayDinner` gives them, with a fresh proposal
+        for its extra and its servings from the pack (see **Extra servings and packs** in `Plan`), and the day's
+        `noSuitableOption` becomes null. The recipes are ranked after coverage and before the fresh-first ordering by
+        whether a pack's surplus would have somewhere to go, so a recipe whose oversized pack would leave servings
+        with nowhere to go comes last.
+        The extra of the dinner the day had is gone, as for `setPlanDayDinner`. Every other day keeps its dinner; a leftovers day that eats from this day
         follows it. Works on a day that cooks a recipe of its own, on an empty day (flagged, emptied by hand or
         emptied by deleting its recipe), and on a day that eats leftovers the planner made (#70, see `Plan`),
         which then cooks a recipe of its own.

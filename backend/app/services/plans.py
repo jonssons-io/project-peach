@@ -317,6 +317,8 @@ def _dinner(
         "side": _side_json(side),
         "leftoversOf": leftovers_of,
         "fromFreezer": [],
+        # TODO(#70): the extra servings a cooking day cooks. Null until the implementation PR works it out.
+        "extra": None,
         "packs": [
             {"packId": pack.pack_id, "ingredientId": pack.ingredient_id, "size": pack.size, "amount": pack.amount}
             for pack in packs
