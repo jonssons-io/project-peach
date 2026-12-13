@@ -1030,7 +1030,8 @@ components:
             `quantity` in grams, millilitres or pieces: g and kg give grams; ml, dl, l, msk, tsk and krm give
             millilitres; a count and `clove`, `pot`, `cube` and `portion` give pieces; a `pack` or `can` with a pack
             size (`à 400 g`, `[à 400 g]`) gives that weight or volume times the count. Null when the line has no
-            quantity, or its unit can't be put in one of the three (a `pack` with no size). Nothing is converted
+            quantity, or its unit can't be put in one of the three: a `pack` or `can` with no size (`2 burkar majs`) is
+            not counted as pieces, so its `measured` is null and the line is `flagged` with an empty amount. Nothing is converted
             between kinds, as there is no density or piece weight: grams are never turned into millilitres. The
             client uses it to recompute `amount` when the user picks another ingredient.
         ingredientId:
@@ -1051,7 +1052,8 @@ components:
           type: boolean
           description: >-
             The user must fill in this line's amount: it is not a heading and its `amount` is null. The review shows
-            an empty, highlighted amount.
+            an empty, highlighted amount. It describes the draft as the server returned it: it isn't a rule the server
+            keeps, and it is stale once the user edits a line (the client works it out again from the amount).
       required: [text, heading, name, quantity, unit, approximate, measured, ingredientId, amount, flagged]
 
     RecipeDraft:
@@ -1072,7 +1074,16 @@ components:
           maximum: 20
           description: >-
             The servings the page's amounts are for, as a number (`"4 servings"` gives 4). Null when the page has
-            none, or has a number outside 1–20, which a recipe can't hold.
+            none, or has a number outside 1–20, which a recipe can't hold: then `pageServings` still has the page's
+            number, so the client can scale the amounts to the servings the user picks.
+        pageServings:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          description: >-
+            The page's own servings number, with no upper limit (`24 portioner` gives 24 here and `servings` null).
+            Equal to `servings` when that is set. Null when the page gives none. The amounts of `lines` are for this
+            many servings.
         cookingMinutes:
           type: [integer, 'null']
           format: int32
@@ -1095,11 +1106,14 @@ components:
           type: array
           maxItems: 200
           description: >-
-            The page's ingredient lines in page order, headings included. Never empty: a page with no ingredients is
-            `422` with `code` `noRecipeOnPage`.
+            The page's ingredient lines in page order, headings included, at most 200. Never empty: a page with no
+            ingredients is `422` with `code` `noRecipeOnPage`. Every line the page gives is returned as it is: none
+            are merged, and two lines can match the same ingredient. So a draft may hold more than the 100 lines
+            `RecipeInput` allows, and the same ingredient twice, which `createRecipe` refuses with `422`. The client
+            sums amounts of the same kind and keeps the original texts visible before it saves.
           items:
             $ref: '#/components/schemas/IngredientLineDraft'
-      required: [name, servings, cookingMinutes, instructions, sourceUrl, lines]
+      required: [name, servings, pageServings, cookingMinutes, instructions, sourceUrl, lines]
 
     PreferredSide:
       description: >-
@@ -3534,7 +3548,14 @@ paths:
         - At most 3 MB is read, for at most 10 seconds in all, and only HTML or XML. Nothing the page says
           (`<base>`, scripts, other links) is followed. Cookies are not kept.
 
-        The two codes below are the same `422` as any other validation error, and the client treats every code of
+        The whole request is bounded at about 15 s: at most 10 s for the fetch (DNS included) and 5 s for reading the
+        page, and an overrun is `pageNotReadable`, so a client that gives up after 30 s never aborts a request that
+        would have answered.
+
+        A `422` without a `code` is a body that doesn't fit the schema (a missing `url`, one over 2000 characters).
+        That is intended: the client limits the field so a user rarely sees it.
+
+        The three codes of this operation are the same `422` as any other validation error, and the client treats every code of
         this operation as "Couldn't read this page" and offers manual entry with the link kept. A fetch, a page or a
         recipe the API can't read is never a `500`.
       tags: [Recipes]
@@ -3586,6 +3607,9 @@ paths:
         is a known heading word).
 
         Built by #248 (the line parser); until then it answers `501`.
+
+        A `422` without a `code` is intended here too: no line at all, more than 100 lines, or text over 20 000
+        characters.
       tags: [Recipes]
       requestBody:
         required: true
