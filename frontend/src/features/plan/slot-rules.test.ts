@@ -125,6 +125,7 @@ const day = (date: string, recipeId: string): PlanDay => ({
   date,
   dinner: {
     recipeId,
+    recipeName: 'Recept',
     servings: 4,
     leftoversOf: null,
     fromFreezer: [],

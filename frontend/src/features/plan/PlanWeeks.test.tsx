@@ -75,6 +75,7 @@ const plan: Plan = {
   firstDay: '2026-12-19',
   lastDay: '2026-12-22',
   status: 'draft',
+  keepLaterDinners: true,
   days: [
     {
       date: '2026-12-19',
@@ -82,6 +83,7 @@ const plan: Plan = {
       brokenRules: [],
       dinner: {
         recipeId: REC_WRAPS,
+        recipeName: 'Recept',
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
@@ -102,6 +104,7 @@ const plan: Plan = {
       brokenRules: [],
       dinner: {
         recipeId: REC_GONE,
+        recipeName: 'Gammal gryta',
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
@@ -116,6 +119,7 @@ const plan: Plan = {
       brokenRules: [],
       dinner: {
         recipeId: REC_KOTTFARSSAS,
+        recipeName: 'Recept',
         servings: 6,
         leftoversOf: null,
         fromFreezer: [],
@@ -141,6 +145,7 @@ describe('PlanWeeks with events', () => {
               brokenRules: [],
               dinner: {
                 recipeId: REC_WRAPS,
+                recipeName: 'Recept',
                 servings: 4,
                 leftoversOf: '2026-12-19',
                 fromFreezer: [],
@@ -282,6 +287,7 @@ describe('PlanWeeks with freezer leftovers', () => {
               brokenRules: [],
               dinner: {
                 recipeId: REC_KOTTFARSSAS,
+                recipeName: 'Recept',
                 servings: 6,
                 leftoversOf: null,
                 fromFreezer: [
@@ -341,6 +347,56 @@ describe('PlanWeeks with freezer leftovers', () => {
 })
 
 describe('PlanWeeks', () => {
+  it("starts at today's week and names a past day whose recipe was deleted (#84)", () => {
+    const dinner = (recipeId: string | null) => ({
+      recipeId,
+      recipeName: 'Gammal gryta',
+      servings: 4,
+      leftoversOf: null,
+      fromFreezer: [],
+      packs: [],
+      side: null,
+      extra: null
+    })
+    // A merged plan can start long before today.
+    const merged: Plan = {
+      ...plan,
+      status: 'active',
+      keepLaterDinners: null,
+      firstDay: '2026-11-02',
+      days: [
+        '2026-11-02',
+        '2026-12-14',
+        '2026-12-21'
+      ].map((date) => ({
+        date,
+        noSuitableOption: null,
+        brokenRules: [],
+        dinner: dinner(date === '2026-12-21' ? REC_WRAPS : null)
+      }))
+    }
+    render(
+      <PlanWeeks
+        plan={merged}
+        recipes={seedRecipes()}
+        today="2026-12-20"
+      />
+    )
+    expect(
+      screen.queryByRole('region', {
+        name: tk('planWeeks.week', {
+          week: 45
+        })
+      })
+    ).toBeNull()
+    const week51 = screen.getByRole('region', {
+      name: tk('planWeeks.week', {
+        week: 51
+      })
+    })
+    expect(within(week51).getByText('Gammal gryta')).toBeTruthy()
+  })
+
   it('shows each plan day in its week', () => {
     render(
       <PlanWeeks
@@ -380,7 +436,8 @@ describe('PlanWeeks', () => {
     ).toBeTruthy()
     expect(within(week51).getByText(tk('planWeeks.day.today'))).toBeTruthy()
 
-    expect(within(week52).getByText(tk('planWeeks.removedRecipe'))).toBeTruthy()
+    // A recipe that isn't in the list shows the dinner's own name.
+    expect(within(week52).getByText('Gammal gryta')).toBeTruthy()
     expect(
       within(week52).getByText(
         tk('planWeeks.day.servingsAndMinutes', {
@@ -536,11 +593,13 @@ describe('PlanWeeks with freezer packs (#69)', () => {
           ...plan,
           // A draft leaves them out.
           status: 'active',
+          keepLaterDinners: null,
           days: [
             {
               ...plan.days[3],
               dinner: {
                 recipeId: REC_KOTTFARSSAS,
+                recipeName: 'Recept',
                 servings: 6,
                 leftoversOf: null,
                 fromFreezer: [],
@@ -598,6 +657,7 @@ describe('PlanWeeks with a leftovers day the planner made (#71)', () => {
             ...day,
             dinner: {
               recipeId: REC_WRAPS,
+              recipeName: 'Recept',
               servings: 4,
               leftoversOf: '2026-12-19',
               fromFreezer: [],
@@ -738,6 +798,7 @@ describe('PlanWeeks with extra servings (#71)', () => {
     more: Partial<NonNullable<Plan['days'][number]['dinner']>> = {}
   ) => ({
     recipeId,
+    recipeName: 'Recept',
     servings,
     leftoversOf: null,
     fromFreezer: [],
@@ -879,6 +940,7 @@ describe('PlanWeeks with a box a later day eats (#71)', () => {
       brokenRules: [],
       dinner: {
         recipeId,
+        recipeName: 'Recept',
         servings,
         leftoversOf: null,
         fromFreezer: [],

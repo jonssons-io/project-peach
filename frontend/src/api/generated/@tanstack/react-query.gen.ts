@@ -797,7 +797,9 @@ export const listCalendarsOptions = (options?: Options<ListCalendarsData>) => qu
  *
  * Makes a draft for the period, with the planner's proposal for every day (see `Plan`). The draft replaces the household's existing draft, if it has one. Nothing else changes until the draft is confirmed.
  *
- * `409` with `code` `planActive` while the household has an active plan whose last day hasn't passed. `422` for an invalid period (see `PlanInput`).
+ * A draft can be started at any time, while the household has an active plan too: the period may overlap its days or come after them, with or without a gap. The draft's gaps (the rules about how soon a recipe, protein or family may come back) look at the active plan's days before the period, and at its days after the period while `keepLaterDinners` is true, since those are kept. The active plan's days in the period don't count: the draft's replace them. They also don't claim freezer packs any more (see **Freezer packs** in `Plan`).
+ *
+ * `422` for an invalid period (see `PlanInput`). Never `409` `planActive` any more.
  */
 export const createPlanMutation = (options?: Partial<Options<CreatePlanData>>): UseMutationOptions<CreatePlanResponse, CreatePlanError, Options<CreatePlanData>> => {
     const mutationOptions: UseMutationOptions<CreatePlanResponse, CreatePlanError, Options<CreatePlanData>> = {
@@ -871,9 +873,43 @@ export const deletePlanMutation = (options?: Partial<Options<DeletePlanData>>): 
 };
 
 /**
- * Confirm a draft, which makes it the active plan.
+ * Confirm a draft. It becomes the active plan, or merges into the active plan the household has.
  *
- * The draft becomes the household's active plan, with its days as they are. `409` with `code` `planNotDraft` when the plan isn't a draft, and with `code` `planActive` while the household has another active plan whose last day hasn't passed. `422` when the draft's last day has passed.
+ * With no active plan (one whose last day hasn't passed), the draft becomes the household's active plan, with
+ * its days as they are.
+ *
+ * With an active plan, the draft **merges into it**, and the response is the merged plan, which keeps the
+ * active plan's `id` and `status` (the draft is gone). Its days are:
+ * - the active plan's days before the draft's first day, kept as they are (including days before today);
+ * - the draft's days, which replace the active plan's days in the draft's period. A draft day before today
+ * isn't merged: days before today never change;
+ * - the active plan's days after the draft's last day, kept as they are when the draft's `keepLaterDinners`
+ * is true and deleted when it is false;
+ * - a gap between the draft and a kept active day (the draft starts after the active plan's last day, or ends
+ * before its first) is days with `dinner: null` and `noSuitableOption: null`.
+ *
+ * `firstDay` and `lastDay` span every day kept. The merged plan can be longer than 42 days, because that limit
+ * is for a started period. Replaced and deleted days stop claiming freezer packs and lose their calendar
+ * entries; the draft's days claim and get entries instead. A leftovers day eats the leftovers of its source
+ * day in the merged plan, wherever it came from.
+ *
+ * Hand edits, events and sides of the draft's days come along as they are, so a dinner placed by hand and a
+ * day emptied by hand keep their state.
+ *
+ * The merged plan never starts or ends in a gap. Its `firstDay` is the active plan's first day when that plan
+ * has days before the draft's first day (or before today, if the draft's first day has passed), and the first
+ * day merged otherwise; the days before today are the active plan's days, as they were, and no gap day is made
+ * before today. The plan is never pruned, however long it grows and however old its first days are: it is the
+ * client's job to keep `listEvents` within its 366 days, for example by reading events from today on.
+ *
+ * Events belong to the household's dates, not to a plan, so a merge changes none of them. An event on a day the
+ * merge deleted stays, and shows again if a later plan covers the day. A kept day's `needLeftovers` event
+ * whose source day was replaced follows the merge: the day eats what the draft cooks on that source day, and
+ * has no dinner if that day cooks nothing. A gap day is an ordinary empty day, with `brokenRules` empty:
+ * `listSlotCandidates` and `setPlanDayDinner` work on it.
+ *
+ * `409` with `code` `planNotDraft` when the plan isn't a draft. `422` when the draft's last day has passed.
+ * Never `409` `planActive` any more.
  */
 export const confirmPlanMutation = (options?: Partial<Options<ConfirmPlanData>>): UseMutationOptions<ConfirmPlanResponse, ConfirmPlanError, Options<ConfirmPlanData>> => {
     const mutationOptions: UseMutationOptions<ConfirmPlanResponse, ConfirmPlanError, Options<ConfirmPlanData>> = {
@@ -1041,7 +1077,7 @@ export const listSlotCandidatesQueryKey = (options: Options<ListSlotCandidatesDa
 /**
  * List every main recipe for a day, fewest broken rules first.
  *
- * The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then better freezer coverage (`full`, `partial`, `none`), then the recipe's name A–Ö (Swedish order).
+ * The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then better freezer coverage (`full`, `partial`, `none`), then the recipes the day's fresh-first ordering favours (see `Plan`: recipes with fresh ingredients just after a shopping day, ones without them late in the week), then the recipe's name A–Ö (Swedish order).
  *
  * **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings, the day's events and each recipe's main protein and family. The day is ranked as if it were empty: the dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of N days when it, its main protein or that protein's family is planned fewer than N days before or after the day. Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a main protein skip both protein gaps.
  *
@@ -1109,7 +1145,7 @@ export const setPlanDayDinnerMutation = (options?: Partial<Options<SetPlanDayDin
 /**
  * Give a day another recipe that passes its rules.
  *
- * Replaces the day's dinner with a main picked at random among the household's mains that pass every rule of the day, other than the recipe the day has, and among those the ones with the best freezer `coverage` from the stock the plan's other days leave (`full` before `partial` before `none`), the same way `createPlan` picks a day's recipe, except that the day's current recipe is left out. With only two equally covered recipes, repeated re-rolls therefore alternate between them, as the planner would pick: those that `listSlotCandidates` gives with an empty `brokenRules` for the day, checked the same way, the day's events included: a `limitedTime` event's limit replaces the weekday's, and on a special day only the mains with its tag pass. The day's own dinner doesn't count for its gaps, every other day of the plan does, both ways, and so do the active plans' days outside this plan's period. The dinner gets the day's servings and a new side, as `setPlanDayDinner` gives them, and the day's `noSuitableOption` becomes null. Every other day keeps its dinner; a leftovers day that eats from this day follows it. Works on a day that cooks a recipe of its own, on an empty day (flagged, emptied by hand or emptied by deleting its recipe), and on a day that eats leftovers the planner made (#70, see `Plan`), which then cooks a recipe of its own.
+ * Replaces the day's dinner with a main picked at random among the household's mains that pass every rule of the day, other than the recipe the day has, and among those the ones with the best freezer `coverage` from the stock the plan's other days leave (`full` before `partial` before `none`), and among those the ones the day's fresh-first ordering favours (see `Plan`; when none is favoured, all of them), the same way `createPlan` picks a day's recipe, except that the day's current recipe is left out. With only two equally covered recipes, repeated re-rolls therefore alternate between them, as the planner would pick: those that `listSlotCandidates` gives with an empty `brokenRules` for the day, checked the same way, the day's events included: a `limitedTime` event's limit replaces the weekday's, and on a special day only the mains with its tag pass. The day's own dinner doesn't count for its gaps, every other day of the plan does, both ways, and so do the active plans' days outside this plan's period. The dinner gets the day's servings and a new side, as `setPlanDayDinner` gives them, and the day's `noSuitableOption` becomes null. Every other day keeps its dinner; a leftovers day that eats from this day follows it. Works on a day that cooks a recipe of its own, on an empty day (flagged, emptied by hand or emptied by deleting its recipe), and on a day that eats leftovers the planner made (#70, see `Plan`), which then cooks a recipe of its own.
  *
  * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, and a day with a no-dinner or need-leftovers event (those change only through their event). `409` with the code `noPassingRecipe` when no other main passes every rule of the day; the plan is then unchanged.
  */

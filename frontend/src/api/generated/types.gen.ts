@@ -30,8 +30,9 @@ export type ProblemDetails = {
  * - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
  * - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
  * - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
- * - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
- * started or confirmed.
+ * - `planActive`: no longer sent. A plan can be started and confirmed while the household has an active plan:
+ * confirming merges the draft into it (see `confirmPlan`). The value stays so that existing clients keep
+ * compiling.
  * - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
  * - `eventKindTaken`: the day already has an event of this kind.
  * - `eventKindsClash`: the event can't share its day with an event the day has (see `PlanEventInput`), or its
@@ -75,8 +76,9 @@ export const ProblemCode = {
  * - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
  * - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
  * - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
- * - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
- * started or confirmed.
+ * - `planActive`: no longer sent. A plan can be started and confirmed while the household has an active plan:
+ * confirming merges the draft into it (see `confirmPlan`). The value stays so that existing clients keep
+ * compiling.
  * - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
  * - `eventKindTaken`: the day already has an event of this kind.
  * - `eventKindsClash`: the event can't share its day with an event the day has (see `PlanEventInput`), or its
@@ -781,7 +783,7 @@ export type JoinedHousehold = {
 };
 
 /**
- * The body of `createPlan`: the period to plan, from its first to its last day, both included. Dates are `YYYY-MM-DD`. "Today" is the household's local date in Swedish time (Europe/Stockholm). The period is `422` when the first day is before today, when the last day is before the first day, or when it is longer than 42 days. A period of one day has the same first and last day.
+ * The body of `createPlan`: the period to plan, from its first to its last day, both included. Dates are `YYYY-MM-DD`. "Today" is the household's local date in Swedish time (Europe/Stockholm). The period is `422` when the first day is before today, when the last day is before the first day, or when it is longer than 42 days. A period of one day has the same first and last day. The period may start at any time from today on, and may overlap the active plan or not touch it: a new plan doesn't have to wait for the active one to end.
  */
 export type PlanInput = {
     /**
@@ -792,15 +794,19 @@ export type PlanInput = {
      * The plan's last day, included in the plan. At most 41 days after `firstDay`.
      */
     lastDay: string;
+    /**
+     * Only matters while the household has an active plan with days after `lastDay`. When the draft is confirmed, true keeps those days and false deletes them (see `confirmPlan`). The draft stores it and `Plan.keepLaterDinners` returns it. The draft's own gaps look at the later days only while they are kept. Left out, it is true.
+     */
+    keepLaterDinners?: boolean;
 };
 
 /**
- * `draft` is the app's proposal, which the household looks through and then confirms or discards. A confirmed plan is `active`. The household has at most one draft, and at most one active plan whose last day hasn't passed.
+ * `draft` is the app's proposal, which the household looks through and then confirms or discards. A confirmed plan is `active`. The household has at most one draft, and at most one active plan whose last day hasn't passed. Confirming a draft while there is an active plan merges the draft into it, so there is still only one (see `confirmPlan`).
  */
 export const PlanStatus = { DRAFT: 'draft', ACTIVE: 'active' } as const;
 
 /**
- * `draft` is the app's proposal, which the household looks through and then confirms or discards. A confirmed plan is `active`. The household has at most one draft, and at most one active plan whose last day hasn't passed.
+ * `draft` is the app's proposal, which the household looks through and then confirms or discards. A confirmed plan is `active`. The household has at most one draft, and at most one active plan whose last day hasn't passed. Confirming a draft while there is an active plan merges the draft into it, so there is still only one (see `confirmPlan`).
  */
 export type PlanStatus = typeof PlanStatus[keyof typeof PlanStatus];
 
@@ -1042,7 +1048,8 @@ export type RecipeGapRule = {
  * as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no
  * candidate passes gets no dinner, and `noSuitableOption` says why. The planner prefers recipes the freezer
  * covers (see **Freezer packs**): among the candidates that pass every rule, it picks at random among those
- * with the best `coverage` that the stock the days before it leave gives.
+ * with the best `coverage` that the stock the days before it leave gives, and among those the ones the
+ * **Fresh-first ordering** (below) favours.
  *
  * **Freezer packs** (`PlanDinner.packs`, `SlotCandidate.packs`): nothing about them is stored. They are
  * worked out every time a plan is read, for all the household's dinners at once, so a changed pack, recipe,
@@ -1050,8 +1057,8 @@ export type RecipeGapRule = {
  * - *Which dinners claim.* Every cooking day from today on, in the draft and in the active plan. A day that
  * cooks no recipe of its own, a day before today and a day whose recipe was deleted claim nothing. Where the
  * draft and the active plan share a date, the draft's day claims and the active plan's day doesn't, because
- * confirming the draft replaces it (only possible once a draft can overlap the active plan, #84). The days
- * the active plan has after the draft's period keep claiming.
+ * confirming the draft replaces it. The days the active plan has after the draft's period keep claiming when
+ * the draft's `keepLaterDinners` is true, and stop claiming when it is false, since confirming deletes them.
  * - *What a dinner needs.* Each line of its recipe, and of its side recipe when the side is one, whose
  * ingredient `canBeFrozen` and has a `freezerMode`, at the cooking day's servings (its own plus its leftovers
  * days') divided by the recipe's servings, rounded up to a whole base unit. A plain ingredient side has no
@@ -1072,6 +1079,28 @@ export type RecipeGapRule = {
  * the stock the other days leave. `rerollPlanDay` and the planner use the same stock and coverage, and
  * `setPlanDayDinner` places whatever recipe it is given.
  *
+ * **Fresh-first ordering:** among the recipes that pass, the planner prefers fresh ones just after a shopping
+ * day and ones without fresh ingredients late in the week. It only ranks: it never leaves a day empty, never
+ * makes a recipe that breaks a rule beat one that doesn't, never makes a recipe with worse freezer `coverage`
+ * beat one with better, and when no recipe is favoured it changes nothing.
+ * - *Shopping days.* The big shop (`bigShoppingDay`) is on the last such weekday on or before the plan's first
+ * day, but not before today when the plan hasn't started. The weekly shop (`weeklyShoppingDay`) is on every
+ * such weekday after the big shop. A day's distance is the days since the latest shopping day on or before
+ * it: 0 on the shopping day itself. A day before the big shop has no preference.
+ * - *Fresh recipes.* A recipe is fresh when any line of the recipe itself has an ingredient with `fresh`
+ * true (perishable). Its sides don't count: the side is picked after the dinner.
+ * - *The windows.* Up to `early` days after a shopping day, recipes with fresh ingredients are favoured. From
+ * `late` days after, recipes without any are favoured. Between the two, nothing is favoured. The two
+ * windows are the server's configuration, not a household setting (the environment variables
+ * `FRESH_EARLY_MAX_DAYS` and `FRESH_LATE_MIN_DAYS`, default 7 and 8). Perishables are taken to keep from one
+ * weekly shop to the next, so with the defaults every day is early: fresh recipes are favoured on every day,
+ * and no day favours the others.
+ * - *Where it applies.* `createPlan`, the planner's proposals for days whose events changed, and
+ * `rerollPlanDay` pick at random among the favoured recipes of those with the best freezer `coverage` of
+ * those that pass every rule: freshness ranks after coverage, never above it. The picker
+ * (`listSlotCandidates`) lists the favoured recipes before the others among those that break equally many
+ * rules and have the same `coverage`. Nothing else changes: `setPlanDayDinner` takes whatever recipe the household picks.
+ *
  * **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
  * recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one
  * on a line of any of the period's dinners, or in a side already picked for an earlier day of the period. A
@@ -1083,7 +1112,8 @@ export type RecipeGapRule = {
  * **Events** (`PlanEvent`) on the plan's days decide them:
  * - `noDinner`: the day has no dinner.
  * - `needLeftovers`: nothing is cooked. From a day, it eats that day's dinner, and the cooking day is cooked
- * bigger; the cooking day must be in the same plan, otherwise the leftovers day has no dinner. From the
+ * bigger; the cooking day must be in the same plan, or in the plan it merges into (a draft's leftovers day
+ * may eat from a day of the active plan that the merge keeps), otherwise the leftovers day has no dinner. From the
  * freezer, it eats the reserved meals. A leftovers day counts for no gap, and a day with a `noDinner` or
  * `needLeftovers` event is never flagged `noSuitableOption`.
  * - `special`: the day's candidates are the mains with the event's tag among their special tags (compared like
@@ -1118,7 +1148,7 @@ export type RecipeGapRule = {
  */
 export type Plan = {
     /**
-     * Assigned by the backend.
+     * Assigned by the backend. An active plan keeps its id when drafts are merged into it.
      */
     id: string;
     /**
@@ -1130,6 +1160,10 @@ export type Plan = {
      */
     lastDay: string;
     status: PlanStatus;
+    /**
+     * A draft's `keepLaterDinners` from `createPlan`: what confirming does with the active plan's days after the draft's last day. Null on an active plan.
+     */
+    keepLaterDinners: boolean | null;
     /**
      * Every day from `firstDay` to `lastDay`, in date order, one entry per day.
      */
@@ -2879,10 +2913,6 @@ export type CreatePlanErrors = {
      */
     403: ProblemDetails;
     /**
-     * Conflicts with what the household already has. `code` says which rule it broke.
-     */
-    409: ProblemDetails;
-    /**
      * The request body or parameters failed validation
      */
     422: ProblemDetails;
@@ -3056,7 +3086,7 @@ export type ConfirmPlanError = ConfirmPlanErrors[keyof ConfirmPlanErrors];
 
 export type ConfirmPlanResponses = {
     /**
-     * The plan, now active.
+     * The active plan, which is the draft itself or the active plan with the draft merged into it.
      */
     200: Plan;
 };

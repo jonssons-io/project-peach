@@ -105,6 +105,7 @@ const plan: Plan = {
   firstDay: '2026-12-14',
   lastDay: '2026-12-15',
   status: 'draft',
+  keepLaterDinners: true,
   days: [
     {
       date: '2026-12-14',
@@ -112,6 +113,7 @@ const plan: Plan = {
       noSuitableOption: null,
       dinner: {
         recipeId: REC_WRAPS,
+        recipeName: 'Recept',
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],

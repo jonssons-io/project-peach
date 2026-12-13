@@ -35,6 +35,7 @@ import {
   useSwapPlanDays
 } from './api'
 import {
+  eventsPeriodOf,
   formatDay,
   formatPeriod,
   formatWeekdayAndDay,
@@ -144,7 +145,7 @@ export function PlanPage() {
             key={plan.id}
             plan={plan}
             confirmed={confirmed}
-            keepLaterDinners={plans.data.draft?.keepLaterDinners ?? true}
+            keepLaterDinners={plan.keepLaterDinners ?? true}
             recipes={recipes.data}
             onChangePeriod={() =>
               setDrawer({
@@ -152,7 +153,7 @@ export function PlanPage() {
                 period: {
                   firstDay: plan.firstDay,
                   lastDay: plan.lastDay,
-                  keepLaterDinners: plans.data.draft?.keepLaterDinners ?? true
+                  keepLaterDinners: plan.keepLaterDinners ?? true
                 }
               })
             }
@@ -218,7 +219,8 @@ function PlanDays({
   highlightDay?: string
 }) {
   const { t } = useTranslation()
-  const events = useQuery(eventsQueryOptions(plan.firstDay, plan.lastDay))
+  const period = eventsPeriodOf(plan)
+  const events = useQuery(eventsQueryOptions(period.from, period.to))
   // For the empty-slot picker (#65): each recipe's protein, and the
   // proteins that left a day empty.
   const ingredients = useQuery(ingredientsQueryOptions())
@@ -504,8 +506,10 @@ function PlanView({
     isDraft && confirmed ? mergePlans(confirmed, plan, keepLaterDinners) : null
   // Texts count from today; earlier days of a running plan don't matter.
   const daysLeft = plan.days.filter((day) => day.date >= today()).length
-  const recipeName = (id: string) =>
+  // A past day whose recipe was deleted has no recipe id, only its name.
+  const recipeName = (id: string | null, name?: string) =>
     recipes.find((recipe) => recipe.id === id)?.name ??
+    name ??
     t('planPage.unknownRecipe')
 
   return (
@@ -667,7 +671,10 @@ function PlanView({
                       </span>
                       <span>
                         {removedDay.dinner
-                          ? recipeName(removedDay.dinner.recipeId)
+                          ? recipeName(
+                              removedDay.dinner.recipeId,
+                              removedDay.dinner.recipeName
+                            )
                           : removedDay.noSuitableOption
                             ? t('planWeeks.day.noSuitableRecipe')
                             : t('planWeeks.day.noDinner')}

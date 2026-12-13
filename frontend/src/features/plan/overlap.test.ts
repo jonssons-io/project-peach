@@ -20,10 +20,12 @@ function plan(
     firstDay,
     lastDay,
     status,
+    keepLaterDinners: status === 'draft' ? true : null,
     days: daysOf(firstDay, lastDay).map((date) => ({
       date,
       dinner: {
         recipeId: `${id}-recipe`,
+        recipeName: 'Recept',
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
@@ -110,6 +112,7 @@ describe('mergePlans', () => {
     expect(merged).toMatchObject({
       id: 'december',
       status: 'active',
+      keepLaterDinners: null,
       firstDay: '2026-12-01',
       lastDay: '2026-12-31'
     })
@@ -148,6 +151,7 @@ describe('mergePlans', () => {
     expect(mergePlans(null, draft, true)).toMatchObject({
       id: 'draft',
       status: 'active',
+      keepLaterDinners: null,
       firstDay: '2026-12-13',
       lastDay: '2026-12-20'
     })
@@ -161,5 +165,51 @@ describe('nextFirstDay', () => {
 
   it('is tomorrow without a confirmed plan', () => {
     expect(nextFirstDay(null, '2026-12-16')).toBe('2026-12-17')
+  })
+})
+
+describe('draft days before today (#84)', () => {
+  // The draft was started on 12 Dec for 12–15 Dec and is confirmed on 13 Dec.
+  const draft = plan('draft', '2026-12-12', '2026-12-15', 'draft')
+  const today = '2026-12-13'
+
+  it('replaces nothing before today', () => {
+    const { overwritten, later } = overlapOf(draft, december, today)
+    expect(overwritten.map((day) => day.date)).toEqual([
+      '2026-12-13',
+      '2026-12-14',
+      '2026-12-15'
+    ])
+    expect(later[0].date).toBe('2026-12-16')
+  })
+
+  it('lists no day before today as removed', () => {
+    expect(daysRemovedBy(draft, december, false, today)[0].date).toBe(
+      '2026-12-13'
+    )
+  })
+
+  it('keeps the confirmed days before today and merges from today', () => {
+    const merged = mergePlans(december, draft, true, today)
+    expect(merged.firstDay).toBe('2026-12-01')
+    expect(merged.lastDay).toBe('2026-12-31')
+    expect(merged.keepLaterDinners).toBeNull()
+    const dinnerOf = (date: string) =>
+      merged.days.find((day) => day.date === date)?.dinner?.recipeId
+    expect(dinnerOf('2026-12-12')).toBe('december-recipe')
+    expect(dinnerOf('2026-12-13')).toBe('draft-recipe')
+    expect(dinnerOf('2026-12-15')).toBe('draft-recipe')
+    expect(dinnerOf('2026-12-16')).toBe('december-recipe')
+  })
+
+  it('starts at today when nothing earlier is kept', () => {
+    const merged = mergePlans(null, draft, true, today)
+    expect(merged.firstDay).toBe('2026-12-13')
+    expect(merged.lastDay).toBe('2026-12-15')
+    expect(merged.days.map((day) => day.date)).toEqual([
+      '2026-12-13',
+      '2026-12-14',
+      '2026-12-15'
+    ])
   })
 })
