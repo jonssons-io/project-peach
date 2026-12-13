@@ -2194,6 +2194,13 @@ components:
         day, see **Freezer packs**), a Google Calendar entry and thaw reminders, and removing or replacing it gives
         the packs back and removes the entry. Its extra is always `none`: no leftovers day and no ready-made box is
         made around it, and a surplus from an oversized pack becomes its own servings, as for a recipe that is not
+        The hand-added days are never a plan to the API: `getCurrentPlans` never returns them as `active` or `draft`, they
+        have no plan id, every operation that takes a `planId` answers `404` for the one that holds them, and they never
+        make a plan "active" for any rule about the active plan (`confirmPlan` starts the household's plan, or merges,
+        as if they weren't there). What reads them, besides the day-level operations: the freezer packs a dinner claims
+        (including the plan length suggestion's), the planner's gaps and the candidates, the calendar entries and the
+        thaw reminders. Those read the confirmed days, the active plan's and the hand-added ones, from today on, so
+        a hand-added day before today claims no pack, sends no reminder and gets no entry, like a past day of a plan.
         leftover friendly (see **Extra servings and packs**). Its events apply as on any day, except that a day
         with a `noDinner` or `needLeftovers` event takes no dinner. A draft never lists or changes a hand-added
         day: confirming a draft deletes the hand-added days inside the draft's period (the new plan replaces
