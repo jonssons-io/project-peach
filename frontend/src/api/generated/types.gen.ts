@@ -481,6 +481,10 @@ export type UsualItemInput = {
      * One of the household's store categories, or null for an item with none. A category the household doesn't have is `422`. A usual item doesn't keep a category from being used elsewhere: store categories can't be removed.
      */
     storeCategoryId: string | null;
+    /**
+     * The unit the item is usually bought in, or null for an item with none (Toalettpapper has `pieces`, Mjölk `ml`). Only a default for the frontend to suggest when the item is ticked onto a list: a usual item has no amount, and ticking one onto a list is unchanged. Items added before this field existed have null. Anything but `g`, `ml`, `pieces` or null is `422`.
+     */
+    unit: BaseUnit | null;
 };
 
 /**
