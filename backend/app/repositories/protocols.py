@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Protocol
@@ -387,6 +387,9 @@ class RecipeRepositoryProtocol(Protocol):
         Each row is locked FOR KEY SHARE until the transaction ends, as `list_for_planning` does, so a side recipe
         can't be deleted while a plan that has it as a side is being saved.
         """
+
+    async def has_special_tag(self, household_id: str, tag: str) -> bool:
+        """Whether any of the household's recipes has this special tag, compared with swedish_ci."""
         ...
 
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
@@ -468,6 +471,11 @@ class FreezerPackRepositoryProtocol(Protocol):
         """How many packs of this ingredient the household has."""
         ...
 
+    async def protein_totals(self, household_id: str) -> dict[UUID, int]:
+        """The total size of the household's packs per ingredient that is a protein now, in its base unit. Proteins
+        without packs are left out."""
+        ...
+
     async def create(self, household_id: str, fields: FreezerPackFields) -> StoredFreezerPack:
         """Add a pack, dated today in Europe/Stockholm."""
         ...
@@ -504,6 +512,11 @@ class FreezerMealRepositoryProtocol(Protocol):
 
     async def get_locked(self, household_id: str, meal_id: UUID) -> StoredFreezerMeal | None:
         """The meal, with its row locked FOR UPDATE until the transaction ends, or None if the household has none."""
+        ...
+
+    async def lock_for_reserving(self, household_id: str, meal_ids: Sequence[UUID]) -> set[UUID]:
+        """Lock the household's meals among `meal_ids` FOR SHARE until the transaction ends, so they can't be deleted
+        before an event reserves them, and return the ids it has."""
         ...
 
     async def count_for_recipe(self, household_id: str, recipe_id: UUID) -> int:
@@ -585,12 +598,15 @@ SlotReason = (
 
 @dataclass(frozen=True)
 class PlanDayFields:
-    """A day of a plan. `no_suitable_option` is the planner's flag, set only on a day it couldn't fill: the rules that
-    ruled the candidates out, in the API's order, or empty when there were none."""
+    """A day of a plan as stored. `dinner` is the day's own recipe. `no_suitable_option` is the planner's flag, set only
+    on a day it couldn't fill: the rules that ruled the candidates out, in the API's order, or empty when there were
+    none. A leftovers day from an earlier day has no dinner of its own, and `leftovers_servings` holds its servings,
+    which the day it eats from is cooked bigger by."""
 
     day: date
     dinner: PlanDinnerFields | None
     no_suitable_option: tuple[SlotReason, ...] | None = None
+    leftovers_servings: int | None = None
 
 
 @dataclass(frozen=True)
@@ -648,4 +664,76 @@ class PlanRepositoryProtocol(Protocol):
 
     async def set_side(self, household_id: str, plan_id: UUID, day: date, side: PreferredSideFields | None) -> None:
         """Store a day's side, or None for no side. The day must have a dinner."""
+        ...
+
+    async def save_days(self, household_id: str, plan_id: UUID, days: Sequence[PlanDayFields]) -> None:
+        """Replace these days of one of the household's plans. Every day must be in the plan's period."""
+        ...
+
+
+EVENT_KINDS = ("moreServings", "limitedTime", "needLeftovers", "special", "noDinner")
+
+
+@dataclass(frozen=True)
+class EventFields:
+    """An event as the household sets it. Only the field of its kind is set. A needLeftovers event has either
+    `source_day` or `meal_ids` (from the freezer, in the order given)."""
+
+    day: date
+    kind: str
+    note: str | None
+    servings: int | None = None
+    max_minutes: int | None = None
+    tag: str | None = None
+    source_day: date | None = None
+    meal_ids: tuple[UUID, ...] = ()
+
+
+@dataclass(frozen=True)
+class EventMeal:
+    """A ready-made meal an event has reserved, as the plan shows it."""
+
+    id: UUID
+    recipe_id: UUID
+    recipe_name: str
+    servings: int
+
+
+@dataclass(frozen=True)
+class StoredEvent(EventFields):
+    """An event with its id. `meal_ids` are the reserved meals still in the freezer, and `meals` the same meals."""
+
+    id: UUID = field(kw_only=True)
+    meals: tuple[EventMeal, ...] = field(default=(), kw_only=True)
+
+    @property
+    def from_freezer(self) -> bool:
+        return self.kind == "needLeftovers" and self.source_day is None
+
+
+class EventRepositoryProtocol(Protocol):
+    """Protocol for event data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def list_between(self, household_id: str, first_day: date, last_day: date) -> list[StoredEvent]:
+        """The household's events from `first_day` to `last_day`, both included, by day and then in the order added."""
+        ...
+
+    async def get(self, household_id: str, event_id: UUID) -> StoredEvent | None:
+        """One of the household's events, or None if it has none with this id."""
+        ...
+
+    async def reserved(self, household_id: str, meal_ids: Sequence[UUID] | None = None) -> dict[UUID, StoredEvent]:
+        """The event that reserves each of these meals (every reserved meal when `meal_ids` is None), by meal id."""
+        ...
+
+    async def create(self, household_id: str, fields: EventFields) -> StoredEvent:
+        """Add an event and reserve its meals."""
+        ...
+
+    async def update(self, household_id: str, event_id: UUID, fields: EventFields) -> StoredEvent | None:
+        """Replace an event and its reserved meals, or return None if the household has none with this id."""
+        ...
+
+    async def delete(self, household_id: str, event_id: UUID) -> bool:
+        """Delete an event, which frees its meals. False if the household has none with this id."""
         ...

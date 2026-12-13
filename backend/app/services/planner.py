@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from random import Random
@@ -20,9 +21,15 @@ from app.repositories.protocols import (
     RecipeSideFields,
     SlotReason,
     SpecialReason,
+    StoredEvent,
     WeekdayTimeReason,
 )
 from app.weekdays import WEEKDAYS
+
+# What a day does (DayRules.kind): it cooks its own dinner, eats an earlier day's leftovers, or has nothing to plan.
+COOK = "cook"
+LEFTOVERS = "leftovers"
+NONE = "none"
 
 
 @dataclass(frozen=True)
@@ -84,8 +91,36 @@ def days_of(first_day: date, last_day: date) -> list[date]:
     return [first_day + timedelta(days=offset) for offset in range((last_day - first_day).days + 1)]
 
 
-def _too_soon(latest: Mapping[UUID, date], key: UUID | None, day: date, gap_days: int) -> bool:
-    return key is not None and key in latest and (day - latest[key]).days < gap_days
+@dataclass(frozen=True)
+class Planned:
+    """A day that keeps its dinner while other days of its plan are proposed again, with the recipe's main protein and
+    family as they are now."""
+
+    day: date
+    recipe_id: UUID
+    protein_id: UUID | None = None
+    family_id: UUID | None = None
+
+
+@dataclass
+class _Nearby:
+    """Every day each recipe, main protein and protein family is planned on, before and after, for the gaps."""
+
+    recipes: dict[UUID, list[date]] = field(default_factory=lambda: defaultdict(list))
+    proteins: dict[UUID, list[date]] = field(default_factory=lambda: defaultdict(list))
+    families: dict[UUID, list[date]] = field(default_factory=lambda: defaultdict(list))
+
+    def add(self, day: date, recipe_id: UUID, protein_id: UUID | None, family_id: UUID | None) -> None:
+        self.recipes[recipe_id].append(day)
+        if protein_id is not None:
+            self.proteins[protein_id].append(day)
+        if family_id is not None:
+            self.families[family_id].append(day)
+
+
+def _too_close(planned: Mapping[UUID, Sequence[date]], key: UUID | None, day: date, gap_days: int) -> bool:
+    """Whether `key` is planned less than the gap away from `day`, on either side."""
+    return key is not None and any(abs((day - other).days) < gap_days for other in planned.get(key, ()))
 
 
 @dataclass(frozen=True)
@@ -95,18 +130,47 @@ class DayRules:
     `max_minutes` is the longest cooking time, or None for no limit. By default it is the weekday's limit
     (`weekday_rules`). A limited-time event replaces it, longer or shorter, with `limited_time` True, so an empty day
     names `limitedTime` rather than `weekdayTime`. `special_tag` makes the day special: its candidates are then the
-    mains with that tag (case ignored) instead of the mains without any tag. Events (#60) fill these.
+    mains with that tag (case ignored) instead of the mains without any tag. The day's events fill these
+    (`event_rules`).
+
+    `kind` is COOK for a day that cooks its own dinner, LEFTOVERS for a day that eats an earlier day's dinner, and NONE
+    for a day with nothing to plan: no dinner, or ready-made meals from the freezer. `servings` is the day's own
+    servings from a more-servings event, or None for the household's default.
     """
 
     day: date
     max_minutes: int | None
     limited_time: bool = False
     special_tag: str | None = None
+    kind: str = COOK
+    servings: int | None = None
 
 
 def weekday_rules(days: Sequence[date], rules: Rules) -> list[DayRules]:
     """Ordinary days with their weekday's cooking-time limit."""
     return [DayRules(day=day, max_minutes=rules.max_cooking_minutes[WEEKDAYS[day.weekday()]]) for day in days]
+
+
+def event_rules(days: Sequence[date], rules: Rules, events: Iterable[StoredEvent]) -> list[DayRules]:
+    """Each day's rules: its weekday's cooking-time limit, changed by the day's events."""
+    by_day = {day.day: day for day in weekday_rules(days, rules)}
+    for event in events:
+        day = by_day.get(event.day)
+        if day is None:
+            continue
+        match event.kind:
+            case "noDinner":
+                day = replace(day, kind=NONE)
+            case "needLeftovers":
+                day = replace(day, kind=NONE if event.source_day is None else LEFTOVERS)
+            case "moreServings":
+                day = replace(day, servings=event.servings)
+            case "special":
+                day = replace(day, special_tag=event.tag)
+            case "limitedTime":
+                day = replace(day, max_minutes=event.max_minutes, limited_time=True)
+        by_day[event.day] = day
+    return [by_day[day] for day in days]
 
 
 def _candidates_of(day: DayRules, candidates: Sequence[Candidate]) -> list[Candidate]:
@@ -130,13 +194,13 @@ class _Broken:
         return self.too_long or self.protein_gap or self.protein_family_gap or self.recipe_gap
 
 
-def _broken(recipe: Candidate, day: DayRules, rules: Rules, history: History) -> _Broken:
+def _broken(recipe: Candidate, day: DayRules, rules: Rules, nearby: _Nearby) -> _Broken:
     return _Broken(
         too_long=day.max_minutes is not None and recipe.cooking_minutes > day.max_minutes,
         # Recipes without a main protein have no family either, so they skip both protein gaps.
-        protein_gap=_too_soon(history.proteins, recipe.protein_id, day.day, rules.protein_gap_days),
-        protein_family_gap=_too_soon(history.families, recipe.family_id, day.day, rules.protein_family_gap_days),
-        recipe_gap=_too_soon(history.recipes, recipe.id, day.day, rules.recipe_gap_days),
+        protein_gap=_too_close(nearby.proteins, recipe.protein_id, day.day, rules.protein_gap_days),
+        protein_family_gap=_too_close(nearby.families, recipe.family_id, day.day, rules.protein_family_gap_days),
+        recipe_gap=_too_close(nearby.recipes, recipe.id, day.day, rules.recipe_gap_days),
     )
 
 
@@ -167,28 +231,52 @@ def propose(
     history: History,
     servings: int,
     random: Random,
+    kept: Sequence[Planned] = (),
 ) -> list[PlanDayFields]:
     """
-    One dinner per day, in date order, picked at random among the day's candidates that pass every rule. A day where
-    none passes gets no dinner, flagged No suitable option with the rules that ruled them out.
+    A proposal for each day, in date order.
+
+    A cooking day gets a dinner picked at random among the day's candidates that pass every rule. A day where none
+    passes gets no dinner, flagged No suitable option with the rules that ruled them out. A leftovers day gets no
+    dinner of its own and keeps its servings for the day it eats from, and a day with nothing to plan gets nothing;
+    neither is flagged, and neither counts for a gap. A day's servings are its more-servings event's, or `servings`.
 
     The candidates on an ordinary day are the mains without a special tag, and on a special day the mains with its
-    tag. `history` holds what was planned before the period; the days proposed here count too. Candidates are picked
-    in the order given, so a seeded `random` gives the same plan.
+    tag. `history` holds what was planned before the plan, and `kept` the plan's days that keep their dinner when only
+    some days are proposed again; the days proposed here count too. A gap is kept towards the days on both sides.
+    Candidates are picked in the order given, so a seeded `random` gives the same plan.
     """
-    history = History(dict(history.recipes), dict(history.proteins), dict(history.families))
+    nearby = _Nearby()
+    for planned, latest in (
+        (nearby.recipes, history.recipes),
+        (nearby.proteins, history.proteins),
+        (nearby.families, history.families),
+    ):
+        for key, day in latest.items():
+            planned[key].append(day)
+    for planned_day in kept:
+        nearby.add(planned_day.day, planned_day.recipe_id, planned_day.protein_id, planned_day.family_id)
+
     proposed: list[PlanDayFields] = []
-    for day in days:
-        checked = [(recipe, _broken(recipe, day, rules, history)) for recipe in _candidates_of(day, candidates)]
+    for day in sorted(days, key=lambda rule: rule.day):
+        own_servings = day.servings or servings
+        if day.kind == NONE:
+            proposed.append(PlanDayFields(day=day.day, dinner=None))
+            continue
+        if day.kind == LEFTOVERS:
+            proposed.append(PlanDayFields(day=day.day, dinner=None, leftovers_servings=own_servings))
+            continue
+        checked = [(recipe, _broken(recipe, day, rules, nearby)) for recipe in _candidates_of(day, candidates)]
         passing = [recipe for recipe, broken in checked if not broken.any]
         if not passing:
             proposed.append(PlanDayFields(day=day.day, dinner=None, no_suitable_option=_reasons(day, checked)))
             continue
         recipe = random.choice(passing)
-        history.add(day.day, recipe.id, recipe.protein_id, recipe.family_id)
+        nearby.add(day.day, recipe.id, recipe.protein_id, recipe.family_id)
         proposed.append(
             PlanDayFields(
-                day=day.day, dinner=PlanDinnerFields(recipe_id=recipe.id, recipe_name=recipe.name, servings=servings)
+                day=day.day,
+                dinner=PlanDinnerFields(recipe_id=recipe.id, recipe_name=recipe.name, servings=own_servings),
             )
         )
     return proposed
@@ -209,6 +297,7 @@ def pick_sides(
     *,
     side_recipes: Mapping[UUID, frozenset[UUID]],
     random: Random,
+    only: Collection[date] | None = None,
 ) -> list[PlanDayFields]:
     """
     One side for each dinner whose recipe has preferred sides, in date order; a dinner whose recipe has none gets
@@ -218,13 +307,22 @@ def pick_sides(
     dinners, or brought by a side picked for an earlier day. Among those, or among all the recipe's sides when none
     reuses one, the pick is random, in the order the recipe lists them, so a seeded `random` gives the same sides.
     `side_recipes` holds each side recipe's lines' ingredients.
+
+    With `only`, just those days get a pick, when some days are proposed again: the other days keep their side, and
+    what their sides bring counts as needed. A leftovers day and a freezer day have no dinner of their own here, so
+    they get no side.
     """
     by_id = {candidate.id: candidate for candidate in candidates}
     planned = [by_id.get(day.dinner.recipe_id) if day.dinner else None for day in days]
     needed: set[UUID] = set().union(*(recipe.ingredient_ids for recipe in planned if recipe is not None))
+    if only is not None:
+        for day in days:
+            if day.day not in only and day.dinner is not None and day.dinner.side is not None:
+                needed |= side_ingredients(day.dinner.side, side_recipes)
     with_sides: list[PlanDayFields] = []
     for day, recipe in zip(days, planned, strict=True):
-        if day.dinner is None or recipe is None or not recipe.sides:
+        picks = only is None or day.day in only
+        if not picks or day.dinner is None or recipe is None or not recipe.sides:
             with_sides.append(day)
             continue
         reusing = [side for side in recipe.sides if side_ingredients(side, side_recipes) & needed]

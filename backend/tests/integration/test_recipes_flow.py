@@ -330,7 +330,7 @@ def test_an_ingredient_used_by_a_recipe_and_a_freezer_pack_names_both(client, ho
     _, headers = household
     bacon = _ingredient(client, headers, "Bacon")
     frozen = {key: value for key, value in bacon.items() if key != "id"}
-    frozen.update(canBeFrozen=True, freezerMode="wholePack", thawDaysAhead=1)
+    frozen.update(fresh=False, canBeFrozen=True, freezerMode="wholePack", thawDaysAhead=1)
     assert request(client, "PUT", f"/api/v1/ingredients/{bacon['id']}", headers=headers, json=frozen).status_code == 200
     resp = request(client, "POST", "/api/v1/recipes", headers=headers, json=_recipe("Baconwraps", (bacon["id"], 140)))
     assert resp.status_code == 201
