@@ -29,6 +29,7 @@ import {
 import { FrozenIcon } from '@/features/ingredients/icons'
 import {
   type Recipe,
+  type RecipeDraft,
   recipeQueryOptions,
   recipesQueryOptions,
   sideKey,
@@ -321,9 +322,12 @@ export function RecipePane({
 
 /** A new recipe in the pane: the empty form, in edit mode from the start. */
 export function NewRecipePane({
+  draft,
   onClose,
   onCreated
 }: {
+  /** A recipe read from a link, to review instead of an empty form (#249). */
+  draft?: RecipeDraft
   onClose: () => void
   onCreated: (recipe: Recipe) => void
 }) {
@@ -336,6 +340,7 @@ export function NewRecipePane({
       onClose={onClose}
     >
       <RecipeEditor
+        draft={draft}
         onCancel={onClose}
         onSaved={onCreated}
       />
