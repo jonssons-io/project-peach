@@ -8,6 +8,7 @@ from fastapi import Depends
 from app.clerk import ClerkClientProtocol, HttpClerkClient
 from app.config import settings
 from app.repositories.deps import (
+    get_event_repository,
     get_freezer_meal_repository,
     get_freezer_pack_repository,
     get_household_repository,
@@ -22,6 +23,7 @@ from app.repositories.deps import (
     get_store_category_repository,
 )
 from app.repositories.protocols import (
+    EventRepositoryProtocol,
     FreezerMealRepositoryProtocol,
     FreezerPackRepositoryProtocol,
     HouseholdRepositoryProtocol,
@@ -36,6 +38,7 @@ from app.repositories.protocols import (
     StoreCategoryRepositoryProtocol,
 )
 from app.services.clerk_webhooks import ClerkWebhookService
+from app.services.events import EventService
 from app.services.freezer_meals import FreezerMealService
 from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
@@ -139,9 +142,10 @@ def get_recipe_service(
 def get_freezer_meal_service(
     freezer_meal_repo: Annotated[FreezerMealRepositoryProtocol, Depends(get_freezer_meal_repository)],
     recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
+    event_repo: Annotated[EventRepositoryProtocol, Depends(get_event_repository)],
 ) -> FreezerMealService:
     """Return FreezerMealService with its repositories bound to the request session."""
-    return FreezerMealService(freezer_meal_repo, recipe_repo)
+    return FreezerMealService(freezer_meal_repo, recipe_repo, event_repo)
 
 
 @lru_cache(maxsize=1)
@@ -164,6 +168,18 @@ def get_plan_service(
     settings_repo: Annotated[SettingsRepositoryProtocol, Depends(get_settings_repository)],
     ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
     freezer_pack_repo: Annotated[FreezerPackRepositoryProtocol, Depends(get_freezer_pack_repository)],
+    event_repo: Annotated[EventRepositoryProtocol, Depends(get_event_repository)],
 ) -> PlanService:
     """Return PlanService with its repositories bound to the request session."""
-    return PlanService(plan_repo, recipe_repo, settings_repo, ingredient_repo, freezer_pack_repo)
+    return PlanService(plan_repo, recipe_repo, settings_repo, ingredient_repo, freezer_pack_repo, event_repo)
+
+
+def get_event_service(
+    event_repo: Annotated[EventRepositoryProtocol, Depends(get_event_repository)],
+    plan_repo: Annotated[PlanRepositoryProtocol, Depends(get_plan_repository)],
+    recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
+    freezer_meal_repo: Annotated[FreezerMealRepositoryProtocol, Depends(get_freezer_meal_repository)],
+    plan_service: Annotated[PlanService, Depends(get_plan_service)],
+) -> EventService:
+    """Return EventService with its repositories bound to the request session."""
+    return EventService(event_repo, plan_repo, recipe_repo, freezer_meal_repo, plan_service)

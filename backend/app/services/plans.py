@@ -1,7 +1,11 @@
-"""Plan service — starting a plan (the planner's draft), confirming it, discarding it, and changing a day's side."""
+"""Plan service — starting a plan (the planner's draft), confirming it, discarding it, changing a day's side, and
+proposing days again when their events change."""
 
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
 from random import Random
 from uuid import UUID
@@ -17,6 +21,7 @@ from app.generated.models import (
     RecipeSide,
 )
 from app.repositories.protocols import (
+    EventRepositoryProtocol,
     FreezerPackRepositoryProtocol,
     IngredientRepositoryProtocol,
     IngredientSideFields,
@@ -31,6 +36,7 @@ from app.repositories.protocols import (
     SettingsRepositoryProtocol,
     SlotReason,
     SpecialReason,
+    StoredEvent,
     StoredPlan,
     StoredRecipe,
     WeekdayTimeReason,
@@ -38,7 +44,7 @@ from app.repositories.protocols import (
 from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
 from app.services.plan_length import MAX_PLAN_DAYS, amounts_per_serving, freezer_dinners, suggested_days
-from app.services.planner import Candidate, History, Rules, days_of, pick_sides, propose, weekday_rules
+from app.services.planner import Candidate, History, Planned, Rules, days_of, event_rules, pick_sides, propose
 from app.services.recipes import main_protein
 from app.services.settings import DEFAULT_SETTINGS
 
@@ -49,6 +55,7 @@ NOT_FOUND = "Plan not found."
 DAY_NOT_FOUND = "The plan has no day {day}: it runs from {first_day} to {last_day}."
 PAST_DAY = "{day} is before today ({today}). Days before today can't change."
 NO_DINNER = "{day} has no dinner, so it has no side."
+LEFTOVERS_DAY = "{day} eats leftovers (its need leftovers event), so it has no side of its own."
 NOT_A_SIDE = "side is not one of the preferred sides of {recipe}."
 ACTIVE_PLAN = "The household already has an active plan, until {last_day}."
 
@@ -103,7 +110,48 @@ def _side_fields(side: IngredientSide | RecipeSide | None) -> PreferredSideField
             return None
 
 
-def to_model(plan: StoredPlan) -> Plan:
+def to_model(plan: StoredPlan, events: Sequence[StoredEvent]) -> Plan:
+    """The plan as the API shows it. The day's events decide what each day is, as the plan is read (see `PlanDinner`):
+    a no-dinner day has none, a leftovers day eats what its cooking day in this plan cooks, with that day's side, and
+    a freezer day eats the meals its event still reserves, with no side. A cooking day is cooked bigger by the
+    servings of every leftovers day eating from it. Only a day that cooks can be flagged No suitable option."""
+    by_day: dict[date, dict[str, StoredEvent]] = defaultdict(dict)
+    for event in events:
+        by_day[event.day][event.kind] = event
+    stored = {day.day: day for day in plan.days}
+
+    dinners: dict[date, dict | None] = {}
+    for day in plan.days:
+        kinds = by_day[day.day]
+        leftovers = kinds.get("needLeftovers")
+        if "noDinner" in kinds:
+            dinners[day.day] = None
+        elif leftovers is not None and leftovers.source_day is None:
+            dinners[day.day] = _freezer_dinner(leftovers)
+        elif leftovers is not None:
+            cooking_day = stored.get(leftovers.source_day)
+            cooked = None if cooking_day is None else cooking_day.dinner
+            dinners[day.day] = (
+                None
+                if cooked is None or day.leftovers_servings is None
+                else _dinner(
+                    cooked.recipe_id,
+                    cooked.recipe_name,
+                    day.leftovers_servings,
+                    side=cooked.side,
+                    leftovers_of=cooking_day.day,
+                )
+            )
+        elif day.dinner is not None:
+            dinners[day.day] = _dinner(
+                day.dinner.recipe_id, day.dinner.recipe_name, day.dinner.servings, side=day.dinner.side
+            )
+        else:
+            dinners[day.day] = None
+    for dinner in list(dinners.values()):
+        if dinner is not None and dinner["leftoversOf"] is not None:
+            dinners[dinner["leftoversOf"]]["servings"] += dinner["servings"]
+
     return Plan.model_validate(
         {
             "id": plan.id,
@@ -113,25 +161,62 @@ def to_model(plan: StoredPlan) -> Plan:
             "days": [
                 {
                     "date": day.day,
-                    "dinner": None
-                    if day.dinner is None
-                    else {
-                        "recipeId": day.dinner.recipe_id,
-                        "recipeName": day.dinner.recipe_name,
-                        "servings": day.dinner.servings,
-                        "side": _side_json(day.dinner.side),
-                        # TODO(#60): leftovers days and freezer days, from the household's events.
-                        "leftoversOf": None,
-                        "fromFreezer": [],
-                    },
+                    "dinner": dinners[day.day],
                     "noSuitableOption": None
-                    if day.no_suitable_option is None
+                    if day.no_suitable_option is None or by_day[day.day].keys() & NOT_COOKING
                     else {"reasons": [_slot_rule(reason) for reason in day.no_suitable_option]},
                 }
                 for day in plan.days
             ],
         }
     )
+
+
+NOT_COOKING = {"noDinner", "needLeftovers"}
+
+
+def _dinner(
+    recipe_id: UUID | None,
+    recipe_name: str,
+    servings: int,
+    *,
+    side: PreferredSideFields | None = None,
+    leftovers_of: date | None = None,
+) -> dict:
+    return {
+        "recipeId": recipe_id,
+        "recipeName": recipe_name,
+        "servings": servings,
+        "side": _side_json(side),
+        "leftoversOf": leftovers_of,
+        "fromFreezer": [],
+    }
+
+
+def _freezer_dinner(event: StoredEvent) -> dict | None:
+    """A freezer day's dinner: the meals still in the freezer, or None when they are all gone. It has no side."""
+    if not event.meals:
+        return None
+    first = event.meals[0]
+    return {
+        **_dinner(first.recipe_id, first.recipe_name, sum(meal.servings for meal in event.meals)),
+        "fromFreezer": [
+            {"mealId": meal.id, "recipeId": meal.recipe_id, "recipeName": meal.recipe_name, "servings": meal.servings}
+            for meal in event.meals
+        ],
+    }
+
+
+@dataclass(frozen=True)
+class _Setup:
+    """What the planner needs from the household: its rules, default servings, each protein's family, the mains and
+    each side recipe's ingredients."""
+
+    rules: Rules
+    servings: int
+    families: dict[UUID, UUID]
+    candidates: list[Candidate]
+    side_recipes: dict[UUID, frozenset[UUID]]
 
 
 class PlanService:
@@ -142,6 +227,7 @@ class PlanService:
         settings_repo: SettingsRepositoryProtocol,
         ingredient_repo: IngredientRepositoryProtocol,
         freezer_pack_repo: FreezerPackRepositoryProtocol,
+        event_repo: EventRepositoryProtocol,
         random: Random | None = None,
     ) -> None:
         self._plans = plan_repo
@@ -149,6 +235,7 @@ class PlanService:
         self._settings = settings_repo
         self._ingredients = ingredient_repo
         self._packs = freezer_pack_repo
+        self._events = event_repo
         self._random = random or Random()
 
     async def current(self, household: Household) -> CurrentPlans:
@@ -156,8 +243,8 @@ class PlanService:
         active = await self._plans.find_current(household.id, ACTIVE, today)
         draft = await self._plans.find_current(household.id, DRAFT, today)
         return CurrentPlans(
-            active=None if active is None else to_model(active),
-            draft=None if draft is None else to_model(draft),
+            active=None if active is None else await self._model(household.id, active),
+            draft=None if draft is None else await self._model(household.id, draft),
         )
 
     async def suggest_length(self, household: Household) -> PlanLengthSuggestion:
@@ -184,31 +271,20 @@ class PlanService:
 
         await self._plans.lock_plans(household.id)
         await self._refuse_while_active(household, today)
-        settings = await self._settings.get(household.id) or DEFAULT_SETTINGS
-        rules = Rules(
-            max_cooking_minutes=settings.max_cooking_minutes,
-            protein_gap_days=settings.protein_gap_days,
-            protein_family_gap_days=settings.protein_family_gap_days,
-            recipe_gap_days=settings.recipe_gap_days,
-        )
-        families = await self._ingredients.protein_families(household.id)
-        candidates = [_candidate(recipe, families) for recipe in await self._recipes.list_for_planning(household.id)]
-        side_recipes = {
-            recipe.id: frozenset(line.ingredient_id for line in recipe.lines)
-            for recipe in await self._recipes.list_sides_for_planning(household.id)
-        }
-        history = await self._history(household, body.first_day, rules, candidates, families)
+        setup = await self._setup(household.id)
+        events = await self._events.list_between(household.id, body.first_day, body.last_day)
+        history = await self._history(household.id, body.first_day, setup)
         days = propose(
-            # TODO(#60): the day's events replace the time limit (limitedTime) and make a day special.
-            weekday_rules(days_of(body.first_day, body.last_day), rules),
-            candidates,
-            rules=rules,
+            event_rules(days_of(body.first_day, body.last_day), setup.rules, events),
+            setup.candidates,
+            rules=setup.rules,
             history=history,
-            servings=settings.default_servings,
+            servings=setup.servings,
             random=self._random,
         )
-        days = pick_sides(days, candidates, side_recipes=side_recipes, random=self._random)
-        return to_model(await self._plans.replace_draft(household.id, body.first_day, body.last_day, days))
+        days = pick_sides(days, setup.candidates, side_recipes=setup.side_recipes, random=self._random)
+        plan = await self._plans.replace_draft(household.id, body.first_day, body.last_day, days)
+        return to_model(plan, events)
 
     async def confirm(self, household: Household, plan_id: UUID) -> Plan:
         """Make the draft the household's active plan."""
@@ -224,7 +300,7 @@ class PlanService:
         if plan.last_day < today:
             raise unprocessable(f"The draft's last day ({plan.last_day.isoformat()}) has passed.")
         await self._refuse_while_active(household, today)
-        return to_model(await self._plans.activate(household.id, plan_id))
+        return await self._model(household.id, await self._plans.activate(household.id, plan_id))
 
     async def delete(self, household: Household, plan_id: UUID) -> None:
         """Discard a draft. The active plan can't be discarded."""
@@ -236,32 +312,94 @@ class PlanService:
             raise conflict("Only a draft can be discarded, and this plan is active.", code=ProblemCode.PLAN_NOT_DRAFT)
         await self._plans.delete(household.id, plan_id)
 
-    async def _history(
-        self,
-        household: Household,
-        first_day: date,
-        rules: Rules,
-        candidates: list[Candidate],
-        families: dict[UUID, UUID],
-    ) -> History:
+    async def repropose(self, household_id: str, dates: Collection[date]) -> None:
+        """Propose these days again in the household's draft and active plan, where they are in the plan from today
+        on, after their events changed. Every other day keeps its dinner and its side. The caller holds `lock_plans`."""
+        today = await self._plans.today()
+        targets: list[tuple[StoredPlan, list[date]]] = []
+        for status in (DRAFT, ACTIVE):
+            plan = await self._plans.find_current(household_id, status, today)
+            if plan is None:
+                continue
+            touched = sorted({day for day in dates if day >= today and plan.first_day <= day <= plan.last_day})
+            if touched:
+                targets.append((plan, touched))
+        if not targets:
+            return
+        # The recipes are locked FOR KEY SHARE before any day is written, as `create` does, so a recipe delete can't
+        # deadlock with it.
+        setup = await self._setup(household_id)
+        for plan, touched in targets:
+            events = await self._events.list_between(household_id, plan.first_day, plan.last_day)
+            history = await self._history(household_id, plan.first_day, setup)
+            kept = [day for day in plan.days if day.day not in touched]
+            proposed = propose(
+                event_rules(touched, setup.rules, events),
+                setup.candidates,
+                rules=setup.rules,
+                history=history,
+                servings=setup.servings,
+                random=self._random,
+                kept=[
+                    await self._planned(household_id, day.dinner.recipe_id, day.day, setup)
+                    for day in kept
+                    if day.dinner is not None and day.dinner.recipe_id is not None
+                ],
+            )
+            with_sides = pick_sides(
+                sorted([*kept, *proposed], key=lambda day: day.day),
+                setup.candidates,
+                side_recipes=setup.side_recipes,
+                random=self._random,
+                only=touched,
+            )
+            await self._plans.save_days(household_id, plan.id, [day for day in with_sides if day.day in touched])
+
+    async def _model(self, household_id: str, plan: StoredPlan) -> Plan:
+        return to_model(plan, await self._events.list_between(household_id, plan.first_day, plan.last_day))
+
+    async def _setup(self, household_id: str) -> _Setup:
+        """What the planner needs from the household. The mains and side recipes are locked FOR KEY SHARE."""
+        settings = await self._settings.get(household_id) or DEFAULT_SETTINGS
+        families = await self._ingredients.protein_families(household_id)
+        return _Setup(
+            rules=Rules(
+                max_cooking_minutes=settings.max_cooking_minutes,
+                protein_gap_days=settings.protein_gap_days,
+                protein_family_gap_days=settings.protein_family_gap_days,
+                recipe_gap_days=settings.recipe_gap_days,
+            ),
+            servings=settings.default_servings,
+            families=families,
+            candidates=[_candidate(recipe, families) for recipe in await self._recipes.list_for_planning(household_id)],
+            side_recipes={
+                recipe.id: frozenset(line.ingredient_id for line in recipe.lines)
+                for recipe in await self._recipes.list_sides_for_planning(household_id)
+            },
+        )
+
+    async def _history(self, household_id: str, first_day: date, setup: _Setup) -> History:
         """What the active plans have planned before the period, as far back as the longest gap reaches. A recipe's
         main protein and family are worked out as they are now, like the candidates'."""
         last_planned = await self._plans.last_planned(
-            household.id, since=first_day - timedelta(days=rules.longest_gap), before=first_day
+            household_id, since=first_day - timedelta(days=setup.rules.longest_gap), before=first_day
         )
-        by_id = {recipe.id: recipe for recipe in candidates}
         history = History()
         for recipe_id, day in last_planned.items():
-            recipe = by_id.get(recipe_id)
-            if recipe is None:
-                # Planned as a main, and a side since: its protein still counts.
-                stored = await self._recipes.get(household.id, recipe_id)
-                recipe = None if stored is None else _candidate(stored, families)
-            if recipe is None:
-                history.add(day, recipe_id, None, None)
-            else:
-                history.add(day, recipe_id, recipe.protein_id, recipe.family_id)
+            planned = await self._planned(household_id, recipe_id, day, setup)
+            history.add(day, recipe_id, planned.protein_id, planned.family_id)
         return history
+
+    async def _planned(self, household_id: str, recipe_id: UUID, day: date, setup: _Setup) -> Planned:
+        """A planned recipe with its main protein and family as they are now."""
+        recipe = next((candidate for candidate in setup.candidates if candidate.id == recipe_id), None)
+        if recipe is None:
+            # Planned as a main, and a side since: its protein still counts.
+            stored = await self._recipes.get(household_id, recipe_id)
+            recipe = None if stored is None else _candidate(stored, setup.families)
+        if recipe is None:
+            return Planned(day=day, recipe_id=recipe_id)
+        return Planned(day=day, recipe_id=recipe_id, protein_id=recipe.protein_id, family_id=recipe.family_id)
 
     async def set_side(self, household: Household, plan_id: UUID, day: date, body: PlanDaySideInput) -> Plan:
         """Change a day's side to another of its recipe's preferred sides, or remove it (None).
@@ -285,6 +423,9 @@ class PlanService:
             )
         if day < today:
             raise unprocessable(PAST_DAY.format(day=day.isoformat(), today=today.isoformat()))
+        on_day = await self._events.list_between(household.id, day, day)
+        if any(event.kind == "needLeftovers" for event in on_day):
+            raise unprocessable(LEFTOVERS_DAY.format(day=day.isoformat()))
         dinner = planned.dinner
         if dinner is None or dinner.recipe_id is None:
             raise unprocessable(NO_DINNER.format(day=day.isoformat()))
@@ -303,7 +444,7 @@ class PlanService:
         stored = await self._plans.get(household.id, plan_id)
         if stored is None:
             raise AssertionError("The plan is gone, although the household's plans were locked.")
-        return to_model(stored)
+        return await self._model(household.id, stored)
 
     async def _lock_side(self, household: Household, side: PreferredSideFields, recipe_name: str) -> None:
         """Lock the side's ingredient or side recipe FOR SHARE. 422 when the household has none with that id."""

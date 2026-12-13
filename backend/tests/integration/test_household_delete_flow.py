@@ -184,6 +184,20 @@ def _fill(client, headers) -> None:
     today = _query("SELECT (now() AT TIME ZONE 'Europe/Stockholm')::date")[0][0].isoformat()
     plan = request(client, "POST", "/api/v1/plans", headers=headers, json={"firstDay": today, "lastDay": today})
     assert plan.status_code == 201, plan.text
+    # An event that reserves the meal fills events and event_freezer_meals.
+    event = request(
+        client,
+        "POST",
+        "/api/v1/events",
+        headers=headers,
+        json={
+            "kind": "needLeftovers",
+            "date": today,
+            "note": None,
+            "source": {"from": "freezer", "mealIds": [meal.json()["id"]]},
+        },
+    )
+    assert event.status_code == 201, event.text
 
 
 def test_every_household_table_is_deleted_with_its_household():

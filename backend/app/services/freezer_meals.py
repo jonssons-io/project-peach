@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import date
 from itertools import groupby
 from uuid import UUID
 
 from app.generated.models import FreezerMeal, FreezerMealGroup, FreezerMealInput
 from app.repositories.protocols import (
+    EventRepositoryProtocol,
     FreezerMealFields,
     FreezerMealRepositoryProtocol,
     LockedRecipe,
@@ -20,29 +22,38 @@ NOT_FOUND = "Ready-made meal not found."
 UNKNOWN_RECIPE = "recipeId is not one of the household's recipes."
 
 
-def _model(stored: StoredFreezerMeal) -> FreezerMeal:
+def _model(stored: StoredFreezerMeal, planned_for: date | None) -> FreezerMeal:
     return FreezerMeal.model_validate(
         {
             "id": stored.id,
             "recipeId": stored.recipe_id,
             "servings": stored.servings,
             "addedOn": stored.added_on,
-            # TODO(#60): the day of the "need leftovers" event that reserves the meal. Nothing reserves meals yet.
-            "plannedFor": None,
+            "plannedFor": planned_for,
         }
     )
 
 
 class FreezerMealService:
-    def __init__(self, freezer_meal_repo: FreezerMealRepositoryProtocol, recipe_repo: RecipeRepositoryProtocol) -> None:
+    def __init__(
+        self,
+        freezer_meal_repo: FreezerMealRepositoryProtocol,
+        recipe_repo: RecipeRepositoryProtocol,
+        event_repo: EventRepositoryProtocol,
+    ) -> None:
         self._meals = freezer_meal_repo
         self._recipes = recipe_repo
+        self._events = event_repo
 
     async def list(self, household: Household) -> list[FreezerMealGroup]:
         """One group per recipe, in the order the repository gives: recipe name A–Ö, then oldest first."""
         stored = await self._meals.list_for_household(household.id)
+        reserved = await self._events.reserved(household.id)
         return [
-            FreezerMealGroup(recipeId=recipe_id, meals=[_model(meal) for meal in meals])
+            FreezerMealGroup(
+                recipeId=recipe_id,
+                meals=[_model(meal, reserved[meal.id].day if meal.id in reserved else None) for meal in meals],
+            )
             for recipe_id, meals in groupby(stored, key=lambda meal: meal.recipe_id)
         ]
 
@@ -50,7 +61,8 @@ class FreezerMealService:
         _check_recipe(
             await self._recipes.get_locked(household.id, body.recipe_id, for_change=False), keeps_recipe=False
         )
-        return _model(await self._meals.create(household.id, _fields(body)))
+        # A new meal is never reserved.
+        return _model(await self._meals.create(household.id, _fields(body)), None)
 
     async def update(self, household: Household, meal_id: UUID, body: FreezerMealInput) -> FreezerMeal:
         # The recipe is locked before the meal, because a recipe delete locks the recipe before its foreign key check
@@ -63,10 +75,13 @@ class FreezerMealService:
         stored = await self._meals.update(household.id, meal_id, _fields(body))
         if stored is None:
             raise not_found(NOT_FOUND)
-        return _model(stored)
+        # A reserved meal stays reserved. The day that reserved it eats it as it is now, as the plan is read.
+        reserved = await self._events.reserved(household.id, [meal_id])
+        return _model(stored, reserved[meal_id].day if meal_id in reserved else None)
 
     async def delete(self, household: Household, meal_id: UUID) -> None:
-        # TODO(#60): re-propose the leftovers day that reserved the meal.
+        # A reserved meal is taken off its event (ON DELETE CASCADE). The day that reserved it eats what is left of its
+        # meals, as the plan is read, so no plan day is written here.
         if not await self._meals.delete(household.id, meal_id):
             raise not_found(NOT_FOUND)
 

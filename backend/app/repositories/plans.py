@@ -1,9 +1,10 @@
-"""Plan repository — concrete implementation (014-plans, 016-plan-day-sides)."""
+"""Plan repository — concrete implementation (014-plans, 016-plan-day-sides, 017, 019-events)."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 from typing import Any
 from uuid import UUID
@@ -120,6 +121,22 @@ def _shown_side(column, side_column):
     return case((still_a_side, column), else_=None)
 
 
+def _row(plan_id: UUID, household_id: str, day: PlanDayFields) -> dict:
+    """A plan_days row. A leftovers day from an earlier day stores only its own servings."""
+    return {
+        "plan_id": plan_id,
+        "household_id": household_id,
+        "day": day.day,
+        "recipe_id": day.dinner.recipe_id if day.dinner else None,
+        "recipe_name": day.dinner.recipe_name if day.dinner else None,
+        "servings": day.dinner.servings if day.dinner else day.leftovers_servings,
+        **_side_values(day.dinner.side if day.dinner else None),
+        "no_suitable_reasons": None
+        if day.no_suitable_option is None
+        else [_reason_json(reason) for reason in day.no_suitable_option],
+    }
+
+
 class PlanRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -179,24 +196,7 @@ class PlanRepository:
             .values(household_id=household_id, status=DRAFT, first_day=first_day, last_day=last_day)
             .returning(Plan.id)
         )
-        await self._session.execute(
-            insert(PlanDay),
-            [
-                {
-                    "plan_id": plan_id,
-                    "household_id": household_id,
-                    "day": day.day,
-                    "recipe_id": day.dinner.recipe_id if day.dinner else None,
-                    "recipe_name": day.dinner.recipe_name if day.dinner else None,
-                    "servings": day.dinner.servings if day.dinner else None,
-                    **_side_values(day.dinner.side if day.dinner else None),
-                    "no_suitable_reasons": None
-                    if day.no_suitable_option is None
-                    else [_reason_json(reason) for reason in day.no_suitable_option],
-                }
-                for day in days
-            ],
-        )
+        await self._session.execute(insert(PlanDay), [_row(plan_id, household_id, day) for day in days])
         return StoredPlan(id=plan_id, status=DRAFT, first_day=first_day, last_day=last_day, days=tuple(days))
 
     async def activate(self, household_id: str, plan_id: UUID) -> StoredPlan:
@@ -236,6 +236,18 @@ class PlanRepository:
             .values(**_side_values(side))
         )
 
+    async def save_days(self, household_id: str, plan_id: UUID, days: Sequence[PlanDayFields]) -> None:
+        if not days:
+            return
+        await self._session.execute(
+            delete(PlanDay).where(
+                PlanDay.household_id == household_id,
+                PlanDay.plan_id == plan_id,
+                PlanDay.day.in_([day.day for day in days]),
+            )
+        )
+        await self._session.execute(insert(PlanDay), [_row(plan_id, household_id, day) for day in days])
+
     async def _with_days(self, household_id: str, rows: Sequence) -> list[StoredPlan]:
         if not rows:
             return []
@@ -267,7 +279,15 @@ class PlanRepository:
                 )
             )
             reasons = None if row.no_suitable_reasons is None else tuple(map(_reason, row.no_suitable_reasons))
-            days[row.plan_id].append(PlanDayFields(day=row.day, dinner=dinner, no_suitable_option=reasons))
+            days[row.plan_id].append(
+                PlanDayFields(
+                    day=row.day,
+                    dinner=dinner,
+                    no_suitable_option=reasons,
+                    # A leftovers day from an earlier day stores only its own servings (019-events).
+                    leftovers_servings=row.servings if dinner is None else None,
+                )
+            )
         await self._drop_deleted_from_reasons(household_id, days)
         return [
             StoredPlan(
@@ -305,4 +325,4 @@ class PlanRepository:
             for index, day in enumerate(plan_days):
                 if day.no_suitable_option:
                     reasons = _without_deleted(day.no_suitable_option, ingredients, families)
-                    plan_days[index] = PlanDayFields(day=day.day, dinner=day.dinner, no_suitable_option=reasons)
+                    plan_days[index] = replace(day, no_suitable_option=reasons)
