@@ -2,8 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
 import {
   CalendarDaysIcon,
+  CalendarIcon,
   CalendarRangeIcon,
   CheckIcon,
+  ListIcon,
   PlusIcon,
   ShoppingCartIcon,
   Trash2Icon
@@ -23,6 +25,7 @@ import {
   type Recipe,
   recipesQueryOptions
 } from '@/features/recipes/api'
+import { cn } from '@/lib/utils'
 import {
   currentPlansQueryOptions,
   type Plan,
@@ -35,12 +38,16 @@ import {
   useSetPlanDaySide,
   useSwapPlanDays
 } from './api'
+import { CalendarView } from './CalendarView'
+import { DaysWeeks } from './DaysWeeks'
 import {
+  addDays,
   eventsPeriodOf,
   formatDay,
   formatPeriod,
   formatWeekdayAndDay,
   fromToday,
+  startOfWeek,
   today,
   weekdayShort
 } from './dates'
@@ -53,6 +60,9 @@ import { RecipeDrawer, type RecipeDrawerTarget } from './RecipeDrawer'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
 import { StartPlanDrawer } from './StartPlanDrawer'
 import { UnusedBoughtAlert } from './UnusedBoughtAlert'
+
+/** The plan page's two views: the plan week by week, or a month at a time. */
+type PlanView = 'list' | 'calendar'
 
 /** The period stays set while the drawer animates closed. */
 type DrawerState = {
@@ -72,6 +82,9 @@ export function PlanPage() {
   const [drawer, setDrawer] = useState<DrawerState>({
     open: false
   })
+  // Until a choice is made, a draft opens in the list, where it's confirmed;
+  // otherwise the calendar (#136).
+  const [chosenView, setChosenView] = useState<PlanView>()
 
   const confirmed = plans.data?.active ?? null
   // The draft is what the household is working on, so it comes first.
@@ -87,6 +100,9 @@ export function PlanPage() {
   const dayPlan = day
     ? shown.find((p) => p.firstDay <= day && day <= p.lastDay)
     : undefined
+  // A calendar link goes to the plan view, which marks the day.
+  const view: PlanView =
+    chosenView ?? (day || plans.data?.draft ? 'list' : 'calendar')
 
   return (
     <section className="grid gap-6">
@@ -95,23 +111,61 @@ export function PlanPage() {
           <CalendarDaysIcon className="size-6" />
           {t('planPage.title')}
         </h1>
-        {/* A new plan can be made while one is confirmed (#85). With a
+        <div className="flex flex-wrap items-center gap-3">
+          {/* A new plan can be made while one is confirmed (#85). With a
             draft, its own Ändra period button changes it instead. */}
-        {confirmed && !plans.data?.draft && recipes.isSuccess ? (
-          <Button
-            onClick={() =>
-              setDrawer({
-                open: true
-              })
-            }
-          >
-            <PlusIcon />
-            {t('planPage.newPlan')}
-          </Button>
-        ) : null}
+          {!plans.data?.draft && recipes.isSuccess ? (
+            <Button
+              onClick={() =>
+                setDrawer({
+                  open: true
+                })
+              }
+            >
+              <PlusIcon />
+              {t('planPage.newPlan')}
+            </Button>
+          ) : null}
+          {plans.isSuccess && recipes.isSuccess ? (
+            <fieldset className="m-0 inline-flex min-w-0 gap-0.5 rounded-lg border-0 bg-muted p-1">
+              <legend className="sr-only">{t('planCalendar.viewLabel')}</legend>
+              {(
+                [
+                  [
+                    'list',
+                    ListIcon,
+                    t('planCalendar.viewList')
+                  ],
+                  [
+                    'calendar',
+                    CalendarIcon,
+                    t('planCalendar.viewCalendar')
+                  ]
+                ] as const
+              ).map(([value, Icon, label]) => (
+                <Button
+                  key={value}
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={view === value}
+                  className={cn(
+                    'h-7 rounded-md px-3 hover:bg-transparent',
+                    view === value
+                      ? 'bg-background text-foreground shadow-sm hover:bg-background dark:bg-background dark:hover:bg-background'
+                      : 'text-muted-foreground hover:text-foreground dark:hover:bg-transparent'
+                  )}
+                  onClick={() => setChosenView(value)}
+                >
+                  <Icon />
+                  {label}
+                </Button>
+              ))}
+            </fieldset>
+          ) : null}
+        </div>
       </div>
 
-      {day && plans.data && !dayPlan ? (
+      {day && plans.data && !dayPlan && view === 'list' ? (
         <p
           role="status"
           className="rounded-lg border bg-muted p-3 text-sm"
@@ -140,6 +194,25 @@ export function PlanPage() {
             {t('common.retry')}
           </Button>
         </div>
+      ) : view === 'calendar' ? (
+        <>
+          {plans.data.draft ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted p-3 text-sm"
+            >
+              <p>{t('planCalendar.draftNote')}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setChosenView('list')}
+              >
+                {t('planCalendar.showDraft')}
+              </Button>
+            </div>
+          ) : null}
+          <CalendarView recipes={recipes.data} />
+        </>
       ) : shown.length > 0 ? (
         shown.map((plan) => (
           <PlanView
@@ -167,27 +240,21 @@ export function PlanPage() {
           </PlanView>
         ))
       ) : (
-        <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
-          <p className="font-medium">{t('planPage.empty.title')}</p>
-          <p className="text-muted-foreground text-sm">
-            {t('planPage.empty.description')}
-          </p>
+        // Without a plan the list shows the next two weeks, as day cards
+        // like a plan's, so dinners can still be added by hand (#136).
+        <>
           {recipes.data.every((recipe) => recipe.isSide) ? (
             <p className="text-muted-foreground text-sm">
               {t('planPage.empty.noMainCourses')}
             </p>
           ) : null}
-          <Button
-            onClick={() =>
-              setDrawer({
-                open: true
-              })
-            }
-          >
-            <PlusIcon />
-            {t('planPage.empty.start')}
-          </Button>
-        </div>
+          <DaysWeeks
+            from={today()}
+            to={addDays(startOfWeek(today()), 13)}
+            recipes={recipes.data}
+            emptyText={t('planCalendar.emptyWeeks')}
+          />
+        </>
       )}
 
       {/* After a change that leaves bought ingredients unused (#81). */}

@@ -1245,6 +1245,10 @@ export function createPlanMockHandler({
   previous = null
 }: PlanMockOptions) {
   let { active, draft } = plans
+  // TODO(#135): the dinners added by hand to days outside the confirmed plan
+  // (#136), by date. The backend decides how it stores them; the frontend
+  // sees them as plan days.
+  const handDays = new Map<string, PlanDay>()
 
   /** The other plans' days before `plan` starts, for the gaps. */
   const earlierThan = (
@@ -1637,6 +1641,152 @@ export function createPlanMockHandler({
       })
     }
 
+    // Day-level endpoints (#135, assumed, used by the calendar #136): the
+    // planned days of a range, and a day's candidates and dinner, with or
+    // without a plan. A day of the confirmed plan goes through the plan
+    // endpoints; any other day is kept by hand.
+    const dayLevel = pathname.match(
+      /^\/api\/v1\/plans\/days(?:\/([^/]+)\/(candidates|dinner))?$/
+    )
+    if (dayLevel) {
+      const planned = (): Plan | null =>
+        withPacks<Plan>([
+          current(active)
+        ])[0]
+      if (!dayLevel[1] && method === 'GET') {
+        const params = new URL(request.url).searchParams
+        const from = params.get('from') ?? ''
+        const to = params.get('to') ?? ''
+        if (
+          !isDay(from) ||
+          !isDay(to) ||
+          to < from ||
+          periodLength(from, to) > 100
+        ) {
+          return problem(
+            422,
+            'Unprocessable Entity',
+            'from and to must be dates, to not before from, at most 100 days apart.'
+          )
+        }
+        return Response.json(
+          [
+            ...(planned()?.days ?? []),
+            ...handDays.values()
+          ]
+            .filter((day) => day.date >= from && day.date <= to)
+            .sort((a, b) => a.date.localeCompare(b.date))
+        )
+      }
+      if (dayLevel[1]) {
+        const date = decodeURIComponent(dayLevel[1])
+        if (!isDay(date)) {
+          return problem(
+            422,
+            'Unprocessable Entity',
+            'date must be YYYY-MM-DD.'
+          )
+        }
+        const inPlan =
+          active && active.firstDay <= date && date <= active.lastDay
+        if (inPlan && active) {
+          // The same result as the plan's own endpoint.
+          const answer = await handle(
+            new Request(
+              new URL(
+                `/api/v1/plans/${active.id}/days/${date}/${dayLevel[2]}`,
+                request.url
+              ),
+              {
+                method,
+                headers: request.headers,
+                body: method === 'PUT' ? await request.text() : undefined
+              }
+            )
+          )
+          if (!answer?.ok || dayLevel[2] === 'candidates') return answer
+          if (method === 'DELETE')
+            return new Response(null, {
+              status: 204
+            })
+          const plan = (await answer.json()) as Plan
+          return Response.json(plan.days.find((d) => d.date === date))
+        }
+        if (dayLevel[2] === 'candidates' && method === 'GET') {
+          const stock = stockOf(packs())
+          withPacks<Plan>(
+            [
+              active,
+              draft
+            ],
+            stock
+          )
+          const servings = settings().defaultServings
+          return Response.json(
+            rankCandidates(
+              [
+                ...(active?.days ?? []),
+                ...handDays.values()
+              ],
+              date,
+              {
+                stock,
+                servings,
+                recipes: recipes(),
+                settings: settings(),
+                earlier: earlierThan({
+                  firstDay: date,
+                  lastDay: date
+                }),
+                events: events(),
+                ingredients: ingredients()
+              }
+            ) satisfies SlotCandidate[]
+          )
+        }
+        if (dayLevel[2] === 'dinner' && method === 'DELETE') {
+          if (date < today()) {
+            return problem(422, 'Unprocessable Entity', 'The day has passed.')
+          }
+          handDays.delete(date)
+          return new Response(null, {
+            status: 204
+          })
+        }
+        if (dayLevel[2] === 'dinner' && method === 'PUT') {
+          const { recipeId } = (await request.json()) as {
+            recipeId: string
+          }
+          const recipe = recipes().find((r) => r.id === recipeId)
+          const error =
+            date < today()
+              ? 'The day has passed.'
+              : locked(date, events())
+                ? 'A no-dinner or leftovers day takes no recipe.'
+                : !recipe || recipe.isSide
+                  ? 'recipeId must be a main recipe.'
+                  : undefined
+          if (error) return problem(422, 'Unprocessable Entity', error)
+          const [day] = generate(
+            {
+              id: 'hand',
+              firstDay: date,
+              lastDay: date
+            },
+            new Map([
+              [
+                date,
+                recipeId
+              ]
+            ])
+          )
+          handDays.set(date, day)
+          return Response.json(day)
+        }
+      }
+      return undefined
+    }
+
     // The empty-slot picker (#65): a day's candidates, and placing one.
     // And a day's side (#73).
     const dayMatch = pathname.match(
@@ -1891,6 +2041,12 @@ export function createPlanMockHandler({
         draft.keepLaterDinners ?? true,
         today()
       )
+      // The new plan's period replaces everything in it, hand-added days too.
+      for (const date of handDays.keys()) {
+        if (date >= draft.firstDay && date <= draft.lastDay) {
+          handDays.delete(date)
+        }
+      }
       draft = null
       return Response.json(presented(active))
     }

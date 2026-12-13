@@ -274,6 +274,13 @@ export function useRefreshPlans() {
       queryClient.invalidateQueries({
         queryKey: currentPlansQueryOptions().queryKey
       }),
+      // The calendar's months (#136).
+      queryClient.invalidateQueries({
+        queryKey: [
+          'plans',
+          'days'
+        ]
+      }),
       queryClient.invalidateQueries({
         queryKey: shoppingListsQueryOptions().queryKey
       }),

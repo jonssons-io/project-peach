@@ -625,6 +625,7 @@
       },
       "day": "{{date}} {{month}}",
       "weekdayAndDay": "{{weekday}} {{day}}",
+      "monthAndYear": "{{month}} {{year}}",
       "longDay": "{{date}} {{month}}",
       "longDayWithYear": "{{date}} {{month}} {{year}}",
       "longPeriodOneDay": "den {{day}}",
@@ -928,6 +929,23 @@
       "packsTitle": "Från frysen"
     }
   },
+  "planCalendar": {
+    "viewLabel": "Visa planen som",
+    "viewList": "Lista",
+    "viewCalendar": "Kalender",
+    "previousMonth": "Föregående månad",
+    "nextMonth": "Nästa månad",
+    "today": "Idag",
+    "loading": "Laddar kalendern…",
+    "loadFailed": "Det gick inte att hämta kalendern.",
+    "emptyMonth": "Inga planerade middagar i {{month}}. Välj en dag för att lägga till en.",
+    "emptyWeeks": "Inga planerade middagar de närmaste veckorna. Välj en dag för att lägga till en.",
+    "draftNote": "Du har ett förslag på en plan. Det visas inte i kalendern förrän du har bekräftat det.",
+    "showDraft": "Visa förslaget",
+    "drawer": {
+      "title": "Middag {{day}}"
+    }
+  },
   "planPage": {
     "title": "Planering",
     "newPlan": "Ny plan",
@@ -936,10 +954,7 @@
     "loadFailed": "Det gick inte att hämta planen.",
     "unknownRecipe": "Okänt recept",
     "empty": {
-      "title": "Ingen plan just nu",
-      "description": "Välj vilka dagar planen ska gälla, så föreslår appen en middag per dag från receptbanken. Sedan kan ni se över förslaget och bekräfta det.",
-      "noMainCourses": "Receptbanken har inga huvudrätter, så förslaget blir tomt. Lägg till recept först.",
-      "start": "Planera middagar"
+      "noMainCourses": "Receptbanken har inga huvudrätter, så förslaget blir tomt. Lägg till recept först."
     },
     "errors": {
       "events": "Det gick inte att hämta villkoren.",

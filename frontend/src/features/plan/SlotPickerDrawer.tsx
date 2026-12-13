@@ -5,7 +5,7 @@ import {
   SnowflakeIcon,
   TriangleAlertIcon
 } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Field } from '@/components/form/Field'
@@ -20,8 +20,9 @@ import { FROZEN_TEXT, FrozenIcon } from '@/features/ingredients/icons'
 import type { Recipe } from '@/features/recipes/api'
 import { recipeEmoji, recipeProtein } from '@/features/recipes/protein'
 import { cn } from '@/lib/utils'
-import type { Plan } from './api'
+import type { Plan, PlanDay } from './api'
 import { eventsPeriodOf, formatDay, weekdayShort } from './dates'
+import { dayCandidatesQueryOptions, usePlaceDayDinner } from './days-api'
 import { kindBlockedOn } from './events'
 import { eventsQueryOptions, useSaveEvent } from './events-api'
 import { coverageLabel, plannedPackLines } from './freezer-packs'
@@ -35,7 +36,18 @@ import { candidateRuleLabel, noSuitableOptionLines } from './slot-rules'
 type SlotPickerDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  plan: Plan
+  /**
+   * The plan the day belongs to. Without one the picker works on a single
+   * day with the day-level endpoints, as the calendar does (#136): it needs
+   * `days`, and eating ready-made boxes isn't offered.
+   */
+  plan?: Plan
+  /** Without a plan: the planned days around the day. */
+  days?: PlanDay[]
+  /** Replaces the drawer's title. */
+  title?: string
+  /** Shown above the list, e.g. the day's current dinner. */
+  current?: ReactNode
   /** YYYY-MM-DD; kept while the drawer animates closed. */
   date?: string
   recipes: Recipe[]
@@ -100,13 +112,13 @@ export function boxesToTake(
  * How many servings the day eats: its dinner's own, without servings it
  * cooks for later (#71), or else the plan's most common.
  */
-function dayServings(plan: Plan, date: string): number {
-  const own = (day: Plan['days'][number]) =>
+function dayServings(days: PlanDay[], date: string): number {
+  const own = (day: PlanDay) =>
     day.dinner ? day.dinner.servings - (day.dinner.extra?.servings ?? 0) : 0
-  const day = plan.days.find((d) => d.date === date)
+  const day = days.find((d) => d.date === date)
   if (day?.dinner) return own(day)
   const counts = new Map<number, number>()
-  for (const other of plan.days) {
+  for (const other of days) {
     const servings = own(other)
     if (servings > 0) counts.set(servings, (counts.get(servings) ?? 0) + 1)
   }
@@ -126,6 +138,9 @@ export function SlotPickerDrawer({
   open,
   onOpenChange,
   plan,
+  days = [],
+  title,
+  current,
   date,
   recipes,
   ingredients = [],
@@ -133,11 +148,13 @@ export function SlotPickerDrawer({
 }: SlotPickerDrawerProps) {
   const { t } = useTranslation()
   const place = usePlaceDinner()
+  const placeDay = usePlaceDayDinner()
   // Ready-made boxes are eaten through a Rester condition (#61).
   const take = useSaveEvent()
   const setOpen = (next: boolean) => {
     if (!next) {
       place.reset()
+      placeDay.reset()
       take.reset()
     }
     onOpenChange(next)
@@ -147,7 +164,7 @@ export function SlotPickerDrawer({
     <DrawerShell
       open={open}
       onOpenChange={setOpen}
-      title={t('planForms.slotPicker.title')}
+      title={title ?? t('planForms.slotPicker.title')}
       description={
         date
           ? t('planForms.slotPicker.description', {
@@ -158,24 +175,28 @@ export function SlotPickerDrawer({
     >
       {open && date ? (
         <CandidateList
-          key={`${plan.id}-${date}`}
+          key={`${plan?.id ?? 'days'}-${date}`}
           plan={plan}
+          days={plan?.days ?? days}
+          current={current}
           date={date}
           recipes={recipes}
           ingredients={ingredients}
           proteinFamilies={proteinFamilies}
           placingId={
-            place.isPending
-              ? place.variables?.recipeId
-              : take.isPending
-                ? take.variables?.input.kind === 'needLeftovers' &&
-                  take.variables.input.source.from === 'freezer'
-                  ? take.variables.input.source.mealIds[0]
+            placeDay.isPending
+              ? placeDay.variables?.recipeId
+              : place.isPending
+                ? place.variables?.recipeId
+                : take.isPending
+                  ? take.variables?.input.kind === 'needLeftovers' &&
+                    take.variables.input.source.from === 'freezer'
+                    ? take.variables.input.source.mealIds[0]
+                    : undefined
                   : undefined
-                : undefined
           }
           error={
-            place.isError
+            place.isError || placeDay.isError
               ? t('planForms.slotPicker.placeFailed')
               : take.isError
                 ? t('planForms.slotPicker.takeFailed')
@@ -202,6 +223,18 @@ export function SlotPickerDrawer({
           }}
           onPick={(recipeId) => {
             take.reset()
+            if (!plan) {
+              placeDay.mutate(
+                {
+                  date,
+                  recipeId
+                },
+                {
+                  onSuccess: () => setOpen(false)
+                }
+              )
+              return
+            }
             place.mutate(
               {
                 plan,
@@ -221,6 +254,8 @@ export function SlotPickerDrawer({
 
 function CandidateList({
   plan,
+  days,
+  current,
   date,
   recipes,
   ingredients,
@@ -230,7 +265,9 @@ function CandidateList({
   onPick,
   onTake
 }: {
-  plan: Plan
+  plan?: Plan
+  days: PlanDay[]
+  current?: ReactNode
   date: string
   recipes: Recipe[]
   ingredients: Ingredient[]
@@ -243,19 +280,30 @@ function CandidateList({
   onTake: (mealIds: string[]) => void
 }) {
   const { t } = useTranslation()
-  const candidates = useQuery(slotCandidatesQueryOptions(plan.id, date))
+  const candidates = useQuery(
+    plan
+      ? slotCandidatesQueryOptions(plan.id, date)
+      : dayCandidatesQueryOptions(date)
+  )
   const meals = useQuery(freezerMealsQueryOptions())
-  const period = eventsPeriodOf(plan)
+  const period = plan
+    ? eventsPeriodOf(plan)
+    : {
+        from: date,
+        to: date
+      }
   const events = useQuery(eventsQueryOptions(period.from, period.to))
   const [search, setSearch] = useState('')
   const [protein, setProtein] = useState('')
   const [readyMade, setReadyMade] = useState(false)
 
+  // A day outside a plan can't eat ready-made boxes: that needs a condition
+  // on a day of the plan.
   const boxes = freeBoxes(
-    (meals.data ?? []).flatMap((group) => group.meals),
+    plan ? (meals.data ?? []).flatMap((group) => group.meals) : [],
     date
   )
-  const servings = dayServings(plan, date)
+  const servings = dayServings(days, date)
   // Why the day can't eat boxes, e.g. a condition that doesn't go with it.
   const takeBlocked = events.data
     ? kindBlockedOn('needLeftovers', date, events.data)
@@ -302,7 +350,7 @@ function CandidateList({
   }
 
   // Why the planner left the day empty, as on the day before (#63).
-  const flag = plan.days.find((d) => d.date === date)?.noSuitableOption
+  const flag = days.find((d) => d.date === date)?.noSuitableOption
   const reasons = flag
     ? noSuitableOptionLines(flag, date, {
         ingredients,
@@ -341,6 +389,7 @@ function CandidateList({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {current}
       {reasons.length > 0 ? (
         <section
           aria-labelledby="slot-picker-reasons"
