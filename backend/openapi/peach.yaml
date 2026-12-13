@@ -1097,7 +1097,9 @@ components:
                 `deleteFreezerMeal` answer `409` with `code` `plannedMeal`. It goes away when its dinner changes: a
                 re-roll, a picked recipe, a swap, taking the dinner away, a new recipe for the day, or the extra
                 going somewhere else (`setPlanDayExtra`), and the day that ate it then has nothing to eat
-                (`FreezerPortion` lists only meals that are still there). Where a draft overlaps the active plan, the
+                (`FreezerPortion` lists only meals that are still there). An event that had reserved the box loses it: the
+                id leaves the event's `mealIds`, and an event left with no meal at all is deleted, so the day it was on
+                is planned as usual again (an event with some meals left stays, with those). Where a draft overlaps the active plan, the
                 draft's day decides. The box keeps its id when the draft is confirmed. Once the day is cooked, stash
                 deduction (#20) makes it a real box and `plannedFrom` becomes null.
               examples: [null]
@@ -1711,7 +1713,17 @@ components:
         can give it more or fewer servings than it needs. Both change the servings, and the same rules apply
         whenever a dinner is placed: when the planner proposes a day (`createPlan`, and an event proposing days
         again), and for `rerollPlanDay` and `setPlanDayDinner`. They are worked out then and stored with the
-        dinner, like its own servings, so they don't move when the freezer does.
+        dinner, like its own servings, so they don't move when the freezer does. So `packs` and `coverage`, which are
+        worked out on every read from the freezer as it is, can change while the servings stay: a dinner cooked at 8
+        servings for a pack that has since been used or removed still shows 8, until it is placed or proposed again.
+        - *Own servings.* The dinner's own servings are what `servings` is without the leftovers days' and the
+          extra's: the day's own servings, or the pack's when a bigger pack left servings with nowhere to go (then
+          they are the dinner's own, and stay so: the dinner is cooked at 6 for a pack that gives 6, not 4 and 2
+          extra). They are stored, and `setPlanDayExtra` never works them out again: `freezer` takes the dinner's own
+          servings as they are stored (6, in that example) as the extra, and going back to `none` leaves them at 6. A
+          pack surplus that went to a `day` extra is part of that leftovers day's servings; choosing `freezer` or
+          `none` instead lets it go (the dinner is cooked at its own servings plus the new extra), and choosing
+          another day gives that day the household's `defaultServings`, not the surplus.
         - *The proposal.* A recipe with the `leftoverFriendly` tag gets an extra, and a recipe without it none. With
           `alwaysMakeLeftovers` on, the proposal is the freezer for a `freezable` recipe, otherwise the first free day
           within 2 days after the cooking day, and otherwise none. With it off, the proposal is none, and the
@@ -3754,6 +3766,12 @@ paths:
         choice with it, and the date it left keeps its leftovers day, which then has nothing to eat until that date
         cooks again.
 
+        Example. Dinner A, on the 14th, has a `day` extra eaten on the 15th, and dinner B, on the 17th, has a
+        `freezer` extra. After swapping the 14th and the 17th, B is on the 14th and A on the 17th. The 15th still eats
+        the 14th, which now cooks B, so B's `extra` is `day` on the 15th, and B's `freezer` extra is dropped with its
+        planned box. A, now on the 17th, has `extra` `none` (not a new proposal): the household can choose again with
+        `setPlanDayExtra`. Had the 14th had no leftovers day, B would have arrived with its `freezer` extra.
+
         `404` for a plan the household doesn't have. `422` for `from` and `to` on the same day, a day outside the
         plan's period or before today, a `from` that doesn't cook a recipe of its own, and a `to` with a no-dinner
         or need-leftovers event.
@@ -3872,7 +3890,9 @@ paths:
         `404` for a plan the household doesn't have, or a date outside the plan's period. `409` with `code`
         `plannedMealReserved` when the extra leaves `freezer` (to `day` or `none`) while a later day's event has
         reserved its planned box; the problem names that day. `422` for a day before today, a day that doesn't cook
-        a recipe of its own, a dinner whose `extra` is null, `freezer` for a recipe that isn't `freezable`, and a
+        a recipe of its own, a dinner whose `extra` is null (a recipe that isn't `leftoverFriendly`, with no leftovers day eating
+        from it and no freezer extra: once such a dinner's extra is `none`, a `freezer` can't be chosen later, and a
+        leftovers day for it only comes from a swap or an event), `freezer` for a recipe that isn't `freezable`, and a
         `day` that isn't one or two days after the cooking day or isn't in the plan, is before today, has an event,
         eats another day's leftovers, or is the cooking day of leftovers days itself.
       tags: [Plans]
