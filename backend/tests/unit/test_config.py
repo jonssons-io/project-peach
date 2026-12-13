@@ -28,6 +28,7 @@ def _settings(**overrides) -> Settings:
     local_only = {
         "local_jwt_secret": "",
         "local_push_service_origins": "",
+        "local_import_fetch_origins": "",
         "clerk_api_url": DEFAULT_CLERK_API_URL,
         "google_calendar_api_url": DEFAULT_GOOGLE_CALENDAR_API_URL,
         "calendar_sync_enabled": True,
@@ -150,6 +151,17 @@ def test_vapid_subject_must_be_https_or_mailto(subject):
 def test_local_push_service_origins_are_refused_outside_local():
     with pytest.raises(ValidationError, match="LOCAL_PUSH_SERVICE_ORIGINS is only allowed when APP_ENV=local"):
         _settings(local_push_service_origins="http://fake-push:8080")
+
+
+def test_local_import_fetch_origins_are_refused_outside_local():
+    with pytest.raises(ValidationError, match="LOCAL_IMPORT_FETCH_ORIGINS is only allowed when APP_ENV=local"):
+        _settings(local_import_fetch_origins="http://fake-recipe-site:8080")
+
+
+def test_local_import_fetch_origins_are_listed_without_trailing_slashes():
+    settings = _settings(app_env="local", local_import_fetch_origins="http://a:8080/, http://b:8080")
+
+    assert settings.local_import_fetch_origins_list == ["http://a:8080", "http://b:8080"]
 
 
 def test_clerk_api_url_defaults_to_clerk():

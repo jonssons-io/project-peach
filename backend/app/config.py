@@ -84,6 +84,15 @@ class Settings(BaseSettings):
     # besides the real push services. Local compose sets the fake push service the integration tests use.
     local_push_service_origins: str = ""
 
+    # Local only: exact origins (scheme://host:port, comma-separated) the recipe import may fetch although they are on
+    # the compose network, not the public internet: the fake recipe site of the integration tests
+    # (app/page_fetcher.py). Refused unless APP_ENV=local.
+    local_import_fetch_origins: str = ""
+
+    @property
+    def local_import_fetch_origins_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.local_import_fetch_origins.split(",") if o.strip()]
+
     @property
     def local_push_service_origins_list(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.local_push_service_origins.split(",") if o.strip()]
@@ -144,6 +153,8 @@ class Settings(BaseSettings):
             raise ValueError("LOCAL_JWT_SECRET is only allowed when APP_ENV=local")
         if self.clerk_api_url.rstrip("/") != DEFAULT_CLERK_API_URL and self.app_env != "local":
             raise ValueError("CLERK_API_URL is only allowed when APP_ENV=local")
+        if self.local_import_fetch_origins and self.app_env != "local":
+            raise ValueError("LOCAL_IMPORT_FETCH_ORIGINS is only allowed when APP_ENV=local")
         if self.local_push_service_origins and self.app_env != "local":
             raise ValueError("LOCAL_PUSH_SERVICE_ORIGINS is only allowed when APP_ENV=local")
         if self.google_calendar_api_url.rstrip("/") != DEFAULT_GOOGLE_CALENDAR_API_URL and self.app_env != "local":

@@ -11,6 +11,7 @@ from app.clerk import ClerkClientProtocol, HttpClerkClient
 from app.config import settings
 from app.db import get_db
 from app.google_calendar import GoogleCalendarClientProtocol, HttpGoogleCalendarClient
+from app.page_fetcher import PageFetcher
 from app.repositories.deps import (
     get_event_repository,
     get_freezer_meal_repository,
@@ -67,6 +68,7 @@ from app.services.planner import Freshness
 from app.services.plans import PlanService
 from app.services.protein_families import ProteinFamilyService
 from app.services.push import PushService
+from app.services.recipe_import import RecipeImportService
 from app.services.recipes import RecipeService
 from app.services.settings import SettingsService
 from app.services.status import StatusService
@@ -109,6 +111,11 @@ def get_push_service(
 ) -> PushService:
     """Return PushService with its repository bound to the request session."""
     return PushService(push_repo, sender, extra_origins=settings.local_push_service_origins_list)
+
+
+def get_recipe_import_service() -> RecipeImportService:
+    """RecipeImportService with a page fetcher that may also reach the local fake recipe site (APP_ENV=local)."""
+    return RecipeImportService(PageFetcher(allowed_origins=settings.local_import_fetch_origins_list))
 
 
 @lru_cache(maxsize=1)

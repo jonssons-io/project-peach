@@ -809,16 +809,10 @@ def test_delete_recipe_in_use_by_something_else_is_still_409(client, mock_recipe
     assert resp.json()["code"] == "inUse"
 
 
-# TODO(#247, #248): these stubs go when the operations are built. Until then they answer 401 without a token (so the
-# release check finds them) and 501 with one.
-@pytest.mark.parametrize(
-    ("path", "body"),
-    [
-        ("/api/v1/recipes/import", {"url": "https://www.example.com/recept/x"}),
-        ("/api/v1/recipes/parse-lines", {"text": "salt"}),
-    ],
-)
-def test_import_stubs_answer_401_without_a_token_and_501_with_one(client, local_auth_header, path, body):
+# TODO(#248): this stub goes when the line parser is built. Until then it answers 401 without a token (so the release
+# check finds it) and 501 with one.
+def test_parse_lines_stub_answers_401_without_a_token_and_501_with_one(client, local_auth_header):
+    path, body = "/api/v1/recipes/parse-lines", {"text": "salt"}
     assert client.post(path, json=body).status_code == 401
 
     resp = client.post(path, json=body, headers=local_auth_header)

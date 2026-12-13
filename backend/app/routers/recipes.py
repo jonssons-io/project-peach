@@ -6,11 +6,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Response, status
 
-from app.generated.models import IngredientLineDraft, IngredientLinesInput, Recipe, RecipeDraft, RecipeImportInput
+from app.generated.models import IngredientLineDraft, IngredientLinesInput, Recipe, RecipeDraft
 from app.household import CurrentHousehold
-from app.request_bodies import RecipeBody
-from app.services.deps import get_recipe_service
+from app.request_bodies import RecipeBody, RecipeImportBody
+from app.services.deps import get_recipe_import_service, get_recipe_service
 from app.services.errors import not_implemented
+from app.services.recipe_import import RecipeImportService
 from app.services.recipes import RecipeService
 
 logger = logging.getLogger(__name__)
@@ -32,10 +33,16 @@ async def create_recipe(body: RecipeBody, household: CurrentHousehold, service: 
     return recipe
 
 
-# TODO(#247): the implementation PR replaces this stub with the real import.
+# Literal paths before /{recipeId}.
 @router.post("/import", operation_id="importRecipe", response_model=RecipeDraft)
-async def import_recipe(body: RecipeImportInput, household: CurrentHousehold) -> RecipeDraft:
-    raise not_implemented()
+async def import_recipe(
+    body: RecipeImportBody,
+    household: CurrentHousehold,
+    service: Annotated[RecipeImportService, Depends(get_recipe_import_service)],
+) -> RecipeDraft:
+    draft = await service.import_url(body.url)
+    logger.info("importRecipe | household=%s lines=%d", household.id, len(draft.lines))
+    return draft
 
 
 # TODO(#248): the line parser ticket replaces this stub.
