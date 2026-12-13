@@ -4,7 +4,8 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -58,7 +59,7 @@ const bacon: Ingredient = {
   name: 'Bacon',
   storeCategoryId: CAT_CHARK,
   baseUnit: 'g',
-  fresh: true,
+  fresh: false,
   canBeFrozen: true,
   freezerMode: 'wholePack',
   thawDaysAhead: 1,
@@ -121,7 +122,7 @@ const F = {
   name: tk('ingredients.form.name.label'),
   category: tk('ingredients.form.category.label'),
   newCategory: tk('ingredients.form.category.new'),
-  canBeFrozen: tk('ingredients.form.canBeFrozen.label'),
+  shelfLife: tk('ingredients.form.shelfLife.label'),
   freezerMode: tk('ingredients.form.freezerMode.label'),
   thawDays: tk('ingredients.form.thawDays.label'),
   protein: tk('ingredients.form.protein.label'),
@@ -130,6 +131,17 @@ const F = {
   addFamily: tk('ingredients.family.add'),
   familyName: tk('ingredients.family.nameLabel'),
   customEmoji: tk('ingredients.family.customEmojiLabel')
+}
+
+/** A shelf-life option's radio button. */
+function shelfLife(option: 'neither' | 'fresh' | 'frozen') {
+  return within(
+    screen.getByRole('group', {
+      name: new RegExp(`^${F.shelfLife}`)
+    })
+  ).getByLabelText<HTMLInputElement>(
+    new RegExp(tk(`ingredients.form.shelfLife.options.${option}.label`))
+  )
 }
 
 /** A base unit's radio label: its name with the short form in brackets. */
@@ -203,7 +215,7 @@ describe('IngredientForm', () => {
       }
     })
     fireEvent.click(screen.getByLabelText(unitOption('pieces')))
-    fireEvent.click(screen.getByLabelText(F.canBeFrozen))
+    fireEvent.click(shelfLife('frozen'))
     fireEvent.click(
       screen.getByLabelText(
         new RegExp(tk('ingredients.freezerModes.loose.label'))
@@ -227,13 +239,66 @@ describe('IngredientForm', () => {
     )
   })
 
-  it('clears the freezer details when unticked', async () => {
+  it('saves perishable, freezable or neither, never both', async () => {
+    const { onSubmit } = renderForm({
+      ingredient: gradde
+    })
+
+    expect(shelfLife('fresh').checked).toBe(true)
+    fireEvent.click(shelfLife('frozen'))
+    save()
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          fresh: false,
+          canBeFrozen: true
+        })
+      )
+    )
+    fireEvent.click(shelfLife('fresh'))
+    save()
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          fresh: true,
+          canBeFrozen: false
+        })
+      )
+    )
+    fireEvent.click(shelfLife('neither'))
+    save()
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          fresh: false,
+          canBeFrozen: false
+        })
+      )
+    )
+  })
+
+  it('opens an ingredient that still has both flags as freezable', async () => {
+    const { onSubmit } = renderForm({
+      ingredient: {
+        ...bacon,
+        fresh: true
+      }
+    })
+
+    expect(shelfLife('frozen').checked).toBe(true)
+    expect(screen.getByText(F.freezerMode)).toBeTruthy()
+    save()
+    const { id: _id, ...rest } = bacon
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(rest))
+  })
+
+  it('clears the freezer details when no longer freezable', async () => {
     const { onSubmit } = renderForm({
       ingredient: bacon
     })
 
     expect(control(F.thawDays).value).toBe('1')
-    fireEvent.click(screen.getByLabelText(F.canBeFrozen))
+    fireEvent.click(shelfLife('fresh'))
     expect(screen.queryByText(F.freezerMode)).toBeNull()
     save()
 
@@ -241,6 +306,7 @@ describe('IngredientForm', () => {
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         ...rest,
+        fresh: true,
         canBeFrozen: false,
         freezerMode: null,
         thawDaysAhead: null
@@ -266,7 +332,7 @@ describe('IngredientForm', () => {
         }) as string
       )
     ).toBeTruthy()
-    fireEvent.click(screen.getByLabelText(F.canBeFrozen))
+    fireEvent.click(shelfLife('fresh'))
     expect(
       await screen.findByText(frozenLockedMessage(bacon, 1) as string)
     ).toBeTruthy()
@@ -275,7 +341,7 @@ describe('IngredientForm', () => {
     expect(onSubmit).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByLabelText(unitOption('g')))
-    fireEvent.click(screen.getByLabelText(F.canBeFrozen))
+    fireEvent.click(shelfLife('frozen'))
     save()
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
   })
@@ -290,7 +356,7 @@ describe('IngredientForm', () => {
     })
 
     fireEvent.click(screen.getByLabelText(unitOption('ml')))
-    fireEvent.click(screen.getByLabelText(F.canBeFrozen))
+    fireEvent.click(shelfLife('neither'))
     save()
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
   })
@@ -332,7 +398,7 @@ describe('IngredientForm', () => {
         value: CAT_CHARK
       }
     })
-    fireEvent.click(screen.getByLabelText(F.canBeFrozen))
+    fireEvent.click(shelfLife('frozen'))
     save()
 
     await waitFor(() =>

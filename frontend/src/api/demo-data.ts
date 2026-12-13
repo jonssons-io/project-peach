@@ -130,7 +130,7 @@ const INGREDIENTS: IngredientSeed[] = [
     'Kycklingfilé',
     CAT_CHARK,
     'g',
-    true,
+    false,
     protein(FAM_KYCKLING)
   ],
   [
@@ -146,7 +146,7 @@ const INGREDIENTS: IngredientSeed[] = [
     'Laxfilé',
     CAT_CHARK,
     'g',
-    true,
+    false,
     protein(FAM_FISK)
   ],
   [
@@ -327,7 +327,7 @@ const INGREDIENTS: IngredientSeed[] = [
     'Hamburgerbröd',
     CAT_BROD,
     'pieces',
-    true,
+    false,
     {
       canBeFrozen: true,
       freezerMode: 'loose',
