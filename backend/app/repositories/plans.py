@@ -134,6 +134,7 @@ def _row(plan_id: UUID, household_id: str, day: PlanDayFields) -> dict:
         "no_suitable_reasons": None
         if day.no_suitable_option is None
         else [_reason_json(reason) for reason in day.no_suitable_option],
+        "emptied_by_hand": day.emptied_by_hand,
     }
 
 
@@ -278,6 +279,7 @@ class PlanRepository:
                 func.coalesce(Recipe.name, PlanDay.recipe_name).label("recipe_name"),
                 PlanDay.servings,
                 PlanDay.no_suitable_reasons,
+                PlanDay.emptied_by_hand,
                 _shown_side(PlanDay.side_ingredient_id, RecipeSide.ingredient_id).label("side_ingredient_id"),
                 _shown_side(PlanDay.side_recipe_id, RecipeSide.side_recipe_id).label("side_recipe_id"),
             )
@@ -305,6 +307,7 @@ class PlanRepository:
                     no_suitable_option=reasons,
                     # A leftovers day from an earlier day stores only its own servings (019-events).
                     leftovers_servings=row.servings if dinner is None else None,
+                    emptied_by_hand=row.emptied_by_hand,
                 )
             )
         await self._drop_deleted_from_reasons(household_id, days)

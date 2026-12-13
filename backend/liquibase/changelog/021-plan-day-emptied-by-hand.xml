@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="021-plan-day-emptied-by-hand" author="project-peach">
+        <comment>
+            Issue #66: a plan day the household emptied by hand.
+
+            emptied_by_hand is true on a day whose dinner was taken away (clearPlanDayDinner) or moved to another day
+            (swapPlanDays). Proposing the day again after an event change leaves it empty, until a dinner is placed
+            there by hand, which sets it back to false. Such a day has no dinner of its own and no No suitable option
+            flag, which the CHECK holds; a leftovers day keeps its servings. Every day saved before is false.
+        </comment>
+        <sql>
+            ALTER TABLE plan_days ADD COLUMN emptied_by_hand BOOLEAN NOT NULL DEFAULT false;
+            ALTER TABLE plan_days ADD CONSTRAINT plan_days_emptied_by_hand_check CHECK (
+                NOT emptied_by_hand OR (recipe_id IS NULL AND recipe_name IS NULL AND no_suitable_reasons IS NULL)
+            );
+        </sql>
+    </changeSet>
+</databaseChangeLog>
