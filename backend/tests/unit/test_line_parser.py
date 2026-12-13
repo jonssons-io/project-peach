@@ -6,7 +6,7 @@ import pytest
 
 from app.generated.models import BaseUnit, ReadUnit
 from app.line_parser import parse_line
-from app.recipe_reader import read_recipe
+from app.recipe_reader import is_heading_line, read_recipe
 
 PAGES = Path(__file__).resolve().parents[1] / "fixtures" / "recipe_pages"
 G, ML, PIECES = BaseUnit.G, BaseUnit.ML, BaseUnit.PIECES
@@ -253,3 +253,127 @@ def test_a_line_with_nothing_but_a_quantity_keeps_its_text_as_the_name():
 def test_every_line_ends_in_a_non_empty_name():
     for text in ("(à 400 g)", "ca", ", finhackad", "0 g salt", "1/0 dl salt"):
         assert parse_line(text).name
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("salt och peppar", "salt och peppar"),
+        ("Salt och svartpeppar", "Salt och svartpeppar"),
+        ("salt, peppar", "salt, peppar"),
+        ("1 tsk salt samt peppar", "salt samt peppar"),
+        ("salt och peppar efter smak", "salt och peppar"),
+        ("1 msk smör, olja", "smör, olja"),
+    ],
+)
+def test_a_line_naming_several_ingredients_keeps_all_of_them_in_the_name(text, name):
+    parsed = parse_line(text)
+    assert parsed.several is True and parsed.name == name
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1 gul lök, finhackad",
+        "4 klyftor vitlök, pressade",
+        "65 g parmesanost, riven",
+        "2 dl mjölk, gärna mellan",
+        "1 dl persilja, hackad eller fryst",
+        "1 sallad, hackad",
+        "1 dl grädde, ca 40 grader",
+    ],
+)
+def test_a_note_after_a_comma_is_not_another_ingredient(text):
+    assert parse_line(text).several is False
+
+
+@pytest.mark.parametrize("word", ["liten", "litet", "lite", "stor", "stora", "små", "mellanstor", "medelstora"])
+def test_a_size_word_is_a_count_with_no_unit_and_not_part_of_the_name(word):
+    parsed = parse_line(f"2 {word} gula lökar")
+
+    assert (parsed.name, parsed.quantity, parsed.unit) == ("gula lökar", 2, ReadUnit.PIECES)
+    assert (parsed.measured_amount, parsed.measured_unit) == (2, PIECES)
+
+
+def test_a_size_word_before_a_pack_keeps_the_pack_size():
+    parsed = parse_line("1 liten burk (400 g) tomater")
+
+    assert (parsed.name, parsed.unit) == ("tomater", ReadUnit.CAN)
+    assert (parsed.measured_amount, parsed.measured_unit) == (400, G)
+
+
+def test_lite_with_no_quantity_is_dropped_from_the_name():
+    parsed = parse_line("lite salt")
+    assert (parsed.name, parsed.quantity, parsed.unit) == ("salt", None, None)
+
+
+def test_a_trailing_size_is_the_pack_size_when_the_line_gives_none():
+    parsed = parse_line("1 burk kokosmjölk 400 ml")
+
+    assert parsed.name == "kokosmjölk"
+    assert (parsed.measured_amount, parsed.measured_unit) == (400, ML)
+
+
+def test_a_trailing_size_is_dropped_when_it_is_not_a_pack_size():
+    parsed = parse_line("2 dl kokosmjölk 400 ml")  # the line's own amount stays
+    assert parsed.name == "kokosmjölk" and (parsed.measured_amount, parsed.measured_unit) == (200, ML)
+
+    parsed = parse_line("1 burk kokosmjölk (à 4 dl) 400 ml")  # the line's pack size wins
+    assert (parsed.measured_amount, parsed.measured_unit) == (400, ML)
+    assert parse_line("1 burk majs 300 g (à 200 g)").measured_amount == 200
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [("2 dl matlagningsgrädde 15%", "matlagningsgrädde"), ("2 dl grädde 15 %", "grädde"), ("3 dl mjölk 1,5%", "mjölk")],
+)
+def test_a_percentage_is_dropped_from_the_name(text, name):
+    assert parse_line(text).name == name
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "unit", "measured"),
+    [
+        ("en nypa salt", "salt", None, None),
+        ("en klick senap", "senap", None, None),
+        ("ett par skivor bacon", "ett par skivor bacon", None, None),
+        ("ett paket pasta (500 g)", "pasta", ReadUnit.PACK, (500, G)),
+        ("en burk tomater (400 g)", "tomater", ReadUnit.CAN, (400, G)),
+        ("en gul lök", "en gul lök", None, None),
+    ],
+)
+def test_en_and_ett_before_a_unit_or_count_word_is_one(text, name, unit, measured):
+    parsed = parse_line(text)
+
+    assert (parsed.name, parsed.unit) == (name, unit)
+    assert (None if parsed.measured_amount is None else (parsed.measured_amount, parsed.measured_unit)) == measured
+    assert parsed.quantity == (1 if name != text else None)
+
+
+@pytest.mark.parametrize(
+    ("text", "quantity"),
+    [("1 / 2 dl mjölk", 0.5), ("1/ 2 dl mjölk", 0.5), ("2 1 / 2 dl mjölk", 2.5), ("1 /2 tsk salt", 0.5)],
+)
+def test_spaces_around_the_slash_of_a_fraction_are_allowed(text, quantity):
+    parsed = parse_line(text)
+    assert parsed.quantity == quantity and parsed.name in ("mjölk", "salt")
+
+
+@pytest.mark.parametrize(
+    ("text", "heading"),
+    [
+        ("Sås:", True),
+        ("Till såsen:", True),
+        ("Till 4 portioner:", True),
+        ("Till 2 personer:", True),
+        ("Servering", True),
+        ("Till servering", True),
+        ("Till 4 personer", False),  # no colon and not a heading word
+        ("1 dl mjölk:", False),  # starts with a quantity
+        ("ca 2 dl mjölk:", False),
+        ("½ dl mjölk:", False),
+        ("salt", False),
+    ],
+)
+def test_a_heading_is_a_line_with_no_leading_quantity_that_ends_in_a_colon_or_is_a_heading_word(text, heading):
+    assert is_heading_line(text) is heading

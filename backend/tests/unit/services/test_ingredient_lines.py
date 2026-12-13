@@ -36,12 +36,13 @@ KRUSSADE = _ingredient("Krossade tomater", BaseUnit.G)
 SALT = _ingredient("Salt", BaseUnit.G)
 MAJS = _ingredient("Majs", BaseUnit.PIECES)
 EGG = _ingredient("Ägg", BaseUnit.PIECES)
+PEPPAR = _ingredient("Peppar", BaseUnit.G)
 
 
 @pytest.fixture
 def repo():
     repo = MagicMock()
-    repo.list_for_household = AsyncMock(return_value=[FALUKORV, GRADDE, LOK, KRUSSADE, SALT, MAJS, EGG])
+    repo.list_for_household = AsyncMock(return_value=[FALUKORV, GRADDE, LOK, KRUSSADE, SALT, MAJS, EGG, PEPPAR])
     return repo
 
 
@@ -217,3 +218,24 @@ async def test_more_than_a_hundred_lines_is_422_and_a_hundred_is_fine(service):
         await service.parse_text(HOUSEHOLD, "\n".join(["salt"] * 101))
 
     assert caught.value.status_code == 422
+
+
+@pytest.mark.parametrize("text", ["salt och peppar", "Salt och svartpeppar", "salt, peppar", "1 tsk salt samt peppar"])
+async def test_a_line_naming_several_ingredients_gets_no_suggestion_and_keeps_all_in_the_name(service, text):
+    line = await _one(service, text)
+
+    assert line.ingredient_id is None and line.amount is None and line.flagged is True
+    assert "peppar" in line.name.lower() and "salt" in line.name.lower()
+    assert line.text == text
+
+
+async def test_a_note_after_a_comma_still_matches(service):
+    line = await _one(service, "500 g falukorv, skivad")
+
+    assert line.ingredient_id == FALUKORV.id and line.amount == 500
+
+
+async def test_a_pack_size_after_the_name_gives_the_amount(service):
+    line = await _one(service, "1 burk krossade tomater 400 g")
+
+    assert line.ingredient_id == KRUSSADE.id and line.amount == 400 and line.name == "krossade tomater"

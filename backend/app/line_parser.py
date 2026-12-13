@@ -31,8 +31,11 @@ _FRACTIONS = {
 }
 _VULGAR = "".join(_FRACTIONS)
 
-# One number: `2 1/2`, `2½`, `1/2`, `½`, `0,5`, `0.5`, `2`. Longest forms first.
-_NUMBER = rf"(?:\d{{1,3}}(?: \d{{3}})+(?![\d/])|\d+\s+\d+/\d+|\d+\s?[{_VULGAR}]|\d+/\d+|[{_VULGAR}]|\d+(?:[.,]\d+)?)"
+# One number: `2 1/2`, `1 / 2`, `2½`, `1/2`, `½`, `0,5`, `0.5`, `2`. Longest forms first.
+_NUMBER = (
+    rf"(?:\d{{1,3}}(?: \d{{3}})+(?![\d/])|\d+\s+\d+\s?/\s?\d+|\d+\s?[{_VULGAR}]|\d+\s?/\s?\d+"
+    rf"|[{_VULGAR}]|\d+(?:[.,]\d+)?)"
+)
 _DASH = r"\s*[-–—]\s*"
 _QUANTITY = re.compile(rf"^(?P<first>{_NUMBER})(?:{_DASH}(?P<last>{_NUMBER}))?(?![\d/,.]\d)")
 _APPROX = re.compile(r"^(?:ca|cirka|ev|evt|eventuellt)\.?(?=\s|\d|$)", re.IGNORECASE)
@@ -63,9 +66,20 @@ _CENTILITRE = frozenset({"cl", "centiliter"})
 _COUNT_WORDS = frozenset(
     {
         "knippe", "knippen", "näve", "nävar", "nypa", "nypor", "skiva", "skivor", "kvist", "kvistar", "stjälk",
-        "stjälkar", "blad", "bit", "bitar", "flaska", "flaskor", "kopp", "koppar", "lite", "litet", "liten",
+        "stjälkar", "blad", "bit", "bitar", "flaska", "flaskor", "kopp", "koppar", "klick", "klickar", "skvätt",
+        "stänk", "droppe", "droppar", "handfull", "handfulla",
     }
 )  # fmt: skip
+
+# How big, not how many: `1 liten burk`, `2 stora lökar`. A count with no unit, and the word is not part of the name.
+_SIZE_WORDS = frozenset(
+    {
+        "lite", "litet", "liten", "lilla", "små", "stor", "stort", "stora", "mellanstor", "mellanstort",
+        "mellanstora", "medelstor", "medelstort", "medelstora",
+    }
+)  # fmt: skip
+# `en nypa salt`, `ett paket pasta`: en/ett is one, when a unit, count word or size word follows.
+_ONE = re.compile(r"^(?:en|ett)\s+(?P<word>[^\s\d()\[\],;.]+)", re.IGNORECASE)
 
 # Millilitres in a unit that is a volume, and grams in one that is a weight.
 _ML = {
@@ -103,7 +117,8 @@ _NOISE_WORDS = frozenset(
 
 @dataclass(frozen=True)
 class ParsedLine:
-    """What a line says. `unit` is None when it has no quantity; a count with no unit reads as pieces."""
+    """What a line says. `unit` is None when it has no quantity; a count with no unit reads as pieces. `several` is a
+    line naming more than one ingredient (`salt och peppar`): its name is all of them."""
 
     name: str
     quantity: float | None
@@ -111,10 +126,11 @@ class ParsedLine:
     approximate: bool
     measured_amount: float | None
     measured_unit: BaseUnit | None
+    several: bool = False
 
 
 def _number(text: str) -> Fraction | None:
-    text = text.strip()
+    text = re.sub(r"\s*/\s*", "/", text.strip())
     if re.fullmatch(r"\d{1,3}(?: \d{3})+", text):
         text = text.replace(" ", "")
     try:
@@ -154,16 +170,48 @@ def _take_pack_size(text: str) -> tuple[str, tuple[float, BaseUnit] | None]:
     return text, None
 
 
-def _clean_name(text: str) -> str:
+# A word after a comma that says how the ingredient is prepared or served, not what else is on the line.
+_NOTE_WORDS = frozenset(
+    {
+        "gärna", "kall", "kallt", "varm", "varmt", "mjuk", "mjukt", "hel", "hela", "halv", "halva", "färsk", "färska",
+        "fryst", "frysta", "extra", "valfri", "valfritt", "mycket", "lite", "till", "utan", "med", "ca", "cirka", "ev",
+        "ungefär", "helst", "plus", "max", "minst", "smält", "smälta", "stekt", "stekta", "kokt", "kokta", "grov",
+        "grovt", "fin", "fint", "tunt", "tjockt", "ekologisk", "ekologiskt", "osaltat", "saltat", "kruset",
+    }
+)  # fmt: skip
+_NOT_NOTES = frozenset({"sallad", "salad"})  # end like a participle (-ad) and are ingredients
+_AND = re.compile(r"\s+(?:och|samt|&|\+)\s+", re.IGNORECASE)
+_PERCENT = re.compile(r"\s*\b\d+(?:[.,]\d+)?\s*%")
+_TRAILING_SIZE = re.compile(rf"\s+{_PACK_SIZE}$", re.IGNORECASE)
+
+
+def _is_note(segment: str) -> bool:
+    """A comma-separated part that is a note (`finhackad`, `gärna kall`, `ca 5 min`) rather than another ingredient."""
+    words = segment.lower().split()
+    if not words:
+        return True
+    word = words[0].strip(".:")
+    if word in _NOT_NOTES:
+        return False
+    return word in _NOTE_WORDS or bool(re.match(rf"[\d{_VULGAR}]", word)) or word.endswith(("ad", "ade", "en"))
+
+
+def _clean_name(text: str) -> tuple[str, bool]:
+    """The ingredient's name in `text`, and whether the line names several ingredients (`salt och peppar`, `salt,
+    peppar`), in which case the name keeps all of them."""
     text = _BRAND_FROM.sub("", text)
     if "®" in text or "™" in text:
         text = _BRAND_WORD.sub("", _BRAND_START.sub("", text.strip()))
     text = _BRACKETS.sub(" ", text)
-    text = re.split(r",(?!\d)|;", text, maxsplit=1)[0]
+    text = _PERCENT.sub("", text)
     text = _ALTERNATIVE.split(text, maxsplit=1)[0]
     text = _TRAILING_NOTE.sub("", text)
-    words = [word for word in text.split() if word.lower().strip(".,") not in _NOISE_WORDS]
-    return " ".join(words).strip(" .:-–—/")
+    first, *rest = (part.strip() for part in re.split(r",(?!\d)|;", text))
+    kept = [first, *(part for part in rest if part and not _is_note(part))]
+    several = len(kept) > 1 or bool(_AND.search(first))
+    text = ", ".join(kept) if several else first
+    words = [word for word in text.split() if word.lower().strip(".,") not in _NOISE_WORDS | _SIZE_WORDS]
+    return " ".join(words).strip(" .:-–—/"), several
 
 
 def _measure(
@@ -192,39 +240,51 @@ def parse_line(text: str) -> ParsedLine:
     if match:
         approximate, work = True, work[match.end() :].lstrip()
 
+    value: Fraction | None = None
     quantity_match = _QUANTITY.match(work)
-    quantity: float | None = None
-    unit: ReadUnit | None = None
-    measured: tuple[float, BaseUnit] | None = None
-    pack_size: tuple[float, BaseUnit] | None = None
     if quantity_match:
         last = _number(quantity_match["last"]) if quantity_match["last"] else None
         value = last if last is not None else _number(quantity_match["first"])
-        if value is not None and value > 0:
-            quantity = _round(float(value))
-            work = work[quantity_match.end() :].lstrip()
-            approximate = approximate or bool(_APPROX.match(work))
-            work, pack_size = _take_pack_size(work)
-            word_match = re.match(r"^(?P<word>[^\s\d()\[\],;.]+)\.?(?=[\s,;(\[]|$)", work)
-            word = word_match["word"].lower() if word_match else ""
-            if word in _UNITS:
-                unit = _UNITS[word]
-                if word in _CENTILITRE:
-                    quantity = _round(quantity * 10)  # no centilitre in the contract: 3 cl is 30 ml
-                work = work[word_match.end() :].lstrip() if word_match else work
-            elif word in _COUNT_WORDS:
-                unit = None
-                work = work[word_match.end() :].lstrip() if word_match else work
-            else:
-                unit = ReadUnit.PIECES  # `2 gula lökar`: a count with no unit
-            if unit is not None:
-                measured = _measure(quantity, unit, pack_size)
-        else:
-            work = work[quantity_match.end() :].lstrip()
-    else:
-        work, _ = _take_pack_size(work)
+        work = work[quantity_match.end() :].lstrip()
+    elif (one := _ONE.match(work)) and _is_unit_like(one["word"]):
+        value, work = Fraction(1), work[one.start("word") :]
+    if value is not None and value <= 0:
+        value = None
 
-    name = _clean_name(work) or _clean_name(" ".join(text.split())) or " ".join(text.split())
+    quantity: float | None = None
+    unit: ReadUnit | None = None
+    pack_size: tuple[float, BaseUnit] | None = None
+    work, pack_size = _take_pack_size(work)
+    work = _skip_size_words(work)
+    if value is not None:
+        quantity = _round(float(value))
+        approximate = approximate or bool(_APPROX.match(work))
+        word_match = re.match(r"^(?P<word>[^\s\d()\[\],;.]+)\.?(?=[\s,;(\[]|$)", work)
+        word = word_match["word"].lower() if word_match else ""
+        if word_match and word in _UNITS:
+            unit = _UNITS[word]
+            if word in _CENTILITRE:
+                quantity = _round(quantity * 10)  # no centilitre in the contract: 3 cl is 30 ml
+            work = work[word_match.end() :].lstrip()
+        elif word_match and word in _COUNT_WORDS:
+            work = work[word_match.end() :].lstrip()
+        else:
+            unit = ReadUnit.PIECES  # `2 gula lökar`: a count with no unit
+        work = _skip_size_words(work)  # `1 burk liten ...` is rare, `1 st stor lök` is not
+
+    flat = " ".join(text.split())
+    name, several = _clean_name(work)
+    # `1 burk kokosmjölk 400 ml`: the size at the end of the name is the pack's, when the line gives none.
+    trailing = _TRAILING_SIZE.search(name) if name else None
+    if trailing and trailing.start() > 0:
+        size = _number(trailing["size"])
+        name = name[: trailing.start()].rstrip(" ,")
+        if pack_size is None and size is not None and size > 0:
+            pack_size = _size_in_base(size, trailing["size_unit"])
+    if not name:
+        name, several = _clean_name(flat)[0] or flat, False
+
+    measured = None if quantity is None or unit is None else _measure(quantity, unit, pack_size)
     return ParsedLine(
         name=name,
         quantity=quantity,
@@ -232,4 +292,17 @@ def parse_line(text: str) -> ParsedLine:
         approximate=approximate,
         measured_amount=None if measured is None else measured[0],
         measured_unit=None if measured is None else measured[1],
+        several=several,
     )
+
+
+def _is_unit_like(word: str) -> bool:
+    word = word.lower()
+    return word in _UNITS or word in _COUNT_WORDS or word in _SIZE_WORDS
+
+
+def _skip_size_words(work: str) -> str:
+    """`work` without the size words (`liten`, `stora`) at its start."""
+    while (match := re.match(r"^(?P<word>[^\s\d()\[\],;.]+)\s*", work)) and match["word"].lower() in _SIZE_WORDS:
+        work = work[match.end() :]
+    return work

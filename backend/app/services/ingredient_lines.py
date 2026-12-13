@@ -68,7 +68,8 @@ def _draft(line: ReadLine, matcher: IngredientMatcher[UUID], base_units: dict[UU
         if parsed.measured_amount is None or parsed.measured_unit is None
         else BaseUnitAmount(amount=parsed.measured_amount, unit=parsed.measured_unit)
     )
-    ingredient_id = matcher.match(parsed.name)
+    # A line naming several ingredients (`salt och peppar`) gets no suggestion: one of them would hide the others.
+    ingredient_id = None if parsed.several else matcher.match(parsed.name)
     # Only the same kind of unit converts: grams for grams, millilitres for millilitres, pieces for pieces.
     same_kind = measured is not None and ingredient_id is not None and base_units[ingredient_id] == measured.unit
     amount = measured.amount if same_kind and measured is not None else None

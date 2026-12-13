@@ -730,11 +730,13 @@ export type IngredientLineDraft = {
      */
     text: string;
     /**
-     * A heading such as `Sås:` or `Till servering`, not an ingredient. Taken from the site's own ingredient groups when it gives them (Arla). Otherwise a line with no quantity that ends in a colon or is a known heading word. The review shows headings as rows the user can remove, and they are dropped on save by default. A heading has no other field set and is never `flagged`.
+     * A heading such as `Sås:` or `Till servering`, not an ingredient. Taken from the site's own ingredient groups when it gives them (Arla). Otherwise a line that doesn't start with a quantity and ends in a colon (`Till 4 portioner:`) or is a known heading word. The review shows headings as rows the user can remove, and they are dropped on save by default. A heading has no other field set and is never `flagged`.
      */
     heading: boolean;
     /**
      * The ingredient's name with quantity, unit, notes, alternatives and brand noise taken out (`2 gula lökar, finhackade` gives `gula lökar`; `(…)` and `[…]`, what follows a comma, `X eller Y` after `X`, `till stekning`, `efter smak`, `®` and `™` brands and words such as `ekologisk` are dropped), for matching and for pre-filling a quick-add of an unknown ingredient. Written as on the page (capitals kept). Never empty on a line that isn't a heading: when nothing is left, it is the line's `text`. Null on a heading.
+     *
+     * Also dropped: a percentage (`15%`), a size word (`liten`, `stora`, `små`), a trailing size (`kokosmjölk 400 ml`: it is the pack size when the line gives none) and a leading `en`/`ett` before a unit or count word (`en nypa salt` is `salt`, quantity 1). A line naming several ingredients (`salt och peppar`, `salt, peppar`) keeps them all in `name`, and has no `ingredientId`.
      */
     name: string | null;
     /**
@@ -742,7 +744,7 @@ export type IngredientLineDraft = {
      */
     quantity: number | null;
     /**
-     * The unit as written; a count with no unit (`2 gula lökar`) is `pieces`. Null when the line has no quantity, on a heading, and when the quantity has a word that isn't a `ReadUnit` (`1 knippe persilja`, also `nypa`, `näve`, `skiva`, `kvist`, `flaska`: the word is dropped from `name`, and `measured` is null).
+     * The unit as written; a count with no unit (`2 gula lökar`) is `pieces`. Null when the line has no quantity, on a heading, and when the quantity has a word that isn't a `ReadUnit` (`1 knippe persilja`, also `nypa`, `näve`, `skiva`, `kvist`, `flaska`, `klick`: the word is dropped from `name`, and `measured` is null). A size word (`liten`, `stor`, `små`) is not a unit: `1 stor gul lök` is 1 `pieces`.
      */
     unit: ReadUnit | null;
     /**
@@ -754,7 +756,7 @@ export type IngredientLineDraft = {
      */
     measured: BaseUnitAmount | null;
     /**
-     * The household's ingredient that best matches `name`, or null when none does. Never creates an ingredient: the user picks, quick-adds or removes a line with no match.
+     * The household's ingredient that best matches `name`, or null when none does. Never creates an ingredient: the user picks, quick-adds or removes a line with no match. Also null when the line names several ingredients (`salt och peppar`, `salt, peppar`): one suggestion would hide the others, so the user picks, and `name` holds the whole text.
      *
      * Matching is rough and uses only the name: case, punctuation, accents (`é`) and plural and definite endings are forgiven (`gula lökar` is `Gul lök`, `morötter` is `Morot`, `svartpeppar` is `Svart peppar`). An ingredient also matches when all its words are in `name` side by side (`Lök` for `hackad lök`; the one with most words wins). A word is never matched in part (`Lök` is not in `vitlök`), and an ingredient with more words than `name` never matches (`Krossade tomater` for `tomater`), so a suggestion can be missing but is seldom another ingredient.
      */

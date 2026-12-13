@@ -652,8 +652,8 @@ export const createRecipeMutation = (options?: Partial<Options<CreateRecipeData>
  * headings and some lines come out wrong on some sites.
  *
  * What is read: servings as a number and time as total minutes (a missing one is `null`, not an error);
- * ingredient headings from the site's own groups when it gives them (Arla), otherwise lines with no quantity
- * that end in a colon or are a known heading word; the method as text, one step per line. Each line carries
+ * ingredient headings from the site's own groups when it gives them (Arla), otherwise lines that don't start with a
+ * quantity and end in a colon or are a known heading word; the method as text, one step per line. Each line carries
  * its original text, and the line parser reads the rest from it (`IngredientLineDraft`: quantity, unit, name and
  * the household's matching ingredient).
  *
@@ -697,8 +697,8 @@ export const importRecipeMutation = (options?: Partial<Options<ImportRecipeData>
  *
  * For a page that can't be imported (Coop's, a `403`) or a recipe from a book: the client sends the ingredients
  * as text, one per line, and gets `IngredientLineDraft`s back, matched against the household's ingredients
- * like an import's lines. Headings are found by the same rule (a line with no quantity that ends in a colon or
- * is a known heading word).
+ * like an import's lines. Headings are found by the same rule (a line that doesn't start with a quantity and ends in
+ * a colon or is a known heading word).
  *
  * The lines are read by the same rules as an import's.
  *
