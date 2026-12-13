@@ -76,6 +76,8 @@ export type MealFormProps = {
   onSubmit: (values: MealFormValues) => Promise<void>
   onCancel: () => void
   saveFailed?: boolean
+  /** The save was refused because the meal is a planned box (409). */
+  plannedBox?: boolean
 }
 
 /**
@@ -89,7 +91,8 @@ export function MealForm({
   recipes,
   onSubmit,
   onCancel,
-  saveFailed = false
+  saveFailed = false,
+  plannedBox = false
 }: MealFormProps) {
   const { t } = useTranslation()
   const freezable = freezableRecipes(recipes)
@@ -229,7 +232,9 @@ export function MealForm({
             role="alert"
             className="text-destructive text-sm"
           >
-            {t('freezer.form.saveFailed')}
+            {plannedBox
+              ? t('freezer.form.savePlannedBox')
+              : t('freezer.form.saveFailed')}
           </p>
         ) : null}
         <form.Subscribe

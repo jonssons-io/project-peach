@@ -364,6 +364,33 @@ export function createEventMockHandler({
   return Object.assign(handle, {
     /** The events as they are now, for the plan generator. */
     events: () => events,
+    /**
+     * Takes planned boxes a plan dropped out of the events that reserved
+     * them (#254): an event left with no meal is deleted, so its day is
+     * planned as usual again; one with meals left stays with those.
+     */
+    dropMeals(ids: string[]) {
+      const dates: string[] = []
+      for (let i = events.length - 1; i >= 0; i--) {
+        const event = events[i]
+        if (event.kind !== 'needLeftovers' || event.source.from !== 'freezer') {
+          continue
+        }
+        const left = event.source.mealIds.filter((id) => !ids.includes(id))
+        if (left.length === event.source.mealIds.length) continue
+        dates.push(event.date)
+        if (left.length === 0) events.splice(i, 1)
+        else
+          events[i] = {
+            ...event,
+            source: {
+              from: 'freezer',
+              mealIds: left
+            }
+          }
+      }
+      if (dates.length > 0) onChange(dates)
+    },
     /** The day an event reserved the freezer meal for, or null. */
     plannedFor: (mealId: string): string | null =>
       events.find(

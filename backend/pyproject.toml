@@ -16,6 +16,7 @@ dependencies = [
     "regex>=2026.12.10",
     "httpx>=0.28",
     "recipe-scrapers==15.14.0",
+    "tzdata>=2025.1",
 ]
 
 [dependency-groups]

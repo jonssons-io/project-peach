@@ -88,8 +88,54 @@ class PushSubscriptionRepositoryProtocol(Protocol):
         """Every subscription in the household, oldest first."""
         ...
 
+    async def list_by_user(self, household_id: str) -> dict[str, list[StoredPushSubscription]]:
+        """The household's subscriptions by the user who subscribed the device, each user's oldest first."""
+        ...
+
     async def delete(self, ids: Sequence[int]) -> None:
         """Delete these subscriptions. Ids that no longer exist are ignored."""
+        ...
+
+
+class ThawReminderRepositoryProtocol(Protocol):
+    """Protocol for thaw reminder data access — implement or mock in tests. Moments are timezone-aware datetimes."""
+
+    async def now(self) -> datetime:
+        """The database's clock."""
+        ...
+
+    async def get_preference(self, user_id: str) -> bool | None:
+        """The user's saved preference, or None if they never saved one."""
+        ...
+
+    async def save_preference(self, user_id: str, enabled: bool) -> None: ...
+
+    async def preferences(self, user_ids: Sequence[str]) -> dict[str, bool]:
+        """The saved preference of each of these users who has one."""
+        ...
+
+    async def households_to_check(self, today: date) -> list[str]:
+        """Households with an active plan that runs to today or later, or with a reminder armed and not yet sent."""
+        ...
+
+    async def arm(self, household_id: str, moments: Sequence[datetime]) -> None:
+        """Arm these moments. One already armed, or already sent, is left as it is."""
+        ...
+
+    async def cancel_unsent_except(self, household_id: str, keep: Sequence[datetime]) -> None:
+        """Delete the household's reminders that are not sent yet and whose moment is not in `keep`."""
+        ...
+
+    async def forget_before(self, household_id: str, moment: datetime) -> None:
+        """Delete the household's reminders, sent or not, with a moment before this one."""
+        ...
+
+    async def unsent_between(self, household_id: str, since: datetime, until: datetime) -> list[datetime]:
+        """The moments of the household's unsent reminders from `since` to `until`, earliest first."""
+        ...
+
+    async def claim(self, household_id: str, moment: datetime) -> bool:
+        """Mark the reminder sent, if it is armed and not sent yet. True for the one caller that got it."""
         ...
 
 
@@ -143,6 +189,52 @@ class InUseError(Exception):
 
 class UnknownProteinFamilyError(Exception):
     """The ingredient names a protein family the household doesn't have (any more)."""
+
+
+class UnknownStoreCategoryError(Exception):
+    """A usual item names a store category the household doesn't have."""
+
+
+@dataclass(frozen=True)
+class StoredUsualItem:
+    id: UUID
+    name: str
+    store_category_id: UUID | None
+
+
+class UsualItemRepositoryProtocol(Protocol):
+    """Protocol for usual item data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def list_for_household(self, household_id: str) -> list[StoredUsualItem]:
+        """Every usual item in the household, sorted by name A–Ö."""
+        ...
+
+    async def get(self, household_id: str, item_id: UUID) -> StoredUsualItem | None:
+        """The household's usual item with this id, or None."""
+        ...
+
+    async def create(
+        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None
+    ) -> StoredUsualItem | None:
+        """Add the usual item, or return None, changing nothing, if the household already has one with this id.
+
+        Raises DuplicateNameError if another item has the same name, and UnknownStoreCategoryError if the household
+        has no such store category.
+        """
+        ...
+
+    async def update(
+        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None
+    ) -> StoredUsualItem | None:
+        """Replace the item's name and store category, or return None if the household has no item with this id.
+
+        Raises DuplicateNameError and UnknownStoreCategoryError as create does.
+        """
+        ...
+
+    async def delete(self, household_id: str, item_id: UUID) -> bool:
+        """Remove the item. False if the household has none with this id."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -508,6 +600,17 @@ class StoredFreezerMeal(FreezerMealFields):
 
 
 @dataclass(frozen=True)
+class ReadyMeal:
+    """A box the planner may give a day (#239): in the freezer, reserved by no day, and cooked."""
+
+    id: UUID
+    recipe_id: UUID
+    recipe_name: str
+    servings: int
+    added_on: date
+
+
+@dataclass(frozen=True)
 class PlannedBoxFields:
     """A box a plan will freeze: the dinner's recipe and the extra servings."""
 
@@ -529,6 +632,34 @@ class FreezerMealRepositoryProtocol(Protocol):
     async def lock_for_reserving(self, household_id: str, meal_ids: Sequence[UUID]) -> set[UUID]:
         """Lock the household's meals among `meal_ids` FOR SHARE until the transaction ends, so they can't be deleted
         before an event reserves them, and return the ids it has."""
+        ...
+
+    async def available(
+        self,
+        household_id: str,
+        today: date,
+        released: Collection[tuple[UUID, date]] = (),
+        *,
+        replacing_draft: bool = False,
+    ) -> list[ReadyMeal]:
+        """The boxes the planner may give a day, oldest first (added_on, then when created), locked FOR SHARE until
+        the transaction ends so none can be changed or deleted before it is reserved: boxes that no event and no plan
+        day reserves, and that are in the freezer: no planned box (`planned_from`) from today on. The plan days in
+        `released` (plan id and day) count as not reserving, since the caller writes them again, and so do the days of
+        every draft when `replacing_draft`, which the caller deletes. The caller holds the
+        household's plans lock."""
+        ...
+
+    async def reserved_days(self, household_id: str, meal_ids: Sequence[UUID] | None = None) -> dict[UUID, date]:
+        """The day that reserves each of these meals, by an event or by the planner (every reserved meal when
+        `meal_ids` is None), by meal id."""
+        ...
+
+    async def planner_reserved(
+        self, household_id: str, meal_ids: Sequence[UUID], *, except_day: date | None = None
+    ) -> set[UUID]:
+        """The meals among `meal_ids` that a plan day has reserved, not an event, leaving out the ones reserved for
+        `except_day`."""
         ...
 
     async def count_for_recipe(self, household_id: str, recipe_id: UUID) -> int:
@@ -649,6 +780,9 @@ class PlanDayFields:
     emptied_by_hand: bool = False
     # A leftovers day the planner made (#70) eats from this earlier day, and `leftovers_servings` are its own.
     leftovers_of: date | None = None
+    # The ready-made meals the planner gave the day when no recipe fit it (#239), in the order they are shown: a freezer
+    # day with no event, which has no dinner of its own. Saving the day writes exactly these as its reservations.
+    meals: tuple[EventMeal, ...] = ()
 
 
 @dataclass(frozen=True)

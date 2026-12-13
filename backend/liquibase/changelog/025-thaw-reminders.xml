@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="025-thaw-reminders" author="project-peach">
+        <comment>
+            Issue #244: thaw reminder pushes.
+
+            thaw_reminder_preferences has a row for each user who saved the preference (Clerk user id; no row means
+            on). It belongs to the user, so it has no household and is not deleted with one.
+
+            thaw_reminders has one row per household and reminder moment that is armed to be sent: the moment (an
+            instant; 18:00 or 09:00 Europe/Stockholm) and when it was sent. Whoever sets sent_at first, with
+            UPDATE ... WHERE sent_at IS NULL, sends it, which is how a moment is sent at most once even with two
+            workers or a restart. What the push says is worked out from the active plan when it is sent, so the row
+            holds no text. A moment that has passed when it would first be armed never gets a row, which is how it is
+            skipped. Unsent rows the plan no longer wants are deleted, and every row a day after its moment.
+        </comment>
+        <sql>
+            CREATE TABLE thaw_reminder_preferences (
+                user_id TEXT PRIMARY KEY CHECK (char_length(user_id) BETWEEN 1 AND 255),
+                enabled BOOLEAN NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+
+            CREATE TABLE thaw_reminders (
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                moment TIMESTAMPTZ NOT NULL,
+                sent_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY (household_id, moment)
+            );
+            CREATE INDEX thaw_reminders_unsent_idx ON thaw_reminders (moment) WHERE sent_at IS NULL;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

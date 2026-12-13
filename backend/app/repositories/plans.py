@@ -12,8 +12,19 @@ from uuid import UUID
 from sqlalchemy import and_, case, delete, exists, false, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import FreezerMeal, Household, Ingredient, Plan, PlanDay, ProteinFamily, Recipe, RecipeSide
+from app.db.models import (
+    FreezerMeal,
+    Household,
+    Ingredient,
+    Plan,
+    PlanDay,
+    PlanDayFreezerMeal,
+    ProteinFamily,
+    Recipe,
+    RecipeSide,
+)
 from app.repositories.protocols import (
+    EventMeal,
     IngredientSideFields,
     LimitedTimeReason,
     PlanDayFields,
@@ -140,6 +151,21 @@ def _row(plan_id: UUID, household_id: str, day: PlanDayFields) -> dict:
     }
 
 
+def _meal_rows(plan_id: UUID, household_id: str, days: Sequence[PlanDayFields]) -> list[dict]:
+    """The reservations of the days' ready-made meals (027-planner-freezer-days)."""
+    return [
+        {
+            "plan_id": plan_id,
+            "household_id": household_id,
+            "day": day.day,
+            "position": position,
+            "freezer_meal_id": meal.id,
+        }
+        for day in days
+        for position, meal in enumerate(day.meals)
+    ]
+
+
 class PlanRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -152,6 +178,17 @@ class PlanRepository:
         # every insert into another household table takes on this row through its foreign key.
         await self._session.execute(
             select(Household.id).where(Household.id == household_id).with_for_update(key_share=True)
+        )
+        # A draft whose last day has passed can't be seen or confirmed any more, so the meals its days reserve are free.
+        stale = select(Plan.id).where(
+            Plan.household_id == household_id,
+            Plan.status == DRAFT,
+            Plan.last_day < text("(now() AT TIME ZONE 'Europe/Stockholm')::date"),
+        )
+        await self._session.execute(
+            delete(PlanDayFreezerMeal).where(
+                PlanDayFreezerMeal.household_id == household_id, PlanDayFreezerMeal.plan_id.in_(stale)
+            )
         )
 
     async def get(self, household_id: str, plan_id: UUID) -> StoredPlan | None:
@@ -211,6 +248,8 @@ class PlanRepository:
             .returning(Plan.id)
         )
         await self._session.execute(insert(PlanDay), [_row(plan_id, household_id, day) for day in days])
+        if meals := _meal_rows(plan_id, household_id, days):
+            await self._session.execute(insert(PlanDayFreezerMeal), meals)
         return StoredPlan(
             id=plan_id,
             status=DRAFT,
@@ -239,6 +278,21 @@ class PlanRepository:
         if drop_through is not None:
             in_active.append(PlanDay.day <= drop_through)
         await self._session.execute(delete(PlanDay).where(*in_active))
+        # The meals the replaced or deleted days reserved are free, and the draft's move with their days. The draft's
+        # reservations of days before `start` go with the draft.
+        reserved_days = [PlanDayFreezerMeal.household_id == household_id, PlanDayFreezerMeal.day >= start]
+        if drop_through is not None:
+            reserved_days_in_active = [*reserved_days, PlanDayFreezerMeal.day <= drop_through]
+        else:
+            reserved_days_in_active = reserved_days
+        await self._session.execute(
+            delete(PlanDayFreezerMeal).where(PlanDayFreezerMeal.plan_id == active_id, *reserved_days_in_active)
+        )
+        await self._session.execute(
+            update(PlanDayFreezerMeal)
+            .where(PlanDayFreezerMeal.plan_id == draft_id, *reserved_days)
+            .values(plan_id=active_id)
+        )
         await self._session.execute(
             update(PlanDay)
             .where(PlanDay.household_id == household_id, PlanDay.plan_id == draft_id, PlanDay.day >= start)
@@ -313,6 +367,16 @@ class PlanRepository:
             )
         )
         await self._session.execute(insert(PlanDay), [_row(plan_id, household_id, day) for day in days])
+        # A day written is written with exactly the meals it keeps: any it had before are free (#239).
+        await self._session.execute(
+            delete(PlanDayFreezerMeal).where(
+                PlanDayFreezerMeal.household_id == household_id,
+                PlanDayFreezerMeal.plan_id == plan_id,
+                PlanDayFreezerMeal.day.in_([day.day for day in days]),
+            )
+        )
+        if meals := _meal_rows(plan_id, household_id, days):
+            await self._session.execute(insert(PlanDayFreezerMeal), meals)
 
     async def cooking_days_around(
         self, household_id: str, plan: StoredPlan, since: date, until: date
@@ -357,6 +421,7 @@ class PlanRepository:
             .order_by(PlanDay.plan_id, PlanDay.day)
         )
         days: dict[UUID, list[PlanDayFields]] = defaultdict(list)
+        meals = await self._meals_of_days(household_id, [row.id for row in rows])
         for row in result:
             dinner = (
                 None
@@ -379,6 +444,7 @@ class PlanRepository:
                     leftovers_servings=row.servings if dinner is None else None,
                     emptied_by_hand=row.emptied_by_hand,
                     leftovers_of=row.leftovers_of,
+                    meals=tuple(meals.get((row.plan_id, row.day), ())),
                 )
             )
         await self._drop_deleted_from_reasons(household_id, days)
@@ -393,6 +459,37 @@ class PlanRepository:
             )
             for row in rows
         ]
+
+    async def _meals_of_days(
+        self, household_id: str, plan_ids: Sequence[UUID]
+    ) -> dict[tuple[UUID, date], list[EventMeal]]:
+        """The ready-made meals the planner gave each day (plan and date) of these plans, in order."""
+        result = await self._session.execute(
+            select(
+                PlanDayFreezerMeal.plan_id,
+                PlanDayFreezerMeal.day,
+                FreezerMeal.id,
+                FreezerMeal.recipe_id,
+                Recipe.name,
+                FreezerMeal.servings,
+            )
+            .join(
+                FreezerMeal,
+                and_(
+                    FreezerMeal.id == PlanDayFreezerMeal.freezer_meal_id,
+                    FreezerMeal.household_id == PlanDayFreezerMeal.household_id,
+                ),
+            )
+            .join(Recipe, and_(Recipe.id == FreezerMeal.recipe_id, Recipe.household_id == FreezerMeal.household_id))
+            .where(PlanDayFreezerMeal.household_id == household_id, PlanDayFreezerMeal.plan_id.in_(list(plan_ids)))
+            .order_by(PlanDayFreezerMeal.plan_id, PlanDayFreezerMeal.day, PlanDayFreezerMeal.position)
+        )
+        meals: dict[tuple[UUID, date], list[EventMeal]] = defaultdict(list)
+        for plan_id, day, meal_id, recipe_id, recipe_name, servings in result:
+            meals[(plan_id, day)].append(
+                EventMeal(id=meal_id, recipe_id=recipe_id, recipe_name=recipe_name, servings=servings)
+            )
+        return meals
 
     async def _drop_deleted_from_reasons(self, household_id: str, days: dict[UUID, list[PlanDayFields]]) -> None:
         """Leave out of the gap reasons the ingredients and protein families the household has deleted since."""

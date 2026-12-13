@@ -111,6 +111,26 @@ class StoreCategory(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class UsualItem(Base):
+    """A household's usual item (026-usual-items). The id is the client's, so the key includes the household."""
+
+    __tablename__ = "usual_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["store_category_id", "household_id"],
+            ["store_categories.id", "store_categories.household_id"],
+            name="usual_items_store_category_fkey",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    store_category_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class ProteinFamily(Base):
     """A household's protein family, such as Fläsk (006-protein-families). Names are unique per household."""
 
@@ -431,6 +451,33 @@ class EventFreezerMeal(Base):
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
 
 
+class PlanDayFreezerMeal(Base):
+    """A ready-made meal a plan day reserves because the planner gave it ready-made meals (027-planner-freezer-days).
+    There is no foreign key to the day: the repository keeps the rows in step with the days it writes."""
+
+    __tablename__ = "plan_day_freezer_meals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_id", "household_id"],
+            ["plans.id", "plans.household_id"],
+            name="plan_day_freezer_meals_plan_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["freezer_meal_id", "household_id"],
+            ["freezer_meals.id", "freezer_meals.household_id"],
+            name="plan_day_freezer_meals_meal_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+
+    plan_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    freezer_meal_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, unique=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+
+
 class CalendarEntry(Base):
     """An entry the backend wrote to a Google calendar (022-calendar-entries): one per household, calendar and day."""
 
@@ -443,3 +490,24 @@ class CalendarEntry(Base):
     written_by: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ThawReminderPreference(Base):
+    """Whether a user gets thaw reminder pushes (025-thaw-reminders). No row means on."""
+
+    __tablename__ = "thaw_reminder_preferences"
+
+    user_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ThawReminder(Base):
+    """A thaw reminder moment armed for a household (025-thaw-reminders). `sent_at` is set by whoever sends it."""
+
+    __tablename__ = "thaw_reminders"
+
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    moment: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

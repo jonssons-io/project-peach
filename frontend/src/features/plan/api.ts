@@ -13,9 +13,10 @@
 // refused with 422 for an invalid period: the first day before today, the
 // last day before the first, or more than 42 days.
 //
-// Still hand-written, because the contract doesn't have them yet:
-//   - `PlanDinner.extra` and PUT …/days/{date}/extra (#70): in the contract
-//     since #250, switched over by the leftover days frontend
+// Leftover days (#70, #254): a dinner's `extra` says where its extra servings
+// go, and `setPlanDayExtra` changes it.
+//
+// Still hand-written, because the contract doesn't have it yet:
 //   - `unusedBought` on the answer to a change (#80, #81), see
 //     unused-bought.ts
 import {
@@ -23,7 +24,6 @@ import {
   useMutation,
   useQueryClient
 } from '@tanstack/react-query'
-import { client } from '@/api/generated/client.gen'
 import {
   clearPlanDayDinner,
   confirmPlan as confirmPlanRequest,
@@ -32,17 +32,20 @@ import {
   getCurrentPlans as getCurrentPlansRequest,
   getPlanLengthSuggestion,
   rerollPlanDay as rerollPlanDayRequest,
+  setPlanDayExtra as setPlanDayExtraRequest,
   setPlanDaySide as setPlanDaySideRequest,
   swapPlanDays as swapPlanDaysRequest
 } from '@/api/generated/sdk.gen'
 import type {
-  Plan as ContractPlan,
-  PlanDay as ContractPlanDay,
-  PlanDinner as ContractPlanDinner,
   FreezerCoverage,
   FreezerPortion,
   NoSuitableOption,
+  Plan,
+  PlanDay,
+  PlanDayExtraInput,
   PlanDaySideInput,
+  PlanDinner,
+  PlanExtra,
   PlanInput,
   PlanLengthSuggestion,
   PlannedPack,
@@ -62,6 +65,10 @@ export type {
   FreezerCoverage,
   FreezerPortion,
   NoSuitableOption,
+  Plan,
+  PlanDay,
+  PlanDinner,
+  PlanExtra,
   PlanInput,
   PlanLengthSuggestion,
   PlannedPack,
@@ -74,59 +81,10 @@ export type {
 export const MAX_PLAN_DAYS = 42
 
 /** Where a dinner's extra servings go (#71). */
-export type LeftoversUse = 'day' | 'freezer' | 'none'
-
-export type PlanExtra = {
-  /**
-   * `day`: the days with `leftoversOf` set to this day eat them; `freezer`:
-   * frozen as ready-made meals once cooked (stash deduction, #20); `none`:
-   * cooked at the day's own servings.
-   */
-  use: LeftoversUse
-  /** The extra servings cooked; 0 for `none`. */
-  servings: number
-}
+export type LeftoversUse = PlanExtra['use']
 
 /** A cooking day's new choice for its extra servings (#71). */
-export type PlanDayExtra =
-  | {
-      use: 'day'
-      /** A day within FRIDGE_DAYS after it, which eats the leftovers. */
-      date: string
-    }
-  | {
-      use: 'freezer' | 'none'
-    }
-
-/**
- * The dinner planned for a day: the contract's, with the day's extra
- * servings (#71).
- * TODO(#70): the contract has `extra` now (leftover days, #250), with a
- * `date` on `PlanExtra`, but the plan screen and its mock still use this
- * hand-written shape, which the generated one is assignable to. Optional
- * here, and the UI reads a missing one as null. What it holds: on a cooking day whose recipe is leftover friendly (or whose
- * oversized pack gives extra servings, #19), what happens to the extra
- * servings; null on any other day. `servings` already includes the extra.
- */
-export type PlanDinner = Omit<ContractPlanDinner, 'extra'> & {
-  extra?: PlanExtra | null
-}
-
-export type PlanDay = Omit<ContractPlanDay, 'dinner'> & {
-  /** `null` when the day has no dinner: see the contract's `PlanDay`. */
-  dinner: PlanDinner | null
-}
-
-/**
- * A draft is the app's proposal, which we adjust and then confirm. A
- * confirmed plan is active; there is only one, and confirming a draft
- * merges it in (#85). `keepLaterDinners` is the draft's, and null on an
- * active plan.
- */
-export type Plan = Omit<ContractPlan, 'days'> & {
-  /** Every day of the period, in order. */
-  days: PlanDay[]
-}
+export type PlanDayExtra = PlanDayExtraInput
 
 export type PlanPeriod = Pick<Plan, 'firstDay' | 'lastDay'>
 
@@ -144,13 +102,6 @@ export type CurrentPlans = {
   active: Plan | null
   draft: Plan | null
 }
-
-const bearer = [
-  {
-    scheme: 'bearer',
-    type: 'http'
-  }
-] as const
 
 export async function getCurrentPlans(): Promise<CurrentPlans> {
   const { data } = await getCurrentPlansRequest({
@@ -241,31 +192,22 @@ export async function clearPlanDinner(
 }
 
 /**
- * TODO(#70): the contract has `setPlanDayExtra` now, but the plan screen
- * still uses the hand-written body, so this is a hand-written request.
+ * Picks where a cooking day's extra servings go. Refused with 422 for a day
+ * that has none to place or can't eat them, and with 409
+ * `plannedMealReserved` while a later day has reserved the box the dinner
+ * freezes.
  */
 export async function setPlanDayExtra(
   planId: string,
   date: string,
   body: PlanDayExtra
 ): Promise<WithUnusedBought<Plan>> {
-  const { data } = await client.put<
-    {
-      200: WithUnusedBought<Plan>
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/plans/{planId}/days/{date}/extra',
+  const { data } = await setPlanDayExtraRequest({
     path: {
       planId,
       date
     },
     body,
-    headers: {
-      'Content-Type': 'application/json'
-    },
     throwOnError: true
   })
   return data
