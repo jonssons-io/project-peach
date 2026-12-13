@@ -1,149 +1,103 @@
-// PROVISIONAL (#57): the ready-made meal endpoints aren't in
-// backend/openapi/peach.yaml yet (#56 publishes them). These hand-written
-// types and calls follow the contract's conventions from #90 (kebab-case
-// plural paths under /api/v1, camelCase JSON, bearer auth, ProblemDetails
-// errors) and mirror the freezer packs (#55). TODO(#56): once the contract
-// is merged, regenerate the client and replace this file's types and request
-// functions with the generated ones; the hooks below are the only thing the
-// UI imports.
+// Ready-made meals use the client generated from backend/openapi/peach.yaml
+// (#56's contract, PR #157). The hooks below are the only thing the UI
+// imports.
 //
-// The shape assumed here:
-//   GET    /api/v1/freezer-meals            -> FreezerMealGroup[]
-//   POST   /api/v1/freezer-meals            FreezerMealInput -> 201 FreezerMeal
-//   PUT    /api/v1/freezer-meals/{mealId}   FreezerMealInput -> FreezerMeal
-//   DELETE /api/v1/freezer-meals/{mealId}   -> 204
-// A recipe that isn't tagged freezable is refused with 422. The server sets
-// `addedOn` when a meal is created; the request bodies don't carry it.
-// PROVISIONAL (#61): `plannedFor` is assumed too, see the comment on #56.
-// PROVISIONAL (#71): the list also holds the boxes the plans will freeze
-// (`plannedFrom`), one per dinner whose extra servings go to the freezer.
-// They can't be edited or removed (409).
+// A recipe that isn't tagged freezable is refused with 422, except on an
+// update that keeps the meal's recipe. The backend sets `addedOn`
+// (YYYY-MM-DD, Europe/Stockholm) when a meal is created and keeps it on
+// update, and sets `plannedFor`; the request bodies don't carry them.
+//
+// TODO(#70): `plannedFrom` (#71's planned boxes) isn't in the contract yet,
+// so `FreezerMeal` and `FreezerMealGroup` below extend the generated types
+// by hand. Once #70's contract has the field, regenerate and re-export the
+// generated types as they are.
 import {
   queryOptions,
   useMutation,
   useQueryClient
 } from '@tanstack/react-query'
-import { client } from '@/api/generated/client.gen'
+import * as sdk from '@/api/generated/sdk.gen'
+import type {
+  FreezerMealInput,
+  FreezerMeal as GeneratedFreezerMeal,
+  FreezerMealGroup as GeneratedFreezerMealGroup
+} from '@/api/generated/types.gen'
 import { currentPlansQueryOptions } from '@/features/plan/api'
+
+export type { FreezerMealInput, MealServings } from '@/api/generated/types.gen'
 
 /**
  * A cooked recipe in the freezer: one box or bag of `servings` portions.
  * Several can exist for the same recipe.
  */
-export type FreezerMeal = {
-  id: string
-  recipeId: string
-  /** How many servings it holds, a whole number ≥ 1. */
-  servings: number
-  /**
-   * The day it was added in the app, as YYYY-MM-DD. Set by the server, so
-   * the planner can use older meals first. Editing a meal keeps it.
-   */
-  addedOn: string
-  /**
-   * The day a "need leftovers" event (#61) reserved it for, as YYYY-MM-DD,
-   * or null when it's free. Set by the server; another day can't take it.
-   */
-  plannedFor: string | null
+export type FreezerMeal = GeneratedFreezerMeal & {
   /**
    * The plan day that cooks and freezes it, as YYYY-MM-DD, while it's only
    * planned: a dinner whose extra servings go to the freezer (#71). Null
    * once it's in the freezer. A planned box can be reserved by a Rester
-   * condition on a later day, but not edited or removed: it follows its
-   * dinner. PROVISIONAL (#71): assumed, see the comment on #70.
+   * condition on a later day, but not edited or removed (409): it follows
+   * its dinner. TODO(#70): assumed, see the Ask on #70. The backend doesn't
+   * send it yet, so `listFreezerMeals` fills in null.
    */
   plannedFrom: string | null
 }
 
-/** The body of create and update. The server sets the other fields. */
-export type FreezerMealInput = Pick<FreezerMeal, 'recipeId' | 'servings'>
-
 /** A recipe's meals, oldest first, as the endpoint groups them. */
-export type FreezerMealGroup = {
-  recipeId: string
+export type FreezerMealGroup = Omit<GeneratedFreezerMealGroup, 'meals'> & {
   meals: FreezerMeal[]
 }
 
-const bearer = [
-  {
-    scheme: 'bearer',
-    type: 'http'
+/** TODO(#70): drop once the contract has `plannedFrom`. */
+function withPlannedFrom(
+  meal: GeneratedFreezerMeal & {
+    plannedFrom?: string | null
   }
-] as const
-
-const jsonHeaders = {
-  'Content-Type': 'application/json'
+): FreezerMeal {
+  return {
+    ...meal,
+    plannedFrom: meal.plannedFrom ?? null
+  }
 }
 
+/** The meals grouped per recipe, groups A–Ö, meals oldest first. */
 export async function listFreezerMeals(): Promise<FreezerMealGroup[]> {
-  const { data } = await client.get<
-    {
-      200: FreezerMealGroup[]
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/freezer-meals',
+  const { data } = await sdk.listFreezerMeals({
     throwOnError: true
   })
-  return data
+  return data.map((group) => ({
+    ...group,
+    meals: group.meals.map(withPlannedFrom)
+  }))
 }
 
 export async function createFreezerMeal(
   body: FreezerMealInput
 ): Promise<FreezerMeal> {
-  const { data } = await client.post<
-    {
-      201: FreezerMeal
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/freezer-meals',
+  const { data } = await sdk.createFreezerMeal({
     body,
-    headers: jsonHeaders,
     throwOnError: true
   })
-  return data
+  return withPlannedFrom(data)
 }
 
 export async function updateFreezerMeal(
-  mealId: string,
+  freezerMealId: string,
   body: FreezerMealInput
 ): Promise<FreezerMeal> {
-  const { data } = await client.put<
-    {
-      200: FreezerMeal
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/freezer-meals/{mealId}',
+  const { data } = await sdk.updateFreezerMeal({
     path: {
-      mealId
+      freezerMealId
     },
     body,
-    headers: jsonHeaders,
     throwOnError: true
   })
-  return data
+  return withPlannedFrom(data)
 }
 
-export async function deleteFreezerMeal(mealId: string): Promise<void> {
-  await client.delete<
-    {
-      204: undefined
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/freezer-meals/{mealId}',
+export async function deleteFreezerMeal(freezerMealId: string): Promise<void> {
+  await sdk.deleteFreezerMeal({
     path: {
-      mealId
+      freezerMealId
     },
     throwOnError: true
   })
