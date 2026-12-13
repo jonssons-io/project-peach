@@ -3796,7 +3796,7 @@ paths:
       description: >-
         Replaces the day's dinner with a main picked at random among the household's mains that pass every rule
         of the day, other than the recipe the day has, and among those the ones with the best freezer `coverage`
-        from the stock the plan's other days leave (`full` before `partial` before `none`): those that `listSlotCandidates` gives with an empty
+        from the stock the plan's other days leave (`full` before `partial` before `none`), the same way `createPlan` picks a day's recipe, except that the day's current recipe is left out. With only two equally covered recipes, repeated re-rolls therefore alternate between them, as the planner would pick: those that `listSlotCandidates` gives with an empty
         `brokenRules` for the day, checked the same way, the day's events included: a `limitedTime` event's limit
         replaces the weekday's, and on a special day only the mains with its tag pass. The day's own dinner
         doesn't count for its gaps, every other day of the plan does, both ways, and so do the active plans' days
