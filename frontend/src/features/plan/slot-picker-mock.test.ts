@@ -103,6 +103,30 @@ describe('rankCandidates (#65)', () => {
     ] satisfies SlotCandidate[])
   })
 
+  it('doesn’t flag the recipe gap once the gap has passed (#206)', () => {
+    // A two-day gap: Monday’s Fläskfilé can come back on Wednesday.
+    const ranked = rankCandidates(
+      [
+        ...days,
+        {
+          date: '2026-12-16',
+          brokenRules: [],
+          dinner: null,
+          noSuitableOption: null
+        }
+      ],
+      '2026-12-16',
+      {
+        recipes: seedRecipes(),
+        settings,
+        earlier: []
+      }
+    )
+    expect(
+      ranked.find((c) => c.recipeId === REC_FLASKFILE)?.brokenRules
+    ).toEqual([])
+  })
+
   it('on a special day, flags the recipes without its tag', () => {
     const events: PlanEvent[] = [
       {

@@ -305,7 +305,8 @@ function CandidateList({
   const reasons = flag
     ? noSuitableOptionLines(flag, date, {
         ingredients,
-        proteinFamilies
+        proteinFamilies,
+        recipes
       })
     : []
 

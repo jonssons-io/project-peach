@@ -300,7 +300,10 @@ export function ruleChecker({
     })
   )
 
-  /** Whether a recipe matching `matches` is planned within `gap` days. */
+  /**
+   * Whether a recipe matching `matches` is planned less than `gap` days
+   * away: a gap of N lets it come back N days later (the contract, #62).
+   */
   const plannedNear = (
     date: string,
     gap: number,
@@ -309,7 +312,7 @@ export function ruleChecker({
     planned.some(
       (p) =>
         p.date !== date &&
-        Math.abs(daysBetween(p.date, date)) <= gap &&
+        Math.abs(daysBetween(p.date, date)) < gap &&
         matches(p.recipeId)
     )
 
