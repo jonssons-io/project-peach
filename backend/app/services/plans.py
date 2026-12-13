@@ -371,15 +371,11 @@ class _Claim:
     side: PreferredSideFields | None
 
 
-<<<<<<< HEAD
 # A cooking day's dinner as `cooking_dinners` returns it.
 CookingDinner = _Claim
 
 
-def _eaters(plan: StoredPlan, events: Sequence[StoredEvent]) -> dict[date, int]:
-=======
 def _eaters(days: Iterable[PlanDayFields], events: Sequence[StoredEvent]) -> dict[date, int]:
->>>>>>> claude/244-thaw-push-contract
     """The servings of the leftovers days eating from each cooking day, as `to_model` adds them."""
     kinds: dict[date, dict[str, StoredEvent]] = defaultdict(dict)
     for event in events:
