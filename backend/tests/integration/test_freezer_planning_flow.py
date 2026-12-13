@@ -415,3 +415,49 @@ def test_two_members_placing_dinners_at_once_cannot_claim_one_pack_twice(client,
     assert claimed == [first]
     assert _packs(days, first) == [(freezer.packs["filet"], 600, 600)]
     assert days[second.isoformat()]["dinner"]["packs"] == []
+
+
+def _draft_of_one_day(client, headers, day: date, recipe_id: str, **body) -> dict:
+    """A draft for one day that overlaps the active plan, with this dinner placed on it."""
+    resp = request(
+        client,
+        "POST",
+        "/api/v1/plans",
+        headers=headers,
+        json={"firstDay": day.isoformat(), "lastDay": day.isoformat()} | body,
+    )
+    assert resp.status_code == 201, resp.text
+    placed = request(
+        client,
+        "PUT",
+        f"/api/v1/plans/{resp.json()['id']}/days/{day.isoformat()}/dinner",
+        headers=headers,
+        json={"recipeId": recipe_id},
+    )
+    assert placed.status_code == 200, placed.text
+    return placed.json()
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_a_draft_over_the_active_plan_takes_the_packs_of_the_days_it_replaces(client, household, freezer, today, keep):
+    """#84: the draft's day claims, the active day it replaces doesn't, and the active days after it keep claiming only
+    when the draft keeps later dinners."""
+    org_id, headers = household
+    for name in ("a", "b", "c"):
+        freezer.pack(name, "Fläskfilé", 600)
+    _plan(
+        org_id,
+        freezer,
+        {today: "Filégryta", today + timedelta(days=1): "Filépanna", today + timedelta(days=2): "Zfilé"},
+    )
+    draft = _draft_of_one_day(
+        client, headers, today + timedelta(days=1), freezer.recipes["Filé med ärtor"], keepLaterDinners=keep
+    )
+
+    current = request(client, "GET", CURRENT, headers=headers).json()
+    active = {day["date"]: day for day in current["active"]["days"]}
+
+    assert len(draft["days"][0]["dinner"]["packs"]) == 1
+    assert len(active[today.isoformat()]["dinner"]["packs"]) == 1
+    assert active[(today + timedelta(days=1)).isoformat()]["dinner"]["packs"] == []
+    assert len(active[(today + timedelta(days=2)).isoformat()]["dinner"]["packs"]) == (1 if keep else 0)

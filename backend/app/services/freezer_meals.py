@@ -30,6 +30,8 @@ def _model(stored: StoredFreezerMeal, planned_for: date | None) -> FreezerMeal:
             "servings": stored.servings,
             "addedOn": stored.added_on,
             "plannedFor": planned_for,
+            # TODO(#70): a planned box comes with the implementation PR. Until then every box is in the freezer.
+            "plannedFrom": None,
         }
     )
 

@@ -429,3 +429,43 @@ def test_a_calendar_google_refuses_to_write_to_shows_calendar_unavailable(client
         ),
         "the problem calendarUnavailable",
     )
+
+
+def test_a_merge_replaces_the_entries_of_the_days_it_replaces_and_deletes_the_later_ones(
+    client, local_jwt_secret, today
+):
+    """#84: confirming a draft that overlaps the active plan rewrites the entries of its days, and a draft that doesn't
+    keep later dinners deletes the entries of the active days after it."""
+    org_id, headers = _member(local_jwt_secret)
+    _kitchen(client, headers)
+    calendar_id = _calendar_id()
+    # No gaps, so every day gets a dinner.
+    body = settings_body(
+        dinnerCalendar={"calendarId": calendar_id, "colorId": "6"},
+        recipeGapDays=0,
+        proteinGapDays=0,
+        proteinFamilyGapDays=0,
+    )
+    assert request(client, "PUT", "/api/v1/settings", headers=headers, json=body).status_code == 200
+    days = _confirmed_plan(client, headers, today, today + timedelta(days=5))
+    _wait_shown(calendar_id, _titles(days))
+
+    draft = request(
+        client,
+        "POST",
+        "/api/v1/plans",
+        headers=headers,
+        json={
+            "firstDay": (today + timedelta(days=2)).isoformat(),
+            "lastDay": (today + timedelta(days=3)).isoformat(),
+            "keepLaterDinners": False,
+        },
+    )
+    assert draft.status_code == 201, draft.text
+    merged = request(client, "POST", f"/api/v1/plans/{draft.json()['id']}/confirm", headers=headers)
+    assert merged.status_code == 200, merged.text
+
+    now = {d["date"]: (d["dinner"]["recipeName"] if d["dinner"] else None) for d in merged.json()["days"]}
+    assert sorted(now) == [(today + timedelta(days=n)).isoformat() for n in range(4)]
+    _wait_shown(calendar_id, _titles(now))
+    assert len(_query("SELECT 1 FROM calendar_entries WHERE household_id = $1", org_id)) == 4
