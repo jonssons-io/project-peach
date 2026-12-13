@@ -180,10 +180,9 @@ def get_recipe_service(
 def get_freezer_meal_service(
     freezer_meal_repo: Annotated[FreezerMealRepositoryProtocol, Depends(get_freezer_meal_repository)],
     recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
-    event_repo: Annotated[EventRepositoryProtocol, Depends(get_event_repository)],
 ) -> FreezerMealService:
     """Return FreezerMealService with its repositories bound to the request session."""
-    return FreezerMealService(freezer_meal_repo, recipe_repo, event_repo)
+    return FreezerMealService(freezer_meal_repo, recipe_repo)
 
 
 def get_join_link_service(

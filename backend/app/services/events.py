@@ -236,6 +236,12 @@ class EventService:
                     f"Ready-made meal {meal_id} is already reserved for {event.day.isoformat()}.",
                     code=ProblemCode.MEAL_RESERVED,
                 )
+            # A planner day (#239) can have reserved it too.
+            if planned := await self._meals.planner_reserved(household.id, fields.meal_ids):
+                raise conflict(
+                    f"Ready-made meal {next(iter(planned))} is already reserved for a day the planner gave it to.",
+                    code=ProblemCode.MEAL_RESERVED,
+                )
 
 
 def _check_dates(fields: EventFields, today: date) -> None:

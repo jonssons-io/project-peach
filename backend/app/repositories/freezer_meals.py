@@ -7,12 +7,12 @@ from dataclasses import asdict
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, insert, or_, select, text, update
+from sqlalchemy import and_, delete, exists, func, insert, or_, select, text, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import FreezerMeal, Recipe
+from app.db.models import Event, EventFreezerMeal, FreezerMeal, Plan, PlanDayFreezerMeal, Recipe
 from app.repositories.names import SORT_COLLATION
-from app.repositories.protocols import FreezerMealFields, PlannedBoxFields, StoredFreezerMeal
+from app.repositories.protocols import FreezerMealFields, PlannedBoxFields, ReadyMeal, StoredFreezerMeal
 
 _COLUMNS = (
     FreezerMeal.id,
@@ -21,6 +21,20 @@ _COLUMNS = (
     FreezerMeal.added_on,
     FreezerMeal.planned_from,
 )
+
+
+_TODAY = text("(now() AT TIME ZONE 'Europe/Stockholm')::date")
+
+
+def _live():
+    """A plan day's reservation counts unless its plan is a draft whose last day has passed: nobody can see or confirm
+    such a draft, and `PlanRepository.lock_plans` deletes its reservations."""
+    return ~exists().where(
+        Plan.id == PlanDayFreezerMeal.plan_id,
+        Plan.household_id == PlanDayFreezerMeal.household_id,
+        Plan.status == "draft",
+        Plan.last_day < _TODAY,
+    )
 
 
 def _stored(row) -> StoredFreezerMeal:
@@ -69,6 +83,86 @@ class FreezerMealRepository:
             .with_for_update(read=True)
         )
         return set(result.scalars())
+
+    async def available(
+        self,
+        household_id: str,
+        today: date,
+        released: Collection[tuple[UUID, date]] = (),
+        *,
+        replacing_draft: bool = False,
+    ) -> list[ReadyMeal]:
+        by_event = exists().where(EventFreezerMeal.freezer_meal_id == FreezerMeal.id)
+        by_day = and_(PlanDayFreezerMeal.freezer_meal_id == FreezerMeal.id, _live())
+        if replacing_draft:
+            by_day = and_(
+                by_day,
+                ~exists().where(
+                    Plan.id == PlanDayFreezerMeal.plan_id,
+                    Plan.household_id == PlanDayFreezerMeal.household_id,
+                    Plan.status == "draft",
+                ),
+            )
+        if released:
+            by_day = and_(by_day, ~tuple_(PlanDayFreezerMeal.plan_id, PlanDayFreezerMeal.day).in_(list(released)))
+        result = await self._session.execute(
+            select(
+                FreezerMeal.id,
+                FreezerMeal.recipe_id,
+                Recipe.name.label("recipe_name"),
+                FreezerMeal.servings,
+                FreezerMeal.added_on,
+            )
+            .join(Recipe, and_(Recipe.id == FreezerMeal.recipe_id, Recipe.household_id == FreezerMeal.household_id))
+            .where(
+                FreezerMeal.household_id == household_id,
+                or_(FreezerMeal.planned_from.is_(None), FreezerMeal.planned_from < today),
+                ~by_event,
+                ~exists().where(by_day),
+            )
+            .order_by(FreezerMeal.added_on, FreezerMeal.created_at, FreezerMeal.id)
+            .with_for_update(read=True, of=FreezerMeal)
+        )
+        return [
+            ReadyMeal(
+                id=row.id,
+                recipe_id=row.recipe_id,
+                recipe_name=row.recipe_name,
+                servings=row.servings,
+                added_on=row.added_on,
+            )
+            for row in result
+        ]
+
+    async def reserved_days(self, household_id: str, meal_ids: Sequence[UUID] | None = None) -> dict[UUID, date]:
+        by_event = (
+            select(EventFreezerMeal.freezer_meal_id, Event.day)
+            .join(
+                Event, and_(Event.id == EventFreezerMeal.event_id, Event.household_id == EventFreezerMeal.household_id)
+            )
+            .where(EventFreezerMeal.household_id == household_id)
+        )
+        by_day = select(PlanDayFreezerMeal.freezer_meal_id, PlanDayFreezerMeal.day).where(
+            PlanDayFreezerMeal.household_id == household_id, _live()
+        )
+        if meal_ids is not None:
+            by_event = by_event.where(EventFreezerMeal.freezer_meal_id.in_(list(meal_ids)))
+            by_day = by_day.where(PlanDayFreezerMeal.freezer_meal_id.in_(list(meal_ids)))
+        days: dict[UUID, date] = {}
+        for stmt in (by_day, by_event):  # an event's day wins, should a box ever be on both
+            for meal_id, day in await self._session.execute(stmt):
+                days[meal_id] = day
+        return days
+
+    async def planner_reserved(self, household_id: str, meal_ids: Sequence[UUID]) -> set[UUID]:
+        result = await self._session.scalars(
+            select(PlanDayFreezerMeal.freezer_meal_id).where(
+                PlanDayFreezerMeal.household_id == household_id,
+                PlanDayFreezerMeal.freezer_meal_id.in_(list(meal_ids)),
+                _live(),
+            )
+        )
+        return set(result)
 
     async def count_for_recipe(self, household_id: str, recipe_id: UUID) -> int:
         # A planned box on a day from today on goes with the recipe: deleting it empties that day (release_recipe).

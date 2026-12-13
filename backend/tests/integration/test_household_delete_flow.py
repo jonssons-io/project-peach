@@ -221,6 +221,46 @@ def _fill(client, headers) -> None:
         },
     )
     assert event.status_code == 201, event.text
+    # A day the planner gives a ready-made meal fills plan_day_freezer_meals: a limited-time day no recipe fits, in a
+    # draft after the active plan.
+    stew = request(
+        client,
+        "POST",
+        "/api/v1/recipes",
+        headers=headers,
+        json={
+            "name": "Gryta",
+            "servings": 4,
+            "cookingMinutes": 60,
+            "lines": [{"ingredientId": bacon_id, "amount": 10}],
+            "instructions": None,
+            "sourceUrl": None,
+            "leftoverFriendly": False,
+            "freezable": True,
+            "specialTags": [],
+            "mainProteinIngredientId": None,
+            "emoji": None,
+            "isSide": False,
+            "sides": [],
+        },
+    )
+    assert stew.status_code == 201, stew.text
+    stew_box = request(
+        client, "POST", "/api/v1/freezer-meals", headers=headers, json={"recipeId": stew.json()["id"], "servings": 6}
+    )
+    assert stew_box.status_code == 201, stew_box.text
+    later = (date.fromisoformat(today) + timedelta(days=5)).isoformat()
+    limited = request(
+        client,
+        "POST",
+        "/api/v1/events",
+        headers=headers,
+        json={"kind": "limitedTime", "date": later, "note": None, "maxMinutes": 10},
+    )
+    assert limited.status_code == 201, limited.text
+    draft = request(client, "POST", "/api/v1/plans", headers=headers, json={"firstDay": later, "lastDay": later})
+    assert draft.status_code == 201, draft.text
+    assert draft.json()["days"][0]["dinner"]["fromFreezer"], "the planner should serve the box on the limited day"
 
 
 def test_every_household_table_is_deleted_with_its_household():

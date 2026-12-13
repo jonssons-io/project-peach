@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="026-planner-freezer-days" author="project-peach">
+        <comment>
+            Issue #239: the ready-made meals the planner gives a day when no recipe fits it (a freezer day with no
+            event). plan_day_freezer_meals holds the boxes such a day reserves, in the order they are shown, like
+            event_freezer_meals does for an event.
+
+            It has no foreign key to plan_days, because saving a day rewrites its row (delete and insert), which would
+            free the boxes: the repository frees the boxes of the days it writes and re-adds the ones the day keeps
+            (PlanRepository.save_days). A plan's own foreign key (ON DELETE CASCADE) frees them when a draft is
+            discarded or replaced, and a deleted box leaves its day (ON DELETE CASCADE), although the API refuses to
+            delete a reserved box. A box is reserved at most once (UNIQUE on the meal); the service keeps a box from
+            being reserved by an event and a plan day at once, under the household's plans lock.
+        </comment>
+        <sql>
+            CREATE TABLE plan_day_freezer_meals (
+                plan_id UUID NOT NULL,
+                day DATE NOT NULL,
+                position INTEGER NOT NULL CHECK (position >= 0),
+                freezer_meal_id UUID NOT NULL UNIQUE,
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                PRIMARY KEY (plan_id, day, position),
+                CONSTRAINT plan_day_freezer_meals_plan_fkey
+                    FOREIGN KEY (plan_id, household_id) REFERENCES plans (id, household_id) ON DELETE CASCADE,
+                CONSTRAINT plan_day_freezer_meals_meal_fkey
+                    FOREIGN KEY (freezer_meal_id, household_id) REFERENCES freezer_meals (id, household_id)
+                    ON DELETE CASCADE
+            );
+            CREATE INDEX plan_day_freezer_meals_household_id_idx ON plan_day_freezer_meals (household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

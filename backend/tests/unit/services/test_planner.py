@@ -15,6 +15,7 @@ from app.repositories.protocols import (
     PlanDinnerFields,
     ProteinFamilyGapReason,
     ProteinGapReason,
+    ReadyMeal,
     RecipeGapReason,
     RecipeSideFields,
     SpecialReason,
@@ -44,6 +45,7 @@ from app.services.planner import (
     rank,
     weekday_rules,
 )
+from app.services.ready_meals import ReadyStock
 from app.weekdays import WEEKDAYS
 
 BACON = uuid.UUID("00000000-0000-4000-8000-0000000000b1")
@@ -837,3 +839,108 @@ def test_freezer_coverage_ranks_above_freshness_and_freshness_decides_among_equa
 
         assert _names([with_coverage]) == ["Pasta"] and covered_dry.claimed == [DRY_PASTA.id]
         assert _names([without]) == ["Gryta"]
+
+
+# ───────── Ready-made meals as the fallback (#239) ─────────
+
+
+def _ready(*boxes):
+    return ReadyStock(
+        [
+            ReadyMeal(
+                id=uuid.UUID(f"00000000-0000-4000-8000-2{number:011d}"),
+                recipe_id=recipe.id,
+                recipe_name=recipe.name,
+                servings=servings,
+                added_on=date(2026, 11, number),
+            )
+            for number, recipe, servings in boxes
+        ]
+    )
+
+
+def _propose_with_ready(days, candidates, ready, **rules):
+    rules = _rules(**rules)
+    return propose(
+        days if not isinstance(days[0], date) else weekday_rules(days, rules),
+        candidates,
+        rules=rules,
+        history=History(),
+        servings=4,
+        random=Random(1),
+        ready=ready,
+    )
+
+
+def test_a_day_no_recipe_passes_eats_ready_made_meals_instead_of_being_flagged():
+    day = DayRules(day=MONDAY, max_minutes=10, limited_time=True)
+    proposed = _propose_with_ready([day], [PORK, TACOS], _ready((1, PORK, 4)))
+
+    assert proposed[0].dinner is None
+    assert proposed[0].no_suitable_option is None
+    assert [meal.recipe_id for meal in proposed[0].meals] == [PORK.id]
+
+
+def test_a_day_a_recipe_passes_gets_the_recipe_even_when_it_is_a_limited_time_day():
+    day = DayRules(day=MONDAY, max_minutes=60, limited_time=True)
+    proposed = _propose_with_ready([day], [PORK], _ready((1, PORK, 4)))
+
+    assert proposed[0].dinner.recipe_id == PORK.id
+    assert proposed[0].meals == ()
+
+
+def test_without_boxes_that_cover_the_day_stays_flagged():
+    day = DayRules(day=MONDAY, max_minutes=10, limited_time=True)
+
+    assert _propose_with_ready([day], [PORK], _ready((1, PORK, 2)))[0].no_suitable_option == (
+        LimitedTimeReason(max_minutes=10),
+    )
+    assert _propose_with_ready([day], [PORK], _ready())[0].no_suitable_option == (LimitedTimeReason(max_minutes=10),)
+    assert propose([day], [PORK], rules=_rules(), history=History(), servings=4, random=Random(1))[
+        0
+    ].no_suitable_option == (LimitedTimeReason(max_minutes=10),)
+
+
+def test_the_boxes_cover_the_days_own_servings():
+    day = DayRules(day=MONDAY, max_minutes=10, limited_time=True, servings=6)
+
+    assert _propose_with_ready([day], [PORK], _ready((1, PORK, 4)))[0].no_suitable_option is not None
+    assert len(_propose_with_ready([day], [PORK], _ready((1, PORK, 4), (2, PORK, 2)))[0].meals) == 2
+
+
+def test_a_box_is_given_to_one_day_only_and_the_oldest_day_first():
+    days = [DayRules(day=MONDAY + timedelta(days=n), max_minutes=10, limited_time=True) for n in range(2)]
+
+    proposed = _propose_with_ready(days, [PORK], _ready((1, PORK, 4)))
+
+    assert len(proposed[0].meals) == 1
+    assert proposed[1].meals == ()
+    assert proposed[1].no_suitable_option is not None
+
+
+def test_a_freezer_day_counts_for_no_gap_and_no_recipe():
+    day = DayRules(day=MONDAY, max_minutes=10, limited_time=True)
+    rest = [DayRules(day=MONDAY + timedelta(days=1), max_minutes=None)]
+
+    proposed = _propose_with_ready([day, *rest], [PORK], _ready((1, PORK, 4)), recipe_gap=14)
+
+    # The ready-made pork on Monday doesn't stop pork from being cooked on Tuesday.
+    assert proposed[1].dinner.recipe_id == PORK.id
+
+
+def test_ready_made_meals_of_other_recipes_than_the_days_candidates_are_not_given():
+    sided = _recipe(9, "Sidorätt")
+    special_day = DayRules(day=MONDAY, max_minutes=10, special_tag="Fest", limited_time=True)
+    tagged = _recipe(8, "Tårta", tags=("Fest",))
+
+    # An untagged recipe's box can't fill a special day; the tagged recipe's can.
+    assert _propose_with_ready([special_day], [PORK, tagged], _ready((1, PORK, 4)))[0].meals == ()
+    assert len(_propose_with_ready([special_day], [PORK, tagged], _ready((1, tagged, 4)))[0].meals) == 1
+    # A recipe that isn't a candidate at all (a side) has no boxes the planner can use.
+    assert _propose_with_ready([special_day], [PORK], _ready((1, sided, 4)))[0].meals == ()
+
+
+def test_days_that_do_not_cook_never_get_boxes():
+    no_dinner = DayRules(day=MONDAY, max_minutes=10, kind=NONE)
+
+    assert _propose_with_ready([no_dinner], [PORK], _ready((1, PORK, 4)))[0].meals == ()
