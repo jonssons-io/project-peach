@@ -21,6 +21,7 @@ from app.repositories.settings import SettingsRepository
 from app.repositories.status import StatusRepository
 from app.repositories.store_categories import StoreCategoryRepository
 from app.repositories.thaw_reminders import ThawReminderRepository
+from app.repositories.usual_items import UsualItemRepository
 
 
 def get_status_repository(
@@ -56,6 +57,13 @@ def get_store_category_repository(
 ) -> StoreCategoryRepository:
     """Return a StoreCategoryRepository using the request's database session."""
     return StoreCategoryRepository(session)
+
+
+def get_usual_item_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> UsualItemRepository:
+    """Return a UsualItemRepository using the request's database session."""
+    return UsualItemRepository(session)
 
 
 def get_ingredient_repository(

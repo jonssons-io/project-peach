@@ -111,6 +111,26 @@ class StoreCategory(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class UsualItem(Base):
+    """A household's usual item (026-usual-items). The id is the client's, so the key includes the household."""
+
+    __tablename__ = "usual_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["store_category_id", "household_id"],
+            ["store_categories.id", "store_categories.household_id"],
+            name="usual_items_store_category_fkey",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    store_category_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class ProteinFamily(Base):
     """A household's protein family, such as Fläsk (006-protein-families). Names are unique per household."""
 

@@ -22,10 +22,20 @@ from app.generated.models import (
     RecipeInput,
     SpecialEventInput,
     StoreCategoryInput,
+    UsualItemCreateInput,
+    UsualItemInput,
 )
 
 
 class StoreCategoryBody(StoreCategoryInput):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class UsualItemBody(UsualItemInput):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class UsualItemCreateBody(UsualItemCreateInput):
     model_config = ConfigDict(str_strip_whitespace=True)
 
 

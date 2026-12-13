@@ -26,6 +26,7 @@ from app.repositories.deps import (
     get_status_repository,
     get_store_category_repository,
     get_thaw_reminder_repository,
+    get_usual_item_repository,
 )
 from app.repositories.events import EventRepository
 from app.repositories.freezer_meals import FreezerMealRepository
@@ -47,6 +48,7 @@ from app.repositories.protocols import (
     StatusRepositoryProtocol,
     StoreCategoryRepositoryProtocol,
     ThawReminderRepositoryProtocol,
+    UsualItemRepositoryProtocol,
 )
 from app.repositories.push_subscriptions import PushSubscriptionRepository
 from app.repositories.recipes import RecipeRepository
@@ -70,6 +72,7 @@ from app.services.settings import SettingsService
 from app.services.status import StatusService
 from app.services.store_categories import StoreCategoryService
 from app.services.thaw_reminders import ThawPreferenceService, ThawReminderService
+from app.services.usual_items import UsualItemService
 from app.services.web_push import PushSenderProtocol, WebPushSender
 
 
@@ -149,6 +152,14 @@ def get_store_category_service(
 ) -> StoreCategoryService:
     """Return StoreCategoryService with its repository bound to the request session."""
     return StoreCategoryService(store_category_repo)
+
+
+def get_usual_item_service(
+    usual_item_repo: Annotated[UsualItemRepositoryProtocol, Depends(get_usual_item_repository)],
+    store_category_repo: Annotated[StoreCategoryRepositoryProtocol, Depends(get_store_category_repository)],
+) -> UsualItemService:
+    """Return UsualItemService with its repositories bound to the request session."""
+    return UsualItemService(usual_item_repo, store_category_repo)
 
 
 def get_ingredient_service(
