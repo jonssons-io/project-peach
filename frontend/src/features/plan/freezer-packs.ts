@@ -1,5 +1,5 @@
 // How the plan talks about the freezer packs a dinner uses (#69).
-import { formatSize, UNKNOWN_INGREDIENT } from '@/features/freezer/labels'
+import { formatSize, unknownIngredient } from '@/features/freezer/labels'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { FreezerCoverage, PlannedPack } from './api'
 
@@ -12,7 +12,7 @@ export function plannedPackLabel(
   ingredients: Ingredient[] = []
 ): string {
   const ingredient = ingredients.find((i) => i.id === pack.ingredientId)
-  const name = ingredient?.name ?? UNKNOWN_INGREDIENT
+  const name = ingredient?.name ?? unknownIngredient()
   return pack.amount < pack.size
     ? `${name} ${formatSize(pack.amount)} av ${formatSize(pack.size, ingredient)}`
     : `${name} ${formatSize(pack.size, ingredient)}`

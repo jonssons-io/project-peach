@@ -1,0 +1,15 @@
+{
+  "freezer": {
+    "unknownIngredient": "Okänd ingrediens",
+    "unknownRecipe": "Okänt recept",
+    "servings_one": "{{count, number}} portion",
+    "servings_other": "{{count, number}} portioner",
+    "mealDrawer": {
+      "titleEdit": "Redigera färdig rätt",
+      "titleAdd": "Lägg en färdig rätt i frysen",
+      "descriptionEdit": "Ändra antalet portioner.",
+      "descriptionAdd": "En lagad rätt, nedfryst i en eller flera lådor.",
+      "recipesFailed": "Det gick inte att hämta recepten."
+    }
+  }
+}

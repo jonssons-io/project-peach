@@ -1,0 +1,14 @@
+{
+  "common": {
+    "loading": "Laddar…",
+    "retry": "Försök igen",
+    "save": "Spara",
+    "saving": "Sparar…",
+    "creating": "Skapar…",
+    "cancel": "Avbryt",
+    "close": "Stäng",
+    "remove": "Ta bort",
+    "add": "Lägg till",
+    "edit": "Redigera"
+  }
+}

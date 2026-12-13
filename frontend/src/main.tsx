@@ -19,6 +19,7 @@ import { registerStoreOrderMutations } from './features/shopping/store-order'
 import { ThemeProvider } from './features/theme/theme'
 import { persistOptions } from './integrations/tanstack-query/persist'
 import { getRouter } from './router'
+import './lib/i18n'
 import './styles.css'
 
 configureApiClient()
