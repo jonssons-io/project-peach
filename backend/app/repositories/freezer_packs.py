@@ -141,18 +141,20 @@ class FreezerPackRepository:
             .where(FreezerPackDeduction.household_id == household_id, past)
             .group_by(FreezerPackDeduction.pack_id)
         )
+        sizes = {pack_id: size for pack_id, size in await self._session.execute(
+            select(FreezerPack.id, FreezerPack.size).where(FreezerPack.household_id == household_id)
+        )}
         for pack_id, amount in (await self._session.execute(eaten)).all():
-            # What is left of the pack other days hold is still in its rows, so it can only reach 0 with no rows left.
-            size = await self._session.scalar(
-                update(FreezerPack)
-                .where(FreezerPack.id == pack_id, FreezerPack.household_id == household_id)
-                .values(size=FreezerPack.size - amount, updated_at=func.now())
-                .returning(FreezerPack.size),
-                execution_options={"synchronize_session": False},
-            )
-            if size is not None and size <= 0:
+            # Whatever other days hold of the pack is still in its rows, so it is used up only with no rows left.
+            if amount >= sizes[pack_id]:
                 await self._session.execute(
                     delete(FreezerPack).where(FreezerPack.id == pack_id, FreezerPack.household_id == household_id)
+                )
+            else:
+                await self._session.execute(
+                    update(FreezerPack)
+                    .where(FreezerPack.id == pack_id, FreezerPack.household_id == household_id)
+                    .values(size=FreezerPack.size - amount, updated_at=func.now())
                 )
         await self._session.execute(
             delete(FreezerPackDeduction).where(FreezerPackDeduction.household_id == household_id, past)

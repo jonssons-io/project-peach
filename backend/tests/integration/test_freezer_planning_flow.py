@@ -80,7 +80,16 @@ class Freezer:
             },
         )["id"]
 
-    def recipe(self, name: str, lines: dict[str, int], *, servings: int = 4, side: str | None = None, is_side=False):
+    def recipe(
+        self,
+        name: str,
+        lines: dict[str, int],
+        *,
+        servings: int = 4,
+        side: str | None = None,
+        is_side=False,
+        freezable: bool = False,
+    ):
         body = {
             "name": name,
             "servings": servings,
@@ -89,7 +98,7 @@ class Freezer:
             "instructions": None,
             "sourceUrl": None,
             "leftoverFriendly": False,
-            "freezable": False,
+            "freezable": freezable,
             "specialTags": [],
             "mainProteinIngredientId": self.ingredients["Fläskfilé"] if "Fläskfilé" in lines else None,
             "emoji": None,
