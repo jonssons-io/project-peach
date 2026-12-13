@@ -109,7 +109,7 @@ def _fill(client, headers, org_id: str) -> None:
         "POST",
         "/api/v1/usual-items",
         headers=headers,
-        json={"id": str(uuid.uuid4()), "name": "Toalettpapper", "storeCategoryId": category.json()["id"]},
+        json={"id": str(uuid.uuid4()), "name": "Toalettpapper", "storeCategoryId": category.json()["id"], "unit": None},
     )
     assert usual.status_code == 201, usual.text
     family = request(client, "POST", "/api/v1/protein-families", headers=headers, json={"name": "Fläsk", "emoji": "🐷"})
