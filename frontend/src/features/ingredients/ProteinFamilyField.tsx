@@ -1,6 +1,7 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
 import { PencilIcon, PlusIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { isConflict } from '@/api/problem'
 import { Field, fieldError, RequiredMark } from '@/components/form/Field'
 import { Button } from '@/components/ui/button'
@@ -9,64 +10,64 @@ import { cn } from '@/lib/utils'
 import type { ProteinFamily, ProteinFamilyInput } from './api'
 import { duplicateFamilyMessage, sameName } from './labels'
 
-/** Emojis to tap when creating a family, with what screen readers say. */
-export const FAMILY_EMOJIS: {
-  emoji: string
-  label: string
-}[] = [
+/**
+ * Emojis to tap when creating a family. `name` picks what screen readers
+ * say: the key `ingredients.family.emojis.<name>`.
+ */
+export const FAMILY_EMOJIS = [
   {
     emoji: '🐷',
-    label: 'Gris'
+    name: 'pig'
   },
   {
     emoji: '🐮',
-    label: 'Ko'
+    name: 'cow'
   },
   {
     emoji: '🐔',
-    label: 'Kyckling'
+    name: 'chicken'
   },
   {
     emoji: '🦃',
-    label: 'Kalkon'
+    name: 'turkey'
   },
   {
     emoji: '🦆',
-    label: 'Anka'
+    name: 'duck'
   },
   {
     emoji: '🐑',
-    label: 'Lamm'
+    name: 'lamb'
   },
   {
     emoji: '🦌',
-    label: 'Vilt'
+    name: 'game'
   },
   {
     emoji: '🐟',
-    label: 'Fisk'
+    name: 'fish'
   },
   {
     emoji: '🦐',
-    label: 'Skaldjur'
+    name: 'shellfish'
   },
   {
     emoji: '🥚',
-    label: 'Ägg'
+    name: 'egg'
   },
   {
     emoji: '🧀',
-    label: 'Ost'
+    name: 'cheese'
   },
   {
     emoji: '🫘',
-    label: 'Bönor'
+    name: 'beans'
   },
   {
     emoji: '🌱',
-    label: 'Vegetariskt'
+    name: 'vegetarian'
   }
-]
+] as const
 
 const segmenter = new Intl.Segmenter('sv', {
   granularity: 'grapheme'
@@ -126,6 +127,7 @@ export function ProteinFamilyField({
   families,
   onSaveFamily
 }: ProteinFamilyFieldProps) {
+  const { t } = useTranslation()
   // Families saved here, shown even before the parent's list refetches.
   const [saved, setSaved] = useState<ProteinFamily[]>([])
   const options = [
@@ -149,10 +151,10 @@ export function ProteinFamilyField({
   return (
     <div className="grid gap-3">
       <Field
-        label="Proteinfamilj"
+        label={t('ingredients.family.label')}
         required
-        assistiveText="T.ex. Fläsk för bacon och fläskfilé"
-        info="Planeringen sprider ut middagar ur samma familj, och familjens emoji visas i kalendern."
+        assistiveText={t('ingredients.family.assistiveText')}
+        info={t('ingredients.family.info')}
         error={fieldError(field)}
       >
         {(control) => (
@@ -169,7 +171,7 @@ export function ProteinFamilyField({
                 value=""
                 disabled
               >
-                Välj familj
+                {t('ingredients.family.placeholder')}
               </option>
               {options.map((family) => (
                 <option
@@ -186,8 +188,12 @@ export function ProteinFamilyField({
                   <Button
                     variant="outline"
                     size="icon"
-                    aria-label={`Redigera ${selected.name}`}
-                    title={`Redigera ${selected.name}`}
+                    aria-label={t('ingredients.family.edit', {
+                      name: selected.name
+                    })}
+                    title={t('ingredients.family.edit', {
+                      name: selected.name
+                    })}
                     onClick={() =>
                       setEditing({
                         mode: 'edit',
@@ -207,7 +213,7 @@ export function ProteinFamilyField({
                   }
                 >
                   <PlusIcon />
-                  Ny familj
+                  {t('ingredients.family.new')}
                 </Button>
               </>
             )}
@@ -261,6 +267,7 @@ function FamilyEditor({
   onPickExisting,
   onSave
 }: FamilyEditorProps) {
+  const { t } = useTranslation()
   const id = useId()
   const [name, setName] = useState(family?.name ?? '')
   const [emoji, setEmoji] = useState(family?.emoji ?? '')
@@ -276,15 +283,15 @@ function FamilyEditor({
       (f) => f.id !== family?.id && sameName(f.name, trimmed)
     )
     const nextNameError = !trimmed
-      ? 'Fyll i ett namn på familjen.'
+      ? t('ingredients.family.nameRequired')
       : trimmed.length > 50
-        ? 'Korta namnet till högst 50 tecken.'
+        ? t('ingredients.family.nameTooLong')
         : existing && family
-          ? `Det finns redan en familj som heter ${existing.name}. Välj ett annat namn.`
+          ? duplicateFamilyMessage(existing.name, true)
           : undefined
     const nextEmojiError = isSingleEmoji(emoji)
       ? undefined
-      : 'Välj en emoji, eller skriv in en egen.'
+      : t('ingredients.family.emojiRequired')
     setNameError(nextNameError)
     setEmojiError(nextEmojiError)
     setSaveError(undefined)
@@ -305,8 +312,8 @@ function FamilyEditor({
         isConflict(error)
           ? duplicateFamilyMessage(trimmed, Boolean(family))
           : family
-            ? 'Det gick inte att spara familjen. Försök igen.'
-            : 'Det gick inte att lägga till familjen. Försök igen.'
+            ? t('ingredients.family.saveFailed')
+            : t('ingredients.family.addFailed')
       )
       setPending(false)
     }
@@ -323,11 +330,15 @@ function FamilyEditor({
   return (
     <fieldset className="grid gap-4 rounded-md border border-dashed p-3">
       <legend className="px-1 font-medium text-sm">
-        {family ? `Redigera ${family.name}` : 'Ny familj'}
+        {family
+          ? t('ingredients.family.edit', {
+              name: family.name
+            })
+          : t('ingredients.family.new')}
       </legend>
 
       <Field
-        label="Namn på familjen"
+        label={t('ingredients.family.nameLabel')}
         required
         error={nameError}
       >
@@ -335,7 +346,7 @@ function FamilyEditor({
           <Input
             {...control}
             autoComplete="off"
-            placeholder="t.ex. Fläsk"
+            placeholder={t('ingredients.family.namePlaceholder')}
             value={name}
             onChange={(event) => {
               setName(event.target.value)
@@ -351,7 +362,7 @@ function FamilyEditor({
         className="grid gap-1.5"
       >
         <legend className="mb-1.5 font-medium text-sm">
-          Emoji
+          {t('ingredients.family.emojiLabel')}
           <RequiredMark />
         </legend>
         <div className="flex flex-wrap gap-1.5">
@@ -359,9 +370,9 @@ function FamilyEditor({
             <button
               key={option.emoji}
               type="button"
-              aria-label={option.label}
+              aria-label={t(`ingredients.family.emojis.${option.name}`)}
               aria-pressed={emoji === option.emoji}
-              title={option.label}
+              title={t(`ingredients.family.emojis.${option.name}`)}
               onClick={() => {
                 setEmoji(option.emoji)
                 setEmojiError(undefined)
@@ -377,9 +388,9 @@ function FamilyEditor({
             </button>
           ))}
           <Input
-            aria-label="Egen emoji"
+            aria-label={t('ingredients.family.customEmojiLabel')}
             autoComplete="off"
-            placeholder="Egen"
+            placeholder={t('ingredients.family.customEmojiPlaceholder')}
             value={suggested ? '' : emoji}
             onChange={(event) => {
               setEmoji(lastGrapheme(event.target.value))
@@ -400,13 +411,13 @@ function FamilyEditor({
             emojiError ? 'text-destructive' : 'text-muted-foreground'
           )}
         >
-          {emojiError ?? 'Visas för familjens middagar i planen och kalendern'}
+          {emojiError ?? t('ingredients.family.emojiDescription')}
         </p>
       </fieldset>
 
       {family ? (
         <p className="text-muted-foreground text-xs">
-          Ändringen gäller alla ingredienser i familjen.
+          {t('ingredients.family.editNote')}
         </p>
       ) : null}
       {saveError ? (
@@ -424,7 +435,7 @@ function FamilyEditor({
             variant="ghost"
             onClick={onCancel}
           >
-            Avbryt
+            {t('common.cancel')}
           </Button>
         ) : null}
         <Button
@@ -434,11 +445,11 @@ function FamilyEditor({
         >
           {pending
             ? family
-              ? 'Sparar…'
-              : 'Lägger till…'
+              ? t('common.saving')
+              : t('ingredients.family.adding')
             : family
-              ? 'Spara familj'
-              : 'Lägg till familj'}
+              ? t('ingredients.family.save')
+              : t('ingredients.family.add')}
         </Button>
       </div>
     </fieldset>

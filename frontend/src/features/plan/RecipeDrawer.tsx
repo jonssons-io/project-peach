@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Button } from '@/components/ui/button'
 import {
@@ -30,6 +31,7 @@ export function RecipeDrawer({
   target?: RecipeDrawerTarget
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   // A side recipe, or a side's main, replaces the target until the drawer
   // opens again.
   const [side, setSide] = useState<string>()
@@ -50,25 +52,27 @@ export function RecipeDrawer({
     <DrawerShell
       open={open}
       onOpenChange={setOpen}
-      title={recipe.data?.name ?? 'Recept'}
+      title={recipe.data?.name ?? t('planForms.recipeDrawer.titleFallback')}
       // A recipe opened from the target: a side, or a side's main (#73).
       description={
         side
           ? recipe.data?.isSide
-            ? 'Tillbehör'
+            ? t('planForms.recipeDrawer.side')
             : undefined
           : target?.description
       }
     >
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {recipe.isPending || ingredients.isPending ? (
-          <p className="text-muted-foreground text-sm">Laddar receptet…</p>
+          <p className="text-muted-foreground text-sm">
+            {t('planForms.recipeDrawer.loading')}
+          </p>
         ) : recipe.isError || ingredients.isError ? (
           <div
             role="alert"
             className="grid justify-items-start gap-3 text-sm"
           >
-            <p>Det gick inte att hämta receptet.</p>
+            <p>{t('planForms.recipeDrawer.loadFailed')}</p>
             <Button
               variant="outline"
               onClick={() => {
@@ -76,7 +80,7 @@ export function RecipeDrawer({
                 void ingredients.refetch()
               }}
             >
-              Försök igen
+              {t('common.retry')}
             </Button>
           </div>
         ) : (

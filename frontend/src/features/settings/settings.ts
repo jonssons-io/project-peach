@@ -5,6 +5,7 @@ import type {
   HouseholdSettingsInput,
   Weekday
 } from '@/api/generated/types.gen'
+import { t } from '@/lib/i18n'
 
 export type {
   HouseholdSettings,
@@ -22,15 +23,8 @@ export const WEEKDAYS = [
   'sunday'
 ] as const satisfies readonly Weekday[]
 
-export const WEEKDAY_LABELS: Record<Weekday, string> = {
-  monday: 'Måndag',
-  tuesday: 'Tisdag',
-  wednesday: 'Onsdag',
-  thursday: 'Torsdag',
-  friday: 'Fredag',
-  saturday: 'Lördag',
-  sunday: 'Söndag'
-}
+/** "Måndag" */
+export const weekdayLabel = (day: Weekday) => t(`settings.weekdays.${day}`)
 
 /** What `getSettings` returns for a household that has never saved any. */
 export const DEFAULT_SETTINGS: HouseholdSettings = {

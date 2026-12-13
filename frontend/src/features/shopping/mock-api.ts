@@ -40,6 +40,7 @@ import {
   WEEKDAYS,
   type Weekday
 } from '@/features/settings/settings'
+import { t } from '@/lib/i18n'
 import type {
   ExtraItemInput,
   FinishResult,
@@ -160,7 +161,7 @@ export function buildShoppingLists({
       items.push({
         id: `${id}-${ingredientId}`,
         ingredientId,
-        name: ingredient?.name ?? 'Okänd ingrediens',
+        name: ingredient?.name ?? t('shopping.unknownIngredient'),
         amount,
         unit: ingredient?.baseUnit ?? null,
         storeCategoryId: ingredient?.storeCategoryId ?? null,

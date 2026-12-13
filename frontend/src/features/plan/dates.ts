@@ -1,5 +1,6 @@
 // Calendar days as `YYYY-MM-DD` strings, the way the API sends them. The
 // arithmetic runs in UTC so daylight saving never shifts a day.
+import { t } from '@/lib/i18n'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -80,33 +81,42 @@ export function weeksOf(firstDay: string, lastDay: string): string[][] {
   return weeks
 }
 
-const WEEKDAY_SHORT = [
-  'Mån',
-  'Tis',
-  'Ons',
-  'Tor',
-  'Fre',
-  'Lör',
-  'Sön'
+const WEEKDAY_KEYS = [
+  'mon',
+  'tue',
+  'wed',
+  'thu',
+  'fri',
+  'sat',
+  'sun'
 ] as const
 
+/** "Mån" */
 export function weekdayShort(day: string): string {
-  return WEEKDAY_SHORT[weekdayIndex(day)]
+  return t(`plan.dates.weekdayShort.${WEEKDAY_KEYS[weekdayIndex(day)]}`)
 }
 
-export const WEEKDAY_HEADERS = WEEKDAY_SHORT
+/** "mån", for the middle of a text. */
+export function weekdayShortLower(day: string): string {
+  return t(`plan.dates.weekdayShortLower.${WEEKDAY_KEYS[weekdayIndex(day)]}`)
+}
 
-const MONTH_SHORT = [
+/** "Mån" … "Sön", the headers of a week. */
+export function weekdayHeaders(): string[] {
+  return WEEKDAY_KEYS.map((key) => t(`plan.dates.weekdayShort.${key}`))
+}
+
+const MONTH_KEYS = [
   'jan',
   'feb',
   'mar',
   'apr',
-  'maj',
+  'may',
   'jun',
   'jul',
   'aug',
   'sep',
-  'okt',
+  'oct',
   'nov',
   'dec'
 ] as const
@@ -114,23 +124,19 @@ const MONTH_SHORT = [
 /** "14 dec" */
 export function formatDay(day: string): string {
   const [, month, date] = day.split('-').map(Number)
-  return `${date} ${MONTH_SHORT[month - 1]}`
+  return t('plan.dates.day', {
+    date,
+    month: t(`plan.dates.monthShort.${MONTH_KEYS[month - 1]}`)
+  })
 }
 
-const MONTH_LONG = [
-  'januari',
-  'februari',
-  'mars',
-  'april',
-  'maj',
-  'juni',
-  'juli',
-  'augusti',
-  'september',
-  'oktober',
-  'november',
-  'december'
-] as const
+/** "ons 16 dec" */
+export function formatWeekdayAndDay(day: string): string {
+  return t('plan.dates.weekdayAndDay', {
+    weekday: weekdayShortLower(day),
+    day: formatDay(day)
+  })
+}
 
 /**
  * The later of a day and today. Texts about a plan count from today: what
@@ -143,8 +149,17 @@ export function fromToday(day: string, todayDay: string): string {
 /** "14 december", or with the year "14 december 2026". */
 export function formatLongDay(day: string, withYear = false): string {
   const [year, month, date] = day.split('-').map(Number)
-  const text = `${date} ${MONTH_LONG[month - 1]}`
-  return withYear ? `${text} ${year}` : text
+  const monthName = t(`plan.dates.monthLong.${MONTH_KEYS[month - 1]}`)
+  return withYear
+    ? t('plan.dates.longDayWithYear', {
+        date,
+        month: monthName,
+        year
+      })
+    : t('plan.dates.longDay', {
+        date,
+        month: monthName
+      })
 }
 
 /**
@@ -152,19 +167,37 @@ export function formatLongDay(day: string, withYear = false): string {
  * "från 28 december 2026 till 10 januari 2027".
  */
 export function formatLongPeriod(firstDay: string, lastDay: string): string {
-  if (firstDay === lastDay) return `den ${formatLongDay(firstDay)}`
+  if (firstDay === lastDay) {
+    return t('plan.dates.longPeriodOneDay', {
+      day: formatLongDay(firstDay)
+    })
+  }
   const withYear = firstDay.slice(0, 4) !== lastDay.slice(0, 4)
-  return `från ${formatLongDay(firstDay, withYear)} till ${formatLongDay(lastDay, withYear)}`
+  return t('plan.dates.longPeriod', {
+    firstDay: formatLongDay(firstDay, withYear),
+    lastDay: formatLongDay(lastDay, withYear)
+  })
 }
 
 /** "14–27 dec", "28 dec – 10 jan" or, across years, "28 dec 2026 – 10 jan 2027". */
 export function formatPeriod(firstDay: string, lastDay: string): string {
   const sameYear = firstDay.slice(0, 4) === lastDay.slice(0, 4)
   if (!sameYear) {
-    return `${formatDay(firstDay)} ${firstDay.slice(0, 4)} – ${formatDay(lastDay)} ${lastDay.slice(0, 4)}`
+    return t('plan.dates.periodAcrossYears', {
+      firstDay: formatDay(firstDay),
+      firstYear: firstDay.slice(0, 4),
+      lastDay: formatDay(lastDay),
+      lastYear: lastDay.slice(0, 4)
+    })
   }
   if (firstDay.slice(0, 7) === lastDay.slice(0, 7)) {
-    return `${Number(firstDay.slice(8))}–${formatDay(lastDay)}`
+    return t('plan.dates.periodSameMonth', {
+      firstDate: Number(firstDay.slice(8)),
+      lastDay: formatDay(lastDay)
+    })
   }
-  return `${formatDay(firstDay)} – ${formatDay(lastDay)}`
+  return t('plan.dates.period', {
+    firstDay: formatDay(firstDay),
+    lastDay: formatDay(lastDay)
+  })
 }

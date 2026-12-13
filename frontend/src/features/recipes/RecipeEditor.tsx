@@ -1,5 +1,6 @@
 import { useOrganization } from '@clerk/react'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   ingredientsQueryOptions,
@@ -30,6 +31,7 @@ type RecipeEditorProps = {
  * bottom.
  */
 export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
+  const { t } = useTranslation()
   const ingredients = useQuery(ingredientsQueryOptions())
   // Optional extras: the form works without them.
   const families = useQuery(proteinFamiliesQueryOptions())
@@ -48,7 +50,9 @@ export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
     recipes.isLoading ||
     (settings.isLoading && !recipe)
   ) {
-    return <p className="p-4 text-muted-foreground text-sm">Laddar…</p>
+    return (
+      <p className="p-4 text-muted-foreground text-sm">{t('common.loading')}</p>
+    )
   }
 
   if (ingredients.isError) {
@@ -57,12 +61,12 @@ export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
         role="alert"
         className="grid justify-items-start gap-3 p-4 text-sm"
       >
-        <p>Det gick inte att hämta ingredienserna.</p>
+        <p>{t('recipes.editor.ingredientsFailed')}</p>
         <Button
           variant="outline"
           onClick={() => void ingredients.refetch()}
         >
-          Försök igen
+          {t('common.retry')}
         </Button>
       </div>
     )

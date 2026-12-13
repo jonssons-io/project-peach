@@ -6,6 +6,7 @@ import {
   TriangleAlertIcon
 } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Field } from '@/components/form/Field'
 import { Button } from '@/components/ui/button'
@@ -23,7 +24,7 @@ import type { Plan } from './api'
 import { formatDay, weekdayShort } from './dates'
 import { kindBlockedOn } from './events'
 import { eventsQueryOptions, useSaveEvent } from './events-api'
-import { COVERAGE_LABELS, plannedPackLines } from './freezer-packs'
+import { coverageLabel, plannedPackLines } from './freezer-packs'
 import {
   type SlotCandidate,
   slotCandidatesQueryOptions,
@@ -130,6 +131,7 @@ export function SlotPickerDrawer({
   ingredients = [],
   proteinFamilies = []
 }: SlotPickerDrawerProps) {
+  const { t } = useTranslation()
   const place = usePlaceDinner()
   // Ready-made boxes are eaten through a Rester condition (#61).
   const take = useSaveEvent()
@@ -145,10 +147,12 @@ export function SlotPickerDrawer({
     <DrawerShell
       open={open}
       onOpenChange={setOpen}
-      title="Välj maträtt"
+      title={t('planForms.slotPicker.title')}
       description={
         date
-          ? `${weekdayShort(date)} ${formatDay(date)}. Maträtterna som bryter minst regler står först.`
+          ? t('planForms.slotPicker.description', {
+              day: `${weekdayShort(date)} ${formatDay(date)}`
+            })
           : undefined
       }
     >
@@ -172,9 +176,9 @@ export function SlotPickerDrawer({
           }
           error={
             place.isError
-              ? 'Det gick inte att lägga in maträtten. Försök igen.'
+              ? t('planForms.slotPicker.placeFailed')
               : take.isError
-                ? 'Det gick inte att ta matlådorna från frysen. Försök igen.'
+                ? t('planForms.slotPicker.takeFailed')
                 : undefined
           }
           onTake={(mealIds) => {
@@ -238,6 +242,7 @@ function CandidateList({
   /** Eats these ready-made boxes on the day instead of cooking. */
   onTake: (mealIds: string[]) => void
 }) {
+  const { t } = useTranslation()
   const candidates = useQuery(slotCandidatesQueryOptions(plan.id, date))
   const meals = useQuery(freezerMealsQueryOptions())
   const events = useQuery(eventsQueryOptions(plan.firstDay, plan.lastDay))
@@ -253,7 +258,7 @@ function CandidateList({
   // Why the day can't eat boxes, e.g. a condition that doesn't go with it.
   const takeBlocked = events.data
     ? kindBlockedOn('needLeftovers', date, events.data)
-    : 'Laddar villkoren…'
+    : t('planForms.slotPicker.loadingEvents')
 
   const rows = (candidates.data ?? []).flatMap((candidate) => {
     const recipe = recipes.find((r) => r.id === candidate.recipeId)
@@ -291,7 +296,7 @@ function CandidateList({
   if (rows.some((row) => !row.protein)) {
     proteinOptions.push({
       value: NO_PROTEIN,
-      label: 'Utan protein'
+      label: t('planForms.slotPicker.noProtein')
     })
   }
 
@@ -343,7 +348,7 @@ function CandidateList({
             id="slot-picker-reasons"
             className="font-medium"
           >
-            Därför blev dagen tom
+            {t('planForms.slotPicker.reasonsTitle')}
           </h3>
           <ul className="grid list-disc gap-1 pl-5">
             {reasons.map((line) => (
@@ -358,7 +363,7 @@ function CandidateList({
         </section>
       ) : null}
       <div className="grid shrink-0 gap-3 border-b p-4 sm:grid-cols-2">
-        <Field label="Sök">
+        <Field label={t('planForms.slotPicker.searchLabel')}>
           {(control) => (
             <div className="relative">
               <SearchIcon
@@ -368,7 +373,7 @@ function CandidateList({
               <Input
                 {...control}
                 type="search"
-                placeholder="Maträttens namn"
+                placeholder={t('planForms.slotPicker.searchPlaceholder')}
                 className="pl-8"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -376,7 +381,7 @@ function CandidateList({
             </div>
           )}
         </Field>
-        <Field label="Protein">
+        <Field label={t('planForms.slotPicker.proteinLabel')}>
           {(control) => (
             <select
               {...control}
@@ -384,8 +389,10 @@ function CandidateList({
               value={protein}
               onChange={(event) => setProtein(event.target.value)}
             >
-              <option value="">Alla proteiner</option>
-              <option value={IN_FREEZER}>I frysen</option>
+              <option value="">{t('planForms.slotPicker.allProteins')}</option>
+              <option value={IN_FREEZER}>
+                {t('planForms.slotPicker.inFreezer')}
+              </option>
               {proteinOptions.map((option) => (
                 <option
                   key={option.value}
@@ -411,7 +418,9 @@ function CandidateList({
             onClick={() => setReadyMade((on) => !on)}
           >
             <SnowflakeIcon className={FROZEN_TEXT} />
-            Färdiga matlådor i frysen ({withBoxes})
+            {t('planForms.slotPicker.readyMadeFilter', {
+              recipes: withBoxes
+            })}
           </Button>
         </div>
       ) : null}
@@ -427,32 +436,34 @@ function CandidateList({
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {candidates.isPending ? (
-          <p className="text-muted-foreground text-sm">Laddar recepten…</p>
+          <p className="text-muted-foreground text-sm">
+            {t('planForms.slotPicker.loadingRecipes')}
+          </p>
         ) : candidates.isError ? (
           <div
             role="alert"
             className="grid justify-items-start gap-3 text-sm"
           >
-            <p>Det gick inte att hämta recepten.</p>
+            <p>{t('planForms.slotPicker.loadFailed')}</p>
             <Button
               variant="outline"
               size="sm"
               onClick={() => void candidates.refetch()}
             >
-              Försök igen
+              {t('common.retry')}
             </Button>
           </div>
         ) : rows.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            Receptbanken har inga huvudrätter.
+            {t('planForms.slotPicker.noMains')}
           </p>
         ) : shown.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            Inga maträtter matchar filtret.
+            {t('planForms.slotPicker.noMatches')}
           </p>
         ) : (
           <ul
-            aria-label="Recept"
+            aria-label={t('planForms.slotPicker.listLabel')}
             className="grid gap-2"
           >
             {shown.map((row) => (
@@ -525,6 +536,7 @@ function CandidateRow({
   disabled: boolean
   onPick: () => void
 }) {
+  const { t } = useTranslation()
   const lines = candidate.brokenRules.map((rule) =>
     candidateRuleLabel(rule, date, names)
   )
@@ -540,7 +552,11 @@ function CandidateRow({
           {recipe.name}
         </span>
         <span className="shrink-0 text-muted-foreground text-xs">
-          {placing ? 'Lägger in…' : `${recipe.cookingMinutes} min`}
+          {placing
+            ? t('planForms.slotPicker.placing')
+            : t('planForms.slotPicker.minutes', {
+                minutes: recipe.cookingMinutes
+              })}
         </span>
       </span>
       {proteinName ? (
@@ -555,12 +571,12 @@ function CandidateRow({
             )}
           >
             <FrozenIcon />
-            {COVERAGE_LABELS[candidate.coverage]}
+            {coverageLabel(candidate.coverage)}
           </span>
         ) : null}
         {lines.length > 0 ? (
           <>
-            <span className="sr-only">Bryter mot:</span>
+            <span className="sr-only">{t('planForms.slotPicker.breaks')}</span>
             {lines.map((line) => (
               <span
                 key={line}
@@ -574,13 +590,13 @@ function CandidateRow({
         ) : (
           <span className="inline-flex items-center gap-1 text-emerald-700 text-xs dark:text-emerald-400 [&_svg]:size-3">
             <CircleCheckIcon aria-hidden="true" />
-            Bryter inga regler
+            {t('planForms.slotPicker.breaksNone')}
           </span>
         )}
       </span>
       {packLines.length > 0 ? (
         <span className="break-words text-muted-foreground text-xs">
-          <span className="sr-only">Från frysen: </span>
+          <span className="sr-only">{`${t('planForms.slotPicker.fromFreezer')} `}</span>
           {packLines.join(' · ')}
         </span>
       ) : null}
@@ -614,28 +630,37 @@ function CandidateRow({
         )}
       >
         <SnowflakeIcon aria-hidden="true" />
-        {ready.total} port. färdiga i frysen
+        {t('planForms.slotPicker.readyTotal', {
+          servings: ready.total
+        })}
       </span>
       <span className="mt-1 flex flex-wrap gap-2">
         <Button
           variant="outline"
           size="sm"
           disabled={disabled}
-          aria-label={`Laga ${recipe.name}`}
+          aria-label={t('planForms.slotPicker.cookLabel', {
+            name: recipe.name
+          })}
           onClick={onPick}
         >
-          Laga
+          {t('planForms.slotPicker.cook')}
         </Button>
         <Button
           variant="outline"
           size="sm"
           disabled={disabled || !!ready.blocked}
-          aria-label={`Ta ${ready.taking} port. ${recipe.name} från frysen`}
+          aria-label={t('planForms.slotPicker.takeLabel', {
+            servings: ready.taking,
+            name: recipe.name
+          })}
           className="border-sky-500/60 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300"
           onClick={ready.onTake}
         >
           <SnowflakeIcon />
-          Ta {ready.taking} port. från frysen
+          {t('planForms.slotPicker.take', {
+            servings: ready.taking
+          })}
         </Button>
       </span>
       {ready.blocked ? (

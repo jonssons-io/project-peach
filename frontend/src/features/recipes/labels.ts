@@ -1,13 +1,16 @@
 import { isConflict, problemCode } from '@/api/problem'
+import { t } from '@/lib/i18n'
 
-const SAVE_FAILED = 'Det gick inte att spara. Försök igen.'
+const saveFailed = () => t('recipes.errors.saveFailed')
 
 /**
  * A duplicate recipe name, from the form's own check or a 409 from the API
  * (another member added it meanwhile).
  */
 export function duplicateRecipeMessage(name: string): string {
-  return `Det finns redan ett recept som heter ${name.trim()}. Välj ett annat namn.`
+  return t('recipes.errors.duplicateName', {
+    name: name.trim()
+  })
 }
 
 /**
@@ -16,11 +19,11 @@ export function duplicateRecipeMessage(name: string): string {
  * says so too.
  */
 export function recipeSaveErrorMessage(error: unknown, name: string): string {
-  if (!isConflict(error)) return SAVE_FAILED
+  if (!isConflict(error)) return saveFailed()
   const code = problemCode(error)
   return code === undefined || code === 'duplicateName'
     ? duplicateRecipeMessage(name)
-    : SAVE_FAILED
+    : saveFailed()
 }
 
 /**
@@ -29,7 +32,9 @@ export function recipeSaveErrorMessage(error: unknown, name: string): string {
  */
 export function recipeDeleteErrorMessage(error: unknown, name: string): string {
   if (isConflict(error) && (problemCode(error) ?? 'inUse') === 'inUse') {
-    return `Det går inte att ta bort ${name} eftersom det finns färdiga portioner av receptet i frysen. Ta ut dem ur frysen först.`
+    return t('recipes.errors.deleteInUse', {
+      name
+    })
   }
-  return 'Det gick inte att ta bort receptet. Försök igen.'
+  return t('recipes.errors.deleteFailed')
 }

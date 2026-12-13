@@ -1,6 +1,7 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
 import { PlusIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Field, fieldError } from '@/components/form/Field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -21,6 +22,7 @@ export function TagChip({
   onRemove?: () => void
   small?: boolean
 }) {
+  const { t } = useTranslation()
   return (
     <span
       className={cn(
@@ -33,8 +35,10 @@ export function TagChip({
       {onRemove ? (
         <button
           type="button"
-          aria-label={`Ta bort taggen ${children}`}
-          title="Ta bort"
+          aria-label={t('recipes.specialTags.removeTag', {
+            tag: children
+          })}
+          title={t('common.remove')}
           onClick={onRemove}
           className="flex size-5 cursor-pointer items-center justify-center rounded-full outline-none hover:bg-violet-500/20 focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-3.5"
         >
@@ -57,26 +61,33 @@ type SpecialTagsFieldProps = {
  * one (Enter adds it) and the household's other tags to tap.
  */
 export function SpecialTagsField({ field, knownTags }: SpecialTagsFieldProps) {
+  const { t } = useTranslation()
   const tags: string[] = field.state.value
   const [text, setText] = useState('')
   const [error, setError] = useState<string>()
   const unused = knownTags.filter(
-    (known) => !tags.some((t) => sameTag(t, known))
+    (known) => !tags.some((tag) => sameTag(tag, known))
   )
 
   const add = (value: string) => {
     const tag = value.trim()
     if (!tag) return
     if (tag.length > MAX_TAG_LENGTH) {
-      setError(`Korta taggen till högst ${MAX_TAG_LENGTH} tecken.`)
+      setError(
+        t('recipes.specialTags.tooLong', {
+          max: MAX_TAG_LENGTH
+        })
+      )
       return
     }
     // The household's spelling, if the tag is already used elsewhere.
     const known = knownTags.find((k) => sameTag(k, tag)) ?? tag
-    const isNew = !tags.some((t) => sameTag(t, known))
+    const isNew = !tags.some((other) => sameTag(other, known))
     if (isNew && tags.length >= RECIPE_LIMITS.specialTags) {
       setError(
-        `Ett recept kan ha högst ${RECIPE_LIMITS.specialTags} taggar. Ta bort en först.`
+        t('recipes.specialTags.tooMany', {
+          max: RECIPE_LIMITS.specialTags
+        })
       )
       return
     }
@@ -92,23 +103,23 @@ export function SpecialTagsField({ field, knownTags }: SpecialTagsFieldProps) {
 
   return (
     <Field
-      label="Specialtaggar"
-      assistiveText="T.ex. Fest eller Kräftskiva. Enter lägger till taggen."
-      info="En specialdag i planen tar bara recept med dagens tagg, och recept med en tagg planeras aldrig in på vanliga dagar."
+      label={t('recipes.specialTags.label')}
+      assistiveText={t('recipes.specialTags.assistiveText')}
+      info={t('recipes.specialTags.info')}
       error={error ?? fieldError(field)}
     >
       {(control) => (
         <div className="grid gap-2">
           {tags.length > 0 ? (
             <ul
-              aria-label="Valda taggar"
+              aria-label={t('recipes.specialTags.pickedLabel')}
               className="flex flex-wrap gap-1.5"
             >
               {tags.map((tag) => (
                 <li key={tag}>
                   <TagChip
                     onRemove={() =>
-                      field.handleChange(tags.filter((t) => t !== tag))
+                      field.handleChange(tags.filter((other) => other !== tag))
                     }
                   >
                     {tag}
@@ -121,7 +132,7 @@ export function SpecialTagsField({ field, knownTags }: SpecialTagsFieldProps) {
             <Input
               {...control}
               autoComplete="off"
-              placeholder="Ny tagg"
+              placeholder={t('recipes.specialTags.placeholder')}
               value={text}
               onChange={(event) => {
                 setText(event.target.value)
@@ -142,17 +153,21 @@ export function SpecialTagsField({ field, knownTags }: SpecialTagsFieldProps) {
               onClick={() => add(text)}
             >
               <PlusIcon />
-              Lägg till
+              {t('common.add')}
             </Button>
           </div>
           {unused.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-muted-foreground text-xs">Används:</span>
+              <span className="text-muted-foreground text-xs">
+                {t('recipes.specialTags.used')}
+              </span>
               {unused.map((tag) => (
                 <button
                   key={tag}
                   type="button"
-                  aria-label={`Lägg till taggen ${tag}`}
+                  aria-label={t('recipes.specialTags.addTag', {
+                    tag
+                  })}
                   onClick={() => add(tag)}
                   className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-dashed px-2.5 text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-3.5"
                 >

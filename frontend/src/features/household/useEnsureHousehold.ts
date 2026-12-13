@@ -1,6 +1,7 @@
 import { useAuth, useOrganizationList, useUser } from '@clerk/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { t } from '@/lib/i18n'
 import {
   chooseHousehold,
   type HouseholdRef,
@@ -17,10 +18,16 @@ export type HouseholdState = 'ready' | 'pending' | 'error'
  * the app is in Swedish.
  */
 export function householdName(lastName: string | null | undefined) {
-  if (!lastName?.trim()) return 'Vårt hushåll'
+  if (!lastName?.trim()) return t('household.defaultName')
   const name = lastName.trim()
   // Swedish genitive: no extra s after s, x or z ("Lars hushåll").
-  return /[sxz]$/i.test(name) ? `${name} hushåll` : `${name}s hushåll`
+  return /[sxz]$/i.test(name)
+    ? t('household.nameAfterS', {
+        name
+      })
+    : t('household.name', {
+        name
+      })
 }
 
 /**

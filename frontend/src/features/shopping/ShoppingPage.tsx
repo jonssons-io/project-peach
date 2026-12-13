@@ -19,6 +19,7 @@ import {
   UsersIcon
 } from 'lucide-react'
 import { type ReactNode, useState, useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { NumberField } from '@/components/form/NumberField'
 import { Button } from '@/components/ui/button'
@@ -35,6 +36,7 @@ import {
 import { unitShort } from '@/features/ingredients/labels'
 import { readOfflineSession } from '@/features/offline/offline-session'
 import { formatPeriod, today } from '@/features/plan/dates'
+import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import {
   type ItemStatus,
@@ -62,7 +64,8 @@ import {
   listState,
   listTitle,
   othersShopping,
-  shareAtHome
+  shareAtHome,
+  shortListTitle
 } from './labels'
 import { amountToBuy } from './ops'
 import { useStoreOrder } from './store-order'
@@ -72,14 +75,6 @@ function useOnline() {
     (onChange) => onlineManager.subscribe(onChange),
     () => onlineManager.isOnline()
   )
-}
-
-function changes(n: number) {
-  return n === 1 ? 'En ändring sparas' : `${n} ändringar sparas`
-}
-
-function count(n: number) {
-  return n === 1 ? 'En vara' : `${n} varor`
 }
 
 /**
@@ -121,6 +116,7 @@ export function ShoppingPage({
   onSelectList,
   onRetry
 }: ShoppingPageProps) {
+  const { t } = useTranslation()
   const lists = useQuery(shoppingListsQueryOptions())
   const categories = useQuery({
     ...storeCategoriesQueryOptions(),
@@ -145,7 +141,7 @@ export function ShoppingPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 font-semibold text-2xl">
           <ShoppingCartIcon className="size-6" />
-          Handla
+          {t('shopping.page.title')}
         </h1>
         {shown.length > 0 ? (
           <ModeSwitch
@@ -163,8 +159,10 @@ export function ShoppingPage({
           <CloudOffIcon className="mt-0.5 size-4 shrink-0" />
           <span className="flex-1">
             {pending.length > 0
-              ? `Ingen uppkoppling. ${changes(pending.length)} på telefonen och skickas när ni är online igen.`
-              : 'Ingen uppkoppling. Ni kan bocka av ändå: det sparas på telefonen och skickas när ni är online igen.'}
+              ? t('shopping.page.offlinePending', {
+                  count: pending.length
+                })
+              : t('shopping.page.offline')}
           </span>
           {onRetry ? (
             <Button
@@ -174,7 +172,7 @@ export function ShoppingPage({
               onClick={onRetry}
             >
               <RefreshCwIcon />
-              Försök igen
+              {t('common.retry')}
             </Button>
           ) : null}
         </p>
@@ -185,49 +183,44 @@ export function ShoppingPage({
           role="alert"
           className="flex items-start gap-2 rounded-lg bg-destructive/10 px-4 py-3 text-destructive text-sm"
         >
-          <span className="flex-1">
-            Det gick inte att spara ordningen på kategorierna, så den förra
-            ordningen är tillbaka. Försök igen.
-          </span>
+          <span className="flex-1">{t('shopping.page.orderFailed')}</span>
           <Button
             size="sm"
             variant="outline"
             className="-my-1 shrink-0"
             onClick={order.dismissError}
           >
-            OK
+            {t('shopping.page.ok')}
           </Button>
         </div>
       ) : null}
 
       {lists.isPending ? (
-        <p className="text-muted-foreground">Laddar inköpslistorna…</p>
+        <p className="text-muted-foreground">{t('shopping.page.loading')}</p>
       ) : lists.isError && !lists.data ? (
         <div
           role="alert"
           className="grid justify-items-start gap-3"
         >
-          <p>Det gick inte att hämta inköpslistorna.</p>
+          <p>{t('shopping.page.loadFailed')}</p>
           <Button
             variant="outline"
             onClick={() => void lists.refetch()}
           >
-            Försök igen
+            {t('common.retry')}
           </Button>
         </div>
       ) : !selected ? (
         <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
-          <p className="font-medium">Inga inköpslistor just nu</p>
+          <p className="font-medium">{t('shopping.page.noLists')}</p>
           <p className="text-muted-foreground text-sm">
-            Listorna skapas när ni bekräftar en plan: en storhandling för första
-            veckan och allt torrt och fryst, och en lista med färskvaror för
-            varje handlingsdag efter det.
+            {t('shopping.page.noListsDescription')}
           </p>
           <Link
             to="/"
             className="font-medium text-sm underline underline-offset-4"
           >
-            Till planeringen
+            {t('shopping.page.toPlanning')}
           </Link>
         </div>
       ) : mode === 'inventory' ? (
@@ -273,9 +266,10 @@ function DayCards({
   selectedId: string
   onSelect: (listId: string) => void
 }) {
+  const { t } = useTranslation()
   return (
     <nav
-      aria-label="Handlingsdagar"
+      aria-label={t('shopping.page.daysLabel')}
       className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1"
     >
       {lists.map((list) => {
@@ -338,6 +332,7 @@ function ListView({
   /** Changes the store order (#170): in Handla, not in Lista. */
   onMoveCategory?: (id: string, targetId: string) => void
 }) {
+  const { t } = useTranslation()
   const change = useShoppingOp()
   const finishShop = useFinishShop()
   const [finishing, setFinishing] = useState<'mine' | 'everyone' | null>(null)
@@ -401,15 +396,22 @@ function ListView({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid gap-1">
           <h2 className="font-medium text-lg">
-            {listTitle(list)}, {formatShoppingDay(list.shoppingDay)}
+            {t('shopping.list.heading', {
+              title: listTitle(list),
+              day: formatShoppingDay(list.shoppingDay)
+            })}
           </h2>
           <p className="text-muted-foreground text-sm">
             {list.kind === 'big'
-              ? `Middagarna ${formatPeriod(list.firstDay, list.lastDay)}: färskvaror för första veckan och allt torrt och fryst.`
-              : `Färskvaror för middagarna ${formatPeriod(list.firstDay, list.lastDay)}.`}{' '}
+              ? t('shopping.list.descriptionBig', {
+                  period: formatPeriod(list.firstDay, list.lastDay)
+                })
+              : t('shopping.list.descriptionPerishables', {
+                  period: formatPeriod(list.firstDay, list.lastDay)
+                })}{' '}
             {readOnly
-              ? 'Här syns det som är kvar att köpa.'
-              : 'Bocka av det ni lägger i korgen.'}
+              ? t('shopping.list.hintList')
+              : t('shopping.list.hintShop')}
           </p>
         </div>
         {/* Handla klart sits up here, so a long list doesn't hide it (#81
@@ -420,12 +422,12 @@ function ListView({
             onClick={() => setAdding(true)}
           >
             <PlusIcon />
-            Lägg till vara
+            {t('shopping.list.addItem')}
           </Button>
           {canFinish ? (
             <Button onClick={() => setFinishing('mine')}>
               <CheckIcon />
-              Handla klart
+              {t('shopping.list.finish')}
             </Button>
           ) : null}
           {/* Someone else is still shopping the list: finish the shared
@@ -437,7 +439,7 @@ function ListView({
               onClick={() => setFinishing('everyone')}
             >
               <UsersIcon />
-              Handla klart för alla
+              {t('shopping.list.finishForEveryone')}
             </Button>
           ) : null}
         </div>
@@ -456,12 +458,12 @@ function ListView({
       {list.items.length === 0 ? (
         <p className="text-muted-foreground">
           {list.finished
-            ? 'Allt på den här listan är handlat.'
-            : 'Inget att handla den här dagen.'}{' '}
-          Lägg till en vara om ni behöver något mer.
+            ? t('shopping.list.allBought')
+            : t('shopping.list.nothingThisDay')}{' '}
+          {t('shopping.list.addIfNeeded')}
         </p>
       ) : grouped.toBuy.length === 0 ? (
-        <p className="font-medium">Inget kvar att köpa på den här listan.</p>
+        <p className="font-medium">{t('shopping.list.nothingLeft')}</p>
       ) : (
         <CategoryGroups
           onMove={onMoveCategory}
@@ -475,8 +477,10 @@ function ListView({
                 <>
                   {readOnly ? null : (
                     <QuickButton
-                      label="Nästa gång"
-                      ariaLabel={`Köp ${item.name} nästa gång`}
+                      label={t('shopping.list.nextTime')}
+                      ariaLabel={t('shopping.list.nextTimeLabel', {
+                        name: item.name
+                      })}
                       icon={<ClockIcon />}
                       onClick={() => setStatus(item, 'nextTime')}
                     />
@@ -491,18 +495,21 @@ function ListView({
 
       {atHomeWaiting > 0 ? (
         <p className="text-muted-foreground text-sm">
-          {count(atHomeWaiting)} har markerats som hemma och väntar på att
-          inventeringen bekräftas.
+          {t('shopping.list.atHomeWaiting', {
+            count: atHomeWaiting
+          })}
         </p>
       ) : null}
 
       {grouped.nextTime.length > 0 ? (
         <StatusSection
-          title={`Köp nästa gång (${grouped.nextTime.length})`}
+          title={t('shopping.list.nextTimeTitle', {
+            items: grouped.nextTime.length
+          })}
           description={
             readOnly
-              ? 'Kommer tillbaka på listan när ni handlat klart.'
-              : 'Kommer tillbaka på listan när ni handlat klart. Bocka ur för att handla det nu ändå.'
+              ? t('shopping.list.nextTimeDescriptionList')
+              : t('shopping.list.nextTimeDescriptionShop')
           }
         >
           {grouped.nextTime.map((item) =>
@@ -513,7 +520,11 @@ function ListView({
 
       {/* The shared basket: everyone's ticks (#168). Lista only counts it. */}
       {!readOnly && grouped.inBasket.length > 0 ? (
-        <StatusSection title={`I korgen (${grouped.inBasket.length})`}>
+        <StatusSection
+          title={t('shopping.list.inBasketTitle', {
+            items: grouped.inBasket.length
+          })}
+        >
           {grouped.inBasket.map((item) =>
             row(item, () => setStatus(item, 'toBuy'))
           )}
@@ -526,7 +537,9 @@ function ListView({
           if (!open) setFinishing(null)
         }}
         title={
-          finishing === 'everyone' ? 'Handla klart för alla?' : 'Handla klart?'
+          finishing === 'everyone'
+            ? t('shopping.finish.titleForEveryone')
+            : t('shopping.finish.title')
         }
         description={
           finishing === 'everyone'
@@ -534,7 +547,9 @@ function ListView({
             : finishDescription(grouped, others)
         }
         confirmLabel={
-          finishing === 'everyone' ? 'Handla klart för alla' : 'Handla klart'
+          finishing === 'everyone'
+            ? t('shopping.list.finishForEveryone')
+            : t('shopping.list.finish')
         }
         onConfirm={() => finish(finishing === 'everyone')}
       />
@@ -563,14 +578,14 @@ function boughtBefore(row: InventoryRow): boolean {
 
 /** Lista's line about the shared basket (#168). */
 function basketNotice(inBasket: number, others: Shopper[]): string {
-  const items = count(inBasket).toLowerCase()
   return others.length > 0
-    ? `${formatNames(others)} handlar fortfarande. ${capitalize(items)} i den gemensamma korgen räknas som köpta när alla handlat klart.`
-    : `${capitalize(items)} ligger i korgen. Tryck på Handla klart i Handla när ni är färdiga.`
-}
-
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1)
+    ? t('shopping.list.basketNoticeOthers', {
+        names: formatNames(others),
+        count: inBasket
+      })
+    : t('shopping.list.basketNotice', {
+        count: inBasket
+      })
 }
 
 function finishDescription(
@@ -579,7 +594,9 @@ function finishDescription(
 ): string {
   // Someone else is still in the store: the basket waits for them (#168).
   if (others.length > 0) {
-    return `${formatNames(others)} handlar fortfarande. Det du lagt i korgen ligger kvar i den gemensamma korgen tills alla handlat klart.`
+    return t('shopping.finish.othersStillShopping', {
+      names: formatNames(others)
+    })
   }
   return basketDescription(grouped)
 }
@@ -588,8 +605,9 @@ function finishForEveryoneDescription(
   grouped: ReturnType<typeof groupItems>,
   others: Shopper[]
 ): string {
-  const names = formatNames(others)
-  return `${names} handlar fortfarande. Allt i den gemensamma korgen räknas som köpt, också det ${names} lagt i den. ${basketDescription(grouped)}`
+  return `${t('shopping.finish.forEveryone', {
+    names: formatNames(others)
+  })} ${basketDescription(grouped)}`
 }
 
 /** What finishing the basket does to the list. */
@@ -601,20 +619,30 @@ function basketDescription({
 }: ReturnType<typeof groupItems>): string {
   const parts: string[] = []
   if (inBasket.length > 0) {
-    parts.push(`${count(inBasket.length)} i korgen tas bort från listan.`)
+    parts.push(
+      t('shopping.finish.inBasket', {
+        count: inBasket.length
+      })
+    )
   }
   if (nextTime.length > 0) {
     parts.push(
-      `${count(nextTime.length)} som ni köper nästa gång läggs tillbaka på listan.`
+      t('shopping.finish.nextTime', {
+        count: nextTime.length
+      })
     )
   }
   const left =
     toBuy.reduce((sum, group) => sum + group.items.length, 0) +
     haveAtHome.length
   if (left === 0 && nextTime.length === 0) {
-    parts.push('Sedan finns inget mer att handla på den här listan.')
+    parts.push(t('shopping.finish.nothingLeft'))
   } else if (left > 0) {
-    parts.push(`${count(left)} som inte är avbockade står kvar.`)
+    parts.push(
+      t('shopping.finish.left', {
+        count: left
+      })
+    )
   }
   return parts.join(' ')
 }
@@ -632,6 +660,7 @@ function InventoryView({
   onMoveCategory: (id: string, targetId: string) => void
   onDone: () => void
 }) {
+  const { t } = useTranslation()
   const change = useShoppingOp()
   const [confirming, setConfirming] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
@@ -666,16 +695,14 @@ function InventoryView({
   return (
     <div className="grid gap-6">
       <div className="grid gap-1">
-        <h2 className="font-medium text-lg">Inventering av alla listor</h2>
+        <h2 className="font-medium text-lg">{t('shopping.inventory.title')}</h2>
         <p className="text-muted-foreground text-sm">
-          Bocka av det ni redan har hemma, eller ange hur mycket ni har om det
-          bara räcker en bit. Bekräfta inventeringen när ni är klara, så tas det
-          bort från listorna.
+          {t('shopping.inventory.description')}
         </p>
       </div>
 
       {toBuy.length === 0 ? (
-        <p className="font-medium">Inget kvar att inventera.</p>
+        <p className="font-medium">{t('shopping.inventory.nothingLeft')}</p>
       ) : (
         <CategoryGroups
           onMove={onMoveCategory}
@@ -701,7 +728,11 @@ function InventoryView({
       )}
 
       {haveAtHome.length > 0 ? (
-        <StatusSection title={`Har hemma (${haveAtHome.length})`}>
+        <StatusSection
+          title={t('shopping.inventory.atHomeTitle', {
+            items: haveAtHome.length
+          })}
+        >
           {haveAtHome.map((row) => (
             <ItemRow
               key={row.key}
@@ -721,7 +752,7 @@ function InventoryView({
         <div className="flex justify-end">
           <Button onClick={() => setConfirming(true)}>
             <ClipboardCheckIcon />
-            Bekräfta inventeringen
+            {t('shopping.inventory.confirm')}
           </Button>
         </div>
       ) : null}
@@ -729,18 +760,22 @@ function InventoryView({
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="Bekräfta inventeringen?"
+        title={t('shopping.inventory.confirmTitle')}
         description={[
           haveAtHome.length > 0
-            ? `${count(haveAtHome.length)} som ni har hemma tas bort från listorna.`
+            ? t('shopping.inventory.confirmAtHome', {
+                count: haveAtHome.length
+              })
             : '',
           partial.length > 0
-            ? `${count(partial.length)} som ni har en del av minskas till det som fattas.`
+            ? t('shopping.inventory.confirmPartial', {
+                count: partial.length
+              })
             : ''
         ]
           .filter(Boolean)
           .join(' ')}
-        confirmLabel="Bekräfta"
+        confirmLabel={t('shopping.inventory.confirmLabel')}
         onConfirm={() => {
           change.mutate({
             type: 'confirmInventory'
@@ -755,13 +790,19 @@ function InventoryView({
         onOpenChange={(open) => {
           if (!open) setRemoving(null)
         }}
-        title={`Ta bort ${removing?.name ?? 'varan'}?`}
+        title={
+          removing
+            ? t('shopping.inventory.removeTitle', {
+                name: removing.name
+              })
+            : t('shopping.inventory.removeTitleNoName')
+        }
         description={
           (removing?.entries.length ?? 0) > 1
-            ? 'Varan tas bort från alla listor den står på.'
-            : 'Varan tas bort från listan.'
+            ? t('shopping.inventory.removeDescriptionAll')
+            : t('shopping.inventory.removeDescription')
         }
-        confirmLabel="Ta bort"
+        confirmLabel={t('common.remove')}
         destructive
         onConfirm={() => {
           for (const { list, item } of removing?.entries ?? []) {
@@ -794,6 +835,7 @@ function InventoryItem({
   /** Removes a free-text row from every list it's on. */
   onRemove: () => void
 }) {
+  const { t } = useTranslation()
   const extra = row.entries.every(({ item }) => isExtraItem(item))
   const left =
     row.amount === null
@@ -808,7 +850,9 @@ function InventoryItem({
       amount={formatAmount(left, unit)}
       note={
         row.atHomeAmount !== null
-          ? `${formatAmount(row.atHomeAmount, unit)} hemma`
+          ? t('shopping.inventory.atHomeNote', {
+              amount: formatAmount(row.atHomeAmount, unit)
+            })
           : undefined
       }
       status="toBuy"
@@ -828,8 +872,10 @@ function InventoryItem({
     >
       {row.amount !== null && unit !== null && !editing ? (
         <QuickButton
-          label="Har en del"
-          ariaLabel={`Har en del av ${row.name} hemma`}
+          label={t('shopping.inventory.part')}
+          ariaLabel={t('shopping.inventory.partLabel', {
+            name: row.name
+          })}
           icon={<PackageOpenIcon />}
           onClick={() => onEdit(true)}
         />
@@ -839,8 +885,12 @@ function InventoryItem({
           variant="ghost"
           size="icon"
           className="size-8 text-muted-foreground"
-          aria-label={`Ta bort ${row.name}`}
-          title={`Ta bort ${row.name}`}
+          aria-label={t('shopping.inventory.removeItem', {
+            name: row.name
+          })}
+          title={t('shopping.inventory.removeItem', {
+            name: row.name
+          })}
           onClick={onRemove}
         >
           <Trash2Icon />
@@ -864,6 +914,7 @@ function PartForm({
   onSave: (amount: number | null) => void
   onCancel: () => void
 }) {
+  const { t } = useTranslation()
   const form = useForm({
     defaultValues: {
       amount: initial === null ? '' : String(initial)
@@ -888,10 +939,10 @@ function PartForm({
             if (value.trim() === '') return undefined
             const amount = Number(value.replace(',', '.'))
             if (!Number.isFinite(amount) || amount < 0) {
-              return 'Ange ett tal, t.ex. 800.'
+              return t('shopping.partForm.invalid')
             }
             if (amount >= max) {
-              return 'Det räcker till allt: bocka av raden i stället.'
+              return t('shopping.partForm.tooMuch')
             }
             return undefined
           }
@@ -900,10 +951,10 @@ function PartForm({
         {(field) => (
           <NumberField
             field={field}
-            label="Har hemma"
+            label={t('shopping.partForm.label')}
             unit={unit}
             inputMode="decimal"
-            assistiveText="Tomt eller 0 tar bort det"
+            assistiveText={t('shopping.partForm.assistive')}
             className="w-44"
           />
         )}
@@ -913,14 +964,14 @@ function PartForm({
           type="submit"
           size="sm"
         >
-          Spara
+          {t('common.save')}
         </Button>
         <Button
           variant="ghost"
           size="sm"
           onClick={onCancel}
         >
-          Avbryt
+          {t('common.cancel')}
         </Button>
       </div>
     </form>
@@ -934,26 +985,27 @@ function ModeSwitch({
   mode: Mode
   onChange: (mode: Mode) => void
 }) {
+  const { t } = useTranslation()
   const options: {
     value: Mode
     label: string
   }[] = [
     {
       value: 'list',
-      label: 'Lista'
+      label: t('shopping.mode.list')
     },
     {
       value: 'shop',
-      label: 'Handla'
+      label: t('shopping.mode.shop')
     },
     {
       value: 'inventory',
-      label: 'Inventera'
+      label: t('shopping.mode.inventory')
     }
   ]
   return (
     <fieldset className="inline-flex rounded-lg border p-0.5">
-      <legend className="sr-only">Läge</legend>
+      <legend className="sr-only">{t('shopping.mode.legend')}</legend>
       {options.map((option) => (
         <label
           key={option.value}
@@ -1049,6 +1101,7 @@ function ItemRow({
   children?: ReactNode
   below?: ReactNode
 }) {
+  const { t } = useTranslation()
   const done = status !== 'toBuy'
   const Icon = status === 'toBuy' ? null : STATUS_ICONS[status]
   const check = (
@@ -1072,7 +1125,7 @@ function ItemRow({
             aria-hidden
             className="size-4 shrink-0 text-muted-foreground"
           >
-            <title>Extra vara</title>
+            <title>{t('shopping.item.extraTitle')}</title>
           </ReceiptTextIcon>
         ) : null}
         <span
@@ -1083,7 +1136,9 @@ function ItemRow({
         >
           {name}
         </span>
-        {extra ? <span className="sr-only">(extra vara)</span> : null}
+        {extra ? (
+          <span className="sr-only">{t('shopping.item.extraSrOnly')}</span>
+        ) : null}
         {amount ? (
           <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
             {amount}
@@ -1101,7 +1156,7 @@ function ItemRow({
             aria-hidden
             className="size-3.5 shrink-0"
           />
-          Köpt tidigare – kolla om det håller
+          {t('shopping.item.boughtBefore')}
         </span>
       ) : null}
       {tags && tags.length > 0 ? (
@@ -1111,7 +1166,7 @@ function ItemRow({
               key={list.id}
               className="rounded-full bg-muted px-1.5 py-0.5 text-muted-foreground text-xs"
             >
-              {shortTitle(list)}
+              {shortListTitle(list)}
             </span>
           ))}
         </span>
@@ -1184,13 +1239,17 @@ function MoveButton({
   otherLists: ShoppingList[]
   onMove: (toListId: string) => void
 }) {
+  const { t } = useTranslation()
   if (otherLists.length === 0) return null
   if (otherLists.length === 1) {
     const [other] = otherLists
     return (
       <QuickButton
-        label={shortTitle(other)}
-        ariaLabel={`Flytta ${name} till ${listTitle(other)}`}
+        label={shortListTitle(other)}
+        ariaLabel={t('shopping.move.toList', {
+          name,
+          list: listTitle(other)
+        })}
         icon={<ArrowRightIcon />}
         onClick={() => onMove(other.id)}
       />
@@ -1203,11 +1262,15 @@ function MoveButton({
           variant="ghost"
           size="sm"
           className="px-2 text-muted-foreground"
-          aria-label={`Flytta ${name} till en annan lista`}
-          title={`Flytta ${name} till en annan lista`}
+          aria-label={t('shopping.move.toAnother', {
+            name
+          })}
+          title={t('shopping.move.toAnother', {
+            name
+          })}
         >
           <ArrowRightIcon />
-          <span className="hidden sm:inline">Flytta</span>
+          <span className="hidden sm:inline">{t('shopping.move.label')}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -1225,11 +1288,4 @@ function MoveButton({
       </DropdownMenuContent>
     </DropdownMenu>
   )
-}
-
-/** "Storhandling" or "v. 51", short enough for a button or a tag. */
-function shortTitle(list: ShoppingList) {
-  return list.kind === 'big'
-    ? 'Storhandling'
-    : listTitle(list).replace('Färskvaror ', '')
 }

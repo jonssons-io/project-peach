@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { tk } from '@/test/tk'
 import { JoinPage } from './JoinPage'
 
 const mocks = vi.hoisted(() => ({
@@ -115,11 +116,20 @@ describe('JoinPage', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: 'Gå med i Anderssons hushåll?'
+        name: tk('household.joinPage.title', {
+          name: 'Anderssons hushåll'
+        })
       })
     ).toBeTruthy()
     expect(
-      screen.getByText(/Ditt nuvarande hushåll Jonssons hushåll och allt i det/)
+      screen.getByText(
+        tk('household.leaving.deletedOne', {
+          name: 'Jonssons hushåll'
+        }),
+        {
+          exact: false
+        }
+      )
     ).toBeTruthy()
     expect(mocks.previewJoinLink).toHaveBeenCalledWith('tok123')
     // The token isn't left in the address bar.
@@ -128,6 +138,9 @@ describe('JoinPage', () => {
 
   it('keeps saying it is joining until the app opens', async () => {
     const queryClient = renderPage()
+    const joining = tk('household.joinPage.joiningHousehold', {
+      name: 'Anderssons hushåll'
+    })
     let finishSwitch = () => {}
     mocks.switchHousehold.mockImplementation(async () => {
       // Switching clears the cache; the used link would now be 404.
@@ -140,21 +153,23 @@ describe('JoinPage', () => {
 
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Gå med'
+        name: tk('household.joinPage.join')
       })
     )
 
+    expect(await screen.findByText(joining)).toBeTruthy()
     expect(
-      await screen.findByText('Går med i Anderssons hushåll…')
-    ).toBeTruthy()
-    expect(screen.queryByText('Länken fungerar inte längre')).toBeNull()
-    expect(screen.queryByText('Läser inbjudan…')).toBeNull()
+      screen.queryByText(tk('household.joinPage.linkGoneTitle'))
+    ).toBeNull()
+    expect(
+      screen.queryByText(tk('household.joinPage.readingInvitation'))
+    ).toBeNull()
 
     await act(async () => finishSwitch())
     expect(mocks.navigate).toHaveBeenCalledWith({
       to: '/'
     })
-    expect(screen.getByText('Går med i Anderssons hushåll…')).toBeTruthy()
+    expect(screen.getByText(joining)).toBeTruthy()
   })
 
   it('says so when the link was used up before joining', async () => {
@@ -166,11 +181,13 @@ describe('JoinPage', () => {
 
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Gå med'
+        name: tk('household.joinPage.join')
       })
     )
 
-    expect(await screen.findByText('Länken fungerar inte längre')).toBeTruthy()
+    expect(
+      await screen.findByText(tk('household.joinPage.linkGoneTitle'))
+    ).toBeTruthy()
     expect(mocks.switchHousehold).not.toHaveBeenCalled()
   })
 
@@ -182,16 +199,16 @@ describe('JoinPage', () => {
 
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Gå med'
+        name: tk('household.joinPage.join')
       })
     )
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Något gick fel. Försök igen.'
+      tk('app.somethingWentWrong')
     )
     expect(
       screen.getByRole('button', {
-        name: 'Gå med'
+        name: tk('household.joinPage.join')
       })
     ).toBeTruthy()
   })

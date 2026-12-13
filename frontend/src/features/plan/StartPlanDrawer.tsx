@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { type Plan, type StartPlanBody, useStartPlan } from './api'
 import { today } from './dates'
@@ -19,6 +20,7 @@ export function StartPlanDrawer({
   period,
   confirmed
 }: StartPlanDrawerProps) {
+  const { t } = useTranslation()
   const start = useStartPlan()
   const setOpen = (next: boolean) => {
     // A failed attempt isn't shown the next time the drawer opens.
@@ -30,11 +32,15 @@ export function StartPlanDrawer({
     <DrawerShell
       open={open}
       onOpenChange={setOpen}
-      title={period ? 'Ändra period' : 'Ny plan'}
+      title={
+        period
+          ? t('planForms.startPlanDrawer.titleEdit')
+          : t('planForms.startPlanDrawer.titleNew')
+      }
       description={
         period
-          ? 'Förslaget görs om för den nya perioden.'
-          : 'Välj period, så föreslår appen en middag per dag.'
+          ? t('planForms.startPlanDrawer.descriptionEdit')
+          : t('planForms.startPlanDrawer.descriptionNew')
       }
     >
       {open ? (
