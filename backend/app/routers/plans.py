@@ -6,7 +6,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Response, status
 
-from app.generated.models import CurrentPlans, Plan, PlanInput
+from app.api_types import ApiDate
+from app.generated.models import CurrentPlans, Plan, PlanDaySideInput, PlanInput
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
 from app.services.plans import PlanService
@@ -16,6 +17,7 @@ router = APIRouter(prefix="/plans", tags=["Plans"])
 
 Service = Annotated[PlanService, Depends(get_plan_service)]
 PlanId = Annotated[UUID, Path(alias="planId")]
+PlanDate = Annotated[ApiDate, Path(alias="date")]
 
 
 @router.post("", operation_id="createPlan", response_model=Plan, status_code=status.HTTP_201_CREATED)
@@ -46,4 +48,13 @@ async def delete_plan(plan_id: PlanId, household: CurrentHousehold, service: Ser
 async def confirm_plan(plan_id: PlanId, household: CurrentHousehold, service: Service) -> Plan:
     plan = await service.confirm(household, plan_id)
     logger.info("confirmPlan | household=%s id=%s", household.id, plan_id)
+    return plan
+
+
+@router.put("/{planId}/days/{date}/side", operation_id="setPlanDaySide", response_model=Plan)
+async def set_plan_day_side(
+    plan_id: PlanId, day: PlanDate, body: PlanDaySideInput, household: CurrentHousehold, service: Service
+) -> Plan:
+    plan = await service.set_side(household, plan_id, day, body)
+    logger.info("setPlanDaySide | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
     return plan

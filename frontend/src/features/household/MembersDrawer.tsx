@@ -1,26 +1,19 @@
 import { useOrganization, useUser } from '@clerk/react'
-import { isClerkAPIResponseError } from '@clerk/react/errors'
-import { useForm } from '@tanstack/react-form'
-import { useMutation } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CheckIcon, CopyIcon, Share2Icon, Trash2Icon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
-import { TextField } from '@/components/form/TextField'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
-
-/**
- * Both members get the admin role, so they have equal rights in the
- * household (#40 relies on this).
- */
-export const MEMBER_ROLE = 'org:admin'
-
-function errorMessage(error: unknown) {
-  if (isClerkAPIResponseError(error)) {
-    const first = error.errors[0]
-    return first?.longMessage ?? first?.message ?? 'Något gick fel.'
-  }
-  return 'Något gick fel. Försök igen.'
-}
+import { Input } from '@/components/ui/input'
+import {
+  createJoinLink,
+  deleteJoinLink,
+  joinLinkQueryOptions,
+  joinUrl,
+  madeJoinLinkKey,
+  type NewJoinLink
+} from './join-links-api'
 
 type MembersDrawerProps = {
   open: boolean
@@ -28,8 +21,8 @@ type MembersDrawerProps = {
 }
 
 /**
- * Lists the household's members and pending invites, and sends new invites.
- * Opened from the profile menu.
+ * Lists the household's members and holds its join link. Opened from the
+ * profile menu.
  */
 export function MembersDrawer({ open, onOpenChange }: MembersDrawerProps) {
   return (
@@ -46,15 +39,9 @@ export function MembersDrawer({ open, onOpenChange }: MembersDrawerProps) {
 
 export function MembersPanel() {
   const { user } = useUser()
-  const { isLoaded, organization, memberships, invitations } = useOrganization({
+  const { isLoaded, organization, memberships } = useOrganization({
     memberships: {
       pageSize: 20
-    },
-    invitations: {
-      pageSize: 20,
-      status: [
-        'pending'
-      ]
     }
   })
 
@@ -86,35 +73,11 @@ export function MembersPanel() {
               name={isYou ? `${name} (du)` : name}
               detail={person?.identifier}
               imageUrl={person?.imageUrl}
-              status="Medlem"
             />
           )
         })}
-        {invitations?.data?.map((invitation) => (
-          <MemberRow
-            key={invitation.id}
-            name={invitation.emailAddress}
-            status="Inbjuden"
-            action={
-              <RevokeButton
-                onRevoke={async () => {
-                  await invitation.revoke()
-                  await invitations.revalidate?.()
-                }}
-              />
-            }
-          />
-        ))}
       </ul>
-      <InviteForm
-        onInvite={async (emailAddress) => {
-          await organization.inviteMember({
-            emailAddress,
-            role: MEMBER_ROLE
-          })
-          await invitations?.revalidate?.()
-        }}
-      />
+      <JoinLinkPanel />
     </>
   )
 }
@@ -123,11 +86,9 @@ type MemberRowProps = {
   name: string
   detail?: string
   imageUrl?: string
-  status: string
-  action?: ReactNode
 }
 
-function MemberRow({ name, detail, imageUrl, status, action }: MemberRowProps) {
+function MemberRow({ name, detail, imageUrl }: MemberRowProps) {
   return (
     <li className="flex items-center gap-3">
       <Avatar
@@ -140,121 +101,232 @@ function MemberRow({ name, detail, imageUrl, status, action }: MemberRowProps) {
           <p className="truncate text-muted-foreground text-xs">{detail}</p>
         ) : null}
       </div>
-      <span className="text-muted-foreground text-xs">{status}</span>
-      {action}
     </li>
   )
 }
 
-function RevokeButton({ onRevoke }: { onRevoke: () => Promise<void> }) {
-  const revoke = useMutation({
-    mutationFn: () => onRevoke()
+/** How long the copy button shows its check mark. */
+const COPIED_MS = 2500
+
+/** "19 december", in Swedish. */
+function expiresDate(expiresAt: string): string {
+  return new Date(expiresAt).toLocaleDateString('sv-SE', {
+    day: 'numeric',
+    month: 'long'
   })
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      disabled={revoke.isPending}
-      onClick={() => revoke.mutate()}
-    >
-      Återkalla
-    </Button>
-  )
 }
 
-/** An error message if `text` isn't an email address. */
-export function emailError(text: string): string | undefined {
-  const trimmed = text.trim()
-  if (trimmed === '') return 'Fyll i en e-postadress.'
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-    return 'Ange en hel e-postadress, t.ex. namn@exempel.se.'
-  }
-  return undefined
+/** "Gäller till 19 december. Kan användas en gång." */
+export function expiresText(expiresAt: string): string {
+  return `Gäller till ${expiresDate(expiresAt)}. Kan användas en gång.`
 }
 
-type InviteFormProps = {
-  onInvite: (emailAddress: string) => Promise<void>
-}
-
-/** Sends an invite by email. Sits in the drawer's footer. */
-export function InviteForm({ onInvite }: InviteFormProps) {
-  const invite = useMutation({
-    mutationFn: (emailAddress: string) => onInvite(emailAddress)
+/**
+ * The household's join link (#148): made by the backend, shared however you
+ * like. Works for 7 days and once; a new link replaces the old one.
+ */
+export function JoinLinkPanel() {
+  const queryClient = useQueryClient()
+  const link = useQuery(joinLinkQueryOptions())
+  // The server sends the token only when the link is made, so the panel
+  // keeps it from that answer. A refetch never overwrites it.
+  const made = useQuery({
+    queryKey: madeJoinLinkKey,
+    queryFn: () =>
+      queryClient.getQueryData<NewJoinLink | null>(madeJoinLinkKey) ?? null,
+    staleTime: Number.POSITIVE_INFINITY
   })
-  const form = useForm({
-    defaultValues: {
-      email: ''
-    },
-    onSubmit: async ({ value, formApi }) => {
-      await invite.mutateAsync(value.email.trim())
-      formApi.reset()
-    }
-  })
+  const [copied, setCopied] = useState(false)
 
-  return (
-    <form
-      noValidate
-      className="grid shrink-0 gap-3 border-t p-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        void form.handleSubmit().catch(() => {
-          // The mutation shows the error.
-        })
-      }}
-    >
-      <form.Field
-        name="email"
-        validators={{
-          onBlur: ({ value }) => (value.trim() ? emailError(value) : undefined),
-          onSubmit: ({ value }) => emailError(value)
-        }}
-        listeners={{
-          onChange: () => {
-            // A new address hides the last send's result.
-            if (invite.isError || invite.isSuccess) invite.reset()
+  // The check mark turns back into the copy icon after a moment.
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), COPIED_MS)
+    return () => clearTimeout(timer)
+  }, [
+    copied
+  ])
+
+  const setLink = (value: NewJoinLink | null) => {
+    setCopied(false)
+    queryClient.setQueryData(madeJoinLinkKey, value)
+    queryClient.setQueryData(
+      joinLinkQueryOptions().queryKey,
+      value
+        ? {
+            expiresAt: value.expiresAt
           }
-        }}
-      >
-        {(field) => (
-          <TextField
-            field={field}
-            label="Bjud in med e-post"
-            required
-            type="email"
-            autoComplete="email"
-            placeholder="namn@exempel.se"
-            assistiveText="Hen får ett mejl med en länk för att gå med i hushållet."
-          />
-        )}
-      </form.Field>
-      {invite.isError ? (
+        : null
+    )
+  }
+  const create = useMutation({
+    mutationFn: createJoinLink,
+    onSuccess: setLink
+  })
+  const remove = useMutation({
+    mutationFn: deleteJoinLink,
+    onSuccess: () => setLink(null)
+  })
+  const busy = create.isPending || remove.isPending
+  const failed = create.isError || remove.isError || link.isError
+
+  // The link made here is shown only while it's still the household's link:
+  // the other member may have made a new one, or it may have been used.
+  const shown =
+    link.data && made.data && made.data.expiresAt === link.data.expiresAt
+      ? made.data
+      : null
+  const url = shown ? joinUrl(shown.token) : null
+  const canShare = typeof navigator !== 'undefined' && 'share' in navigator
+
+  return (
+    <section
+      aria-labelledby="join-link-heading"
+      className="grid shrink-0 gap-3 border-t p-4"
+    >
+      <div className="grid gap-1">
+        <h3
+          id="join-link-heading"
+          className="font-medium text-sm"
+        >
+          Bjud in med en länk
+        </h3>
+        <p className="text-muted-foreground text-xs">
+          Skicka länken till den du vill bjuda in. Hen loggar in med Google och
+          går med i hushållet.
+        </p>
+      </div>
+      {link.isPending ? (
+        <p className="text-muted-foreground text-sm">Laddar…</p>
+      ) : url && shown ? (
+        <>
+          {/*
+            Phones: the link, its expiry, then "Skapa ny länk" with the icon
+            buttons on one row. Wider: the icon buttons sit beside the link.
+          */}
+          <div className="grid items-center gap-x-2 gap-y-1 sm:grid-cols-[1fr_auto]">
+            <Input
+              readOnly
+              value={url}
+              aria-label="Inbjudningslänk"
+              className="sm:col-start-1 sm:row-start-1"
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <p className="text-muted-foreground text-xs sm:col-start-1 sm:row-start-2">
+              {expiresText(shown.expiresAt)}
+            </p>
+            <div className="mt-2 flex items-center justify-between gap-2 sm:contents">
+              <Button
+                variant="outline"
+                className="sm:col-span-2 sm:row-start-3 sm:mt-2 sm:justify-self-end"
+                disabled={busy}
+                onClick={() => create.mutate()}
+              >
+                {create.isPending ? 'Skapar…' : 'Skapa ny länk'}
+              </Button>
+              <div className="flex items-center gap-1 sm:col-start-2 sm:row-start-1">
+                {canShare ? (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="sm:hidden"
+                    aria-label="Dela länken"
+                    title="Dela länken"
+                    onClick={() =>
+                      navigator
+                        .share({
+                          title: 'Gå med i vårt hushåll i Foodie',
+                          url
+                        })
+                        .catch(() => {
+                          // Closed the share sheet.
+                        })
+                    }
+                  >
+                    <Share2Icon />
+                  </Button>
+                ) : null}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Kopiera länken"
+                  title="Kopiera länken"
+                  onClick={() =>
+                    navigator.clipboard
+                      .writeText(url)
+                      .then(() => setCopied(true))
+                      .catch(() => setCopied(false))
+                  }
+                >
+                  {copied ? <CheckIcon /> : <CopyIcon />}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Ta bort länken"
+                  title="Ta bort länken"
+                  disabled={busy}
+                  onClick={() => remove.mutate()}
+                >
+                  <Trash2Icon />
+                </Button>
+              </div>
+            </div>
+          </div>
+          {/* Told to screen readers only, so nothing below moves. */}
+          <span
+            role="status"
+            className="sr-only"
+          >
+            {copied ? 'Länken är kopierad.' : ''}
+          </span>
+        </>
+      ) : link.data ? (
+        <div className="grid gap-3">
+          <div className="grid gap-1">
+            <p className="text-sm">
+              Det finns en länk som gäller till{' '}
+              {expiresDate(link.data.expiresAt)}.
+            </p>
+            <p className="text-muted-foreground text-xs">
+              Länken visas bara när den skapas. Skapa en ny om du behöver dela
+              den igen.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => remove.mutate()}
+            >
+              {remove.isPending ? 'Tar bort…' : 'Ta bort länken'}
+            </Button>
+            <Button
+              disabled={busy}
+              onClick={() => create.mutate()}
+            >
+              {create.isPending ? 'Skapar…' : 'Skapa ny länk'}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex justify-end">
+          <Button
+            disabled={busy}
+            onClick={() => create.mutate()}
+          >
+            {create.isPending ? 'Skapar…' : 'Skapa länk'}
+          </Button>
+        </div>
+      )}
+      {failed ? (
         <p
           role="alert"
           className="text-destructive text-sm"
         >
-          {errorMessage(invite.error)}
+          Något gick fel. Försök igen.
         </p>
       ) : null}
-      {invite.isSuccess ? (
-        <p
-          role="status"
-          className="text-muted-foreground text-sm"
-        >
-          Inbjudan skickad till {invite.variables}.
-        </p>
-      ) : null}
-      <form.Subscribe selector={(state) => state.isSubmitting}>
-        {(isSubmitting) => (
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? 'Skickar…' : 'Skicka inbjudan'}
-            </Button>
-          </div>
-        )}
-      </form.Subscribe>
-    </form>
+    </section>
   )
 }

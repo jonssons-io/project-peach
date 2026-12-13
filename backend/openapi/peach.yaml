@@ -83,7 +83,10 @@ tags:
       The household's own ingredient list, entered by hand. Each ingredient has a store category, one base unit,
       and its freezer settings.
   - name: StoreCategories
-    description: The household's own store categories (aisles), such as Chark or Mejeri, that ingredients are grouped by.
+    description: >-
+      The household's own store categories (aisles), such as Chark or Mejeri, that ingredients are grouped by. The
+      household keeps them in its store order, the way it walks through the store, and the shopping list groups by
+      that order.
   - name: ProteinFamilies
     description: >-
       The household's own protein families, such as Fläsk for bacon and pork tenderloin. Each protein ingredient
@@ -477,6 +480,23 @@ components:
               examples: [3f6c2a8e-5b1d-4c7e-9a0f-2d4b6e8c1a35]
           required: [id]
         - $ref: '#/components/schemas/StoreCategoryInput'
+
+    StoreCategoryOrderInput:
+      type: object
+      description: The household's new store order.
+      properties:
+        ids:
+          type: array
+          description: >-
+            The id of every store category the household has, each exactly once, in the new order: the first one is
+            the first stop in the store. An id that is missing, unknown or listed twice is `422`, and nothing changes.
+            Empty only when the household has no store categories.
+          items:
+            type: string
+            format: uuid
+          examples:
+            - [3f6c2a8e-5b1d-4c7e-9a0f-2d4b6e8c1a35, 9b2e4d6f-1a3c-4e5b-8d7f-0c2a4e6b8d1f]
+      required: [ids]
 
     # ───────── Ingredients ─────────
     BaseUnit:
@@ -1135,7 +1155,18 @@ components:
           description: >-
             How many servings to cook. The planner uses the household's `defaultServings` from the settings at the
             time the plan is made.
-      required: [recipeId, recipeName, servings]
+        side:
+          description: >-
+            The side served with the dinner: one of the recipe's preferred `sides`, or null when the recipe has
+            none, when the household removed it (`setPlanDaySide`), or when it is no longer one of the recipe's
+            `sides`. A side stops being one when it is taken off the recipe's `sides`, when its side recipe is
+            deleted or made a main, and when the dinner's recipe is deleted (`recipeId` null). The planner picks it
+            (see `Plan`). A side recipe is cooked at the dinner's `servings`: its amounts scale by `servings`
+            divided by the side recipe's own servings, and its ingredients join the plan's shopping.
+          oneOf:
+            - $ref: '#/components/schemas/PreferredSide'
+            - type: 'null'
+      required: [recipeId, recipeName, servings, side]
 
     PlanDay:
       type: object
@@ -1328,7 +1359,16 @@ components:
         already proposed in the period. A recipe's main protein and its family are worked out from its ingredients
         as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no
         candidate passes gets no dinner, and `noSuitableOption` says why. Later tickets add the day's events (the
-        `limitedTime` and `special` rules), the freezer and sides, and the fields that go with them.
+        `limitedTime` and `special` rules) and the freezer, and the fields that go with them.
+
+
+        **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
+        recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one
+        on a line of any of the period's dinners, or in a side already picked for an earlier day of the period. A
+        plain ingredient side reuses its ingredient, and a side recipe reuses one when one of its lines has it.
+        Among the sides that reuse one, or among all of the recipe's sides when none does, it picks at random.
+        Nothing carries over from an earlier plan. The household can change or remove a day's side with
+        `setPlanDaySide`.
       properties:
         id:
           type: string
@@ -1354,6 +1394,19 @@ components:
           items:
             $ref: '#/components/schemas/PlanDay'
       required: [id, firstDay, lastDay, status, days]
+
+    PlanDaySideInput:
+      type: object
+      description: The body of `setPlanDaySide`.
+      properties:
+        side:
+          description: >-
+            The day's new side: one of its dinner's recipe's preferred `sides`, or null for no side. Anything else
+            is `422`: a side the recipe doesn't list, including an id the household doesn't have.
+          oneOf:
+            - $ref: '#/components/schemas/PreferredSide'
+            - type: 'null'
+      required: [side]
 
     CurrentPlans:
       type: object
@@ -1683,11 +1736,16 @@ paths:
   /api/v1/store-categories:
     get:
       operationId: listStoreCategories
-      summary: List the household's store categories, sorted by name A–Ö.
+      summary: List the household's store categories in its store order.
+      description: >-
+        The categories come in the household's store order, which `updateStoreCategoryOrder` sets. Categories the
+        household had before store orders existed start sorted by name A–Ö, and every category added since goes
+        last, so a household that never changes the order sees its categories in the order they were added after
+        those.
       tags: [StoreCategories]
       responses:
         '200':
-          description: Every store category the household has. Empty when it has none.
+          description: Every store category the household has, in its store order. Empty when it has none.
           content:
             application/json:
               schema:
@@ -1702,7 +1760,7 @@ paths:
           $ref: '#/components/responses/InternalServerError'
     post:
       operationId: createStoreCategory
-      summary: Add a store category to the household.
+      summary: Add a store category to the household. It goes last in the store order.
       tags: [StoreCategories]
       requestBody:
         required: true
@@ -1728,6 +1786,44 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/store-categories/order:
+    put:
+      operationId: updateStoreCategoryOrder
+      summary: Set the household's store order.
+      description: >-
+        Replaces the whole order: `ids` lists every store category of the household once, in the new order. Sending
+        the same order again changes nothing, so a client that kept an order while offline can send it later. If a
+        member added a category in the meantime, the list misses it and the answer is `422`; the client then shows
+        the order from `listStoreCategories` again. The categories' names and ingredients don't change.
+
+
+        This path is literal and sits next to `/api/v1/store-categories/{storeCategoryId}`; `order` is never taken
+        as a category id.
+      tags: [StoreCategories]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreCategoryOrderInput'
+      responses:
+        '200':
+          description: Every store category the household has, in the new order (as `listStoreCategories` returns it).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StoreCategory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/store-categories/{storeCategoryId}:
     parameters:
       - name: storeCategoryId
@@ -1738,7 +1834,7 @@ paths:
           format: uuid
     put:
       operationId: updateStoreCategory
-      summary: Rename a store category. Its ingredients stay in it.
+      summary: Rename a store category. Its ingredients stay in it, and it keeps its place in the store order.
       tags: [StoreCategories]
       requestBody:
         required: true
@@ -2615,6 +2711,57 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/days/{date}/side:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    put:
+      operationId: setPlanDaySide
+      summary: Change or remove the side of a planned dinner.
+      description: >-
+        Sets the day's side to another of its recipe's preferred `sides`, or removes it with `side: null`. The rest
+        of the plan stays as it is. It works on the draft and on the active plan, on a day from today on that has a
+        dinner. Sending the side the day already has changes nothing.
+
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
+        today, a day with no dinner, or a side that isn't one of the recipe's `sides`.
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDaySideInput'
+      responses:
+        '200':
+          description: The whole plan, with the day's new side.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
