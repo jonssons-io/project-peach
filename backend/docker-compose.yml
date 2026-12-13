@@ -70,6 +70,9 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?}
       VAPID_SUBJECT: ${VAPID_SUBJECT:?}
+      # The fresh-first ranking windows (app/services/planner.py, `Freshness`), in days since shopping.
+      FRESH_EARLY_MAX_DAYS: ${FRESH_EARLY_MAX_DAYS:-7}
+      FRESH_LATE_MIN_DAYS: ${FRESH_LATE_MIN_DAYS:-8}
       # Local only (refused unless APP_ENV=local): subscriptions may also point at the fake push service below.
       LOCAL_PUSH_SERVICE_ORIGINS: http://fake-push:8080
       # Local only (refused unless APP_ENV=local): Clerk's Backend API is the fake Clerk below, so joining a household
