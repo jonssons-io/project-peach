@@ -377,7 +377,8 @@ export function PlanWeeks({
                     }
                     names={{
                       ingredients,
-                      proteinFamilies
+                      proteinFamilies,
+                      recipes
                     }}
                     move={
                       onSwap && canMove(day)

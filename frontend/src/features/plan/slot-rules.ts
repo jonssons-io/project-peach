@@ -1,4 +1,5 @@
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
+import type { Recipe } from '@/features/recipes/api'
 import { WEEKDAYS } from '@/features/settings/settings'
 import { t } from '@/lib/i18n'
 import type { NoSuitableOption, SlotRule } from './api'
@@ -8,6 +9,11 @@ import type { CandidateRule } from './slot-picker-api'
 type Names = {
   ingredients?: Ingredient[]
   proteinFamilies?: ProteinFamily[]
+  /**
+   * The recipe bank as it is now, to tell why a day had no candidates.
+   * Without it, the neutral text is used.
+   */
+  recipes?: Recipe[]
 }
 
 const list = (names: string[]) =>
@@ -77,7 +83,12 @@ export function slotRuleLabel(
   }
 }
 
-/** The lines explaining an empty day, one per rule. */
+/**
+ * The lines explaining an empty day, one per rule. With no rule, the day
+ * had no candidates at all: the recipe bank has no main recipes, or (on an
+ * ordinary day) only ones with a special tag. Only the first is named, and
+ * only when the bank has no mains now (#206).
+ */
 export function noSuitableOptionLines(
   flag: NoSuitableOption,
   date: string,
@@ -86,7 +97,9 @@ export function noSuitableOptionLines(
   return flag.reasons.length > 0
     ? flag.reasons.map((rule) => slotRuleLabel(rule, date, names))
     : [
-        t('plan.slotRules.noMainRecipes')
+        names?.recipes?.every((recipe) => recipe.isSide)
+          ? t('plan.slotRules.noMainRecipes')
+          : t('plan.slotRules.noCandidates')
       ]
 }
 
