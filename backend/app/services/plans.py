@@ -42,6 +42,8 @@ def to_model(plan: StoredPlan) -> Plan:
                         "recipeId": day.dinner.recipe_id,
                         "recipeName": day.dinner.recipe_name,
                         "servings": day.dinner.servings,
+                        # TODO(#72): the planner picks a side, and setPlanDaySide changes it. No side until then.
+                        "side": None,
                     },
                 }
                 for day in plan.days

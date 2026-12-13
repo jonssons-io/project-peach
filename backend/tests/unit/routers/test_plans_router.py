@@ -119,7 +119,7 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
     assert resp.status_code == 201, resp.text
     assert [day["dinner"] for day in resp.json()["days"]] == [
         None,
-        {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 6},
+        {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 6, "side": None},
     ]
     mock_plan_repository.last_planned.assert_awaited_once_with(
         local_org_id, since=date(2026, 12, 11), before=date(2026, 12, 14)
@@ -241,7 +241,12 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "firstDay": "2026-12-13",
             "lastDay": "2026-12-13",
             "status": "active",
-            "days": [{"date": "2026-12-13", "dinner": {"recipeId": None, "recipeName": "Gammal gryta", "servings": 4}}],
+            "days": [
+                {
+                    "date": "2026-12-13",
+                    "dinner": {"recipeId": None, "recipeName": "Gammal gryta", "servings": 4, "side": None},
+                }
+            ],
         },
         "draft": {
             "id": str(PLAN_ID),
@@ -249,7 +254,10 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "lastDay": "2026-12-15",
             "status": "draft",
             "days": [
-                {"date": "2026-12-14", "dinner": {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 4}},
+                {
+                    "date": "2026-12-14",
+                    "dinner": {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 4, "side": None},
+                },
                 {"date": "2026-12-15", "dinner": None},
             ],
         },
@@ -352,3 +360,12 @@ def test_delete_unknown_plan_is_404(client, mock_plan_repository, local_auth_hea
 
     assert resp.status_code == 404
     mock_plan_repository.delete.assert_not_awaited()
+
+
+def test_set_plan_day_side_is_not_implemented_yet(client, local_auth_header):
+    # TODO(#72): the stub until the implementation.
+    resp = client.put(f"/api/v1/plans/{PLAN_ID}/days/2026-12-14/side", headers=local_auth_header, json={"side": None})
+
+    assert resp.status_code == 501
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json() == {"status": 501, "title": "Not Implemented", "detail": "Not implemented yet."}

@@ -1155,7 +1155,18 @@ components:
           description: >-
             How many servings to cook. The planner uses the household's `defaultServings` from the settings at the
             time the plan is made.
-      required: [recipeId, recipeName, servings]
+        side:
+          description: >-
+            The side served with the dinner: one of the recipe's preferred `sides`, or null when the recipe has
+            none, when the household removed it (`setPlanDaySide`), or when it is no longer one of the recipe's
+            `sides`. A side stops being one when it is taken off the recipe's `sides`, when its side recipe is
+            deleted or made a main, and when the dinner's recipe is deleted (`recipeId` null). The planner picks it
+            (see `Plan`). A side recipe is cooked at the dinner's `servings`: its amounts scale by `servings`
+            divided by the side recipe's own servings, and its ingredients join the plan's shopping.
+          oneOf:
+            - $ref: '#/components/schemas/PreferredSide'
+            - type: 'null'
+      required: [recipeId, recipeName, servings, side]
 
     PlanDay:
       type: object
@@ -1187,7 +1198,16 @@ components:
         later, so with 14 days a recipe planned on 20 December can come back on 3 January at the earliest. The gap
         looks back into the active plans' days before the period, as well as the days already proposed in the
         period. A day where no recipe passes gets no dinner. Later tickets add rules and preferences (events, the
-        cooking-time limit, the protein gaps, the freezer and sides) and the fields that go with them.
+        cooking-time limit, the protein gaps and the freezer) and the fields that go with them.
+
+
+        **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
+        recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one
+        on a line of any of the period's dinners, or in a side already picked for an earlier day of the period. A
+        plain ingredient side reuses its ingredient, and a side recipe reuses one when one of its lines has it.
+        Among the sides that reuse one, or among all of the recipe's sides when none does, it picks at random.
+        Nothing carries over from an earlier plan. The household can change or remove a day's side with
+        `setPlanDaySide`.
       properties:
         id:
           type: string
@@ -1213,6 +1233,19 @@ components:
           items:
             $ref: '#/components/schemas/PlanDay'
       required: [id, firstDay, lastDay, status, days]
+
+    PlanDaySideInput:
+      type: object
+      description: The body of `setPlanDaySide`.
+      properties:
+        side:
+          description: >-
+            The day's new side: one of its dinner's recipe's preferred `sides`, or null for no side. Anything else
+            is `422`: a side the recipe doesn't list, including an id the household doesn't have.
+          oneOf:
+            - $ref: '#/components/schemas/PreferredSide'
+            - type: 'null'
+      required: [side]
 
     CurrentPlans:
       type: object
@@ -2517,6 +2550,57 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/days/{date}/side:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    put:
+      operationId: setPlanDaySide
+      summary: Change or remove the side of a planned dinner.
+      description: >-
+        Sets the day's side to another of its recipe's preferred `sides`, or removes it with `side: null`. The rest
+        of the plan stays as it is. It works on the draft and on the active plan, on a day from today on that has a
+        dinner. Sending the side the day already has changes nothing.
+
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
+        today, a day with no dinner, or a side that isn't one of the recipe's `sides`.
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDaySideInput'
+      responses:
+        '200':
+          description: The whole plan, with the day's new side.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
