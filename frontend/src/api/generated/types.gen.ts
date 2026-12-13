@@ -43,6 +43,10 @@ export type ProblemDetails = {
  * - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
  * - `noPassingRecipe`: a re-roll found no other main recipe that passes every rule of the day
  * (`rerollPlanDay`).
+ * - `calendarAccessMissing` (`422`): the caller's Google account isn't connected to Clerk, or hasn't granted
+ * the calendar scopes. The client asks the member to connect Google Calendar again (re-authorize).
+ * - `calendarNotWritable` (`422`): the caller can't add events to that calendar, or it isn't in their Google
+ * calendar list. The client asks the member to pick another calendar.
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -59,7 +63,9 @@ export const ProblemCode = {
     LEFTOVERS_SOURCE_IN_USE: 'leftoversSourceInUse',
     LEFTOVERS_SOURCE_NOT_COOKING: 'leftoversSourceNotCooking',
     MEAL_RESERVED: 'mealReserved',
-    NO_PASSING_RECIPE: 'noPassingRecipe'
+    NO_PASSING_RECIPE: 'noPassingRecipe',
+    CALENDAR_ACCESS_MISSING: 'calendarAccessMissing',
+    CALENDAR_NOT_WRITABLE: 'calendarNotWritable'
 } as const;
 
 /**
@@ -82,6 +88,10 @@ export const ProblemCode = {
  * - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
  * - `noPassingRecipe`: a re-roll found no other main recipe that passes every rule of the day
  * (`rerollPlanDay`).
+ * - `calendarAccessMissing` (`422`): the caller's Google account isn't connected to Clerk, or hasn't granted
+ * the calendar scopes. The client asks the member to connect Google Calendar again (re-authorize).
+ * - `calendarNotWritable` (`422`): the caller can't add events to that calendar, or it isn't in their Google
+ * calendar list. The client asks the member to pick another calendar.
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -248,9 +258,57 @@ export type DinnerCalendar = DinnerCalendarInput & {
      */
     calendarName: string;
     /**
-     * The Clerk user id of the member whose Google account writes the entries: whoever last saved a new `calendarId`. Set by the backend.
+     * The Clerk user id of the member whose Google account writes the entries: whoever last saved a new `calendarId`, or saved any calendar while it had a `problem`. Set by the backend.
      */
     connectedByUserId: string;
+    /**
+     * Why the entries can't be written right now, or null when the sync works. Set by the backend. While there is a problem the sync waits; saving a calendar (the same one or another) makes the saving member the writer and clears it.
+     */
+    problem: DinnerCalendarProblem | null;
+};
+
+/**
+ * Why the dinner calendar can't be written to.
+ * - `reconnect`: the writer's Google access is gone: they left the household, removed Google from their
+ * account, or revoked the calendar access. A member connects Google Calendar and saves the calendar again.
+ * - `calendarUnavailable`: Google refuses the calendar itself: it was deleted, or the writer can no longer add
+ * events to it. A member picks a calendar again.
+ *
+ * More values may be added, so treat one you don't know as a problem that saving the calendar again fixes.
+ */
+export const DinnerCalendarProblem = { RECONNECT: 'reconnect', CALENDAR_UNAVAILABLE: 'calendarUnavailable' } as const;
+
+/**
+ * Why the dinner calendar can't be written to.
+ * - `reconnect`: the writer's Google access is gone: they left the household, removed Google from their
+ * account, or revoked the calendar access. A member connects Google Calendar and saves the calendar again.
+ * - `calendarUnavailable`: Google refuses the calendar itself: it was deleted, or the writer can no longer add
+ * events to it. A member picks a calendar again.
+ *
+ * More values may be added, so treat one you don't know as a problem that saving the calendar again fixes.
+ */
+export type DinnerCalendarProblem = typeof DinnerCalendarProblem[keyof typeof DinnerCalendarProblem];
+
+/**
+ * A Google calendar the signed-in member can add events to.
+ */
+export type GoogleCalendar = {
+    /**
+     * Google's calendar id, the `calendarId` to save in the settings.
+     */
+    id: string;
+    /**
+     * The calendar's name as the member sees it in Google (their own name for it, if they set one).
+     */
+    name: string;
+    /**
+     * Whether this is the member's own main calendar.
+     */
+    primary: boolean;
+    /**
+     * The calendar's colour in the member's Google Calendar, as lowercase `#rrggbb`.
+     */
+    backgroundColor: string;
 };
 
 /**
@@ -807,7 +865,47 @@ export type PlanDinner = {
      * On a freezer day, the ready-made meals it eats, in the event's order; empty on every other day. A meal that is no longer in the freezer is left out, and a freezer day with none left has no dinner.
      */
     fromFreezer: Array<FreezerPortion>;
+    /**
+     * The freezer packs the dinner uses, as `Plan` works them out every time the plan is read (see **Freezer packs** there). Only a cooking day from today on lists packs: a leftovers day, a freezer day, a day without a dinner and a day before today have none, and a cooking day whose recipe (or side recipe) has no freezable ingredient in stock has none either. A cooking day's packs cover its own servings and those of the leftovers days eating from it, and its side recipe's freezable lines too. In the order the freezer lists its packs (`listFreezerPacks`): by ingredient A–Ö, and each ingredient's packs oldest first.
+     */
+    packs: Array<PlannedPack>;
 };
+
+/**
+ * One freezer pack a dinner uses, and how much of it the dinner takes.
+ */
+export type PlannedPack = {
+    /**
+     * The pack, one of the household's `FreezerPack`s.
+     */
+    packId: string;
+    /**
+     * The ingredient in the pack.
+     */
+    ingredientId: string;
+    /**
+     * The pack's size now, in the ingredient's base unit.
+     */
+    size: PackSize;
+    /**
+     * How much of the pack the dinner takes, in the ingredient's base unit: the whole `size` for an ingredient that is thawed whole (`wholePack`), and for a `loose` one the part of the pack the dinner needs, which is less than `size` when a part is left for another day.
+     */
+    amount: number;
+};
+
+/**
+ * How well the freezer covers a recipe on a day, from the stock no other day has claimed (see **Freezer packs** in `Plan`). `full`: every freezable ingredient of the recipe is covered at the day's servings. A `wholePack` ingredient counts as covered by any pack, since the dinner follows the pack. `partial`: at least one is covered, at least in part, but not all. `none`: nothing is covered, or the recipe has no freezable ingredient. A candidate's side isn't picked until the dinner is placed, so only the recipe's own lines count; a placed dinner's `packs` also hold its side recipe's.
+ */
+export const FreezerCoverage = {
+    FULL: 'full',
+    PARTIAL: 'partial',
+    NONE: 'none'
+} as const;
+
+/**
+ * How well the freezer covers a recipe on a day, from the stock no other day has claimed (see **Freezer packs** in `Plan`). `full`: every freezable ingredient of the recipe is covered at the day's servings. A `wholePack` ingredient counts as covered by any pack, since the dinner follows the pack. `partial`: at least one is covered, at least in part, but not all. `none`: nothing is covered, or the recipe has no freezable ingredient. A candidate's side isn't picked until the dinner is placed, so only the recipe's own lines count; a placed dinner's `packs` also hold its side recipe's.
+ */
+export type FreezerCoverage = typeof FreezerCoverage[keyof typeof FreezerCoverage];
 
 /**
  * One day of a plan.
@@ -942,8 +1040,37 @@ export type RecipeGapRule = {
  * nothing out. Every gap looks back into the active plans' days before the period, as well as the days
  * already proposed in the period. A recipe's main protein and its family are worked out from its ingredients
  * as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no
- * candidate passes gets no dinner, and `noSuitableOption` says why. Later tickets add the freezer, and the
- * fields that go with it.
+ * candidate passes gets no dinner, and `noSuitableOption` says why. The planner prefers recipes the freezer
+ * covers (see **Freezer packs**): among the candidates that pass every rule, it picks at random among those
+ * with the best `coverage` that the stock the days before it leave gives.
+ *
+ * **Freezer packs** (`PlanDinner.packs`, `SlotCandidate.packs`): nothing about them is stored. They are
+ * worked out every time a plan is read, for all the household's dinners at once, so a changed pack, recipe,
+ * ingredient, event or day shows at once, and no pack can be claimed twice.
+ * - *Which dinners claim.* Every cooking day from today on, in the draft and in the active plan. A day that
+ * cooks no recipe of its own, a day before today and a day whose recipe was deleted claim nothing. Where the
+ * draft and the active plan share a date, the draft's day claims and the active plan's day doesn't, because
+ * confirming the draft replaces it (only possible once a draft can overlap the active plan, #84). The days
+ * the active plan has after the draft's period keep claiming.
+ * - *What a dinner needs.* Each line of its recipe, and of its side recipe when the side is one, whose
+ * ingredient `canBeFrozen` and has a `freezerMode`, at the cooking day's servings (its own plus its leftovers
+ * days') divided by the recipe's servings, rounded up to a whole base unit. A plain ingredient side has no
+ * amount and claims nothing. Ingredients that can't be frozen, ready-made meals and ingredients without a
+ * pack in the freezer need nothing from it.
+ * - *The order.* Only needs for the same ingredient compete for its packs, so per ingredient: the largest
+ * need first, then the earlier day. A day with more servings thus gets its pick of the packs before an
+ * ordinary day does.
+ * - *Which packs.* A `wholePack` ingredient takes the closest total to the need of one untouched pack or of two
+ * (the older pack, and a single pack before a pair, on a tie); a `loose` one takes a pack whose remainder is
+ * exactly the need, otherwise empties the smallest remainders first and takes the last part from the next.
+ * Within a kind, older packs (`addedOn`, then the order they were added) come first. A need the stock
+ * can't cover takes what is there. Packs don't change a dinner's servings here. The pack tolerance
+ * (`packTolerancePercent` in the settings) is not used by this choice: servings that follow the pack beyond
+ * the tolerance, and a pack's extra servings, come with #70, which also makes `PlanDinner.servings` include
+ * the extra. The packs and the coverage then follow `PlanDinner.servings`.
+ * - *Coverage.* `listSlotCandidates` gives each recipe `full`, `partial` or `none` (see `FreezerCoverage`), from
+ * the stock the other days leave. `rerollPlanDay` and the planner use the same stock and coverage, and
+ * `setPlanDayDinner` places whatever recipe it is given.
  *
  * **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
  * recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one
@@ -1041,6 +1168,11 @@ export type SlotCandidate = {
      * The rules the recipe would break on the day, each at most once, in the order `limitedTime`, `weekdayTime`, `missingTag`, `specialRecipe`, `proteinGap`, `proteinFamilyGap`, `recipeGap`. Empty when the recipe passes every rule.
      */
     brokenRules: Array<CandidateRule>;
+    coverage: FreezerCoverage;
+    /**
+     * The packs the recipe would use on the day, taken from the stock no other day has claimed: the day's own dinner gives its packs back while the day is picked again. Empty when `coverage` is `none`. At the day's servings (see `listSlotCandidates`).
+     */
+    packs: Array<PlannedPack>;
 };
 
 /**
@@ -1119,7 +1251,7 @@ export type CurrentPlans = {
  *
  * Example: 2 400 g of pork tenderloin in three packs, two recipes using 150 g and 200 g per serving (median 175 g), and 4 default servings: one dinner needs 700 g, so the tenderloin covers 3 dinners.
  *
- * Packs a plan has claimed don't count: the dinners of the active plan from today on use them, and a new draft can overlap that plan. The household's existing draft claims none here, because starting a plan replaces it. Until plans claim packs (#68), every pack counts.
+ * Packs a plan has claimed don't count: the dinners of the active plan from today on use them, and a new draft can overlap that plan. The household's existing draft claims none here, because starting a plan replaces it. The claims are the ones `Plan` works out (see **Freezer packs** there), from today on, so a pack the active plan's dinner takes only part of counts for what is left of it.
  */
 export type PlanLengthSuggestion = {
     /**
@@ -2693,6 +2825,43 @@ export type AcceptJoinLinkResponses = {
 
 export type AcceptJoinLinkResponse = AcceptJoinLinkResponses[keyof AcceptJoinLinkResponses];
 
+export type ListCalendarsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/calendars';
+};
+
+export type ListCalendarsErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListCalendarsError = ListCalendarsErrors[keyof ListCalendarsErrors];
+
+export type ListCalendarsResponses = {
+    /**
+     * The member's writable calendars.
+     */
+    200: Array<GoogleCalendar>;
+};
+
+export type ListCalendarsResponse = ListCalendarsResponses[keyof ListCalendarsResponses];
+
 export type CreatePlanData = {
     body: PlanInput;
     path?: never;
@@ -3172,7 +3341,7 @@ export type ListSlotCandidatesData = {
     };
     query?: {
         /**
-         * Keep only the recipes whose main protein is this ingredient (its id), or `none` for the recipes without a main protein. An id that is no recipe's main protein gives an empty list.
+         * Keep only the recipes whose main protein is this ingredient (its id), `none` for the recipes without a main protein, or `unclaimed` for the recipes whose main protein still has an unclaimed pack. An id that is no recipe's main protein gives an empty list.
          */
         protein?: string;
     };

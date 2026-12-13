@@ -1,28 +1,29 @@
-// PROVISIONAL (#83): the calendar endpoint isn't in backend/openapi/peach.yaml
-// yet (#82 publishes it). These hand-written types and calls follow the
-// contract's conventions from #90 (kebab-case plural paths under /api/v1,
-// camelCase JSON, bearer auth, ProblemDetails errors). TODO(#82): once the
-// contract is merged, regenerate the client and replace `GoogleCalendar` and
-// `getCalendars` with the generated ones; the query options below are the
-// only thing the UI imports.
+// Google Calendar uses the client generated from backend/openapi/peach.yaml
+// (#82's contract, PR #199). The chosen calendar and its colour are stored in
+// the household settings as `dinnerCalendar`.
 //
-// The shape assumed here:
-//   GET /api/v1/calendars -> GoogleCalendar[]
-// It lists the Google calendars the signed-in member can add events to
-// (Google's calendarList with accessRole writer or owner), read with the
-// member's Google token from Clerk. It answers 403 when the member hasn't
-// granted the calendar scopes. The chosen calendar and its colour are stored
-// in the household settings as `dinnerCalendar`, whose types do come from the
-// contract (#42).
+// `GET /api/v1/calendars` lists the Google calendars the signed-in member can
+// add events to, read with the member's Google token from Clerk. Missing
+// access is a 422 with the code `calendarAccessMissing` (connect Google
+// Calendar again) or, when saving, `calendarNotWritable` (pick another
+// calendar); read the code with `problemCode()`. A Google or Clerk outage is
+// a 500.
 import { queryOptions } from '@tanstack/react-query'
 import type { ParseKeys } from 'i18next'
-import { client } from '@/api/generated/client.gen'
-import type { EventColorId } from '@/api/generated/types.gen'
+import { listCalendars } from '@/api/generated/sdk.gen'
+import type {
+  DinnerCalendarProblem,
+  EventColorId,
+  GoogleCalendar
+} from '@/api/generated/types.gen'
+import { problemCode } from '@/api/problem'
 import { t } from '@/lib/i18n'
 
 export type {
   DinnerCalendar,
-  EventColorId
+  DinnerCalendarProblem,
+  EventColorId,
+  GoogleCalendar
 } from '@/api/generated/types.gen'
 
 /**
@@ -34,17 +35,6 @@ export const CALENDAR_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly'
 ] as const
-
-/** A Google calendar the member can add events to. */
-export type GoogleCalendar = {
-  /** Google's calendar id, e.g. `abc123@group.calendar.google.com`. */
-  id: string
-  name: string
-  /** The member's own main calendar. */
-  primary: boolean
-  /** The calendar's colour in Google, as `#rrggbb`. */
-  backgroundColor: string
-}
 
 /**
  * Google's event colours. Events can only use these eleven, by id. The names
@@ -125,26 +115,38 @@ export function isEventColorId(value: string): value is EventColorId {
   return EVENT_COLORS.some((color) => color.id === value)
 }
 
-const bearer = [
-  {
-    scheme: 'bearer',
-    type: 'http'
-  }
-] as const
-
 export async function getCalendars(): Promise<GoogleCalendar[]> {
-  const { data } = await client.get<
-    {
-      200: GoogleCalendar[]
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/calendars',
+  const { data } = await listCalendars({
     throwOnError: true
   })
   return data
+}
+
+/**
+ * The member's Google account isn't connected to Clerk or hasn't granted the
+ * calendar scopes (422 `calendarAccessMissing`): ask them to connect again.
+ */
+export const isCalendarAccessMissing = (error: unknown) =>
+  problemCode(error) === 'calendarAccessMissing'
+
+/**
+ * The member can't add events to the chosen calendar (422
+ * `calendarNotWritable`): ask them to pick another one.
+ */
+export const isCalendarNotWritable = (error: unknown) =>
+  problemCode(error) === 'calendarNotWritable'
+
+/**
+ * What a saved calendar's `problem` asks of the member. `calendarUnavailable`
+ * is fixed by picking a calendar; `reconnect` and any value this build
+ * doesn't know are fixed by connecting Google again and saving the calendar.
+ * Both are cleared by saving (the backend checks the calendar again).
+ */
+export function calendarProblemAction(
+  problem: DinnerCalendarProblem | null | undefined
+): 'none' | 'reconnect' | 'pickCalendar' {
+  if (!problem) return 'none'
+  return problem === 'calendarUnavailable' ? 'pickCalendar' : 'reconnect'
 }
 
 export const calendarsQueryOptions = () =>
@@ -152,5 +154,8 @@ export const calendarsQueryOptions = () =>
     queryKey: [
       'calendars'
     ],
-    queryFn: getCalendars
+    queryFn: getCalendars,
+    // A 422 won't change by asking again; the member has to reconnect first.
+    retry: (failureCount, error) =>
+      !isCalendarAccessMissing(error) && failureCount < 3
   })

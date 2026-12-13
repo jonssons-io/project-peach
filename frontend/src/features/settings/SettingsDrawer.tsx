@@ -12,15 +12,19 @@ import { SwatchField } from '@/components/form/SwatchField'
 import { Button } from '@/components/ui/button'
 import {
   type CalendarAccess,
-  useCalendarAccess
+  useCalendarAccess,
+  withBackendVerdict
 } from '@/features/calendar/access'
 import {
+  calendarProblemAction,
   calendarsQueryOptions,
   DEFAULT_EVENT_COLOR,
   type DinnerCalendar,
   EVENT_COLORS,
   eventColorName,
   type GoogleCalendar,
+  isCalendarAccessMissing,
+  isCalendarNotWritable,
   isEventColorId
 } from '@/features/calendar/api'
 import { t } from '@/lib/i18n'
@@ -99,7 +103,6 @@ function LoadedSettings({
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const settings = useQuery(settingsQueryOptions(householdId))
-  const calendar = useCalendarContext()
   const save = useMutation({
     mutationFn: saveSettings,
     onSuccess: (saved) => {
@@ -107,6 +110,7 @@ function LoadedSettings({
       onDone()
     }
   })
+  const calendar = useCalendarContext(save.error)
 
   if (settings.isPending) return <Loading />
 
@@ -133,6 +137,13 @@ function LoadedSettings({
       onSubmit={(values) => save.mutateAsync(values).then(() => undefined)}
       onCancel={onDone}
       saveFailed={save.isError}
+      saveProblem={
+        isCalendarAccessMissing(save.error)
+          ? 'calendarAccessMissing'
+          : isCalendarNotWritable(save.error)
+            ? 'calendarNotWritable'
+            : undefined
+      }
       calendar={calendar}
     />
   )
@@ -149,7 +160,11 @@ export type CalendarContext = {
   memberName: (userId: string) => string | undefined
 }
 
-function useCalendarContext(): CalendarContext {
+/**
+ * `saveError` is the last failed save: a 422 `calendarAccessMissing` there
+ * means the backend sees no calendar access, like on the calendar list.
+ */
+function useCalendarContext(saveError?: unknown): CalendarContext {
   const queryClient = useQueryClient()
   const { user } = useUser()
   const { memberships } = useOrganization({
@@ -168,7 +183,7 @@ function useCalendarContext(): CalendarContext {
   })
 
   return {
-    access,
+    access: withBackendVerdict(access, calendars.error, saveError),
     calendars: calendars.data,
     calendarsFailed: calendars.isError,
     currentUserId: user?.id ?? '',
@@ -260,7 +275,8 @@ function toDinnerCalendar(
       calendar?.calendars?.find((option) => option.id === calendarId)?.name ??
       calendarId,
     colorId,
-    connectedByUserId: calendar?.currentUserId ?? ''
+    connectedByUserId: calendar?.currentUserId ?? '',
+    problem: null
   }
 }
 
@@ -318,6 +334,8 @@ type SettingsFormProps = {
   onSubmit: (values: HouseholdSettings) => Promise<void>
   onCancel: () => void
   saveFailed?: boolean
+  /** Why a failed save was refused, when the backend said so. */
+  saveProblem?: 'calendarAccessMissing' | 'calendarNotWritable'
   /** Shows the Google Calendar section. */
   calendar?: CalendarContext
 }
@@ -327,6 +345,7 @@ export function SettingsForm({
   onSubmit,
   onCancel,
   saveFailed = false,
+  saveProblem,
   calendar
 }: SettingsFormProps) {
   const { t } = useTranslation()
@@ -359,6 +378,10 @@ export function SettingsForm({
             title={t('settings.calendar.title')}
             hint={t('settings.calendar.hint')}
           >
+            <CalendarProblem
+              problem={initial.dinnerCalendar?.problem ?? null}
+              access={calendar.access}
+            />
             {!calendar.access.granted && !initial.dinnerCalendar ? (
               <ConnectCalendar
                 access={calendar.access}
@@ -575,7 +598,9 @@ export function SettingsForm({
             role="alert"
             className="text-destructive text-sm"
           >
-            {t('settings.saveFailed')}
+            {saveProblem
+              ? t(`settings.calendar.${saveProblem}`)
+              : t('settings.saveFailed')}
           </p>
         ) : null}
         <form.Subscribe
@@ -659,6 +684,61 @@ function calendarAssistiveText(
         })
   }
   return t('settings.calendar.assistive')
+}
+
+/**
+ * Why the dinners aren't reaching the calendar (`DinnerCalendar.problem`).
+ * `reconnect` (and a value this build doesn't know) gets a "Koppla igen"
+ * button; `calendarUnavailable` asks for a calendar to be picked. Saving the
+ * settings clears it, so the banner goes away with the saved answer.
+ */
+function CalendarProblem({
+  problem,
+  access
+}: {
+  problem: DinnerCalendar['problem']
+  access: CalendarAccess
+}) {
+  const { t } = useTranslation()
+  const action = calendarProblemAction(problem)
+  if (action === 'none') return null
+  return (
+    <div
+      role="alert"
+      className="grid justify-items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+    >
+      <p className="font-medium">
+        {action === 'reconnect'
+          ? t('settings.calendar.problem.reconnectTitle')
+          : t('settings.calendar.problem.unavailableTitle')}
+      </p>
+      <p>
+        {action === 'reconnect'
+          ? access.granted
+            ? t('settings.calendar.problem.reconnectSave')
+            : t('settings.calendar.problem.reconnectText')
+          : t('settings.calendar.problem.unavailableText')}
+      </p>
+      {action === 'reconnect' && !access.granted ? (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={access.connecting}
+          onClick={() => void access.connect()}
+        >
+          <CalendarPlusIcon />
+          {access.connecting
+            ? t('settings.calendar.connecting')
+            : t('settings.calendar.reconnect')}
+        </Button>
+      ) : null}
+      {access.failed ? (
+        <p className="text-destructive">
+          {t('settings.calendar.connectFailed')}
+        </p>
+      ) : null}
+    </div>
+  )
 }
 
 function ConnectCalendar({

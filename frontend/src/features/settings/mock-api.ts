@@ -11,16 +11,36 @@ import {
 } from '@/features/settings/settings'
 
 const STORAGE_KEY = 'peach.mock.settings'
+/**
+ * Try the calendar problem banner by setting this in localStorage to
+ * `reconnect`, `calendarUnavailable` or any other text (an unknown value):
+ * the saved dinner calendar then answers with that `problem`, until the
+ * settings are saved again (the backend clears it then).
+ */
+const PROBLEM_KEY = 'peach.mock.calendarProblem'
 
 /** The saved settings, or the defaults. The plan and shopping mocks read them too. */
 export function readMockSettings(): HouseholdSettings {
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
     if (stored) {
-      return {
+      const settings = {
         ...DEFAULT_SETTINGS,
         ...(JSON.parse(stored) as Partial<HouseholdSettings>)
       }
+      const problem = localStorage.getItem(PROBLEM_KEY)
+      if (problem && settings.dinnerCalendar) {
+        return {
+          ...settings,
+          dinnerCalendar: {
+            ...settings.dinnerCalendar,
+            problem: problem as NonNullable<
+              HouseholdSettings['dinnerCalendar']
+            >['problem']
+          }
+        }
+      }
+      return settings
     }
   } catch {
     // Fall through to the defaults.
@@ -37,7 +57,16 @@ export function createSettingsMockHandler() {
     if (method !== 'PUT') return undefined
     // The form sends the dinner calendar's read-only fields as well, so they
     // are stored as they come, much as the backend would fill them in.
-    const settings = (await request.json()) as HouseholdSettings
+    const body = (await request.json()) as HouseholdSettings
+    // Saving a calendar checks it again, which clears a problem.
+    const settings: HouseholdSettings = {
+      ...body,
+      dinnerCalendar: body.dinnerCalendar && {
+        ...body.dinnerCalendar,
+        problem: null
+      }
+    }
+    localStorage.removeItem(PROBLEM_KEY)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
     return Response.json(settings)
   }

@@ -1,10 +1,11 @@
-// PROVISIONAL (#83): an in-memory stand-in for the calendar endpoint until
-// the backend (#82) serves it. TODO(#82): delete with the provisional api.ts.
-// It is loaded only when VITE_MOCK_API=true (see src/api/mocks.ts).
+// An in-memory stand-in for GET /api/v1/calendars, matching the contract
+// (#82): without calendar access it answers 422 with the code
+// `calendarAccessMissing`. It is loaded only when VITE_MOCK_API=true (see
+// src/api/mocks.ts).
 //
 // Granting calendar access is faked too (see access.ts): a flag in
 // localStorage stands in for the scopes on the member's Google account.
-import type { GoogleCalendar } from './api'
+import type { GoogleCalendar } from '@/api/generated/types.gen'
 
 const ACCESS_KEY = 'peach.mock.calendarAccess'
 
@@ -59,12 +60,13 @@ export function createCalendarMockHandler({
     if (!hasAccess()) {
       return Response.json(
         {
-          status: 403,
-          title: 'Forbidden',
+          status: 422,
+          title: 'Unprocessable Entity',
+          code: 'calendarAccessMissing',
           detail: 'The member has not granted Google Calendar access.'
         },
         {
-          status: 403,
+          status: 422,
           headers: {
             'Content-Type': 'application/problem+json'
           }

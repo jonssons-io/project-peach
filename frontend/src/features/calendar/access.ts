@@ -1,7 +1,7 @@
 import { useUser } from '@clerk/react'
 import { useState } from 'react'
 import { MOCK_API } from '@/api/mocks'
-import { CALENDAR_SCOPES } from './api'
+import { CALENDAR_SCOPES, isCalendarAccessMissing } from './api'
 import { mockCalendarAccess, setMockCalendarAccess } from './mock-api'
 
 /** Where Google sends the member back: the settings drawer, reopened. */
@@ -23,6 +23,24 @@ export type CalendarAccess = {
   connecting: boolean
   /** Set when asking Google failed before leaving the page. */
   failed: boolean
+}
+
+/**
+ * The access the backend sees. Clerk may still list the scopes after Google
+ * has dropped them (the member revoked them), and the backend then answers
+ * 422 `calendarAccessMissing`: that counts as no access, so the member is asked
+ * to connect again.
+ */
+export function withBackendVerdict(
+  access: CalendarAccess,
+  ...errors: unknown[]
+): CalendarAccess {
+  return errors.some(isCalendarAccessMissing)
+    ? {
+        ...access,
+        granted: false
+      }
+    : access
 }
 
 /**
