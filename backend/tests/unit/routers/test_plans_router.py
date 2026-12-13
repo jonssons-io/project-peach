@@ -16,6 +16,8 @@ from app.repositories.protocols import (
     RecipeLineFields,
     RecipeSideFields,
     StoredEvent,
+    StoredFreezerPack,
+    StoredIngredient,
     StoredPlan,
     StoredRecipe,
 )
@@ -169,7 +171,9 @@ def test_create_plan_locks_the_plans_before_checking_and_replacing_the_draft(
         call.lock_plans(local_org_id),
         call.find_current(local_org_id, "active", date(2026, 12, 14)),
     ]
-    assert calls.mock_calls[2] == call.replace_draft(
+    # The active plan's dinners are read again for the packs they claim, before the draft is replaced.
+    assert calls.mock_calls[2] == call.find_current(local_org_id, "active", date(2026, 12, 14))
+    assert calls.mock_calls[3] == call.replace_draft(
         local_org_id,
         date(2026, 12, 14),
         date(2026, 12, 14),
@@ -958,7 +962,7 @@ def test_candidates_follow_the_days_limited_time_and_special_events(
         {"recipeId": str(SOUP_ID), "brokenRules": [too_long, missing], "coverage": "none", "packs": []},
         {"recipeId": str(TACOS_ID), "brokenRules": [too_long, missing], "coverage": "none", "packs": []},
     ]
-    mock_event_repository.list_between.assert_awaited_with(ANY, date(2026, 12, 15), date(2026, 12, 15))
+    mock_event_repository.list_between.assert_any_await(ANY, date(2026, 12, 14), date(2026, 12, 15))
 
 
 def test_candidates_are_listed_for_a_day_before_today_too(client, mock_plan_repository, local_auth_header):
@@ -1224,3 +1228,194 @@ def test_set_dinner_with_a_malformed_request_is_422(client, mock_plan_repository
 
     assert resp.status_code == 422, resp.text
     mock_plan_repository.lock_plans.assert_not_awaited()
+
+
+# ───────── Freezer packs (#68) ─────────
+
+
+FILET_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
+PEAS_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a2")
+PACK_ID = uuid.UUID("00000000-0000-4000-8000-0000000000b1")
+PEAS_PACK_ID = uuid.UUID("00000000-0000-4000-8000-0000000000b2")
+
+
+def _frozen(ingredient_id, mode):
+    return StoredIngredient(
+        id=ingredient_id,
+        name="Fryst",
+        store_category_id=uuid.uuid4(),
+        base_unit="g",
+        fresh=False,
+        can_be_frozen=True,
+        freezer_mode=mode,
+        thaw_days_ahead=1,
+        is_protein=False,
+        protein_family_id=None,
+    )
+
+
+def _pack(pack_id, ingredient_id, size):
+    return StoredFreezerPack(id=pack_id, ingredient_id=ingredient_id, size=size, added_on=date(2026, 12, 1))
+
+
+def _freezer_recipe(recipe_id, name, ingredient_id, amount, *, is_side=False, servings=4, sides=()):
+    return replace(
+        recipe(recipe_id, name),
+        lines=(RecipeLineFields(ingredient_id=ingredient_id, amount=Decimal(amount)),),
+        is_side=is_side,
+        servings=servings,
+        sides=tuple(sides),
+    )
+
+
+def _cooks(day, recipe_id, name="Fläskfilé", *, servings=4, side=None):
+    return PlanDayFields(
+        day=day, dinner=PlanDinnerFields(recipe_id=recipe_id, recipe_name=name, servings=servings, side=side)
+    )
+
+
+def _packs_of(body, plan_key, day):
+    [found] = [d for d in body[plan_key]["days"] if d["date"] == day]
+    return [(pack["packId"], pack["amount"]) for pack in found["dinner"]["packs"]]
+
+
+def test_a_draft_overlapping_the_active_plan_claims_before_the_days_it_replaces(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    mock_freezer_pack_repository,
+    local_auth_header,
+):
+    mock_freezer_pack_repository.list_for_household.return_value = [_pack(PACK_ID, FILET_ID, 600)]
+    mock_ingredient_repository.list_for_household.return_value = [_frozen(FILET_ID, "wholePack")]
+    mock_recipe_repository.list_for_household.return_value = [_freezer_recipe(PORK_ID, "Fläskfilé", FILET_ID, 600)]
+    # The active plan has the 15th and the 16th, the draft starts on the 15th: the draft replaces the 15th.
+    active = plan(
+        plan_id=OTHER_PLAN_ID,
+        status="active",
+        first_day=date(2026, 12, 15),
+        last_day=date(2026, 12, 16),
+        days=[_cooks(date(2026, 12, 15), PORK_ID), _cooks(date(2026, 12, 16), PORK_ID)],
+    )
+    draft = plan(
+        first_day=date(2026, 12, 15),
+        last_day=date(2026, 12, 15),
+        days=[_cooks(date(2026, 12, 15), PORK_ID)],
+    )
+    mock_plan_repository.find_current.side_effect = find_current(active=active, draft=draft)
+
+    body = client.get("/api/v1/plans/current", headers=local_auth_header).json()
+
+    assert _packs_of(body, "draft", "2026-12-15") == [(str(PACK_ID), 600)]
+    # The active plan's own 15th is replaced by the draft's, and its 16th has no pack left.
+    assert _packs_of(body, "active", "2026-12-15") == []
+    assert _packs_of(body, "active", "2026-12-16") == []
+
+
+def test_the_active_plans_days_after_the_drafts_period_keep_claiming(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    mock_freezer_pack_repository,
+    local_auth_header,
+):
+    mock_freezer_pack_repository.list_for_household.return_value = [_pack(PACK_ID, FILET_ID, 600)]
+    mock_ingredient_repository.list_for_household.return_value = [_frozen(FILET_ID, "wholePack")]
+    mock_recipe_repository.list_for_household.return_value = [_freezer_recipe(PORK_ID, "Fläskfilé", FILET_ID, 600)]
+    active = plan(
+        plan_id=OTHER_PLAN_ID,
+        status="active",
+        first_day=date(2026, 12, 14),
+        last_day=date(2026, 12, 14),
+        days=[_cooks(date(2026, 12, 14), PORK_ID)],
+    )
+    draft = plan(first_day=date(2026, 12, 15), last_day=date(2026, 12, 15), days=[_cooks(date(2026, 12, 15), PORK_ID)])
+    mock_plan_repository.find_current.side_effect = find_current(active=active, draft=draft)
+
+    body = client.get("/api/v1/plans/current", headers=local_auth_header).json()
+
+    assert _packs_of(body, "active", "2026-12-14") == [(str(PACK_ID), 600)]
+    assert _packs_of(body, "draft", "2026-12-15") == []
+
+
+def test_a_side_recipe_claims_its_packs_and_a_plain_ingredient_side_claims_none(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    mock_freezer_pack_repository,
+    local_auth_header,
+):
+    side_id = uuid.UUID("00000000-0000-4000-8000-0000000000c1")
+    mock_freezer_pack_repository.list_for_household.return_value = [
+        _pack(PACK_ID, FILET_ID, 600),
+        _pack(PEAS_PACK_ID, PEAS_ID, 1000),
+    ]
+    mock_ingredient_repository.list_for_household.return_value = [
+        _frozen(FILET_ID, "wholePack"),
+        _frozen(PEAS_ID, "loose"),
+    ]
+    mock_recipe_repository.list_for_household.return_value = [
+        _freezer_recipe(PORK_ID, "Fläskfilé", FILET_ID, 600, sides=[RecipeSideFields(recipe_id=side_id)]),
+        # 200 g of peas for 2 servings: 400 g at the dinner's 4.
+        _freezer_recipe(side_id, "Ärtsallad", PEAS_ID, 200, is_side=True, servings=2),
+    ]
+    with_recipe_side = plan(
+        days=[_cooks(date(2026, 12, 14), PORK_ID, side=RecipeSideFields(recipe_id=side_id))],
+        first_day=date(2026, 12, 14),
+        last_day=date(2026, 12, 14),
+    )
+    mock_plan_repository.find_current.side_effect = find_current(draft=with_recipe_side)
+
+    body = client.get("/api/v1/plans/current", headers=local_auth_header).json()
+
+    assert _packs_of(body, "draft", "2026-12-14") == [(str(PACK_ID), 600), (str(PEAS_PACK_ID), 400)]
+
+    with_ingredient_side = plan(
+        days=[_cooks(date(2026, 12, 14), PORK_ID, side=IngredientSideFields(ingredient_id=PEAS_ID))],
+        first_day=date(2026, 12, 14),
+        last_day=date(2026, 12, 14),
+    )
+    mock_plan_repository.find_current.side_effect = find_current(draft=with_ingredient_side)
+
+    body = client.get("/api/v1/plans/current", headers=local_auth_header).json()
+
+    assert _packs_of(body, "draft", "2026-12-14") == [(str(PACK_ID), 600)]
+
+
+def test_a_cooking_day_claims_for_the_leftovers_days_eating_from_it(
+    client,
+    mock_plan_repository,
+    mock_recipe_repository,
+    mock_ingredient_repository,
+    mock_freezer_pack_repository,
+    mock_event_repository,
+    local_auth_header,
+):
+    mock_freezer_pack_repository.list_for_household.return_value = [
+        _pack(PACK_ID, FILET_ID, 600),
+        _pack(PEAS_PACK_ID, FILET_ID, 1200),
+    ]
+    mock_ingredient_repository.list_for_household.return_value = [_frozen(FILET_ID, "wholePack")]
+    mock_recipe_repository.list_for_household.return_value = [_freezer_recipe(PORK_ID, "Fläskfilé", FILET_ID, 600)]
+    leftovers = PlanDayFields(day=date(2026, 12, 15), dinner=None, leftovers_servings=4)
+    mock_plan_repository.find_current.side_effect = find_current(
+        draft=plan(
+            days=[_cooks(date(2026, 12, 14), PORK_ID), leftovers],
+            first_day=date(2026, 12, 14),
+            last_day=date(2026, 12, 15),
+        )
+    )
+    mock_event_repository.list_between.return_value = [
+        StoredEvent(
+            id=uuid.uuid4(), day=date(2026, 12, 15), kind="needLeftovers", note=None, source_day=date(2026, 12, 14)
+        )
+    ]
+
+    body = client.get("/api/v1/plans/current", headers=local_auth_header).json()
+
+    # 8 servings need 1 200 g: the large pack, not the small one.
+    assert _packs_of(body, "draft", "2026-12-14") == [(str(PEAS_PACK_ID), 1200)]
+    assert body["draft"]["days"][1]["dinner"]["packs"] == []
