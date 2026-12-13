@@ -332,3 +332,103 @@ def test_a_category_in_use_by_an_item_is_still_listed_and_the_item_keeps_it(clie
 
     assert renamed.status_code == 200
     assert request(client, "GET", ITEMS, headers=headers).json()[0]["storeCategoryId"] == mejeri
+
+
+def _post_with_unit(client, headers, item_id: str, name: str, unit):
+    return request(
+        client,
+        "POST",
+        ITEMS,
+        headers=headers,
+        json={"id": item_id, "name": name, "storeCategoryId": None, "unit": unit},
+    )
+
+
+@pytest.mark.parametrize("unit", ["g", "ml", "pieces", None])
+def test_create_keeps_each_unit_and_null(client, household, unit):
+    _, headers = household
+    item_id = str(uuid.uuid4())
+
+    created = _post_with_unit(client, headers, item_id, "Mjölk", unit)
+
+    assert created.status_code == 201, created.text
+    assert created.json() == {"id": item_id, "name": "Mjölk", "storeCategoryId": None, "unit": unit}
+    assert request(client, "GET", ITEMS, headers=headers).json() == [created.json()]
+
+
+def test_put_replaces_the_unit_and_can_clear_it(client, household):
+    _, headers = household
+    item_id = str(uuid.uuid4())
+    assert _post_with_unit(client, headers, item_id, "Mjölk", "ml").status_code == 201
+
+    for unit in ("pieces", "g", None, "ml"):
+        resp = request(
+            client,
+            "PUT",
+            f"{ITEMS}/{item_id}",
+            headers=headers,
+            json={"name": "Mjölk", "storeCategoryId": None, "unit": unit},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["unit"] == unit
+        assert request(client, "GET", ITEMS, headers=headers).json()[0]["unit"] == unit
+
+
+@pytest.mark.parametrize("unit", ["kg", "G", "", "piece", 1, True])
+def test_an_unknown_unit_is_422_and_changes_nothing(client, household, unit):
+    _, headers = household
+    item_id = str(uuid.uuid4())
+    assert _post_with_unit(client, headers, item_id, "Mjölk", "ml").status_code == 201
+
+    assert _post_with_unit(client, headers, str(uuid.uuid4()), "Ost", unit).status_code == 422
+    put = request(
+        client,
+        "PUT",
+        f"{ITEMS}/{item_id}",
+        headers=headers,
+        json={"name": "Mjölk", "storeCategoryId": None, "unit": unit},
+    )
+    assert put.status_code == 422
+    items = request(client, "GET", ITEMS, headers=headers).json()
+    assert [(item["name"], item["unit"]) for item in items] == [("Mjölk", "ml")]
+
+
+def test_a_missing_unit_is_422(client, household):
+    _, headers = household
+    post = request(
+        client, "POST", ITEMS, headers=headers, json={"id": str(uuid.uuid4()), "name": "Ost", "storeCategoryId": None}
+    )
+    put_target = str(uuid.uuid4())
+    assert _post_with_unit(client, headers, put_target, "Mjölk", "g").status_code == 201
+    put = request(
+        client, "PUT", f"{ITEMS}/{put_target}", headers=headers, json={"name": "Mjölk", "storeCategoryId": None}
+    )
+    assert post.status_code == 422
+    assert put.status_code == 422
+
+
+def test_a_replay_with_another_unit_answers_200_and_changes_nothing(client, household):
+    _, headers = household
+    item_id = str(uuid.uuid4())
+    assert _post_with_unit(client, headers, item_id, "Mjölk", "ml").status_code == 201
+
+    replay = _post_with_unit(client, headers, item_id, "Mjölk", "g")
+
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["unit"] == "ml"
+    assert request(client, "GET", ITEMS, headers=headers).json()[0]["unit"] == "ml"
+
+
+def test_the_database_refuses_an_unknown_unit(client, household):
+    org_id, headers = household
+    assert _post_with_unit(client, headers, str(uuid.uuid4()), "Mjölk", "ml").status_code == 201
+
+    async def run():
+        connection = await asyncpg.connect(os.environ["LIVE_DATABASE_URL"])
+        try:
+            await connection.execute("UPDATE usual_items SET unit = 'kg' WHERE household_id = $1", org_id)
+        finally:
+            await connection.close()
+
+    with pytest.raises(asyncpg.CheckViolationError):
+        asyncio.run(run())
