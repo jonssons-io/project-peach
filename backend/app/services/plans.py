@@ -120,6 +120,9 @@ def to_model(plan: StoredPlan) -> Plan:
                         "recipeName": day.dinner.recipe_name,
                         "servings": day.dinner.servings,
                         "side": _side_json(day.dinner.side),
+                        # TODO(#60): leftovers days and freezer days, from the household's events.
+                        "leftoversOf": None,
+                        "fromFreezer": [],
                     },
                     "noSuitableOption": None
                     if day.no_suitable_option is None

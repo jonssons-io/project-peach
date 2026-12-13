@@ -126,7 +126,14 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
         {"date": "2026-12-14", "dinner": None, "noSuitableOption": {"reasons": [{"rule": "recipeGap"}]}},
         {
             "date": "2026-12-15",
-            "dinner": {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 6, "side": None},
+            "dinner": {
+                "recipeId": str(PORK_ID),
+                "recipeName": "Fläskfilé",
+                "servings": 6,
+                "side": None,
+                "leftoversOf": None,
+                "fromFreezer": [],
+            },
             "noSuitableOption": None,
         },
     ]
@@ -320,7 +327,14 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "days": [
                 {
                     "date": "2026-12-13",
-                    "dinner": {"recipeId": None, "recipeName": "Gammal gryta", "servings": 4, "side": None},
+                    "dinner": {
+                        "recipeId": None,
+                        "recipeName": "Gammal gryta",
+                        "servings": 4,
+                        "side": None,
+                        "leftoversOf": None,
+                        "fromFreezer": [],
+                    },
                     "noSuitableOption": None,
                 }
             ],
@@ -333,7 +347,14 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "days": [
                 {
                     "date": "2026-12-14",
-                    "dinner": {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 4, "side": None},
+                    "dinner": {
+                        "recipeId": str(PORK_ID),
+                        "recipeName": "Fläskfilé",
+                        "servings": 4,
+                        "side": None,
+                        "leftoversOf": None,
+                        "fromFreezer": [],
+                    },
                     "noSuitableOption": None,
                 },
                 {"date": "2026-12-15", "dinner": None, "noSuitableOption": None},
