@@ -488,6 +488,68 @@ def test_a_draft_over_a_hand_added_day_claims_its_pack_until_the_draft_is_discar
     assert _packs_of(client, headers, day) == [(pack, 600, 600)]
 
 
+def test_a_past_hand_added_day_stays_as_history_and_claims_no_pack(client, household, freezer, today):
+    org_id, headers = household
+    pack = freezer.pack("filé", "Fläskfilé", 600)
+    future = today + timedelta(days=20)
+    assert _put(client, headers, future, freezer.recipes["Filégryta"]).status_code == 200
+    past = today - timedelta(days=3)
+    plan_id = _query("SELECT id FROM plans WHERE household_id = $1 AND status = 'hand'", org_id)[0]["id"]
+    # A past hand-added day can't be made through the API, so it is written as the database would hold it.
+    _query(
+        "INSERT INTO plan_days (plan_id, household_id, day, recipe_id, recipe_name, servings)"
+        " VALUES ($1, $2, $3, $4, 'Filépanna', 4)",
+        plan_id,
+        org_id,
+        past,
+        uuid.UUID(freezer.recipes["Filépanna"]),
+    )
+    _query("UPDATE plans SET first_day = $2 WHERE id = $1", plan_id, past)
+
+    days = _list(client, headers, past, future)
+
+    assert [d["date"] for d in days] == [past.isoformat(), future.isoformat()]
+    assert days[0]["dinner"]["packs"] == []
+    assert [(p["packId"]) for p in days[1]["dinner"]["packs"]] == [pack]
+
+
+def test_the_hand_added_plan_is_never_current_never_counted_and_no_plan_endpoint_reaches_it(
+    client, household, recipes, today
+):
+    org_id, headers = household
+    day = today + timedelta(days=12)
+    assert _put(client, headers, day, recipes["Rätt 1"]).status_code == 200
+    hand_id = _query("SELECT id FROM plans WHERE household_id = $1 AND status = 'hand'", org_id)[0]["id"]
+
+    assert request(client, "GET", f"{PLANS}/current", headers=headers).json() == {"active": None, "draft": None}
+    # A new plan is a first plan: nothing is active, and the hand-added day isn't what makes one so.
+    draft = _start(client, headers, today, today + timedelta(days=2))
+    assert _confirm(client, headers, draft)["id"] == draft["id"]
+    for method, path, body in (
+        ("DELETE", f"{PLANS}/{hand_id}", None),
+        ("POST", f"{PLANS}/{hand_id}/confirm", None),
+        ("PUT", f"{PLANS}/{hand_id}/days/{day}/dinner", {"recipeId": recipes["Rätt 2"]}),
+        ("GET", f"{PLANS}/{hand_id}/days/{day}/candidates", None),
+        ("POST", f"{PLANS}/{hand_id}/days/{day}/reroll", None),
+    ):
+        assert request(client, method, path, headers=headers, json=body).status_code == 404, (method, path)
+    assert _recipe_on(_list(client, headers, day, day), day) == recipes["Rätt 1"]
+
+
+def test_two_first_hand_added_days_at_once_make_one_hand_plan(client, household, recipes, today):
+    org_id, headers = household
+    days = [today + timedelta(days=n) for n in (50, 51, 52)]
+    calls = [_own("PUT", f"{DAYS}/{day}/dinner", headers, json={"recipeId": recipes["Rätt 1"]}) for day in days]
+
+    answers = asyncio.run(_hold_the_plans(org_id, calls, count=3))
+
+    assert [a.status_code for a in answers] == [200, 200, 200], [a.text for a in answers]
+    assert _query("SELECT count(*) FROM plans WHERE household_id = $1 AND status = 'hand'", org_id)[0][0] == 1
+    assert [d["date"] for d in _list(client, headers, days[0], days[-1])] == [d.isoformat() for d in days]
+    bounds = _query("SELECT first_day, last_day FROM plans WHERE household_id = $1", org_id)[0]
+    assert (bounds["first_day"], bounds["last_day"]) == (days[0], days[-1])
+
+
 # ───────── Calendar entries and thaw reminders ─────────
 
 

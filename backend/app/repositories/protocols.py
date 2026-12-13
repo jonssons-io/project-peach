@@ -785,6 +785,17 @@ class PlanDayFields:
     meals: tuple[EventMeal, ...] = ()
 
 
+# The plan statuses, as stored. The hand-added days (#135) are a plan with status `hand`; everything that reads "the
+# confirmed days" must read CONFIRMED_STATUSES, and everything that counts every day a plan can hold PLAN_STATUSES.
+# Never write `active` alone where a hand-added dinner must count too (claims, reminders, calendar entries, gaps,
+# shopping lists #76, stash deduction #20).
+DRAFT_STATUS = "draft"
+ACTIVE_STATUS = "active"
+HAND_STATUS = "hand"
+CONFIRMED_STATUSES = (ACTIVE_STATUS, HAND_STATUS)
+PLAN_STATUSES = (DRAFT_STATUS, ACTIVE_STATUS, HAND_STATUS)
+
+
 @dataclass(frozen=True)
 class StoredPlan:
     """A plan with every day of its period, in date order. `status` is the API's value, `draft` or `active`, or `hand`

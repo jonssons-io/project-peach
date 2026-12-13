@@ -28,6 +28,8 @@ from app.generated.models import (
     SlotCandidate,
 )
 from app.repositories.protocols import (
+    CONFIRMED_STATUSES,
+    PLAN_STATUSES,
     EventMeal,
     EventRepositoryProtocol,
     FreezerMealRepositoryProtocol,
@@ -615,7 +617,7 @@ class PlanService:
         # claims still do, since a new plan replaces it.
         today = await self._plans.today()
         freezer = await self._freezer(household.id)
-        assigned, _ = freezer.assign(await self._claims(household.id, today, (ACTIVE, HAND)))
+        assigned, _ = freezer.assign(await self._claims(household.id, today, CONFIRMED_STATUSES))
         claimed = claimed_totals(assigned)
         totals = {
             ingredient_id: total - claimed.get(ingredient_id, 0)
@@ -648,7 +650,7 @@ class PlanService:
         freezer = await self._freezer(household.id)
         others = [
             claim
-            for claim in await self._claims(household.id, today, (ACTIVE, HAND))
+            for claim in await self._claims(household.id, today, CONFIRMED_STATUSES)
             if not body.first_day <= claim.day <= body.last_day
             and (keep or claim.day < body.first_day or claim.status == HAND)
         ]
@@ -939,9 +941,7 @@ class PlanService:
         recipes = {recipe.id: recipe for recipe in await self._recipes.list_for_household(household_id)}
         return _Freezer(modes=modes, stock=stock_of(packs), recipes=recipes)
 
-    async def _claims(
-        self, household_id: str, today: date, statuses: Sequence[str] = (DRAFT, ACTIVE, HAND)
-    ) -> list[_Claim]:
+    async def _claims(self, household_id: str, today: date, statuses: Sequence[str] = PLAN_STATUSES) -> list[_Claim]:
         """The dinners that claim packs, in date order: the cooking days from today on of the draft, the active plan
         and the hand-added days. Where the draft shares a date with the active plan only the draft's day claims, since
         confirming it replaces the active plan's; and the active plan's days after the draft stop claiming when the
@@ -976,7 +976,7 @@ class PlanService:
         """The active plan's dinners and the hand-added dinners from `today` on that cook a recipe of their own, in date
         order, at the servings they are cooked at (their own plus their leftovers days'). The draft's days are not
         included. Thaw reminders (app/services/thaw_reminders.py) are worked out from these."""
-        return await self._claims(household_id, today, (ACTIVE, HAND))
+        return await self._claims(household_id, today, CONFIRMED_STATUSES)
 
     async def _assignment(self, household_id: str, today: date) -> dict[tuple[UUID, date], list[Taken]]:
         """The packs every dinner of the draft and the active plan takes, assigned for all of them at once."""

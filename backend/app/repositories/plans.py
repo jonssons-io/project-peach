@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import and_, case, delete, exists, false, func, insert, or_, select, text, update
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -24,6 +25,7 @@ from app.db.models import (
     RecipeSide,
 )
 from app.repositories.protocols import (
+    CONFIRMED_STATUSES,
     EventMeal,
     IngredientSideFields,
     LimitedTimeReason,
@@ -233,7 +235,7 @@ class PlanRepository:
                 select(*_PLAN_COLUMNS)
                 .where(
                     Plan.household_id == household_id,
-                    Plan.status.in_((ACTIVE, HAND)),
+                    Plan.status.in_(CONFIRMED_STATUSES),
                     Plan.last_day >= since,
                     Plan.first_day <= until,
                 )
@@ -248,7 +250,7 @@ class PlanRepository:
             .join(Plan, and_(Plan.id == PlanDay.plan_id, Plan.household_id == PlanDay.household_id))
             .where(
                 PlanDay.household_id == household_id,
-                Plan.status.in_((ACTIVE, HAND)),
+                Plan.status.in_(CONFIRMED_STATUSES),
                 PlanDay.recipe_id.is_not(None),
                 PlanDay.day >= since,
                 PlanDay.day < before,
@@ -481,8 +483,10 @@ class PlanRepository:
             select(Plan.id).where(Plan.household_id == household_id, Plan.status == HAND)
         )
         if plan_id is None:
+            # `plans_one_hand_key` allows one per household. The caller holds `lock_plans`, so no other request
+            # gets here at once; ON CONFLICT makes a second attempt find the first one's plan rather than fail.
             plan_id = await self._session.scalar(
-                insert(Plan)
+                postgresql.insert(Plan)
                 .values(
                     household_id=household_id,
                     status=HAND,
@@ -490,17 +494,18 @@ class PlanRepository:
                     last_day=day.day,
                     confirmed_at=func.now(),
                 )
+                .on_conflict_do_nothing(index_elements=[Plan.household_id], index_where=Plan.status == HAND)
                 .returning(Plan.id)
             )
-        else:
-            await self._session.execute(
-                update(Plan)
-                .where(Plan.id == plan_id, Plan.household_id == household_id)
-                .values(
-                    first_day=func.least(Plan.first_day, day.day),
-                    last_day=func.greatest(Plan.last_day, day.day),
+            if plan_id is None:
+                plan_id = await self._session.scalar(
+                    select(Plan.id).where(Plan.household_id == household_id, Plan.status == HAND)
                 )
-            )
+        await self._session.execute(
+            update(Plan)
+            .where(Plan.id == plan_id, Plan.household_id == household_id)
+            .values(first_day=func.least(Plan.first_day, day.day), last_day=func.greatest(Plan.last_day, day.day))
+        )
         await self.save_days(household_id, plan_id, [day])
         return plan_id
 
