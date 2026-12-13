@@ -3481,6 +3481,18 @@ paths:
         Hand edits, events and sides of the draft's days come along as they are, so a dinner placed by hand and a
         day emptied by hand keep their state.
 
+        The merged plan never starts or ends in a gap. Its `firstDay` is the active plan's first day when that plan
+        has days before the draft's first day (or before today, if the draft's first day has passed), and the first
+        day merged otherwise; the days before today are the active plan's days, as they were, and no gap day is made
+        before today. The plan is never pruned, however long it grows and however old its first days are: it is the
+        client's job to keep `listEvents` within its 366 days, for example by reading events from today on.
+
+        Events belong to the household's dates, not to a plan, so a merge changes none of them. An event on a day the
+        merge deleted stays, and shows again if a later plan covers the day. A kept day's `needLeftovers` event
+        whose source day was replaced follows the merge: the day eats what the draft cooks on that source day, and
+        has no dinner if that day cooks nothing. A gap day is an ordinary empty day, with `brokenRules` empty:
+        `listSlotCandidates` and `setPlanDayDinner` work on it.
+
         `409` with `code` `planNotDraft` when the plan isn't a draft. `422` when the draft's last day has passed.
         Never `409` `planActive` any more.
       tags: [Plans]
