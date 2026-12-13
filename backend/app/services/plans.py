@@ -12,10 +12,12 @@ from app.generated.models import (
     Plan,
     PlanDaySideInput,
     PlanInput,
+    PlanLengthSuggestion,
     ProblemCode,
     RecipeSide,
 )
 from app.repositories.protocols import (
+    FreezerPackRepositoryProtocol,
     IngredientRepositoryProtocol,
     IngredientSideFields,
     LimitedTimeReason,
@@ -35,11 +37,11 @@ from app.repositories.protocols import (
 )
 from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
+from app.services.plan_length import MAX_PLAN_DAYS, amounts_per_serving, freezer_dinners, suggested_days
 from app.services.planner import Candidate, History, Rules, days_of, pick_sides, propose, weekday_rules
 from app.services.recipes import main_protein
 from app.services.settings import DEFAULT_SETTINGS
 
-MAX_PLAN_DAYS = 42
 DRAFT = "draft"
 ACTIVE = "active"
 
@@ -136,12 +138,14 @@ class PlanService:
         recipe_repo: RecipeRepositoryProtocol,
         settings_repo: SettingsRepositoryProtocol,
         ingredient_repo: IngredientRepositoryProtocol,
+        freezer_pack_repo: FreezerPackRepositoryProtocol,
         random: Random | None = None,
     ) -> None:
         self._plans = plan_repo
         self._recipes = recipe_repo
         self._settings = settings_repo
         self._ingredients = ingredient_repo
+        self._packs = freezer_pack_repo
         self._random = random or Random()
 
     async def current(self, household: Household) -> CurrentPlans:
@@ -152,6 +156,18 @@ class PlanService:
             active=None if active is None else to_model(active),
             draft=None if draft is None else to_model(draft),
         )
+
+    async def suggest_length(self, household: Household) -> PlanLengthSuggestion:
+        """How many dinners the protein in the freezer covers at the default servings, and a plan length from it."""
+        settings = await self._settings.get(household.id) or DEFAULT_SETTINGS
+        # TODO(#68): once plans claim packs, leave out the packs the active plan's dinners from today on claim (the
+        # contract's PlanLengthSuggestion says so). The draft's claims still count, since a new plan replaces it.
+        totals = await self._packs.protein_totals(household.id)
+        if not totals:
+            return PlanLengthSuggestion(days=None, freezerDinners=0)
+        per_serving = amounts_per_serving(await self._recipes.list_for_household(household.id))
+        dinners = freezer_dinners(totals, per_serving, servings=settings.default_servings)
+        return PlanLengthSuggestion(days=suggested_days(dinners), freezerDinners=dinners)
 
     async def create(self, household: Household, body: PlanInput) -> Plan:
         """A draft with the planner's proposal for the period, replacing the household's draft."""
