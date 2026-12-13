@@ -14,6 +14,7 @@ from app.generated.models import (
     PlanDaySideInput,
     PlanInput,
     PlanLengthSuggestion,
+    PlanSwap,
     SlotCandidate,
 )
 from app.household import CurrentHousehold
@@ -70,6 +71,33 @@ async def set_plan_day_side(
 ) -> Plan:
     plan = await service.set_side(household, plan_id, day, body)
     logger.info("setPlanDaySide | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
+    return plan
+
+
+@router.post("/{planId}/swap", operation_id="swapPlanDays", response_model=Plan)
+async def swap_plan_days(plan_id: PlanId, body: PlanSwap, household: CurrentHousehold, service: Service) -> Plan:
+    plan = await service.swap(household, plan_id, body)
+    logger.info(
+        "swapPlanDays | household=%s id=%s from=%s to=%s",
+        household.id,
+        plan_id,
+        body.from_.isoformat(),
+        body.to.isoformat(),
+    )
+    return plan
+
+
+@router.post("/{planId}/days/{date}/reroll", operation_id="rerollPlanDay", response_model=Plan)
+async def reroll_plan_day(plan_id: PlanId, day: PlanDate, household: CurrentHousehold, service: Service) -> Plan:
+    plan = await service.reroll(household, plan_id, day)
+    logger.info("rerollPlanDay | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
+    return plan
+
+
+@router.delete("/{planId}/days/{date}/dinner", operation_id="clearPlanDayDinner", response_model=Plan)
+async def clear_plan_day_dinner(plan_id: PlanId, day: PlanDate, household: CurrentHousehold, service: Service) -> Plan:
+    plan = await service.clear_dinner(household, plan_id, day)
+    logger.info("clearPlanDayDinner | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
     return plan
 
 

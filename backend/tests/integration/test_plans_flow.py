@@ -542,6 +542,7 @@ def test_a_day_no_recipe_is_quick_enough_for_is_flagged_and_stays_flagged(client
         "date": today.isoformat(),
         "dinner": None,
         "noSuitableOption": {"reasons": [{"rule": "weekdayTime", "maxMinutes": 10}]},
+        "brokenRules": [],
     }
     # Tomorrow has no limit.
     assert days[1]["dinner"] is not None
@@ -598,7 +599,12 @@ def test_a_special_recipe_is_not_planned_on_an_ordinary_day(client, household, t
 
     assert resp.status_code == 201, resp.text
     # No candidates at all, so no reasons.
-    assert resp.json()["days"][0] == {"date": today.isoformat(), "dinner": None, "noSuitableOption": {"reasons": []}}
+    assert resp.json()["days"][0] == {
+        "date": today.isoformat(),
+        "dinner": None,
+        "noSuitableOption": {"reasons": []},
+        "brokenRules": [],
+    }
 
 
 def test_a_deleted_protein_and_family_are_left_out_of_the_reasons(client, household, today):

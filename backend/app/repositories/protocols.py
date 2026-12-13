@@ -603,12 +603,15 @@ class PlanDayFields:
     """A day of a plan as stored. `dinner` is the day's own recipe. `no_suitable_option` is the planner's flag, set only
     on a day it couldn't fill: the rules that ruled the candidates out, in the API's order, or empty when there were
     none. A leftovers day from an earlier day has no dinner of its own, and `leftovers_servings` holds its servings,
-    which the day it eats from is cooked bigger by."""
+    which the day it eats from is cooked bigger by. `emptied_by_hand` marks a day the household emptied (its dinner
+    taken away or moved to another day): it has no dinner and no flag, and stays empty when proposed again, until a
+    dinner is placed there by hand."""
 
     day: date
     dinner: PlanDinnerFields | None
     no_suitable_option: tuple[SlotReason, ...] | None = None
     leftovers_servings: int | None = None
+    emptied_by_hand: bool = False
 
 
 @dataclass(frozen=True)

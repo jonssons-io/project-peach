@@ -368,7 +368,9 @@ describe('the plan mock with freezer packs (#69)', () => {
           partial: 1,
           none: 2
         }
-        expect(rank[a.coverage]).toBeLessThanOrEqual(rank[b.coverage])
+        expect(rank[a.coverage ?? 'none']).toBeLessThanOrEqual(
+          rank[b.coverage ?? 'none']
+        )
       }
     }
     // Only recipes whose main protein has an unclaimed pack: the bacon is

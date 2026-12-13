@@ -1,4 +1,4 @@
-"""Calendar repository — the entries written to Google calendars, and what they should show (020-calendar-entries)."""
+"""Calendar repository — the entries written to Google calendars, and what they should show (022-calendar-entries)."""
 
 from __future__ import annotations
 

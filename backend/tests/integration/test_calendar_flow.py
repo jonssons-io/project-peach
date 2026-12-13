@@ -318,7 +318,7 @@ def test_confirmed_dinners_become_all_day_entries_that_follow_the_plan(client, l
     _wait_shown(calendar_id, {d: "🐖 Fläskfilé med gratäng" for d, n in days.items() if n == "Fläskfilé"})
 
 
-def test_the_side_the_picker_and_events_reach_the_entry(client, local_jwt_secret, today):
+def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local_jwt_secret, today):
     org_id, headers = _member(local_jwt_secret)
     recipes = _kitchen(client, headers)
     coleslaw_body = _recipe_body("Coleslaw", lines=[{"ingredientId": recipes["pork"], "amount": 50}]) | {"isSide": True}
@@ -353,6 +353,12 @@ def test_the_side_the_picker_and_events_reach_the_entry(client, local_jwt_secret
     resp = request(client, "PUT", f"{day}/side", headers=headers, json={"side": None})
     assert resp.status_code == 200, resp.text
     _wait_shown(calendar_id, {today.isoformat(): "🐷 Fläskfilé"})
+
+    # Clearing the day removes its entry, and a re-roll fills the day and the entry again.
+    assert request(client, "DELETE", f"{day}/dinner", headers=headers).status_code == 200
+    _wait_shown(calendar_id, {})
+    assert request(client, "POST", f"{day}/reroll", headers=headers).status_code == 200
+    _wait_for(lambda: len(_shown(calendar_id)) == 1, f"{calendar_id} to show the re-rolled dinner")
 
     # A no-dinner event empties the day, so its entry goes; removing the event plans the day again.
     event = request(

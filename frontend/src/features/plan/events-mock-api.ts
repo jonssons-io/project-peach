@@ -1,26 +1,39 @@
-// PROVISIONAL (#61): an in-memory stand-in for the event endpoints until the
-// backend (#60) serves them. TODO(#60): delete with the provisional
-// events-api.ts. It is loaded only when VITE_MOCK_API=true (see
-// src/api/mocks.ts). Events live for the page's lifetime and reset on reload.
+// An in-memory stand-in for the event endpoints (#60, live in production),
+// so the plan screen can be tried without the plan calls (#174). It answers
+// like the contract: each 409 has its own `code`, checked in the backend's
+// order. It is loaded only when VITE_MOCK_API=true (see src/api/mocks.ts).
+// Events live for the page's lifetime and reset on reload.
+import { ProblemCode } from '@/api/generated/types.gen'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Recipe } from '@/features/recipes/api'
 import { sameTag } from '@/features/recipes/protein'
 import { daysBetween, isDay, today } from './dates'
-import { kindBlockedOn, sourceBlockedBy } from './events'
+import { canCombine } from './events'
 import {
   EVENT_KINDS,
+  type LeftoversSource,
   MAX_NOTE_LENGTH,
   type PlanEvent,
   type PlanEventInput
 } from './events-api'
 import { FRIDGE_DAYS } from './leftovers'
 
-function problem(status: number, title: string, detail: string) {
+function problem(
+  status: number,
+  title: string,
+  detail: string,
+  code?: ProblemCode
+) {
   return Response.json(
     {
       status,
       title,
-      detail
+      detail,
+      ...(code
+        ? {
+            code
+          }
+        : {})
     },
     {
       status,
@@ -103,6 +116,87 @@ export function invalidEvent(
   return undefined
 }
 
+/**
+ * Why the day can't take `input`, or undefined when it can: the first rule
+ * it breaks, in the backend's order. `exceptId` is the event being changed.
+ */
+export function conflictOf(
+  input: PlanEventInput,
+  events: PlanEvent[],
+  exceptId?: string
+):
+  | {
+      code: ProblemCode
+      detail: string
+    }
+  | undefined {
+  const others = events.filter((e) => e.id !== exceptId)
+  const onDay = others.filter((e) => e.date === input.date)
+  if (onDay.some((e) => e.kind === input.kind)) {
+    return {
+      code: ProblemCode.EVENT_KIND_TAKEN,
+      detail: 'the day already has an event of this kind'
+    }
+  }
+  const freezer = (e: { kind: string; source?: LeftoversSource }) =>
+    e.kind === 'needLeftovers' && e.source?.from === 'freezer'
+  if (
+    onDay.some((e) => !canCombine(input.kind, e.kind)) ||
+    (input.kind === 'moreServings' && onDay.some(freezer)) ||
+    (freezer(input) && onDay.some((e) => e.kind === 'moreServings'))
+  ) {
+    return {
+      code: ProblemCode.EVENT_KINDS_CLASH,
+      detail: 'the day has an event that cannot be combined with this one'
+    }
+  }
+  if (
+    (input.kind === 'noDinner' || input.kind === 'needLeftovers') &&
+    others.some(
+      (e) =>
+        e.kind === 'needLeftovers' &&
+        e.source.from === 'day' &&
+        e.source.date === input.date
+    )
+  ) {
+    return {
+      code: ProblemCode.LEFTOVERS_SOURCE_IN_USE,
+      detail: "another day eats this day's leftovers, so it must cook"
+    }
+  }
+  if (input.kind === 'needLeftovers') {
+    const { source } = input
+    if (
+      source.from === 'day' &&
+      others.some(
+        (e) =>
+          e.date === source.date &&
+          (e.kind === 'noDinner' || e.kind === 'needLeftovers')
+      )
+    ) {
+      return {
+        code: ProblemCode.LEFTOVERS_SOURCE_NOT_COOKING,
+        detail: "the source day doesn't cook"
+      }
+    }
+    if (
+      source.from === 'freezer' &&
+      others.some(
+        (e) =>
+          e.kind === 'needLeftovers' &&
+          e.source.from === 'freezer' &&
+          e.source.mealIds.some((id) => source.mealIds.includes(id))
+      )
+    ) {
+      return {
+        code: ProblemCode.MEAL_RESERVED,
+        detail: 'another event has already reserved a meal'
+      }
+    }
+  }
+  return undefined
+}
+
 type EventMockOptions = {
   recipes: () => Recipe[]
   /** The freezer's ready-made meals, for leftovers from it. */
@@ -127,12 +221,6 @@ export function createEventMockHandler({
     ...initial
   ]
   let nextId = 1
-
-  const conflict = (input: PlanEventInput, exceptId?: string) =>
-    kindBlockedOn(input.kind, input.date, events, exceptId) ??
-    (input.kind === 'needLeftovers'
-      ? sourceBlockedBy(input.source, input.date, events, exceptId)
-      : undefined)
 
   /** The body with only the fields its kind holds. */
   const clean = (body: PlanEventInput): PlanEventInput => {
@@ -203,8 +291,10 @@ export function createEventMockHandler({
         const body = (await request.json()) as PlanEventInput
         const error = invalidEvent(body, today(), recipes(), meals())
         if (error) return problem(422, 'Unprocessable Entity', error)
-        const blocked = conflict(body)
-        if (blocked) return problem(409, 'Conflict', blocked)
+        const blocked = conflictOf(body, events)
+        if (blocked) {
+          return problem(409, 'Conflict', blocked.detail, blocked.code)
+        }
         const event = {
           ...clean(body),
           id: `event-mock-${nextId++}`
@@ -238,8 +328,10 @@ export function createEventMockHandler({
           ? 'the event is in the past'
           : invalidEvent(body, today(), recipes(), meals())
       if (error) return problem(422, 'Unprocessable Entity', error)
-      const blocked = conflict(body, current.id)
-      if (blocked) return problem(409, 'Conflict', blocked)
+      const blocked = conflictOf(body, events, current.id)
+      if (blocked) {
+        return problem(409, 'Conflict', blocked.detail, blocked.code)
+      }
       const event = {
         ...clean(body),
         id: current.id

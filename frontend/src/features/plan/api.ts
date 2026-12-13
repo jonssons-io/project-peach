@@ -65,6 +65,7 @@ import {
 import { client } from '@/api/generated/client.gen'
 import { getPlanLengthSuggestion } from '@/api/generated/sdk.gen'
 import type {
+  FreezerPortion,
   NoSuitableOption,
   PlanLengthSuggestion,
   SlotRule
@@ -180,12 +181,8 @@ export type PlannedPack = {
  */
 export type FreezerCoverage = 'full' | 'partial' | 'none'
 
-/** A ready-made meal planned for a day, as it was when planned. */
-export type FreezerPortion = {
-  mealId: string
-  recipeId: string
-  servings: number
-}
+/** A ready-made meal planned for a day, with its recipe's name (#60). */
+export type { FreezerPortion }
 
 export type PlanDay = {
   /** YYYY-MM-DD */
