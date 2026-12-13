@@ -22,6 +22,7 @@ from app.repositories.deps import (
     get_settings_repository,
     get_status_repository,
     get_store_category_repository,
+    get_thaw_reminder_repository,
 )
 from app.services.deps import (
     get_calendar_sync_trigger,
@@ -186,6 +187,15 @@ def mock_event_repository() -> MagicMock:
 
 
 @pytest.fixture
+def mock_thaw_reminder_repository() -> MagicMock:
+    """A mock that implements ThawReminderRepositoryProtocol's preference, for a user who never saved it."""
+    repo = MagicMock()
+    repo.get_preference = AsyncMock(return_value=None)
+    repo.save_preference = AsyncMock(return_value=None)
+    return repo
+
+
+@pytest.fixture
 def mock_push_sender() -> MagicMock:
     """A mock that implements PushSenderProtocol. Nothing reaches a push service in unit tests."""
     sender = MagicMock()
@@ -242,6 +252,7 @@ def client(
     fake_google: FakeGoogle,
     calendar_sync: MagicMock,
     mock_event_repository: MagicMock,
+    mock_thaw_reminder_repository: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -262,6 +273,7 @@ def client(
         get_google_calendar_client: lambda: fake_google,
         get_calendar_sync_trigger: lambda: calendar_sync,
         get_event_repository: lambda: mock_event_repository,
+        get_thaw_reminder_repository: lambda: mock_thaw_reminder_repository,
     }
     app.dependency_overrides.update(overrides)
     try:

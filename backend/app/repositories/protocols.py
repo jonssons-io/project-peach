@@ -88,8 +88,54 @@ class PushSubscriptionRepositoryProtocol(Protocol):
         """Every subscription in the household, oldest first."""
         ...
 
+    async def list_by_user(self, household_id: str) -> dict[str, list[StoredPushSubscription]]:
+        """The household's subscriptions by the user who subscribed the device, each user's oldest first."""
+        ...
+
     async def delete(self, ids: Sequence[int]) -> None:
         """Delete these subscriptions. Ids that no longer exist are ignored."""
+        ...
+
+
+class ThawReminderRepositoryProtocol(Protocol):
+    """Protocol for thaw reminder data access — implement or mock in tests. Moments are timezone-aware datetimes."""
+
+    async def now(self) -> datetime:
+        """The database's clock."""
+        ...
+
+    async def get_preference(self, user_id: str) -> bool | None:
+        """The user's saved preference, or None if they never saved one."""
+        ...
+
+    async def save_preference(self, user_id: str, enabled: bool) -> None: ...
+
+    async def preferences(self, user_ids: Sequence[str]) -> dict[str, bool]:
+        """The saved preference of each of these users who has one."""
+        ...
+
+    async def households_to_check(self, today: date) -> list[str]:
+        """Households with an active plan that runs to today or later, or with a reminder armed and not yet sent."""
+        ...
+
+    async def arm(self, household_id: str, moments: Sequence[datetime]) -> None:
+        """Arm these moments. One already armed, or already sent, is left as it is."""
+        ...
+
+    async def cancel_unsent_except(self, household_id: str, keep: Sequence[datetime]) -> None:
+        """Delete the household's reminders that are not sent yet and whose moment is not in `keep`."""
+        ...
+
+    async def forget_before(self, household_id: str, moment: datetime) -> None:
+        """Delete the household's reminders, sent or not, with a moment before this one."""
+        ...
+
+    async def unsent_between(self, household_id: str, since: datetime, until: datetime) -> list[datetime]:
+        """The moments of the household's unsent reminders from `since` to `until`, earliest first."""
+        ...
+
+    async def claim(self, household_id: str, moment: datetime) -> bool:
+        """Mark the reminder sent, if it is armed and not sent yet. True for the one caller that got it."""
         ...
 
 

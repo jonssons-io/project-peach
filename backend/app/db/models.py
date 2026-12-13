@@ -435,3 +435,24 @@ class CalendarEntry(Base):
     written_by: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ThawReminderPreference(Base):
+    """Whether a user gets thaw reminder pushes (025-thaw-reminders). No row means on."""
+
+    __tablename__ = "thaw_reminder_preferences"
+
+    user_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ThawReminder(Base):
+    """A thaw reminder moment armed for a household (025-thaw-reminders). `sent_at` is set by whoever sends it."""
+
+    __tablename__ = "thaw_reminders"
+
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    moment: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
