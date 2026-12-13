@@ -785,3 +785,50 @@ def test_rank_puts_broken_rules_first_then_the_freshness_the_day_prefers_then_th
 
     assert [recipe.name for recipe, _ in early] == ["Gryta", "Sallad", "Pasta", "Bakad"]
     assert [recipe.name for recipe, _ in late] == ["Pasta", "Gryta", "Sallad", "Bakad"]
+
+
+class _Stock:
+    """A stand-in for the running freezer stock: each recipe's coverage by id, and what was claimed."""
+
+    def __init__(self, coverage: dict) -> None:
+        self._coverage = coverage
+        self.claimed: list = []
+
+    def coverage(self, recipe_id, servings: int) -> str:
+        return self._coverage.get(recipe_id, "none")
+
+    def claim(self, recipe_id, servings: int) -> None:
+        self.claimed.append(recipe_id)
+
+
+def test_freezer_coverage_ranks_above_freshness_and_freshness_decides_among_equally_covered_recipes():
+    rules = _rules()
+    for seed in range(10):
+        covered_dry = _Stock({DRY_PASTA.id: "full"})
+        equal = _Stock({})
+        # Pasta is fully covered by the freezer, so it beats the fresh recipes on an early day.
+        [with_coverage] = propose(
+            weekday_rules([MONDAY], rules),
+            [DRY_PASTA, FRESH_STEW],
+            rules=rules,
+            history=History(),
+            servings=4,
+            random=Random(seed),
+            freezer=covered_dry,
+            shopping=SHOPPING,
+            freshness=EARLY_LATE,
+        )
+        [without] = propose(
+            weekday_rules([MONDAY], rules),
+            [DRY_PASTA, FRESH_STEW],
+            rules=rules,
+            history=History(),
+            servings=4,
+            random=Random(seed),
+            freezer=equal,
+            shopping=SHOPPING,
+            freshness=EARLY_LATE,
+        )
+
+        assert _names([with_coverage]) == ["Pasta"] and covered_dry.claimed == [DRY_PASTA.id]
+        assert _names([without]) == ["Gryta"]

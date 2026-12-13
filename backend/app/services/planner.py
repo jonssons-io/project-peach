@@ -392,9 +392,10 @@ def propose(
 
     A cooking day gets a dinner picked at random among the day's candidates that pass every rule, with the best
     freezer coverage, and that the day's freshness preference favours (`prefer_fresh`; `shopping` None for none). A
-    day where none passes gets no dinner, flagged No suitable option with the rules that ruled them out. A leftovers day gets no
-    dinner of its own and keeps its servings for the day it eats from, and a day with nothing to plan gets nothing;
-    neither is flagged, and neither counts for a gap. A day's servings are its more-servings event's, or `servings`.
+    day where none passes gets no dinner, flagged No suitable option with the rules that ruled them out. A leftovers
+    day gets no dinner of its own and keeps its servings for the day it eats from, and a day with nothing to plan
+    gets nothing; neither is flagged, and neither counts for a gap. A day's servings are its more-servings event's, or
+    `servings`.
 
     The candidates on an ordinary day are the mains without a special tag, and on a special day the mains with its
     tag. `history` holds what was planned before the plan, and `kept` the plan's days that keep their dinner when only
