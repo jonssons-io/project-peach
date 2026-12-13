@@ -1,6 +1,7 @@
 import type { Ingredient } from '@/features/ingredients/api'
 import { unitShort } from '@/features/ingredients/labels'
 import type { Recipe } from '@/features/recipes/api'
+import { t } from '@/lib/i18n'
 import type { FreezerPack, FreezerPackGroup } from './api'
 import type { FreezerMeal, FreezerMealGroup } from './meals-api'
 
@@ -70,7 +71,8 @@ export function isLoose(group: StashGroup): boolean {
   return group.ingredient?.freezerMode === 'loose'
 }
 
-export const UNKNOWN_INGREDIENT = 'Okänd ingrediens'
+/** The name shown for an ingredient that is gone from the list. */
+export const unknownIngredient = () => t('freezer.unknownIngredient')
 
 export type StashGroup = {
   ingredientId: string
@@ -98,7 +100,7 @@ export function groupStash(
       return {
         ingredientId: group.ingredientId,
         ingredient,
-        name: ingredient?.name ?? UNKNOWN_INGREDIENT,
+        name: ingredient?.name ?? unknownIngredient(),
         packs: [
           ...group.packs
         ].sort((a, b) => a.addedOn.localeCompare(b.addedOn)),
@@ -119,10 +121,13 @@ export function freezableIngredients(ingredients: Ingredient[]): Ingredient[] {
 
 /** "1 portion", "4 portioner". */
 export function formatServings(servings: number): string {
-  return `${numberFormat.format(servings)} ${servings === 1 ? 'portion' : 'portioner'}`
+  return t('freezer.servings', {
+    count: servings
+  })
 }
 
-export const UNKNOWN_RECIPE = 'Okänt recept'
+/** The name shown for a recipe that is gone from the list. */
+export const unknownRecipe = () => t('freezer.unknownRecipe')
 
 export type MealGroup = {
   recipeId: string
@@ -149,7 +154,7 @@ export function groupMeals(
       return {
         recipeId: group.recipeId,
         recipe,
-        name: recipe?.name ?? UNKNOWN_RECIPE,
+        name: recipe?.name ?? unknownRecipe(),
         meals: [
           ...group.meals
         ].sort((a, b) => a.addedOn.localeCompare(b.addedOn)),

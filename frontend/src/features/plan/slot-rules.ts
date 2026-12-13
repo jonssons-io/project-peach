@@ -1,5 +1,7 @@
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
-import { WEEKDAY_LABELS, WEEKDAYS } from '@/features/settings/settings'
+import type { Recipe } from '@/features/recipes/api'
+import { WEEKDAYS } from '@/features/settings/settings'
+import { t } from '@/lib/i18n'
 import type { NoSuitableOption, SlotRule } from './api'
 import { weekdayIndex } from './dates'
 import type { CandidateRule } from './slot-picker-api'
@@ -7,6 +9,11 @@ import type { CandidateRule } from './slot-picker-api'
 type Names = {
   ingredients?: Ingredient[]
   proteinFamilies?: ProteinFamily[]
+  /**
+   * The recipe bank as it is now, to tell why a day had no candidates.
+   * Without it, the neutral text is used.
+   */
+  recipes?: Recipe[]
 }
 
 const list = (names: string[]) =>
@@ -18,7 +25,7 @@ const lower = (name: string) => name.toLocaleLowerCase('sv')
 
 /** "tisdagar" */
 export function weekdayPlural(date: string): string {
-  return `${lower(WEEKDAY_LABELS[WEEKDAYS[weekdayIndex(date)]])}ar`
+  return t(`plan.slotRules.weekdayPlural.${WEEKDAYS[weekdayIndex(date)]}`)
 }
 
 /** A short line saying how a rule ruled recipes out on the day. */
@@ -29,11 +36,18 @@ export function slotRuleLabel(
 ): string {
   switch (rule.rule) {
     case 'limitedTime':
-      return `Tidsgräns: max ${rule.maxMinutes} min`
+      return t('plan.slotRules.limitedTime', {
+        minutes: rule.maxMinutes
+      })
     case 'weekdayTime':
-      return `Max ${rule.maxMinutes} min på ${weekdayPlural(date)}`
+      return t('plan.slotRules.weekdayTime', {
+        minutes: rule.maxMinutes,
+        weekdays: weekdayPlural(date)
+      })
     case 'special':
-      return `Inget recept har taggen ${rule.tag}`
+      return t('plan.slotRules.special', {
+        tag: rule.tag
+      })
     case 'proteinGap': {
       const names = rule.ingredientIds.flatMap((id) => {
         const ingredient = ingredients.find((i) => i.id === id)
@@ -44,8 +58,10 @@ export function slotRuleLabel(
           : []
       })
       return names.length > 0
-        ? `Samma protein nyligen: ${list(names)}`
-        : 'Samma protein nyligen'
+        ? t('plan.slotRules.proteinGapNamed', {
+            names: list(names)
+          })
+        : t('plan.slotRules.proteinGap')
     }
     case 'proteinFamilyGap': {
       const names = rule.proteinFamilyIds.flatMap((id) => {
@@ -57,15 +73,22 @@ export function slotRuleLabel(
           : []
       })
       return names.length > 0
-        ? `Samma proteinfamilj nyligen: ${list(names)}`
-        : 'Samma proteinfamilj nyligen'
+        ? t('plan.slotRules.proteinFamilyGapNamed', {
+            names: list(names)
+          })
+        : t('plan.slotRules.proteinFamilyGap')
     }
     case 'recipeGap':
-      return 'Samma recept nyligen'
+      return t('plan.slotRules.recipeGap')
   }
 }
 
-/** The lines explaining an empty day, one per rule. */
+/**
+ * The lines explaining an empty day, one per rule. With no rule, the day
+ * had no candidates at all: the recipe bank has no main recipes, or (on an
+ * ordinary day) only ones with a special tag. Only the first is named, and
+ * only when the bank has no mains now (#206).
+ */
 export function noSuitableOptionLines(
   flag: NoSuitableOption,
   date: string,
@@ -74,7 +97,9 @@ export function noSuitableOptionLines(
   return flag.reasons.length > 0
     ? flag.reasons.map((rule) => slotRuleLabel(rule, date, names))
     : [
-        'Receptbanken har inga huvudrätter'
+        names?.recipes?.every((recipe) => recipe.isSide)
+          ? t('plan.slotRules.noMainRecipes')
+          : t('plan.slotRules.noCandidates')
       ]
 }
 
@@ -86,9 +111,13 @@ export function candidateRuleLabel(
 ): string {
   switch (rule.rule) {
     case 'missingTag':
-      return `Saknar taggen ${rule.tag}`
+      return t('plan.slotRules.missingTag', {
+        tag: rule.tag
+      })
     case 'specialRecipe':
-      return `Specialrecept (${list(rule.tags)})`
+      return t('plan.slotRules.specialRecipe', {
+        tags: list(rule.tags)
+      })
     default:
       return slotRuleLabel(rule, date, names)
   }

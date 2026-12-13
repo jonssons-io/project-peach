@@ -14,6 +14,7 @@ import json
 import os
 import time
 import uuid
+from datetime import date, timedelta
 
 import asyncpg
 import httpx
@@ -114,7 +115,7 @@ def _fill(client, headers) -> None:
             "name": "Bacon",
             "storeCategoryId": category.json()["id"],
             "baseUnit": "g",
-            "fresh": True,
+            "fresh": False,
             "canBeFrozen": True,
             "freezerMode": "wholePack",
             "thawDaysAhead": 1,
@@ -187,6 +188,15 @@ def _fill(client, headers) -> None:
     assert plan.status_code == 201, plan.text
     confirmed = request(client, "POST", f"/api/v1/plans/{plan.json()['id']}/confirm", headers=headers)
     assert confirmed.status_code == 200, confirmed.text
+    # The planner may serve the meal from the freezer today, so place a cooked dinner for the calendar entry.
+    placed = request(
+        client,
+        "PUT",
+        f"/api/v1/plans/{plan.json()['id']}/days/{today}/dinner",
+        headers=headers,
+        json={"recipeId": recipe.json()["id"]},
+    )
+    assert placed.status_code == 200, placed.text
     calendar = {"calendarId": f"it-delete-{uuid.uuid4().hex}@group.calendar.google.com", "colorId": "6"}
     resp = request(client, "PUT", "/api/v1/settings", headers=headers, json=settings_body(dinnerCalendar=calendar))
     assert resp.status_code == 200, resp.text
@@ -194,6 +204,23 @@ def _fill(client, headers) -> None:
         if _query("SELECT 1 FROM calendar_entries WHERE calendar_id = $1", calendar["calendarId"]):
             break
         time.sleep(0.1)
+    else:
+        raise AssertionError("The calendar sync wrote no entry for today's dinner")
+    # An event that reserves the meal fills events and event_freezer_meals. Tomorrow, so today keeps its entry.
+    tomorrow = (date.fromisoformat(today) + timedelta(days=1)).isoformat()
+    event = request(
+        client,
+        "POST",
+        "/api/v1/events",
+        headers=headers,
+        json={
+            "kind": "needLeftovers",
+            "date": tomorrow,
+            "note": None,
+            "source": {"from": "freezer", "mealIds": [meal.json()["id"]]},
+        },
+    )
+    assert event.status_code == 201, event.text
 
 
 def test_every_household_table_is_deleted_with_its_household():

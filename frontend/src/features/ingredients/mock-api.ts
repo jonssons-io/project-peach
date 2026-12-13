@@ -3,7 +3,10 @@
 // when VITE_MOCK_API=true (see src/api/mocks.ts). Data lives for the page's
 // lifetime and resets on reload.
 
-import type { ProblemCode } from '@/api/generated/types.gen'
+import type {
+  ProblemCode,
+  StoreCategoryOrderInput
+} from '@/api/generated/types.gen'
 import {
   CAT_CHARK,
   CAT_FRUKT,
@@ -76,7 +79,7 @@ export function seedData(): MockData {
       name: 'Bacon',
       storeCategoryId: CAT_CHARK,
       baseUnit: 'g',
-      fresh: true,
+      fresh: false,
       canBeFrozen: true,
       freezerMode: 'wholePack',
       thawDaysAhead: 1,
@@ -88,7 +91,7 @@ export function seedData(): MockData {
       name: 'Fläskfilé',
       storeCategoryId: CAT_CHARK,
       baseUnit: 'g',
-      fresh: true,
+      fresh: false,
       canBeFrozen: true,
       freezerMode: 'wholePack',
       thawDaysAhead: 1,
@@ -100,7 +103,7 @@ export function seedData(): MockData {
       name: 'Nötfärs',
       storeCategoryId: CAT_CHARK,
       baseUnit: 'g',
-      fresh: true,
+      fresh: false,
       canBeFrozen: true,
       freezerMode: 'wholePack',
       thawDaysAhead: 1,
@@ -179,6 +182,21 @@ function sameName(a: string, b: string) {
       sensitivity: 'accent'
     }) === 0
   )
+}
+
+/**
+ * A 422 when both flags are set: an ingredient is perishable, freezable or
+ * neither (#211). The backend checks it before every other rule.
+ */
+function freshAndFreezable(body: IngredientInput): Response | undefined {
+  return body.fresh && body.canBeFrozen
+    ? problem(
+        422,
+        'Unprocessable Entity',
+        "An ingredient can't be both fresh and canBeFrozen",
+        'freshAndFreezable'
+      )
+    : undefined
 }
 
 /** A 422 when a protein has no known family, the way the backend checks it. */
@@ -292,13 +310,11 @@ export function createMockHandler(
       }
     }
 
-    // PROVISIONAL (#170, until #169 publishes it): the household's store
-    // order. Every category once, or 422.
+    // The household's store order (updateStoreCategoryOrder). Every
+    // category once, or 422.
     if (pathname === '/api/v1/store-categories/order' && method === 'PUT') {
-      const body = (await request.json()) as {
-        ids?: unknown
-      }
-      const ids = Array.isArray(body.ids) ? body.ids : []
+      const body = (await request.json()) as Partial<StoreCategoryOrderInput>
+      const ids: unknown[] = Array.isArray(body.ids) ? body.ids : []
       const byId = new Map(
         data.storeCategories.map((c) => [
           c.id,
@@ -320,7 +336,7 @@ export function createMockHandler(
       data.storeCategories.splice(
         0,
         data.storeCategories.length,
-        ...ids.map((id) => byId.get(id) as StoreCategory)
+        ...ids.map((id) => byId.get(id as string) as StoreCategory)
       )
       return Response.json(data.storeCategories)
     }
@@ -398,7 +414,8 @@ export function createMockHandler(
       if (method === 'GET') return Response.json(data.ingredients)
       if (method === 'POST') {
         const body = (await request.json()) as IngredientInput
-        const invalid = invalidProtein(body, data.proteinFamilies)
+        const invalid =
+          freshAndFreezable(body) ?? invalidProtein(body, data.proteinFamilies)
         if (invalid) return invalid
         if (data.ingredients.some((i) => sameName(i.name, body.name))) {
           return problem(
@@ -446,7 +463,8 @@ export function createMockHandler(
         return problem(404, 'Not Found', `No ingredient ${id}`)
       }
       const body = (await request.json()) as IngredientInput
-      const invalid = invalidProtein(body, data.proteinFamilies)
+      const invalid =
+        freshAndFreezable(body) ?? invalidProtein(body, data.proteinFamilies)
       if (invalid) return invalid
       // The backend's order: freezing, then the unit, then the name.
       const current = data.ingredients[index]

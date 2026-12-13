@@ -24,5 +24,9 @@
     <include file="changelog/013-join-links.xml" relativeToChangelogFile="true"/>
     <include file="changelog/014-plans.xml" relativeToChangelogFile="true"/>
     <include file="changelog/015-store-category-order.xml" relativeToChangelogFile="true"/>
-    <include file="changelog/016-calendar-entries.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/016-plan-day-sides.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/017-plan-day-no-suitable-option.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/018-ingredient-fresh-or-freezable.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/019-events.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/020-calendar-entries.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

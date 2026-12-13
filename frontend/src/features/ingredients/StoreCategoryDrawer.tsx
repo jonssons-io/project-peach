@@ -1,5 +1,6 @@
 import { useForm } from '@tanstack/react-form'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { isConflict } from '@/api/problem'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { TextField } from '@/components/form/TextField'
@@ -24,12 +25,13 @@ export function StoreCategoryDrawer({
   onOpenChange,
   category
 }: StoreCategoryDrawerProps) {
+  const { t } = useTranslation()
   return (
     <DrawerShell
       open={open}
       onOpenChange={onOpenChange}
-      title="Byt namn på kategori"
-      description="Det nya namnet syns på alla ingredienser i kategorin."
+      title={t('ingredients.categoryDrawer.title')}
+      description={t('ingredients.categoryDrawer.description')}
     >
       {open && category ? (
         <RenameForm
@@ -48,6 +50,7 @@ function RenameForm({
   category: StoreCategory
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const categories = useQuery(storeCategoriesQueryOptions())
   const rename = useRenameStoreCategory()
   const others = (categories.data ?? []).filter((c) => c.id !== category.id)
@@ -78,7 +81,7 @@ function RenameForm({
   const saveError = rename.isError
     ? isConflict(rename.error)
       ? categoryNameTakenMessage(rename.variables.name)
-      : 'Det gick inte att spara. Försök igen.'
+      : t('ingredients.errors.saveFailed')
     : undefined
 
   return (
@@ -96,9 +99,9 @@ function RenameForm({
           validators={{
             onChange: ({ value }) => {
               const name = value.trim()
-              if (!name) return 'Fyll i ett namn.'
+              if (!name) return t('ingredients.categoryDrawer.nameRequired')
               if (name.length > 100)
-                return 'Korta namnet till högst 100 tecken.'
+                return t('ingredients.categoryDrawer.nameTooLong')
               if (others.some((other) => sameName(other.name, name))) {
                 return categoryNameTakenMessage(name)
               }
@@ -109,9 +112,9 @@ function RenameForm({
           {(field) => (
             <TextField
               field={field}
-              label="Namn"
+              label={t('ingredients.categoryDrawer.nameLabel')}
               required
-              placeholder="t.ex. Chark"
+              placeholder={t('ingredients.categoryDrawer.namePlaceholder')}
             />
           )}
         </form.Field>
@@ -138,13 +141,13 @@ function RenameForm({
                 variant="outline"
                 onClick={onClose}
               >
-                Avbryt
+                {t('common.cancel')}
               </Button>
               <Button
                 type="submit"
                 disabled={!canSubmit || isSubmitting}
               >
-                {isSubmitting ? 'Sparar…' : 'Spara'}
+                {isSubmitting ? t('common.saving') : t('common.save')}
               </Button>
             </div>
           )}

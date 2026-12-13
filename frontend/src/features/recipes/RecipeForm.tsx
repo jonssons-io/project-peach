@@ -1,6 +1,7 @@
 import { useForm, useStore } from '@tanstack/react-form'
 import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { CheckboxField } from '@/components/form/CheckboxField'
 import { Field, fieldError, RequiredMark } from '@/components/form/Field'
 import { NumberField } from '@/components/form/NumberField'
@@ -48,17 +49,9 @@ type LineValues = {
 type Kind = 'main' | 'side'
 
 const KINDS = [
-  {
-    value: 'main',
-    label: 'Huvudrätt',
-    description: 'Planeras in som middag'
-  },
-  {
-    value: 'side',
-    label: 'Tillbehör',
-    description: 'Serveras till en huvudrätt'
-  }
-] as const
+  'main',
+  'side'
+] as const satisfies readonly Kind[]
 
 type FormValues = {
   name: string
@@ -235,6 +228,7 @@ export function RecipeForm({
   onCancel,
   saveError
 }: RecipeFormProps) {
+  const { t } = useTranslation()
   // Made once: the form resets whenever its defaults change, and each call
   // makes new line keys.
   const [defaultValues] = useState(() => toFormValues(recipe, defaultServings))
@@ -286,9 +280,11 @@ export function RecipeForm({
             validators={{
               onChange: ({ value }) => {
                 const name = value.trim()
-                if (!name) return 'Fyll i ett namn.'
+                if (!name) return t('recipes.form.name.required')
                 if (name.length > RECIPE_LIMITS.name)
-                  return `Korta namnet till högst ${RECIPE_LIMITS.name} tecken.`
+                  return t('recipes.form.name.tooLong', {
+                    max: RECIPE_LIMITS.name
+                  })
                 // Names are unique in the household, compared like the
                 // backend does; keeping the recipe's own name is fine.
                 const taken = recipes.some(
@@ -303,9 +299,9 @@ export function RecipeForm({
             {(field) => (
               <TextField
                 field={field}
-                label="Namn"
+                label={t('recipes.form.name.label')}
                 required
-                placeholder="t.ex. Fläskfilé med gräddsås"
+                placeholder={t('recipes.form.name.placeholder')}
               />
             )}
           </form.Field>
@@ -314,11 +310,15 @@ export function RecipeForm({
             {(field) => (
               <RadioGroupField
                 field={field}
-                label="Typ"
+                label={t('recipes.form.kind.label')}
                 required
                 columns={2}
-                options={KINDS}
-                info="Ett tillbehör, t.ex. coleslaw, väljs som tillbehör till huvudrätter och planeras aldrig in som middag på egen hand."
+                options={KINDS.map((value) => ({
+                  value,
+                  label: t(`recipes.form.kinds.${value}.label`),
+                  description: t(`recipes.form.kinds.${value}.description`)
+                }))}
+                info={t('recipes.form.kind.info')}
               />
             )}
           </form.Field>
@@ -329,17 +329,20 @@ export function RecipeForm({
               validators={{
                 onChange: ({ value }) =>
                   wholeNumberError(value, SERVINGS_LIMITS)
-                    ? `Ange ett heltal mellan ${SERVINGS_LIMITS.min} och ${SERVINGS_LIMITS.max}.`
+                    ? t('recipes.form.servings.invalid', {
+                        min: SERVINGS_LIMITS.min,
+                        max: SERVINGS_LIMITS.max
+                      })
                     : undefined
               }}
             >
               {(field) => (
                 <NumberField
                   field={field}
-                  label="Portioner"
+                  label={t('recipes.form.servings.label')}
                   required
-                  unit="port."
-                  assistiveText="Mängderna gäller för så många"
+                  unit={t('recipes.form.servings.unit')}
+                  assistiveText={t('recipes.form.servings.assistiveText')}
                 />
               )}
             </form.Field>
@@ -349,19 +352,22 @@ export function RecipeForm({
               validators={{
                 onChange: ({ value }) =>
                   wholeNumberError(value, MINUTES_LIMITS)
-                    ? `Ange minuter, ${MINUTES_LIMITS.min}–${MINUTES_LIMITS.max}.`
+                    ? t('recipes.form.cookingMinutes.invalid', {
+                        min: MINUTES_LIMITS.min,
+                        max: MINUTES_LIMITS.max
+                      })
                     : undefined
               }}
             >
               {(field) => (
                 <NumberField
                   field={field}
-                  label="Tillagningstid"
+                  label={t('recipes.form.cookingMinutes.label')}
                   required
-                  unit="min"
+                  unit={t('recipes.form.cookingMinutes.unit')}
                   placeholder="30"
-                  assistiveText="Från start till servering"
-                  info="Planeringen jämför den med hur mycket tid ni har att laga mat varje dag."
+                  assistiveText={t('recipes.form.cookingMinutes.assistiveText')}
+                  info={t('recipes.form.cookingMinutes.info')}
                 />
               )}
             </form.Field>
@@ -372,10 +378,12 @@ export function RecipeForm({
               {(field) => (
                 <CheckboxField
                   field={field}
-                  label="Restvänlig"
+                  label={t('recipes.form.leftoverFriendly.label')}
                   icon={<LeftoverIcon />}
-                  assistiveText="Blir lika gott att äta dagen efter"
-                  info="Planeringen kan lägga in en restdag efter den."
+                  assistiveText={t(
+                    'recipes.form.leftoverFriendly.assistiveText'
+                  )}
+                  info={t('recipes.form.leftoverFriendly.info')}
                 />
               )}
             </form.Field>
@@ -383,10 +391,10 @@ export function RecipeForm({
               {(field) => (
                 <CheckboxField
                   field={field}
-                  label="Går att frysa"
+                  label={t('recipes.form.freezable.label')}
                   icon={<FrozenIcon />}
-                  assistiveText="Tål att frysas när den är lagad"
-                  info="Planeringen kan föreslå att ni lagar dubbelt och fryser resten."
+                  assistiveText={t('recipes.form.freezable.assistiveText')}
+                  info={t('recipes.form.freezable.info')}
                 />
               )}
             </form.Field>
@@ -406,7 +414,7 @@ export function RecipeForm({
             validators={{
               onChange: ({ value }) =>
                 value.length === 0
-                  ? 'Lägg till minst en ingrediens.'
+                  ? t('recipes.form.lines.required')
                   : undefined
             }}
           >
@@ -414,11 +422,11 @@ export function RecipeForm({
               <fieldset className="grid gap-3">
                 <legend className="mb-1 grid gap-1">
                   <span className="font-medium text-sm">
-                    Ingredienser
+                    {t('recipes.form.lines.legend')}
                     <RequiredMark />
                   </span>
                   <span className="text-muted-foreground text-xs">
-                    Mängden för hela receptet, i ingrediensens enhet
+                    {t('recipes.form.lines.description')}
                   </span>
                 </legend>
 
@@ -437,7 +445,7 @@ export function RecipeForm({
                       )
                       return options.length > 1 &&
                         !options.some((p) => p.id === value)
-                        ? 'Markera vilket protein receptet planeras efter.'
+                        ? t('recipes.form.mainProtein.required')
                         : undefined
                     }
                   }}
@@ -461,16 +469,16 @@ export function RecipeForm({
                                 onChange: ({ value }) =>
                                   value
                                     ? undefined
-                                    : 'Välj en ingrediens i listan, eller lägg till den som ny.'
+                                    : t('recipes.form.line.ingredientRequired')
                               }}
                             >
                               {(field) => (
                                 <Field
-                                  label="Ingrediens"
+                                  label={t('recipes.form.line.ingredientLabel')}
                                   required
                                   error={
                                     unknown
-                                      ? 'Ingrediensen finns inte längre. Välj en annan.'
+                                      ? t('recipes.form.line.ingredientGone')
                                       : fieldError(field)
                                   }
                                 >
@@ -512,7 +520,7 @@ export function RecipeForm({
                                     amount <= 0 ||
                                     amount > MAX_AMOUNT
                                   ) {
-                                    return 'Ange en mängd över 0, t.ex. 250 eller 1,5.'
+                                    return t('recipes.form.line.amountInvalid')
                                   }
                                   return undefined
                                 }
@@ -521,7 +529,7 @@ export function RecipeForm({
                               {(field) => (
                                 <NumberField
                                   field={field}
-                                  label="Mängd"
+                                  label={t('recipes.form.line.amountLabel')}
                                   required
                                   inputMode="decimal"
                                   unit={
@@ -537,7 +545,13 @@ export function RecipeForm({
                               variant="ghost"
                               size="icon"
                               className="mt-6"
-                              aria-label={`Ta bort ${ingredient?.name ?? 'raden'}`}
+                              aria-label={
+                                ingredient
+                                  ? t('recipes.form.line.remove', {
+                                      name: ingredient.name
+                                    })
+                                  : t('recipes.form.line.removeUnnamed')
+                              }
                               onClick={() => void linesField.removeValue(index)}
                             >
                               <Trash2Icon />
@@ -546,8 +560,11 @@ export function RecipeForm({
                             {ingredient?.isProtein ? (
                               <div className="col-span-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                                 <span className="text-muted-foreground">
-                                  Protein
-                                  {family ? ` · ${familyLabel(family)}` : null}
+                                  {family
+                                    ? t('recipes.form.line.proteinWithFamily', {
+                                        family: familyLabel(family)
+                                      })
+                                    : t('recipes.form.line.protein')}
                                 </span>
                                 {proteins.length > 1 ? (
                                   <label className="flex cursor-pointer items-center gap-2">
@@ -567,9 +584,11 @@ export function RecipeForm({
                                       }
                                       className="cursor-pointer accent-primary"
                                     />
-                                    Huvudprotein
+                                    {t('recipes.form.mainProtein.label')}
                                     <span className="sr-only">
-                                      : {ingredient.name}
+                                      {t('recipes.form.mainProtein.labelName', {
+                                        name: ingredient.name
+                                      })}
                                     </span>
                                   </label>
                                 ) : null}
@@ -588,9 +607,7 @@ export function RecipeForm({
                         </p>
                       ) : proteins.length > 1 ? (
                         <p className="text-muted-foreground text-xs">
-                          Flera proteiner: markera huvudproteinet. Bara det
-                          sprids ut i planen, så bacon som smaksättning stoppar
-                          inte en kycklingrätt.
+                          {t('recipes.form.mainProtein.hint')}
                         </p>
                       ) : null}
                     </>
@@ -612,7 +629,7 @@ export function RecipeForm({
                   onClick={() => linesField.pushValue(newLine())}
                 >
                   <PlusIcon />
-                  Lägg till ingrediens
+                  {t('recipes.form.lines.add')}
                 </Button>
               </fieldset>
             )}
@@ -622,9 +639,9 @@ export function RecipeForm({
             <form.Field name="sides">
               {(field) => (
                 <Field
-                  label="Tillbehör"
-                  assistiveText="En ingrediens eller ett recept som går att servera till"
-                  info="Planeringen lägger till ett av dem, helst ett som använder något som redan står på inköpslistan."
+                  label={t('recipes.form.sides.label')}
+                  assistiveText={t('recipes.form.sides.assistiveText')}
+                  info={t('recipes.form.sides.info')}
                 >
                   {(control) => (
                     <SidePicker
@@ -656,7 +673,7 @@ export function RecipeForm({
             validators={{
               onChange: ({ value }) =>
                 value && !isSingleEmoji(value)
-                  ? 'Välj en emoji, eller skriv in en egen.'
+                  ? t('recipes.form.emoji.invalid')
                   : undefined
             }}
           >
@@ -664,7 +681,9 @@ export function RecipeForm({
               <RecipeEmojiField
                 field={field}
                 defaultEmoji={mainFamily?.emoji ?? PLATE_EMOJI}
-                defaultLabel={mainFamily?.name ?? 'inget protein'}
+                defaultLabel={
+                  mainFamily?.name ?? t('recipes.form.emoji.noProtein')
+                }
               />
             )}
           </form.Field>
@@ -674,15 +693,15 @@ export function RecipeForm({
             validators={{
               onChange: ({ value }) =>
                 value.trim().length > RECIPE_LIMITS.instructions
-                  ? 'Korta texten till högst 10 000 tecken.'
+                  ? t('recipes.form.instructions.tooLong')
                   : undefined
             }}
           >
             {(field) => (
               <TextareaField
                 field={field}
-                label="Gör så här"
-                placeholder="Ett steg per rad"
+                label={t('recipes.form.instructions.label')}
+                placeholder={t('recipes.form.instructions.placeholder')}
                 rows={6}
               />
             )}
@@ -694,9 +713,11 @@ export function RecipeForm({
               onChange: ({ value }) => {
                 const url = value.trim()
                 if (url.length > RECIPE_LIMITS.sourceUrl)
-                  return `Korta länken till högst ${RECIPE_LIMITS.sourceUrl} tecken.`
+                  return t('recipes.form.sourceUrl.tooLong', {
+                    max: RECIPE_LIMITS.sourceUrl
+                  })
                 return url && !isHttpUrl(url)
-                  ? 'Ange en hel länk som börjar med https://, eller lämna tomt.'
+                  ? t('recipes.form.sourceUrl.invalid')
                   : undefined
               }
             }}
@@ -704,10 +725,10 @@ export function RecipeForm({
             {(field) => (
               <TextField
                 field={field}
-                label="Källa"
-                placeholder="https://…"
+                label={t('recipes.form.sourceUrl.label')}
+                placeholder={t('recipes.form.sourceUrl.placeholder')}
                 autoComplete="url"
-                assistiveText="Länk till var receptet kommer ifrån"
+                assistiveText={t('recipes.form.sourceUrl.assistiveText')}
               />
             )}
           </form.Field>
@@ -734,13 +755,13 @@ export function RecipeForm({
                   variant="outline"
                   onClick={onCancel}
                 >
-                  Avbryt
+                  {t('common.cancel')}
                 </Button>
                 <Button
                   type="submit"
                   disabled={!canSubmit || isSubmitting}
                 >
-                  {isSubmitting ? 'Sparar…' : 'Spara'}
+                  {isSubmitting ? t('common.saving') : t('common.save')}
                 </Button>
               </div>
             )}

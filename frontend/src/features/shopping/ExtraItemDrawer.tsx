@@ -1,4 +1,5 @@
 import { useForm } from '@tanstack/react-form'
+import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { NumberField } from '@/components/form/NumberField'
 import { SelectField } from '@/components/form/SelectField'
@@ -6,10 +7,11 @@ import { TextField } from '@/components/form/TextField'
 import { Button } from '@/components/ui/button'
 import type { BaseUnit, StoreCategory } from '@/features/ingredients/api'
 import {
-  BASE_UNITS,
+  baseUnits,
   sortCategories,
-  UNCATEGORISED
+  uncategorised
 } from '@/features/ingredients/labels'
+import { t } from '@/lib/i18n'
 import type { ExtraItemInput, ShoppingList } from './api'
 import { formatShoppingDay, listTitle } from './labels'
 
@@ -40,7 +42,9 @@ export function amountError(value: string): string | undefined {
   if (value.trim() === '') return undefined
   const amount = parseAmount(value)
   if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_AMOUNT) {
-    return `Ange ett tal mellan 0 och ${MAX_AMOUNT.toLocaleString('sv')}, eller lämna tomt.`
+    return t('shopping.extraItem.amountInvalid', {
+      max: MAX_AMOUNT.toLocaleString('sv')
+    })
   }
   return undefined
 }
@@ -77,12 +81,16 @@ export function ExtraItemDrawer({
   categories,
   onAdd
 }: ExtraItemDrawerProps) {
+  const { t } = useTranslation()
   return (
     <DrawerShell
       open={open}
       onOpenChange={onOpenChange}
-      title="Lägg till vara"
-      description={`På ${listTitle(list).toLocaleLowerCase('sv')}, ${formatShoppingDay(list.shoppingDay)}.`}
+      title={t('shopping.extraItem.title')}
+      description={t('shopping.extraItem.description', {
+        list: listTitle(list).toLocaleLowerCase('sv'),
+        day: formatShoppingDay(list.shoppingDay)
+      })}
     >
       {open ? (
         <ExtraItemForm
@@ -107,6 +115,7 @@ export function ExtraItemForm({
   onSubmit: (item: ExtraItemInput) => void
   onCancel: () => void
 }) {
+  const { t } = useTranslation()
   const form = useForm({
     defaultValues: EMPTY,
     onSubmit: ({ value }) => onSubmit(toExtraItem(value, crypto.randomUUID()))
@@ -126,9 +135,12 @@ export function ExtraItemForm({
           name="name"
           validators={{
             onChange: ({ value }) => {
-              if (value.trim() === '') return 'Skriv vad ni ska köpa.'
+              if (value.trim() === '')
+                return t('shopping.extraItem.nameRequired')
               if (value.trim().length > MAX_NAME_LENGTH) {
-                return `Högst ${MAX_NAME_LENGTH} tecken.`
+                return t('shopping.extraItem.nameTooLong', {
+                  max: MAX_NAME_LENGTH
+                })
               }
               return undefined
             }
@@ -137,10 +149,10 @@ export function ExtraItemForm({
           {(field) => (
             <TextField
               field={field}
-              label="Vara"
+              label={t('shopping.extraItem.nameLabel')}
               required
-              placeholder="t.ex. Tandkräm"
-              assistiveText="Det som står på listan"
+              placeholder={t('shopping.extraItem.namePlaceholder')}
+              assistiveText={t('shopping.extraItem.nameAssistive')}
             />
           )}
         </form.Field>
@@ -155,10 +167,10 @@ export function ExtraItemForm({
             {(field) => (
               <NumberField
                 field={field}
-                label="Mängd"
+                label={t('shopping.extraItem.amountLabel')}
                 inputMode="decimal"
-                placeholder="t.ex. 2"
-                assistiveText="Valfritt"
+                placeholder={t('shopping.extraItem.amountPlaceholder')}
+                assistiveText={t('shopping.extraItem.amountAssistive')}
                 className="w-36"
               />
             )}
@@ -167,8 +179,8 @@ export function ExtraItemForm({
             {(field) => (
               <SelectField
                 field={field}
-                label="Enhet"
-                options={BASE_UNITS.map((unit) => ({
+                label={t('shopping.extraItem.unitLabel')}
+                options={baseUnits().map((unit) => ({
                   value: unit.value,
                   label: unit.short
                 }))}
@@ -182,12 +194,12 @@ export function ExtraItemForm({
           {(field) => (
             <SelectField
               field={field}
-              label="Butikskategori"
-              assistiveText="Var i butiken, så hamnar den rätt på listan"
+              label={t('shopping.extraItem.categoryLabel')}
+              assistiveText={t('shopping.extraItem.categoryAssistive')}
               options={[
                 {
                   value: '',
-                  label: UNCATEGORISED
+                  label: uncategorised()
                 },
                 ...sortCategories(categories).map((category) => ({
                   value: category.id,
@@ -204,7 +216,7 @@ export function ExtraItemForm({
           variant="outline"
           onClick={onCancel}
         >
-          Avbryt
+          {t('common.cancel')}
         </Button>
         <form.Subscribe selector={(state) => state.canSubmit}>
           {(canSubmit) => (
@@ -212,7 +224,7 @@ export function ExtraItemForm({
               type="submit"
               disabled={!canSubmit}
             >
-              Lägg till
+              {t('common.add')}
             </Button>
           )}
         </form.Subscribe>

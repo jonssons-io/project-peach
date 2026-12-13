@@ -1,11 +1,7 @@
-import {
-  useAuth,
-  useOrganizationCreationDefaults,
-  useOrganizationList,
-  useUser
-} from '@clerk/react'
+import { useAuth, useOrganizationList, useUser } from '@clerk/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { t } from '@/lib/i18n'
 import {
   chooseHousehold,
   type HouseholdRef,
@@ -17,16 +13,21 @@ import { switchHousehold } from './switch-household'
 export type HouseholdState = 'ready' | 'pending' | 'error'
 
 /**
- * The name for a new household. The Clerk dashboard's organization name
- * default ("<last name>'s Household") wins; this is the fallback when Clerk
- * suggests none.
+ * The name for a new household, in Swedish: "Jonssons hushåll". Clerk's own
+ * suggestion ("Jonsson's Household", from the dashboard) isn't used, since
+ * the app is in Swedish.
  */
-export function householdName(
-  suggested: string | null | undefined,
-  lastName: string | null | undefined
-) {
-  if (suggested?.trim()) return suggested
-  return lastName ? `${lastName}'s Household` : 'Our Household'
+export function householdName(lastName: string | null | undefined) {
+  if (!lastName?.trim()) return t('household.defaultName')
+  const name = lastName.trim()
+  // Swedish genitive: no extra s after s, x or z ("Lars hushåll").
+  return /[sxz]$/i.test(name)
+    ? t('household.nameAfterS', {
+        name
+      })
+    : t('household.name', {
+        name
+      })
 }
 
 /**
@@ -101,25 +102,14 @@ export function useEnsureHousehold(): EnsuredHousehold {
       })
     : null
 
-  const needsNewHousehold = choice?.kind === 'create'
-  const defaults = useOrganizationCreationDefaults({
-    enabled: needsNewHousehold
-  })
-  const defaultsSettled = !needsNewHousehold || !defaults.isLoading
-  const name = householdName(defaults.data?.form.name, user?.lastName)
+  const name = householdName(user?.lastName)
 
   const choiceKind = choice?.kind
   const activateId = choice?.kind === 'activate' ? choice.household.id : null
 
   // The automatic steps: create a household, or make one active.
   useEffect(() => {
-    if (
-      busy ||
-      !defaultsSettled ||
-      started.current ||
-      !createOrganization ||
-      !setActive
-    ) {
+    if (busy || started.current || !createOrganization || !setActive) {
       return
     }
     if (choiceKind !== 'create' && choiceKind !== 'activate') return
@@ -152,7 +142,6 @@ export function useEnsureHousehold(): EnsuredHousehold {
     busy,
     choiceKind,
     activateId,
-    defaultsSettled,
     name,
     createOrganization,
     setActive,

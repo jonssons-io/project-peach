@@ -12,6 +12,7 @@ from app.config import settings
 from app.db import get_db
 from app.google_calendar import GoogleCalendarClientProtocol, HttpGoogleCalendarClient
 from app.repositories.deps import (
+    get_event_repository,
     get_freezer_meal_repository,
     get_freezer_pack_repository,
     get_household_repository,
@@ -26,6 +27,7 @@ from app.repositories.deps import (
     get_store_category_repository,
 )
 from app.repositories.protocols import (
+    EventRepositoryProtocol,
     FreezerMealRepositoryProtocol,
     FreezerPackRepositoryProtocol,
     HouseholdRepositoryProtocol,
@@ -42,6 +44,7 @@ from app.repositories.protocols import (
 from app.services.calendar import CalendarService
 from app.services.calendar_trigger import CalendarSyncTriggerProtocol
 from app.services.clerk_webhooks import ClerkWebhookService
+from app.services.events import EventService
 from app.services.freezer_meals import FreezerMealService
 from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
@@ -176,9 +179,10 @@ def get_recipe_service(
 def get_freezer_meal_service(
     freezer_meal_repo: Annotated[FreezerMealRepositoryProtocol, Depends(get_freezer_meal_repository)],
     recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
+    event_repo: Annotated[EventRepositoryProtocol, Depends(get_event_repository)],
 ) -> FreezerMealService:
     """Return FreezerMealService with its repositories bound to the request session."""
-    return FreezerMealService(freezer_meal_repo, recipe_repo)
+    return FreezerMealService(freezer_meal_repo, recipe_repo, event_repo)
 
 
 def get_join_link_service(
@@ -193,7 +197,32 @@ def get_plan_service(
     plan_repo: Annotated[PlanRepositoryProtocol, Depends(get_plan_repository)],
     recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
     settings_repo: Annotated[SettingsRepositoryProtocol, Depends(get_settings_repository)],
+    ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
+    freezer_pack_repo: Annotated[FreezerPackRepositoryProtocol, Depends(get_freezer_pack_repository)],
+    event_repo: Annotated[EventRepositoryProtocol, Depends(get_event_repository)],
     calendar_sync: Annotated[CalendarSyncTriggerProtocol, Depends(get_calendar_sync_trigger)],
 ) -> PlanService:
     """Return PlanService with its repositories bound to the request session."""
-    return PlanService(plan_repo, recipe_repo, settings_repo, calendar_sync=calendar_sync)
+    return PlanService(
+        plan_repo,
+        recipe_repo,
+        settings_repo,
+        ingredient_repo,
+        freezer_pack_repo,
+        event_repo,
+        calendar_sync=calendar_sync,
+    )
+
+
+def get_event_service(
+    event_repo: Annotated[EventRepositoryProtocol, Depends(get_event_repository)],
+    plan_repo: Annotated[PlanRepositoryProtocol, Depends(get_plan_repository)],
+    recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
+    freezer_meal_repo: Annotated[FreezerMealRepositoryProtocol, Depends(get_freezer_meal_repository)],
+    plan_service: Annotated[PlanService, Depends(get_plan_service)],
+    calendar_sync: Annotated[CalendarSyncTriggerProtocol, Depends(get_calendar_sync_trigger)],
+) -> EventService:
+    """Return EventService with its repositories bound to the request session."""
+    return EventService(
+        event_repo, plan_repo, recipe_repo, freezer_meal_repo, plan_service, calendar_sync=calendar_sync
+    )

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -6,12 +7,16 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
+import { t } from '@/lib/i18n'
 import type { Leaving } from './household-choice'
 
 const list = (names: string[]) =>
   names.length <= 1
     ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} och ${names[names.length - 1]}`
+    : t('household.leaving.nameList', {
+        names: names.slice(0, -1).join(', '),
+        last: names[names.length - 1]
+      })
 
 /** What joining does to the user's other households, in words. */
 export function leavingText(leaving: Leaving): string {
@@ -20,18 +25,26 @@ export function leavingText(leaving: Leaving): string {
   const left = leaving.left.map((h) => h.name)
   if (deleted.length === 1) {
     parts.push(
-      `Ditt nuvarande hushåll ${deleted[0]} och allt i det tas bort. Det går inte att ångra.`
+      t('household.leaving.deletedOne', {
+        name: deleted[0]
+      })
     )
   } else if (deleted.length > 1) {
     parts.push(
-      `Dina hushåll ${list(deleted)} och allt i dem tas bort. Det går inte att ångra.`
+      t('household.leaving.deletedMany', {
+        names: list(deleted)
+      })
     )
   }
   if (left.length > 0) {
-    parts.push(`Du lämnar ${list(left)}, som finns kvar för de andra.`)
+    parts.push(
+      t('household.leaving.left', {
+        names: list(left)
+      })
+    )
   }
   if (parts.length === 0) {
-    parts.push('Ni delar planering, recept och inköpslistor.')
+    parts.push(t('household.leaving.nothing'))
   }
   return parts.join(' ')
 }
@@ -69,6 +82,7 @@ export function JoinHouseholdDialog({
   onDecline,
   onClose
 }: JoinHouseholdDialogProps) {
+  const { t } = useTranslation()
   return (
     <Dialog
       open
@@ -104,7 +118,9 @@ export function JoinHouseholdDialog({
             disabled={busy !== null}
             onClick={onConfirm}
           >
-            {busy === 'confirm' ? 'Går med…' : confirmLabel}
+            {busy === 'confirm'
+              ? t('household.joinDialog.joining')
+              : confirmLabel}
           </Button>
         </div>
       </DialogContent>

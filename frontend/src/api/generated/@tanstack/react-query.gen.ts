@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { acceptJoinLink, createFreezerMeal, createFreezerPack, createIngredient, createJoinLink, createProteinFamily, createPushSubscription, createRecipe, createStoreCategory, deleteFreezerMeal, deleteFreezerPack, deleteIngredient, deleteJoinLink, deleteProteinFamily, deleteRecipe, getHealth, getJoinLink, getRecipe, getSettings, getStatus, listFreezerMeals, listFreezerPacks, listIngredients, listProteinFamilies, listRecipes, listStoreCategories, type Options, previewJoinLink, receiveClerkWebhook, sendTestPush, updateFreezerMeal, updateFreezerPack, updateIngredient, updateProteinFamily, updateRecipe, updateSettings, updateStoreCategory } from '../sdk.gen';
-import type { AcceptJoinLinkData, AcceptJoinLinkError, AcceptJoinLinkResponse, CreateFreezerMealData, CreateFreezerMealError, CreateFreezerMealResponse, CreateFreezerPackData, CreateFreezerPackError, CreateFreezerPackResponse, CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreateJoinLinkData, CreateJoinLinkError, CreateJoinLinkResponse, CreateProteinFamilyData, CreateProteinFamilyError, CreateProteinFamilyResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateRecipeData, CreateRecipeError, CreateRecipeResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, DeleteFreezerMealData, DeleteFreezerMealError, DeleteFreezerMealResponse, DeleteFreezerPackData, DeleteFreezerPackError, DeleteFreezerPackResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, DeleteJoinLinkData, DeleteJoinLinkError, DeleteJoinLinkResponse, DeleteProteinFamilyData, DeleteProteinFamilyError, DeleteProteinFamilyResponse, DeleteRecipeData, DeleteRecipeError, DeleteRecipeResponse, GetHealthData, GetHealthResponse, GetJoinLinkData, GetJoinLinkError, GetJoinLinkResponse, GetRecipeData, GetRecipeError, GetRecipeResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, ListFreezerMealsData, ListFreezerMealsError, ListFreezerMealsResponse, ListFreezerPacksData, ListFreezerPacksError, ListFreezerPacksResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListProteinFamiliesData, ListProteinFamiliesError, ListProteinFamiliesResponse, ListRecipesData, ListRecipesError, ListRecipesResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, PreviewJoinLinkData, PreviewJoinLinkError, PreviewJoinLinkResponse, ReceiveClerkWebhookData, ReceiveClerkWebhookError, ReceiveClerkWebhookResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UpdateFreezerMealData, UpdateFreezerMealError, UpdateFreezerMealResponse, UpdateFreezerPackData, UpdateFreezerPackError, UpdateFreezerPackResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateProteinFamilyData, UpdateProteinFamilyError, UpdateProteinFamilyResponse, UpdateRecipeData, UpdateRecipeError, UpdateRecipeResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryResponse } from '../types.gen';
+import { acceptJoinLink, confirmPlan, createEvent, createFreezerMeal, createFreezerPack, createIngredient, createJoinLink, createPlan, createProteinFamily, createPushSubscription, createRecipe, createStoreCategory, deleteEvent, deleteFreezerMeal, deleteFreezerPack, deleteIngredient, deleteJoinLink, deletePlan, deleteProteinFamily, deleteRecipe, getCurrentPlans, getHealth, getJoinLink, getPlanLengthSuggestion, getRecipe, getSettings, getStatus, listEvents, listFreezerMeals, listFreezerPacks, listIngredients, listProteinFamilies, listRecipes, listStoreCategories, type Options, previewJoinLink, receiveClerkWebhook, sendTestPush, setPlanDaySide, updateEvent, updateFreezerMeal, updateFreezerPack, updateIngredient, updateProteinFamily, updateRecipe, updateSettings, updateStoreCategory, updateStoreCategoryOrder } from '../sdk.gen';
+import type { AcceptJoinLinkData, AcceptJoinLinkError, AcceptJoinLinkResponse, ConfirmPlanData, ConfirmPlanError, ConfirmPlanResponse, CreateEventData, CreateEventError, CreateEventResponse, CreateFreezerMealData, CreateFreezerMealError, CreateFreezerMealResponse, CreateFreezerPackData, CreateFreezerPackError, CreateFreezerPackResponse, CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreateJoinLinkData, CreateJoinLinkError, CreateJoinLinkResponse, CreatePlanData, CreatePlanError, CreatePlanResponse, CreateProteinFamilyData, CreateProteinFamilyError, CreateProteinFamilyResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateRecipeData, CreateRecipeError, CreateRecipeResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, DeleteEventData, DeleteEventError, DeleteEventResponse, DeleteFreezerMealData, DeleteFreezerMealError, DeleteFreezerMealResponse, DeleteFreezerPackData, DeleteFreezerPackError, DeleteFreezerPackResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, DeleteJoinLinkData, DeleteJoinLinkError, DeleteJoinLinkResponse, DeletePlanData, DeletePlanError, DeletePlanResponse, DeleteProteinFamilyData, DeleteProteinFamilyError, DeleteProteinFamilyResponse, DeleteRecipeData, DeleteRecipeError, DeleteRecipeResponse, GetCurrentPlansData, GetCurrentPlansError, GetCurrentPlansResponse, GetHealthData, GetHealthResponse, GetJoinLinkData, GetJoinLinkError, GetJoinLinkResponse, GetPlanLengthSuggestionData, GetPlanLengthSuggestionError, GetPlanLengthSuggestionResponse, GetRecipeData, GetRecipeError, GetRecipeResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, ListEventsData, ListEventsError, ListEventsResponse, ListFreezerMealsData, ListFreezerMealsError, ListFreezerMealsResponse, ListFreezerPacksData, ListFreezerPacksError, ListFreezerPacksResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListProteinFamiliesData, ListProteinFamiliesError, ListProteinFamiliesResponse, ListRecipesData, ListRecipesError, ListRecipesResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, PreviewJoinLinkData, PreviewJoinLinkError, PreviewJoinLinkResponse, ReceiveClerkWebhookData, ReceiveClerkWebhookError, ReceiveClerkWebhookResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, SetPlanDaySideData, SetPlanDaySideError, SetPlanDaySideResponse, UpdateEventData, UpdateEventError, UpdateEventResponse, UpdateFreezerMealData, UpdateFreezerMealError, UpdateFreezerMealResponse, UpdateFreezerPackData, UpdateFreezerPackError, UpdateFreezerPackResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateProteinFamilyData, UpdateProteinFamilyError, UpdateProteinFamilyResponse, UpdateRecipeData, UpdateRecipeError, UpdateRecipeResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryOrderData, UpdateStoreCategoryOrderError, UpdateStoreCategoryOrderResponse, UpdateStoreCategoryResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -187,7 +187,9 @@ export const updateSettingsMutation = (options?: Partial<Options<UpdateSettingsD
 export const listStoreCategoriesQueryKey = (options?: Options<ListStoreCategoriesData>) => createQueryKey('listStoreCategories', options);
 
 /**
- * List the household's store categories, sorted by name A–Ö.
+ * List the household's store categories in its store order.
+ *
+ * The categories come in the household's store order, which `updateStoreCategoryOrder` sets. Categories the household had before store orders existed start sorted by name A–Ö, and every category added since goes last, so a household that never changes the order sees its categories in the order they were added after those.
  */
 export const listStoreCategoriesOptions = (options?: Options<ListStoreCategoriesData>) => queryOptions<ListStoreCategoriesResponse, ListStoreCategoriesError, ListStoreCategoriesResponse, ReturnType<typeof listStoreCategoriesQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -203,7 +205,7 @@ export const listStoreCategoriesOptions = (options?: Options<ListStoreCategories
 });
 
 /**
- * Add a store category to the household.
+ * Add a store category to the household. It goes last in the store order.
  */
 export const createStoreCategoryMutation = (options?: Partial<Options<CreateStoreCategoryData>>): UseMutationOptions<CreateStoreCategoryResponse, CreateStoreCategoryError, Options<CreateStoreCategoryData>> => {
     const mutationOptions: UseMutationOptions<CreateStoreCategoryResponse, CreateStoreCategoryError, Options<CreateStoreCategoryData>> = {
@@ -220,7 +222,28 @@ export const createStoreCategoryMutation = (options?: Partial<Options<CreateStor
 };
 
 /**
- * Rename a store category. Its ingredients stay in it.
+ * Set the household's store order.
+ *
+ * Replaces the whole order: `ids` lists every store category of the household once, in the new order. Sending the same order again changes nothing, so a client that kept an order while offline can send it later. If a member added a category in the meantime, the list misses it and the answer is `422`; the client then shows the order from `listStoreCategories` again. The categories' names and ingredients don't change.
+ *
+ * This path is literal and sits next to `/api/v1/store-categories/{storeCategoryId}`; `order` is never taken as a category id.
+ */
+export const updateStoreCategoryOrderMutation = (options?: Partial<Options<UpdateStoreCategoryOrderData>>): UseMutationOptions<UpdateStoreCategoryOrderResponse, UpdateStoreCategoryOrderError, Options<UpdateStoreCategoryOrderData>> => {
+    const mutationOptions: UseMutationOptions<UpdateStoreCategoryOrderResponse, UpdateStoreCategoryOrderError, Options<UpdateStoreCategoryOrderData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateStoreCategoryOrder({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Rename a store category. Its ingredients stay in it, and it keeps its place in the store order.
  */
 export const updateStoreCategoryMutation = (options?: Partial<Options<UpdateStoreCategoryData>>): UseMutationOptions<UpdateStoreCategoryResponse, UpdateStoreCategoryError, Options<UpdateStoreCategoryData>> => {
     const mutationOptions: UseMutationOptions<UpdateStoreCategoryResponse, UpdateStoreCategoryError, Options<UpdateStoreCategoryData>> = {
@@ -256,6 +279,8 @@ export const listIngredientsOptions = (options?: Options<ListIngredientsData>) =
 
 /**
  * Add an ingredient to the household's list.
+ *
+ * An ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither: both true is `422` with `code` `freshAndFreezable`. The other `422`s have no `code`.
  */
 export const createIngredientMutation = (options?: Partial<Options<CreateIngredientData>>): UseMutationOptions<CreateIngredientResponse, CreateIngredientError, Options<CreateIngredientData>> => {
     const mutationOptions: UseMutationOptions<CreateIngredientResponse, CreateIngredientError, Options<CreateIngredientData>> = {
@@ -296,6 +321,8 @@ export const deleteIngredientMutation = (options?: Partial<Options<DeleteIngredi
  * Every field is replaced, so the whole ingredient is sent even when only one field changes.
  *
  * While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code` `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A duplicate name (`duplicateName`) is reported only when neither rule is broken.
+ *
+ * An ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither: both true is `422` with `code` `freshAndFreezable`, checked before the `409` rules. The other `422`s have no `code`. So an ingredient with packs in the freezer can't be made perishable until the packs are removed: that needs `canBeFrozen` false, which is `frozenInUse`.
  *
  * `isProtein` and `proteinFamilyId` can always change. Recipes follow the ingredient: their protein family is read from it, and a recipe whose main protein stops being a protein gets another main protein (see `mainProteinIngredientId` on `RecipeInput`).
  */
@@ -501,7 +528,7 @@ export const createRecipeMutation = (options?: Partial<Options<CreateRecipeData>
 /**
  * Remove a recipe from the household.
  *
- * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a ready-made meal of the recipe in the freezer: remove those meals first. A side recipe is taken off every main's `sides` when it is removed, with no `409`. Planned dinners never block it: a recipe can always be removed even when plan days have it.
+ * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a ready-made meal of the recipe in the freezer: remove those meals first. A side recipe is taken off every main's `sides` when it is removed, with no `409`. Planned dinners never block it: a recipe can always be removed even when plan days have it. Days from today on (the household's date in Swedish time) that have it lose their dinner, in drafts and active plans alike. Days before today keep the dinner, with the recipe's name and `recipeId` null. A refused delete (`409`) changes no plan day.
  */
 export const deleteRecipeMutation = (options?: Partial<Options<DeleteRecipeData>>): UseMutationOptions<DeleteRecipeResponse, DeleteRecipeError, Options<DeleteRecipeData>> => {
     const mutationOptions: UseMutationOptions<DeleteRecipeResponse, DeleteRecipeError, Options<DeleteRecipeData>> = {
@@ -733,6 +760,210 @@ export const acceptJoinLinkMutation = (options?: Partial<Options<AcceptJoinLinkD
     const mutationOptions: UseMutationOptions<AcceptJoinLinkResponse, AcceptJoinLinkError, Options<AcceptJoinLinkData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await acceptJoinLink({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Start a plan for a period. The app proposes a dinner for each day, as a draft.
+ *
+ * Makes a draft for the period, with the planner's proposal for every day (see `Plan`). The draft replaces the household's existing draft, if it has one. Nothing else changes until the draft is confirmed.
+ *
+ * `409` with `code` `planActive` while the household has an active plan whose last day hasn't passed. `422` for an invalid period (see `PlanInput`).
+ */
+export const createPlanMutation = (options?: Partial<Options<CreatePlanData>>): UseMutationOptions<CreatePlanResponse, CreatePlanError, Options<CreatePlanData>> => {
+    const mutationOptions: UseMutationOptions<CreatePlanResponse, CreatePlanError, Options<CreatePlanData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createPlan({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getCurrentPlansQueryKey = (options?: Options<GetCurrentPlansData>) => createQueryKey('getCurrentPlans', options);
+
+/**
+ * Get the household's active plan and its draft.
+ */
+export const getCurrentPlansOptions = (options?: Options<GetCurrentPlansData>) => queryOptions<GetCurrentPlansResponse, GetCurrentPlansError, GetCurrentPlansResponse, ReturnType<typeof getCurrentPlansQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getCurrentPlans({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getCurrentPlansQueryKey(options)
+});
+
+export const getPlanLengthSuggestionQueryKey = (options?: Options<GetPlanLengthSuggestionData>) => createQueryKey('getPlanLengthSuggestion', options);
+
+/**
+ * Suggest how many days the next plan could be, from the protein in the freezer.
+ *
+ * How many dinners the protein in the freezer covers at the household's `defaultServings`, and a plan length from it (see `PlanLengthSuggestion`). It looks at quantities only, not the planner's rules, and changes nothing. The household accepts the suggestion or chooses its own period for `createPlan`.
+ */
+export const getPlanLengthSuggestionOptions = (options?: Options<GetPlanLengthSuggestionData>) => queryOptions<GetPlanLengthSuggestionResponse, GetPlanLengthSuggestionError, GetPlanLengthSuggestionResponse, ReturnType<typeof getPlanLengthSuggestionQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getPlanLengthSuggestion({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getPlanLengthSuggestionQueryKey(options)
+});
+
+/**
+ * Discard a draft.
+ *
+ * Only a draft can be discarded. An active plan gives `409` with `code` `planNotDraft`.
+ */
+export const deletePlanMutation = (options?: Partial<Options<DeletePlanData>>): UseMutationOptions<DeletePlanResponse, DeletePlanError, Options<DeletePlanData>> => {
+    const mutationOptions: UseMutationOptions<DeletePlanResponse, DeletePlanError, Options<DeletePlanData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deletePlan({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Confirm a draft, which makes it the active plan.
+ *
+ * The draft becomes the household's active plan, with its days as they are. `409` with `code` `planNotDraft` when the plan isn't a draft, and with `code` `planActive` while the household has another active plan whose last day hasn't passed. `422` when the draft's last day has passed.
+ */
+export const confirmPlanMutation = (options?: Partial<Options<ConfirmPlanData>>): UseMutationOptions<ConfirmPlanResponse, ConfirmPlanError, Options<ConfirmPlanData>> => {
+    const mutationOptions: UseMutationOptions<ConfirmPlanResponse, ConfirmPlanError, Options<ConfirmPlanData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await confirmPlan({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Change or remove the side of a planned dinner.
+ *
+ * Sets the day's side to another of its recipe's preferred `sides`, or removes it with `side: null`. The rest of the plan stays as it is. It works on the draft and on the active plan, on a day from today on that has a dinner. Sending the side the day already has changes nothing.
+ *
+ * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, a day with no dinner, a leftovers day or a freezer day (a day with a `needLeftovers` event has no side of its own), or a side that isn't one of the recipe's `sides`.
+ */
+export const setPlanDaySideMutation = (options?: Partial<Options<SetPlanDaySideData>>): UseMutationOptions<SetPlanDaySideResponse, SetPlanDaySideError, Options<SetPlanDaySideData>> => {
+    const mutationOptions: UseMutationOptions<SetPlanDaySideResponse, SetPlanDaySideError, Options<SetPlanDaySideData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await setPlanDaySide({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listEventsQueryKey = (options: Options<ListEventsData>) => createQueryKey('listEvents', options);
+
+/**
+ * List the household's events from one day to another, both included.
+ *
+ * Sorted by date, and within a day in the order they were added. Past events are included. `422` when `to` is before `from`, or when the period is longer than 366 days.
+ */
+export const listEventsOptions = (options: Options<ListEventsData>) => queryOptions<ListEventsResponse, ListEventsError, ListEventsResponse, ReturnType<typeof listEventsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listEvents({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listEventsQueryKey(options)
+});
+
+/**
+ * Add an event to a day, and propose that day again in the plans that have it.
+ *
+ * The day must be today or later, and the event's values valid (see `PlanEventInput`), otherwise `422`.
+ * `409` when the day can't take it, with a `code`:
+ * - `eventKindTaken`: the day already has an event of this kind.
+ * - `eventKindsClash`: the day has an event it can't be combined with (see `PlanEventInput`).
+ * - `leftoversSourceInUse`: a `noDinner` or `needLeftovers` event on a day that another day's leftovers come
+ * from.
+ * - `leftoversSourceNotCooking`: leftovers from a day that has a `noDinner` or `needLeftovers` event.
+ * - `mealReserved`: leftovers from a ready-made meal that another event has reserved.
+ *
+ * The draft and the active plan that have the day propose it again (see `Plan`).
+ */
+export const createEventMutation = (options?: Partial<Options<CreateEventData>>): UseMutationOptions<CreateEventResponse, CreateEventError, Options<CreateEventData>> => {
+    const mutationOptions: UseMutationOptions<CreateEventResponse, CreateEventError, Options<CreateEventData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createEvent({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove an event, and propose its day again in the plans that have it.
+ *
+ * An event on a day before today can't be removed (`422`). Removing a `needLeftovers` event frees its ready-made meals.
+ */
+export const deleteEventMutation = (options?: Partial<Options<DeleteEventData>>): UseMutationOptions<DeleteEventResponse, DeleteEventError, Options<DeleteEventData>> => {
+    const mutationOptions: UseMutationOptions<DeleteEventResponse, DeleteEventError, Options<DeleteEventData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteEvent({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Replace an event, which may change its kind and date too.
+ *
+ * The same rules as `createEvent`, checked as if the event were not there. An event on a day before today can't be changed (`422`). The plans propose the event's old day and its new day again, except when only the note changed: then no plan day changes.
+ */
+export const updateEventMutation = (options?: Partial<Options<UpdateEventData>>): UseMutationOptions<UpdateEventResponse, UpdateEventError, Options<UpdateEventData>> => {
+    const mutationOptions: UseMutationOptions<UpdateEventResponse, UpdateEventError, Options<UpdateEventData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateEvent({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

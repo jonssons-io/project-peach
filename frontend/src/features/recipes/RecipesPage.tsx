@@ -10,6 +10,7 @@ import {
   UsersIcon
 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -65,6 +66,7 @@ export function filterRecipes(recipes: Recipe[], search: string): Recipe[] {
  * it; on smaller screens the pane slides in over the list, full screen.
  */
 export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const recipes = useQuery(recipesQueryOptions())
   const [search, setSearch] = useState('')
@@ -107,10 +109,10 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
   return (
     <section className="grid gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-semibold text-2xl">Recept</h1>
+        <h1 className="font-semibold text-2xl">{t('recipes.page.title')}</h1>
         <Button onClick={openNew}>
           <PlusIcon />
-          Nytt recept
+          {t('recipes.page.newRecipe')}
         </Button>
       </div>
 
@@ -124,29 +126,29 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
       >
         <div className="grid min-w-0 content-start gap-6">
           {recipes.isPending ? (
-            <p className="text-muted-foreground">Laddar recept…</p>
+            <p className="text-muted-foreground">{t('recipes.page.loading')}</p>
           ) : recipes.isError ? (
             <div
               role="alert"
               className="grid justify-items-start gap-3"
             >
-              <p>Det gick inte att hämta recepten.</p>
+              <p>{t('recipes.page.loadFailed')}</p>
               <Button
                 variant="outline"
                 onClick={() => void recipes.refetch()}
               >
-                Försök igen
+                {t('common.retry')}
               </Button>
             </div>
           ) : recipes.data.length === 0 ? (
             <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
-              <p className="font-medium">Inga recept än</p>
+              <p className="font-medium">{t('recipes.page.emptyTitle')}</p>
               <p className="text-muted-foreground text-sm">
-                Skriv in rätterna ni brukar laga, så kan de planeras in.
+                {t('recipes.page.emptyText')}
               </p>
               <Button onClick={openNew}>
                 <PlusIcon />
-                Lägg till det första
+                {t('recipes.page.addFirst')}
               </Button>
             </div>
           ) : (
@@ -158,8 +160,8 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
                 />
                 <Input
                   type="search"
-                  aria-label="Sök recept"
-                  placeholder="Sök recept"
+                  aria-label={t('recipes.page.search')}
+                  placeholder={t('recipes.page.search')}
                   className="pl-9"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
@@ -183,7 +185,7 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
             the second grid column, which grows from nothing; the card keeps
             its width meanwhile, so it's revealed rather than squeezed. */}
         <section
-          aria-label="Receptet"
+          aria-label={t('recipes.page.paneLabel')}
           hidden={shown === null}
           className={cn(
             'fixed inset-0 z-50 transition-transform duration-300 ease-out',
@@ -216,17 +218,23 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
         onOpenChange={(isOpen) => {
           if (!isOpen) setDeleting(undefined)
         }}
-        title={`Ta bort ${deleting?.name ?? 'receptet'}?`}
-        description="Receptet tas bort för hela hushållet, och planerade middagar med det från i dag tas bort ur planen. Det går inte att ångra."
-        confirmLabel="Ta bort"
-        pendingLabel="Tar bort…"
+        title={
+          deleting
+            ? t('recipes.deleteDialog.title', {
+                name: deleting.name
+              })
+            : t('recipes.deleteDialog.titleUnnamed')
+        }
+        description={t('recipes.deleteDialog.description')}
+        confirmLabel={t('common.remove')}
+        pendingLabel={t('recipes.deleteDialog.pending')}
         destructive
         pending={remove.isPending}
         error={
           remove.isError
             ? recipeDeleteErrorMessage(
                 remove.error,
-                deleting?.name ?? 'receptet'
+                deleting?.name ?? t('recipes.deleteDialog.fallbackName')
               )
             : undefined
         }
@@ -261,12 +269,13 @@ type RecipeListProps = {
  * with no recipes (e.g. none match the search) is left out.
  */
 function RecipeSections({ recipes, ...props }: RecipeListProps) {
+  const { t } = useTranslation()
   const mains = recipes.filter((recipe) => !recipe.isSide)
   const sides = recipes.filter((recipe) => recipe.isSide)
 
   if (recipes.length === 0) {
     return (
-      <p className="text-muted-foreground">Inga recept matchar sökningen.</p>
+      <p className="text-muted-foreground">{t('recipes.page.noMatches')}</p>
     )
   }
 
@@ -274,18 +283,20 @@ function RecipeSections({ recipes, ...props }: RecipeListProps) {
     <div className="grid gap-8">
       {[
         {
-          title: 'Huvudrätter',
+          kind: 'mains',
+          title: t('recipes.page.mains'),
           list: mains
         },
         {
-          title: 'Tillbehör',
+          kind: 'sides',
+          title: t('recipes.page.sides'),
           list: sides
         }
       ]
         .filter((section) => section.list.length > 0)
         .map((section) => (
           <section
-            key={section.title}
+            key={section.kind}
             aria-label={section.title}
             className="grid gap-2"
           >
@@ -316,6 +327,7 @@ function RecipeList({
   onEdit,
   onDelete
 }: RecipeListProps) {
+  const { t } = useTranslation()
   // Only for the protein families: the list shows without them.
   const ingredients = useQuery(ingredientsQueryOptions())
   const families = useQuery(proteinFamiliesQueryOptions())
@@ -356,20 +368,28 @@ function RecipeList({
                 <span className="flex min-w-0 items-stretch gap-3 text-muted-foreground text-sm">
                   <Fact
                     icon={<ClockIcon />}
-                    label={`${recipe.cookingMinutes} minuter`}
+                    label={t('recipes.list.minutesLong', {
+                      minutes: recipe.cookingMinutes
+                    })}
                   >
-                    {recipe.cookingMinutes} min
+                    {t('recipes.minutesShort', {
+                      minutes: recipe.cookingMinutes
+                    })}
                   </Fact>
                   <Fact
                     icon={<UsersIcon />}
-                    label={`${recipe.servings} portioner`}
+                    label={t('recipes.list.servingsLong', {
+                      servings: recipe.servings
+                    })}
                   >
                     {recipe.servings}
                   </Fact>
                   {protein ? (
                     <span className="flex min-w-0 items-center">
                       <span className="truncate">
-                        <span className="sr-only">Protein: </span>
+                        <span className="sr-only">
+                          {t('recipes.proteinPrefix')}
+                        </span>
                         {protein.ingredient.name}
                       </span>
                     </span>
@@ -377,13 +397,13 @@ function RecipeList({
                   {recipe.leftoverFriendly ? (
                     <Fact
                       icon={<LeftoverIcon />}
-                      label="Restvänlig"
+                      label={t('recipes.tags.leftoverFriendly')}
                     />
                   ) : null}
                   {recipe.freezable ? (
                     <Fact
                       icon={<FrozenIcon />}
-                      label="Går att frysa"
+                      label={t('recipes.tags.freezable')}
                     />
                   ) : null}
                 </span>
@@ -395,7 +415,9 @@ function RecipeList({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={`Fler val för ${recipe.name}`}
+                    aria-label={t('recipes.list.moreActions', {
+                      name: recipe.name
+                    })}
                   >
                     <EllipsisVerticalIcon />
                   </Button>
@@ -403,14 +425,14 @@ function RecipeList({
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => onEdit(recipe)}>
                     <PencilIcon />
-                    Redigera
+                    {t('common.edit')}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => onDelete(recipe)}
                     className="text-destructive focus:text-destructive [&_svg]:text-destructive"
                   >
                     <Trash2Icon />
-                    Ta bort
+                    {t('common.remove')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

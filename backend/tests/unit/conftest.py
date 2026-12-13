@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.repositories.deps import (
+    get_event_repository,
     get_freezer_meal_repository,
     get_freezer_pack_repository,
     get_household_repository,
@@ -86,6 +87,7 @@ def mock_ingredient_repository() -> MagicMock:
     """A mock that implements IngredientRepositoryProtocol, with no ingredients stored."""
     repo = MagicMock()
     repo.list_for_household = AsyncMock(return_value=[])
+    repo.protein_families = AsyncMock(return_value={})
     repo.create = AsyncMock()
     repo.get_locked = AsyncMock(return_value=None)
     repo.update = AsyncMock(return_value=None)
@@ -100,6 +102,7 @@ def mock_freezer_pack_repository() -> MagicMock:
     repo = MagicMock()
     repo.list_for_household = AsyncMock(return_value=[])
     repo.count_for_ingredient = AsyncMock(return_value=0)
+    repo.protein_totals = AsyncMock(return_value={})
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
@@ -131,6 +134,8 @@ def mock_recipe_repository() -> MagicMock:
     repo.names_with_ingredient_side = AsyncMock(return_value=[])
     repo.get_locked = AsyncMock(return_value=None)
     repo.list_for_planning = AsyncMock(return_value=[])
+    repo.list_sides_for_planning = AsyncMock(return_value=[])
+    repo.has_special_tag = AsyncMock(return_value=False)
     return repo
 
 
@@ -141,6 +146,7 @@ def mock_freezer_meal_repository() -> MagicMock:
     repo.list_for_household = AsyncMock(return_value=[])
     repo.get_locked = AsyncMock(return_value=None)
     repo.count_for_recipe = AsyncMock(return_value=0)
+    repo.lock_for_reserving = AsyncMock(return_value=set())
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
@@ -160,6 +166,22 @@ def mock_plan_repository() -> MagicMock:
     repo.activate = AsyncMock()
     repo.delete = AsyncMock(return_value=False)
     repo.release_recipe = AsyncMock(return_value=None)
+    repo.set_side = AsyncMock(return_value=None)
+    repo.save_days = AsyncMock(return_value=None)
+    repo.cooking_days_around = AsyncMock(return_value=[])
+    return repo
+
+
+@pytest.fixture
+def mock_event_repository() -> MagicMock:
+    """A mock that implements EventRepositoryProtocol, with no events stored and no meal reserved."""
+    repo = MagicMock()
+    repo.list_between = AsyncMock(return_value=[])
+    repo.get = AsyncMock(return_value=None)
+    repo.reserved = AsyncMock(return_value={})
+    repo.create = AsyncMock()
+    repo.update = AsyncMock(return_value=None)
+    repo.delete = AsyncMock(return_value=False)
     return repo
 
 
@@ -219,6 +241,7 @@ def client(
     mock_plan_repository: MagicMock,
     fake_google: FakeGoogle,
     calendar_sync: MagicMock,
+    mock_event_repository: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -238,6 +261,7 @@ def client(
         get_plan_repository: lambda: mock_plan_repository,
         get_google_calendar_client: lambda: fake_google,
         get_calendar_sync_trigger: lambda: calendar_sync,
+        get_event_repository: lambda: mock_event_repository,
     }
     app.dependency_overrides.update(overrides)
     try:

@@ -1,6 +1,7 @@
 import type { BaseUnit, StoreCategory } from '@/features/ingredients/api'
-import { UNCATEGORISED } from '@/features/ingredients/labels'
+import { uncategorised, unitShort } from '@/features/ingredients/labels'
 import { formatDay, isoWeek, weekdayShort } from '@/features/plan/dates'
+import { t } from '@/lib/i18n'
 import type { Shopper, ShoppingItem, ShoppingList } from './api'
 
 const number = new Intl.NumberFormat('sv-SE', {
@@ -23,7 +24,8 @@ export function formatAmount(
   unit: BaseUnit | null
 ): string {
   if (amount === null || amount <= 0) return ''
-  if (unit === 'pieces') return `${Math.ceil(amount - 1e-9)} st`
+  if (unit === 'pieces')
+    return `${Math.ceil(amount - 1e-9)} ${unitShort('pieces')}`
   if (unit === null) return number.format(amount)
   const small = amount < 100 ? ceilTo(amount, 1) : ceilTo(amount, 10)
   if (small < 1000) return `${number.format(small)} ${unit}`
@@ -39,8 +41,19 @@ export function formatShoppingDay(day: string): string {
 /** "Storhandling" or "Färskvaror v. 52" (the week of the shopping day). */
 export function listTitle(list: ShoppingList): string {
   return list.kind === 'big'
-    ? 'Storhandling'
-    : `Färskvaror v. ${isoWeek(list.shoppingDay)}`
+    ? t('shopping.listTitle.big')
+    : t('shopping.listTitle.perishables', {
+        week: isoWeek(list.shoppingDay)
+      })
+}
+
+/** "Storhandling" or "v. 51", short enough for a button or a tag. */
+export function shortListTitle(list: ShoppingList): string {
+  return list.kind === 'big'
+    ? t('shopping.listTitle.big')
+    : t('shopping.listTitle.perishablesShort', {
+        week: isoWeek(list.shoppingDay)
+      })
 }
 
 /**
@@ -100,7 +113,7 @@ export function groupItems(
   }))
   groups.push({
     categoryId: null,
-    category: UNCATEGORISED,
+    category: uncategorised(),
     items: toBuy.filter(
       (item) =>
         item.storeCategoryId === null || !known.has(item.storeCategoryId)
@@ -118,7 +131,10 @@ export function groupItems(
 export function formatNames(shoppers: Shopper[]): string {
   const names = shoppers.map((shopper) => shopper.name)
   if (names.length <= 1) return names.join('')
-  return `${names.slice(0, -1).join(', ')} och ${names[names.length - 1]}`
+  return t('shopping.namesJoined', {
+    first: names.slice(0, -1).join(', '),
+    last: names[names.length - 1]
+  })
 }
 
 /** The members other than `me` still shopping a list (#168). */
@@ -139,9 +155,13 @@ export function leftToBuy(list: ShoppingList): number {
  */
 export function listState(list: ShoppingList): string {
   if (list.items.length === 0) {
-    return list.finished ? 'Klart' : 'Inget att handla'
+    return list.finished
+      ? t('shopping.listState.finished')
+      : t('shopping.listState.empty')
   }
-  return `${leftToBuy(list)} kvar`
+  return t('shopping.listState.left', {
+    items: leftToBuy(list)
+  })
 }
 
 /** One item on one list, for an inventory row that adds several up. */
@@ -237,7 +257,7 @@ export function inventoryRows(
   }))
   groups.push({
     categoryId: null,
-    category: UNCATEGORISED,
+    category: uncategorised(),
     rows: toBuy.filter(
       (row) => row.storeCategoryId === null || !known.has(row.storeCategoryId)
     )

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Button } from '@/components/ui/button'
 import { ingredientsQueryOptions } from '@/features/ingredients/api'
@@ -21,15 +22,20 @@ export function PackDrawer({
   pack,
   ingredientId
 }: PackDrawerProps) {
+  const { t } = useTranslation()
   return (
     <DrawerShell
       open={open}
       onOpenChange={onOpenChange}
-      title={pack ? 'Redigera förpackning' : 'Lägg i frysen'}
+      title={
+        pack
+          ? t('freezer.packDrawer.titleEdit')
+          : t('freezer.packDrawer.titleAdd')
+      }
       description={
         pack
-          ? 'Ändra storlek eller ingrediens.'
-          : 'Frysen delas av hela hushållet.'
+          ? t('freezer.packDrawer.descriptionEdit')
+          : t('freezer.packDrawer.descriptionAdd')
       }
     >
       {open ? (
@@ -52,11 +58,14 @@ function PackPanel({
   ingredientId?: string
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const ingredients = useQuery(ingredientsQueryOptions())
   const save = useSaveFreezerPack()
 
   if (ingredients.isPending) {
-    return <p className="p-4 text-muted-foreground text-sm">Laddar…</p>
+    return (
+      <p className="p-4 text-muted-foreground text-sm">{t('common.loading')}</p>
+    )
   }
 
   if (ingredients.isError) {
@@ -65,12 +74,12 @@ function PackPanel({
         role="alert"
         className="grid justify-items-start gap-3 p-4 text-sm"
       >
-        <p>Det gick inte att hämta ingredienserna.</p>
+        <p>{t('freezer.packDrawer.ingredientsFailed')}</p>
         <Button
           variant="outline"
           onClick={() => void ingredients.refetch()}
         >
-          Försök igen
+          {t('common.retry')}
         </Button>
       </div>
     )

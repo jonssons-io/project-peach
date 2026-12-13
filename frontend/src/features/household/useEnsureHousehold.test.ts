@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { tk } from '@/test/tk'
 import { householdName, useEnsureHousehold } from './useEnsureHousehold'
 
 type MockOrganization = {
@@ -30,7 +31,6 @@ const clerk = vi.hoisted(() => ({
     createdAt: Date
   }[],
   leaveOrganization: vi.fn(),
-  suggestedName: "Jonsson's Household" as string | undefined,
   createOrganization: vi.fn(),
   setActive: vi.fn()
 }))
@@ -44,16 +44,6 @@ vi.mock('@clerk/react', () => ({
       lastName: 'Lovelace',
       leaveOrganization: clerk.leaveOrganization
     }
-  }),
-  useOrganizationCreationDefaults: () => ({
-    isLoading: false,
-    data: clerk.suggestedName
-      ? {
-          form: {
-            name: clerk.suggestedName
-          }
-        }
-      : null
   }),
   useOrganizationList: () => ({
     isLoaded: true,
@@ -95,7 +85,6 @@ beforeEach(() => {
   clerk.memberships = []
   switchHousehold.mockClear()
   clerk.leaveOrganization.mockReset().mockResolvedValue(undefined)
-  clerk.suggestedName = "Jonsson's Household"
   clerk.createOrganization.mockReset().mockResolvedValue({
     id: 'org_new'
   })
@@ -124,7 +113,9 @@ describe('useEnsureHousehold', () => {
     )
     expect(clerk.createOrganization).toHaveBeenCalledTimes(1)
     expect(clerk.createOrganization).toHaveBeenCalledWith({
-      name: "Jonsson's Household"
+      name: tk('household.name', {
+        name: 'Lovelace'
+      })
     })
   })
 
@@ -230,14 +221,39 @@ describe('useEnsureHousehold: in a shared household and others (#148)', () => {
 })
 
 describe('householdName', () => {
-  it("prefers Clerk's suggested name", () => {
-    expect(householdName("Jonsson's Household", 'Lovelace')).toBe(
-      "Jonsson's Household"
+  it('uses the last name, in Swedish', () => {
+    expect(householdName('Jonsson')).toBe(
+      tk('household.name', {
+        name: 'Jonsson'
+      })
+    )
+    expect(householdName(' Lovelace ')).toBe(
+      tk('household.name', {
+        name: 'Lovelace'
+      })
     )
   })
 
-  it('falls back to the last name', () => {
-    expect(householdName(undefined, 'Lovelace')).toBe("Lovelace's Household")
-    expect(householdName('  ', null)).toBe('Our Household')
+  it('adds no s after s, x or z', () => {
+    expect(householdName('Lars')).toBe(
+      tk('household.nameAfterS', {
+        name: 'Lars'
+      })
+    )
+    expect(householdName('Marx')).toBe(
+      tk('household.nameAfterS', {
+        name: 'Marx'
+      })
+    )
+    expect(householdName('Diaz')).toBe(
+      tk('household.nameAfterS', {
+        name: 'Diaz'
+      })
+    )
+  })
+
+  it('has a name without a last name', () => {
+    expect(householdName(null)).toBe(tk('household.defaultName'))
+    expect(householdName('  ')).toBe(tk('household.defaultName'))
   })
 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { tk } from '@/test/tk'
 import type { Plan, PlanDay } from './api'
-import { daysOf, formatLongPeriod } from './dates'
+import { daysOf, formatLongDay, formatLongPeriod } from './dates'
 import { mergeNote } from './merge-note'
 
 function days(firstDay: string, lastDay: string): PlanDay[] {
@@ -25,16 +26,28 @@ function plan(firstDay: string, lastDay: string): Plan {
 const TODAY = '2026-12-12'
 
 const intro = (period: string) =>
-  `När denna plan bekräftas så läggs det ihop med tidigare plan. Den nya planen sträcker sig ${period}.`
+  tk('plan.mergeNote.intro', {
+    period
+  })
 
 describe('formatLongPeriod', () => {
   it('names one day, a period, or a period across years', () => {
-    expect(formatLongPeriod('2026-12-18', '2026-12-18')).toBe('den 18 december')
+    expect(formatLongPeriod('2026-12-18', '2026-12-18')).toBe(
+      tk('plan.dates.longPeriodOneDay', {
+        day: formatLongDay('2026-12-18')
+      })
+    )
     expect(formatLongPeriod('2026-12-18', '2026-12-19')).toBe(
-      'från 18 december till 19 december'
+      tk('plan.dates.longPeriod', {
+        firstDay: formatLongDay('2026-12-18'),
+        lastDay: formatLongDay('2026-12-19')
+      })
     )
     expect(formatLongPeriod('2026-12-13', '2027-01-09')).toBe(
-      'från 13 december 2026 till 9 januari 2027'
+      tk('plan.dates.longPeriod', {
+        firstDay: formatLongDay('2026-12-13', true),
+        lastDay: formatLongDay('2027-01-09', true)
+      })
     )
   })
 })
@@ -42,7 +55,7 @@ describe('formatLongPeriod', () => {
 describe('mergeNote', () => {
   it('says nothing is overwritten or removed', () => {
     expect(mergeNote(plan('2026-12-13', '2027-01-09'), [], [], TODAY)).toBe(
-      `${intro('från 13 december 2026 till 9 januari 2027')} Inga datum i din tidigare plan skrivs över eller tas bort.`
+      `${intro(formatLongPeriod('2026-12-13', '2027-01-09'))} ${tk('plan.mergeNote.nothingChanged')}`
     )
   })
 
@@ -55,7 +68,12 @@ describe('mergeNote', () => {
         TODAY
       )
     ).toBe(
-      `${intro('från 13 december till 26 december')} Planeringen från 18 december till 19 december i din tidigare plan skrivs över.`
+      `${intro(formatLongPeriod('2026-12-13', '2026-12-26'))} ${tk(
+        'plan.mergeNote.overwritten',
+        {
+          overwritten: formatLongPeriod('2026-12-18', '2026-12-19')
+        }
+      )}`
     )
   })
 
@@ -68,7 +86,13 @@ describe('mergeNote', () => {
         TODAY
       )
     ).toBe(
-      `${intro('från 13 december till 19 december')} Planeringen från 18 december till 19 december i din tidigare plan skrivs över, och planeringen från 20 december till 26 december tas bort.`
+      `${intro(formatLongPeriod('2026-12-13', '2026-12-19'))} ${tk(
+        'plan.mergeNote.overwrittenAndRemoved',
+        {
+          overwritten: formatLongPeriod('2026-12-18', '2026-12-19'),
+          removed: formatLongPeriod('2026-12-20', '2026-12-26')
+        }
+      )}`
     )
   })
 
@@ -81,7 +105,12 @@ describe('mergeNote', () => {
         TODAY
       )
     ).toBe(
-      `${intro('från 13 december till 15 december')} Planeringen den 20 december i din tidigare plan tas bort.`
+      `${intro(formatLongPeriod('2026-12-13', '2026-12-15'))} ${tk(
+        'plan.mergeNote.removed',
+        {
+          removed: formatLongPeriod('2026-12-20', '2026-12-20')
+        }
+      )}`
     )
   })
 
@@ -94,7 +123,12 @@ describe('mergeNote', () => {
         TODAY
       )
     ).toBe(
-      `${intro('från 12 december till 31 december')} Planeringen från 24 december till 25 december i din tidigare plan skrivs över.`
+      `${intro(formatLongPeriod('2026-12-12', '2026-12-31'))} ${tk(
+        'plan.mergeNote.overwritten',
+        {
+          overwritten: formatLongPeriod('2026-12-24', '2026-12-25')
+        }
+      )}`
     )
   })
 })

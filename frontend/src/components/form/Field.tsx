@@ -1,6 +1,7 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
 import { InfoIcon } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Tooltip,
   TooltipContent,
@@ -107,6 +108,7 @@ export function InfoTooltip({
   label: string
   children: ReactNode
 }) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   return (
     <Tooltip
@@ -115,7 +117,9 @@ export function InfoTooltip({
     >
       <TooltipTrigger
         type="button"
-        aria-label={`Mer om ${label}`}
+        aria-label={t('form.moreAbout', {
+          label
+        })}
         className="cursor-pointer rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4"
         onClick={(event) => {
           event.preventDefault()

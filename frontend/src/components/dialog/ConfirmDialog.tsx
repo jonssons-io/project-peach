@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -44,6 +45,7 @@ export function ConfirmDialog({
   onConfirm,
   children
 }: ConfirmDialogProps) {
+  const { t } = useTranslation()
   return (
     <Dialog
       open={open}
@@ -68,7 +70,7 @@ export function ConfirmDialog({
             variant="outline"
             onClick={() => onOpenChange(false)}
           >
-            Avbryt
+            {t('common.cancel')}
           </Button>
           <Button
             variant={destructive ? 'destructive' : 'default'}

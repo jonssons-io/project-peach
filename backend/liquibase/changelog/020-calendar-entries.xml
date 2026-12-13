@@ -5,7 +5,7 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
-    <changeSet id="016-calendar-entries" author="project-peach">
+    <changeSet id="020-calendar-entries" author="project-peach">
         <comment>
             Issue #82: the dinner entries written to the household's Google calendar.
 

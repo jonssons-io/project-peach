@@ -1,72 +1,73 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
 import { useId } from 'react'
+import { useTranslation } from 'react-i18next'
 import { fieldError } from '@/components/form/Field'
 import { Input } from '@/components/ui/input'
 import { lastGrapheme } from '@/features/ingredients/ProteinFamilyField'
 import { cn } from '@/lib/utils'
 
-/** Dish emojis to tap, with what screen readers say. */
-export const DISH_EMOJIS: {
-  emoji: string
-  label: string
-}[] = [
+/**
+ * Dish emojis to tap. `dish` picks what screen readers say:
+ * `recipes.emojiField.dishes.<dish>`.
+ */
+export const DISH_EMOJIS = [
   {
     emoji: '🍝',
-    label: 'Pasta'
+    dish: 'pasta'
   },
   {
     emoji: '🍕',
-    label: 'Pizza'
+    dish: 'pizza'
   },
   {
     emoji: '🌮',
-    label: 'Taco'
+    dish: 'taco'
   },
   {
     emoji: '🌯',
-    label: 'Wrap'
+    dish: 'wrap'
   },
   {
     emoji: '🍔',
-    label: 'Hamburgare'
+    dish: 'burger'
   },
   {
     emoji: '🍲',
-    label: 'Gryta'
+    dish: 'stew'
   },
   {
     emoji: '🥘',
-    label: 'Panna'
+    dish: 'pan'
   },
   {
     emoji: '🍛',
-    label: 'Curry'
+    dish: 'curry'
   },
   {
     emoji: '🍜',
-    label: 'Nudelsoppa'
+    dish: 'noodleSoup'
   },
   {
     emoji: '🍣',
-    label: 'Sushi'
+    dish: 'sushi'
   },
   {
     emoji: '🦞',
-    label: 'Kräftor'
+    dish: 'crayfish'
   },
   {
     emoji: '🥗',
-    label: 'Sallad'
+    dish: 'salad'
   },
   {
     emoji: '🥧',
-    label: 'Paj'
+    dish: 'pie'
   },
   {
     emoji: '🍳',
-    label: 'Stekpanna'
+    dish: 'fryingPan'
   }
-]
+] as const
 
 const optionClass =
   'flex size-9 cursor-pointer items-center justify-center rounded-md border text-xl outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50'
@@ -90,6 +91,7 @@ export function RecipeEmojiField({
   defaultEmoji,
   defaultLabel
 }: RecipeEmojiFieldProps) {
+  const { t } = useTranslation()
   const id = useId()
   const value: string = field.state.value
   const suggested = DISH_EMOJIS.some((s) => s.emoji === value)
@@ -104,13 +106,19 @@ export function RecipeEmojiField({
       aria-describedby={`${id}-description`}
       className="grid gap-1.5"
     >
-      <legend className="mb-1.5 font-medium text-sm">Emoji</legend>
+      <legend className="mb-1.5 font-medium text-sm">
+        {t('recipes.emojiField.legend')}
+      </legend>
       <div className="flex flex-wrap gap-1.5">
         <button
           type="button"
           aria-pressed={value === ''}
-          aria-label={`Standard: ${defaultLabel}`}
-          title={`Standard: ${defaultLabel}`}
+          aria-label={t('recipes.emojiField.defaultLabel', {
+            label: defaultLabel
+          })}
+          title={t('recipes.emojiField.defaultLabel', {
+            label: defaultLabel
+          })}
           onClick={() => pick('')}
           className={cn(
             optionClass,
@@ -123,16 +131,16 @@ export function RecipeEmojiField({
             aria-hidden
             className="text-sm"
           >
-            Standard
+            {t('recipes.emojiField.default')}
           </span>
         </button>
         {DISH_EMOJIS.map((option) => (
           <button
             key={option.emoji}
             type="button"
-            aria-label={option.label}
+            aria-label={t(`recipes.emojiField.dishes.${option.dish}`)}
             aria-pressed={value === option.emoji}
-            title={option.label}
+            title={t(`recipes.emojiField.dishes.${option.dish}`)}
             onClick={() => pick(option.emoji)}
             className={cn(
               optionClass,
@@ -143,9 +151,9 @@ export function RecipeEmojiField({
           </button>
         ))}
         <Input
-          aria-label="Egen emoji"
+          aria-label={t('recipes.emojiField.custom')}
           autoComplete="off"
-          placeholder="Egen"
+          placeholder={t('recipes.emojiField.customPlaceholder')}
           value={suggested ? '' : value}
           onChange={(event) =>
             field.handleChange(lastGrapheme(event.target.value))
@@ -165,7 +173,7 @@ export function RecipeEmojiField({
           error ? 'text-destructive' : 'text-muted-foreground'
         )}
       >
-        {error ?? 'Visas för receptet i listan, planen och kalendern'}
+        {error ?? t('recipes.emojiField.description')}
       </p>
     </fieldset>
   )

@@ -7,8 +7,9 @@ import {
   waitFor
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Plan, StartPlanBody } from './api'
-import { daysOf } from './dates'
+import { tk } from '@/test/tk'
+import type { Plan, PlanLengthSuggestion, StartPlanBody } from './api'
+import { daysOf, formatDay, formatPeriod } from './dates'
 import {
   defaultPeriod,
   firstDayError,
@@ -20,7 +21,11 @@ const TODAY = '2026-12-08'
 
 afterEach(cleanup)
 
-function renderForm(period?: StartPlanBody, confirmed?: Plan | null) {
+function renderForm(
+  period?: StartPlanBody,
+  confirmed?: Plan | null,
+  suggestion?: PlanLengthSuggestion | null
+) {
   const onSubmit = vi
     .fn<(value: StartPlanBody) => Promise<void>>()
     .mockResolvedValue()
@@ -29,6 +34,7 @@ function renderForm(period?: StartPlanBody, confirmed?: Plan | null) {
       today={TODAY}
       period={period}
       confirmed={confirmed}
+      suggestion={suggestion}
       onSubmit={onSubmit}
       onCancel={() => {}}
     />
@@ -46,28 +52,58 @@ describe('StartPlanForm', () => {
   })
 
   it('checks the first and last day', () => {
-    expect(firstDayError('2026-12-07', TODAY)).toMatch('idag')
+    expect(firstDayError('2026-12-07', TODAY)).toBe(
+      tk('planForms.startPlanForm.firstDayTooEarly', {
+        today: formatDay(TODAY)
+      })
+    )
     expect(firstDayError(TODAY, TODAY)).toBeUndefined()
-    expect(lastDayError('2026-12-08', '2026-12-09')).toMatch('första dagen')
+    expect(lastDayError('2026-12-08', '2026-12-09')).toBe(
+      tk('planForms.startPlanForm.lastDayBeforeFirst')
+    )
     expect(lastDayError('2027-01-19', '2026-12-09')).toBeUndefined()
-    expect(lastDayError('2027-01-20', '2026-12-09')).toMatch('högst 42')
-    expect(lastDayError('', '2026-12-09')).toBe('Välj sista dagen.')
+    expect(lastDayError('2027-01-20', '2026-12-09')).toBe(
+      tk('planForms.startPlanForm.lastDayTooLate', {
+        max: 42,
+        day: formatDay('2027-01-19')
+      })
+    )
+    expect(lastDayError('', '2026-12-09')).toBe(
+      tk('planForms.startPlanForm.lastDayMissing')
+    )
   })
 
   it('shows the length and submits the period', async () => {
     const onSubmit = renderForm()
-    expect(screen.getByText('Planen blir 14 dagar')).toBeTruthy()
+    expect(
+      screen.getByText(
+        tk('planForms.startPlanForm.length', {
+          count: 14
+        })
+      )
+    ).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText(/Sista dagen/), {
-      target: {
-        value: '2026-12-15'
+    fireEvent.change(
+      screen.getByLabelText(tk('planForms.startPlanForm.lastDayLabel'), {
+        exact: false
+      }),
+      {
+        target: {
+          value: '2026-12-15'
+        }
       }
-    })
-    expect(screen.getByText('Planen blir 7 dagar')).toBeTruthy()
+    )
+    expect(
+      screen.getByText(
+        tk('planForms.startPlanForm.length', {
+          count: 7
+        })
+      )
+    ).toBeTruthy()
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Föreslå plan'
+        name: tk('planForms.startPlanForm.submit')
       })
     )
     await waitFor(() =>
@@ -85,33 +121,165 @@ describe('StartPlanForm', () => {
       lastDay: '2026-12-10',
       keepLaterDinners: true
     })
-    fireEvent.change(screen.getByLabelText(/Första dagen/), {
-      target: {
-        value: '2026-12-12'
+    fireEvent.change(
+      screen.getByLabelText(tk('planForms.startPlanForm.firstDayLabel'), {
+        exact: false
+      }),
+      {
+        target: {
+          value: '2026-12-12'
+        }
       }
-    })
+    )
     expect(
-      (screen.getByLabelText(/Sista dagen/) as HTMLInputElement).value
+      (
+        screen.getByLabelText(tk('planForms.startPlanForm.lastDayLabel'), {
+          exact: false
+        }) as HTMLInputElement
+      ).value
     ).toBe('2026-12-13')
-    expect(screen.getByText('Planen blir 2 dagar')).toBeTruthy()
+    expect(
+      screen.getByText(
+        tk('planForms.startPlanForm.length', {
+          count: 2
+        })
+      )
+    ).toBeTruthy()
   })
 
   it('refuses a last day before the first', async () => {
     const onSubmit = renderForm()
-    fireEvent.change(screen.getByLabelText(/Sista dagen/), {
-      target: {
-        value: '2026-12-08'
+    fireEvent.change(
+      screen.getByLabelText(tk('planForms.startPlanForm.lastDayLabel'), {
+        exact: false
+      }),
+      {
+        target: {
+          value: '2026-12-08'
+        }
       }
-    })
+    )
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Föreslå plan'
+        name: tk('planForms.startPlanForm.submit')
       })
     )
     expect(
-      await screen.findByText('Välj samma dag som första dagen eller senare.')
+      await screen.findByText(tk('planForms.startPlanForm.lastDayBeforeFirst'))
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  describe('with a plan length suggestion (#75)', () => {
+    const lastDay = () =>
+      (
+        screen.getByLabelText(tk('planForms.startPlanForm.lastDayLabel'), {
+          exact: false
+        }) as HTMLInputElement
+      ).value
+    const suggestionButton = (count: number) =>
+      screen.queryByRole('button', {
+        name: tk('planForms.startPlanForm.useSuggestion', {
+          count
+        })
+      })
+
+    it('prefills a new plan with a suggestion of a week or more', async () => {
+      const onSubmit = renderForm(undefined, null, {
+        freezerDinners: 10,
+        days: 10
+      })
+      expect(
+        screen.getByText(
+          tk('planForms.startPlanForm.freezerCovers', {
+            count: 10
+          })
+        )
+      ).toBeTruthy()
+      expect(lastDay()).toBe('2026-12-18')
+      // Nothing to accept: the period already is the suggestion.
+      expect(suggestionButton(10)).toBeNull()
+
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: tk('planForms.startPlanForm.submit')
+        })
+      )
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith({
+          firstDay: '2026-12-09',
+          lastDay: '2026-12-18',
+          keepLaterDinners: true
+        })
+      )
+    })
+
+    it('goes back to the suggestion after choosing another period', () => {
+      renderForm(undefined, null, {
+        freezerDinners: 50,
+        days: 42
+      })
+      expect(lastDay()).toBe('2027-01-19')
+      fireEvent.change(
+        screen.getByLabelText(tk('planForms.startPlanForm.lastDayLabel'), {
+          exact: false
+        }),
+        {
+          target: {
+            value: '2026-12-15'
+          }
+        }
+      )
+      fireEvent.click(suggestionButton(42) as HTMLElement)
+      expect(lastDay()).toBe('2027-01-19')
+    })
+
+    it('keeps two weeks for a shorter suggestion, and offers it', () => {
+      renderForm(undefined, null, {
+        freezerDinners: 6,
+        days: 6
+      })
+      expect(
+        screen.getByText(
+          tk('planForms.startPlanForm.freezerCovers', {
+            count: 6
+          })
+        )
+      ).toBeTruthy()
+      expect(lastDay()).toBe('2026-12-22')
+
+      fireEvent.click(suggestionButton(6) as HTMLElement)
+      expect(lastDay()).toBe('2026-12-14')
+      expect(suggestionButton(6)).toBeNull()
+    })
+
+    it('says nothing when the freezer covers no dinner', () => {
+      renderForm(undefined, null, {
+        freezerDinners: 0,
+        days: null
+      })
+      expect(lastDay()).toBe('2026-12-22')
+      expect(
+        screen.queryByText(tk('planForms.startPlanForm.freezerCoversHelp'))
+      ).toBeNull()
+    })
+
+    it("leaves a draft's period alone, and offers the suggestion", () => {
+      renderForm(
+        {
+          firstDay: '2026-12-09',
+          lastDay: '2026-12-10',
+          keepLaterDinners: true
+        },
+        null,
+        {
+          freezerDinners: 10,
+          days: 10
+        }
+      )
+      expect(lastDay()).toBe('2026-12-10')
+      expect(suggestionButton(10)).toBeTruthy()
+    })
   })
 
   describe('with a confirmed plan (#85)', () => {
@@ -131,47 +299,79 @@ describe('StartPlanForm', () => {
     it('starts the day after it by default, with no overlap note', () => {
       renderForm(undefined, current)
       expect(
-        (screen.getByLabelText(/Första dagen/) as HTMLInputElement).value
+        (
+          screen.getByLabelText(tk('planForms.startPlanForm.firstDayLabel'), {
+            exact: false
+          }) as HTMLInputElement
+        ).value
       ).toBe('2026-12-23')
       expect(screen.queryByRole('status')).toBeNull()
     })
 
     it('says what an overlapping period overwrites, keeping later dinners', () => {
       renderForm(undefined, current)
-      fireEvent.change(screen.getByLabelText(/Första dagen/), {
-        target: {
-          value: '2026-12-18'
+      fireEvent.change(
+        screen.getByLabelText(tk('planForms.startPlanForm.firstDayLabel'), {
+          exact: false
+        }),
+        {
+          target: {
+            value: '2026-12-18'
+          }
         }
-      })
-      fireEvent.change(screen.getByLabelText(/Sista dagen/), {
-        target: {
-          value: '2026-12-19'
+      )
+      fireEvent.change(
+        screen.getByLabelText(tk('planForms.startPlanForm.lastDayLabel'), {
+          exact: false
+        }),
+        {
+          target: {
+            value: '2026-12-19'
+          }
         }
-      })
+      )
       const keep = screen.getByLabelText(
-        'Behåll planerade middagar 20–22 dec'
+        tk('planForms.startPlanForm.keepLater', {
+          period: formatPeriod('2026-12-20', '2026-12-22')
+        })
       ) as HTMLInputElement
       expect(keep.checked).toBe(true)
       expect(screen.getByRole('status').textContent).toBe(
-        'Perioden överlappar med en bekräftad plan. Om ni bekräftar denna plan så kommer all tidigare planering 18–19 dec att skrivas över.'
+        tk('planForms.startPlanForm.overwrites', {
+          period: formatPeriod('2026-12-18', '2026-12-19')
+        })
       )
 
       fireEvent.click(keep)
       expect(screen.getByRole('status').textContent).toBe(
-        'Perioden överlappar med en bekräftad plan. Om ni bekräftar denna plan så kommer all tidigare planering från 18 dec att skrivas över, och planering efter 19 dec kommer att tas bort.'
+        tk('planForms.startPlanForm.overwritesAndRemovesLater', {
+          firstDay: formatDay('2026-12-18'),
+          lastDay: formatDay('2026-12-19')
+        })
       )
     })
 
     it('has no checkbox when the new plan runs past the old one', () => {
       renderForm(undefined, current)
-      fireEvent.change(screen.getByLabelText(/Första dagen/), {
-        target: {
-          value: '2026-12-20'
+      fireEvent.change(
+        screen.getByLabelText(tk('planForms.startPlanForm.firstDayLabel'), {
+          exact: false
+        }),
+        {
+          target: {
+            value: '2026-12-20'
+          }
         }
-      })
-      expect(screen.queryByLabelText(/Behåll planerade middagar/)).toBeNull()
+      )
+      expect(
+        screen.queryByLabelText(tk('planForms.startPlanForm.keepLater'), {
+          exact: false
+        })
+      ).toBeNull()
       expect(screen.getByRole('status').textContent).toBe(
-        'Perioden överlappar med en bekräftad plan. Om ni bekräftar denna plan så kommer all tidigare planering 20–22 dec att skrivas över.'
+        tk('planForms.startPlanForm.overwrites', {
+          period: formatPeriod('2026-12-20', '2026-12-22')
+        })
       )
     })
   })

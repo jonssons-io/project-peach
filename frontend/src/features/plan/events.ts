@@ -1,26 +1,20 @@
-import { formatDay, weekdayShort } from './dates'
+import { t } from '@/lib/i18n'
+import { formatWeekdayAndDay, weekdayShortLower } from './dates'
 import type { LeftoversSource, PlanEvent, PlanEventKind } from './events-api'
 
 /** "ons 16 dec" */
 export function dayName(date: string): string {
-  return `${weekdayShort(date).toLowerCase()} ${formatDay(date)}`
+  return formatWeekdayAndDay(date)
 }
 
-export const EVENT_KIND_LABELS: Record<PlanEventKind, string> = {
-  moreServings: 'Fler portioner',
-  limitedTime: 'Tidsgräns',
-  needLeftovers: 'Rester',
-  special: 'Specialmiddag',
-  noDinner: 'Ingen middag'
+/** "Fler portioner" */
+export function eventKindLabel(kind: PlanEventKind): string {
+  return t(`plan.events.kindLabel.${kind}`)
 }
 
-export const EVENT_KIND_DESCRIPTIONS: Record<PlanEventKind, string> = {
-  moreServings: 'Middagen lagas till fler, t.ex. när det kommer gäster',
-  limitedTime: 'Mer eller mindre tid att laga mat än vanligt',
-  needLeftovers:
-    'Ni äter rester från en tidigare dag eller matlådor från frysen',
-  special: 'Bara recept med en viss specialtagg, t.ex. Fest',
-  noDinner: 'Ni äter ute eller är borta, så dagen planeras inte'
+/** What the kind does, in one line. */
+export function eventKindDescription(kind: PlanEventKind): string {
+  return t(`plan.events.kindDescription.${kind}`)
 }
 
 /** Kinds that can share a day with `kind` (besides more servings). */
@@ -57,10 +51,12 @@ export function kindBlockedBy(
   kind: PlanEventKind,
   others: PlanEventKind[]
 ): string | undefined {
-  if (others.includes(kind)) return 'Finns redan den här dagen'
+  if (others.includes(kind)) return t('plan.events.blocked.alreadyOnDay')
   const blocker = others.find((other) => !canCombine(kind, other))
   return blocker
-    ? `Går inte ihop med ${EVENT_KIND_LABELS[blocker].toLowerCase()}`
+    ? t('plan.events.blocked.cannotCombineWith', {
+        kind: t(`plan.events.kindInSentence.${blocker}`)
+      })
     : undefined
 }
 
@@ -88,7 +84,7 @@ export function kindBlockedOn(
       (e) => e.kind === 'needLeftovers' && e.source.from === 'freezer'
     )
   ) {
-    return 'Portionerna kommer från matlådorna i frysen'
+    return t('plan.events.blocked.servingsFromFreezer')
   }
   if (kind === 'noDinner' || kind === 'needLeftovers') {
     const user = events.find(
@@ -98,7 +94,11 @@ export function kindBlockedOn(
         e.source.from === 'day' &&
         e.source.date === date
     )
-    if (user) return `Rester tas härifrån ${dayName(user.date)}`
+    if (user) {
+      return t('plan.events.blocked.leftoversTakenFromHere', {
+        day: dayName(user.date)
+      })
+    }
   }
   return undefined
 }
@@ -121,11 +121,14 @@ export function sourceBlockedBy(
         (e.kind === 'noDinner' || e.kind === 'needLeftovers')
     )
     return there
-      ? `${dayName(source.date)} har ${EVENT_KIND_LABELS[there.kind].toLowerCase()}`
+      ? t('plan.events.blocked.sourceDayHas', {
+          day: dayName(source.date),
+          kind: t(`plan.events.kindInSentence.${there.kind}`)
+        })
       : undefined
   }
   if (others.some((e) => e.date === date && e.kind === 'moreServings')) {
-    return 'Går inte ihop med fler portioner: matlådorna bestämmer portionerna'
+    return t('plan.events.blocked.freezerWithMoreServings')
   }
   const taken = others.find(
     (e) =>
@@ -134,7 +137,9 @@ export function sourceBlockedBy(
       e.source.mealIds.some((id) => source.mealIds.includes(id))
   )
   return taken
-    ? `En matlåda är redan planerad ${dayName(taken.date)}`
+    ? t('plan.events.blocked.mealAlreadyPlanned', {
+        day: dayName(taken.date)
+      })
     : undefined
 }
 
@@ -142,17 +147,23 @@ export function sourceBlockedBy(
 export function eventSummary(event: PlanEvent): string {
   switch (event.kind) {
     case 'moreServings':
-      return `${event.servings} port.`
+      return t('plan.events.summary.servings', {
+        servings: event.servings
+      })
     case 'limitedTime':
-      return `≤ ${event.maxMinutes} min`
+      return t('plan.events.summary.maxMinutes', {
+        minutes: event.maxMinutes
+      })
     case 'special':
       return event.tag
     case 'needLeftovers':
       return event.source.from === 'freezer'
-        ? 'Från frysen'
-        : `Från ${weekdayShort(event.source.date).toLowerCase()}`
+        ? t('plan.events.summary.fromFreezer')
+        : t('plan.events.summary.fromDay', {
+            weekday: weekdayShortLower(event.source.date)
+          })
     default:
-      return EVENT_KIND_LABELS[event.kind]
+      return eventKindLabel(event.kind)
   }
 }
 

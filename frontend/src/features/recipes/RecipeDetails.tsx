@@ -1,5 +1,6 @@
 import { Repeat2Icon, SaladIcon } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FrozenIcon } from '@/features/ingredients/icons'
 import { cn } from '@/lib/utils'
 import type { Recipe } from './api'
@@ -53,6 +54,7 @@ export function RecipeTagIcons({
   large?: boolean
   className?: string
 }) {
+  const { t } = useTranslation()
   if (!recipe.leftoverFriendly && !recipe.freezable && !recipe.isSide) {
     return null
   }
@@ -67,19 +69,19 @@ export function RecipeTagIcons({
       {recipe.leftoverFriendly ? (
         <Icon
           icon={<LeftoverIcon />}
-          title="Restvänlig"
+          title={t('recipes.tags.leftoverFriendly')}
         />
       ) : null}
       {recipe.freezable ? (
         <Icon
           icon={<FrozenIcon />}
-          title="Går att frysa"
+          title={t('recipes.tags.freezable')}
         />
       ) : null}
       {recipe.isSide ? (
         <Icon
           icon={<SideIcon />}
-          title="Tillbehör"
+          title={t('recipes.tags.side')}
         />
       ) : null}
     </span>
@@ -100,6 +102,7 @@ export function RecipeProteinInfo({
   protein: RecipeProtein | undefined
   className?: string
 }) {
+  const { t } = useTranslation()
   if (!protein) return null
   const text = protein
     ? [
@@ -122,7 +125,7 @@ export function RecipeProteinInfo({
           <span className="hidden items-stretch gap-1.5 text-muted-foreground text-sm sm:flex">
             {protein.family ? <Emoji>{protein.family.emoji}</Emoji> : null}
             <span className="flex items-center">
-              <span className="sr-only">Protein: </span>
+              <span className="sr-only">{t('recipes.proteinPrefix')}</span>
               {text}
             </span>
           </span>
@@ -131,7 +134,7 @@ export function RecipeProteinInfo({
               <Emoji small>{protein.family.emoji}</Emoji>
             ) : null}
             <span className="flex items-center">
-              <span className="sr-only">Protein: </span>
+              <span className="sr-only">{t('recipes.proteinPrefix')}</span>
               {text}
             </span>
           </span>
@@ -152,10 +155,11 @@ export function SpecialTagChips({
   tags: string[]
   className?: string
 }) {
+  const { t } = useTranslation()
   if (tags.length === 0) return null
   return (
     <span className={cn('flex shrink-0 items-center gap-1.5', className)}>
-      <span className="sr-only">Taggar: </span>
+      <span className="sr-only">{t('recipes.tagsPrefix')}</span>
       {tags.map((tag) => (
         <TagChip
           key={tag}

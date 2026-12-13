@@ -9,7 +9,9 @@ import {
   REC_GONE
 } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
+import { unitShort } from '@/features/ingredients/labels'
 import type { Recipe } from '@/features/recipes/api'
+import { tk } from '@/test/tk'
 import {
   chipLabel,
   formatServings,
@@ -19,8 +21,8 @@ import {
   groupMeals,
   groupStash,
   sizeChips,
-  UNKNOWN_INGREDIENT,
-  UNKNOWN_RECIPE
+  unknownIngredient,
+  unknownRecipe
 } from './labels'
 
 function ingredient(
@@ -74,16 +76,18 @@ describe('sizeChips', () => {
       'a'
     ])
     expect(chipLabel(chips[0], ingredient('i', 'I')).replace(/\s/g, ' ')).toBe(
-      '2 × 900 g'
+      `2 × 900 ${unitShort('g')}`
     )
-    expect(chipLabel(chips[1], ingredient('i', 'I'))).toBe('450 g')
+    expect(chipLabel(chips[1], ingredient('i', 'I'))).toBe(
+      `450 ${unitShort('g')}`
+    )
   })
 })
 
 describe('formatSize', () => {
   it('adds the base unit', () => {
     expect(formatSize(1500, ingredient('a', 'A')).replace(/\s/g, ' ')).toBe(
-      '1 500 g'
+      `1 500 ${unitShort('g')}`
     )
     expect(
       formatSize(
@@ -92,7 +96,7 @@ describe('formatSize', () => {
           baseUnit: 'pieces'
         })
       )
-    ).toBe('8 st')
+    ).toBe(`8 ${unitShort('pieces')}`)
   })
 })
 
@@ -169,7 +173,7 @@ describe('groupStash', () => {
       ingredients
     )
     expect(groups.map((g) => g.name)).toEqual([
-      UNKNOWN_INGREDIENT
+      unknownIngredient()
     ])
   })
 })
@@ -202,8 +206,16 @@ describe('ready-made meals', () => {
   })
 
   it('says portion or portioner', () => {
-    expect(formatServings(1)).toBe('1 portion')
-    expect(formatServings(6)).toBe('6 portioner')
+    expect(formatServings(1)).toBe(
+      tk('freezer.servings', {
+        count: 1
+      })
+    )
+    expect(formatServings(6)).toBe(
+      tk('freezer.servings', {
+        count: 6
+      })
+    )
   })
 
   it('groups meals per recipe A–Ö, with totals and unknown recipes', () => {
@@ -260,20 +272,21 @@ describe('ready-made meals', () => {
         g.total
       ])
     ).toEqual([
+      // The key sorts where "freezer…" does; the Swedish text sorts under O.
+      [
+        tk('freezer.unknownRecipe'),
+        1
+      ],
       [
         'Köttfärssås',
         6
-      ],
-      [
-        'Okänt recept',
-        1
       ],
       [
         'Ärtsoppa',
         3
       ]
     ])
-    expect(groups[0].meals.map((m) => m.id)).toEqual([
+    expect(groups[1].meals.map((m) => m.id)).toEqual([
       'y',
       'x'
     ])
@@ -287,6 +300,6 @@ describe('ready-made meals', () => {
       'Biff',
       'Ärtsoppa'
     ])
-    expect(UNKNOWN_RECIPE).toBe('Okänt recept')
+    expect(unknownRecipe()).toBe(tk('freezer.unknownRecipe'))
   })
 })

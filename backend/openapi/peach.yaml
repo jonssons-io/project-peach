@@ -120,6 +120,11 @@ tags:
       The household's dinner plans. A plan covers a period of days, from its first to its last day, with at most one
       dinner per day. Starting a plan makes a draft, the app's proposal; confirming the draft makes it the active
       plan.
+  - name: Events
+    description: >-
+      Events on days, which the planner follows when it proposes dinners: more servings, a cooking-time limit,
+      leftovers, a special dinner and no dinner. An event belongs to the household and a date, not to a plan. In the
+      app they are called villkor (conditions).
 
 components:
   securitySchemes:
@@ -163,16 +168,39 @@ components:
         - `inUse`: something in the household still uses what is being removed.
         - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
         - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+        - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
         - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
           started or confirmed.
         - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
+        - `eventKindTaken`: the day already has an event of this kind.
+        - `eventKindsClash`: the event can't share its day with an event the day has (see `PlanEventInput`), or its
+          leftovers from the freezer can't share a day with more servings.
+        - `leftoversSourceInUse`: another day eats this day's leftovers, so the day must cook: it can't get a
+          `noDinner` or `needLeftovers` event.
+        - `leftoversSourceNotCooking`: the leftovers' source day doesn't cook, because it has a `noDinner` or
+          `needLeftovers` event.
+        - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
         - `calendarAccessMissing` (`422`): the caller's Google account isn't connected to Clerk, or hasn't granted
           the calendar scopes. The client asks the member to connect Google Calendar again (re-authorize).
         - `calendarNotWritable` (`422`): the caller can't add events to that calendar, or it isn't in their Google
           calendar list. The client asks the member to pick another calendar.
 
         More codes may be added, so treat one you don't know as no code.
-      enum: [duplicateName, inUse, frozenInUse, unitInUse, planActive, planNotDraft, calendarAccessMissing, calendarNotWritable]
+      enum:
+        - duplicateName
+        - inUse
+        - frozenInUse
+        - unitInUse
+        - freshAndFreezable
+        - planActive
+        - planNotDraft
+        - eventKindTaken
+        - eventKindsClash
+        - leftoversSourceInUse
+        - leftoversSourceNotCooking
+        - mealReserved
+        - calendarAccessMissing
+        - calendarNotWritable
       examples: [duplicateName]
 
     # ───────── Health ─────────
@@ -570,6 +598,12 @@ components:
         ingredient, so every field is sent each time.
 
 
+        Perishable or freezable, never both: an ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or
+        neither. A body with both true is `422` with `code` `freshAndFreezable`. Of the rules the backend checks
+        rather than the schema, this one comes first, so it is the answer even when the body also breaks a freezer
+        or protein rule, or a `409` rule.
+
+
         Freezer rules (`422` when broken): when `canBeFrozen` is false, `freezerMode` and `thawDaysAhead` are
         both null. When it is true, `freezerMode` is set, and `thawDaysAhead` is 0–7 or null. The schema keeps
         the fields flat, so the backend checks these rules rather than the schema.
@@ -589,10 +623,12 @@ components:
           $ref: '#/components/schemas/BaseUnit'
         fresh:
           type: boolean
-          description: Fresh or perishable, so it is bought close to when it is cooked.
+          description: >-
+            Fresh or perishable, so it is bought close to when it is cooked. Never true together with
+            `canBeFrozen`.
         canBeFrozen:
           type: boolean
-          description: Whether it can be kept in the freezer stash.
+          description: Whether it can be kept in the freezer stash. Never true together with `fresh`.
         freezerMode:
           description: How it comes out of the freezer. Set when `canBeFrozen`, otherwise null.
           oneOf:
@@ -1026,9 +1062,10 @@ components:
               type: [string, 'null']
               format: date
               description: >-
-                The day of the "need leftovers" event that reserved this meal, as `YYYY-MM-DD`, or null when the
-                meal is free. Set by the backend; another day can't take a reserved meal. A reserved meal can
-                still be edited and removed. Always null until events can reserve meals.
+                The day of the `needLeftovers` event that reserved this meal (`LeftoversFromFreezer`), as
+                `YYYY-MM-DD`, or null when the meal is free. Set by the backend; another day can't take a reserved
+                meal. A reserved meal can still be edited and removed, and the day that reserved it then eats what
+                is left of its meals. Deleting or changing the event frees the meal.
               examples: [null]
           required: [addedOn, plannedFor]
 
@@ -1181,19 +1218,47 @@ components:
         bodies keep their own limits, such as `Servings`.
       examples: [4]
 
+    FreezerPortion:
+      type: object
+      description: One ready-made meal from the freezer that a leftovers day eats.
+      properties:
+        mealId:
+          type: string
+          format: uuid
+          description: The ready-made meal (`FreezerMeal`), reserved by the day's `needLeftovers` event.
+        recipeId:
+          type: string
+          format: uuid
+          description: The meal's recipe.
+        recipeName:
+          type: string
+          description: The meal's recipe's name.
+          examples: [Köttfärssås]
+        servings:
+          $ref: '#/components/schemas/MealServings'
+      required: [mealId, recipeId, recipeName, servings]
+
     PlanDinner:
       type: object
-      description: >-
-        The dinner planned for a day: a recipe at a number of servings. A dinner keeps its recipe's name, so a past
-        day still reads correctly after the recipe is deleted: deleting a recipe empties the days from today on that
-        have it (their `dinner` becomes null), while the days before today keep it with `recipeId` null.
+      description: |-
+        The dinner planned for a day. A day is one of three kinds:
+        - **A cooking day** cooks its own recipe. `leftoversOf` is null and `fromFreezer` is empty.
+        - **A leftovers day from a day** (a `needLeftovers` event from an earlier day) eats what that day cooks:
+          `leftoversOf` is the cooking day, `recipeId` and `recipeName` are that day's, and `fromFreezer` is empty.
+        - **A freezer day** (a `needLeftovers` event from the freezer) eats ready-made meals: `fromFreezer` lists them,
+          `recipeId` and `recipeName` are the first meal's, and `leftoversOf` is null.
+
+        A dinner keeps its recipe's name, so a past day still reads correctly after the recipe is deleted: deleting a
+        recipe empties the days from today on that cook it (their `dinner` becomes null), while the days before
+        today keep it with `recipeId` null.
       properties:
         recipeId:
           type: [string, 'null']
           format: uuid
           description: >-
-            The recipe, one of the household's main recipes. Null only on a day before today whose recipe has since
-            been deleted.
+            The recipe, one of the household's main recipes: the day's own, the cooking day's on a leftovers day, or
+            the first meal's on a freezer day. Null only when the recipe has since been deleted: on a day before today,
+            or on a leftovers day that eats from such a day.
           examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
         recipeName:
           type: string
@@ -1203,9 +1268,37 @@ components:
         servings:
           $ref: '#/components/schemas/PlanServings'
           description: >-
-            How many servings to cook. The planner uses the household's `defaultServings` from the settings at the
-            time the plan is made.
-      required: [recipeId, recipeName, servings]
+            How many servings the day's dinner is. A day's own servings are its `moreServings` event's, or else the
+            household's `defaultServings` from the settings when the day was proposed. A cooking day adds the
+            servings of every leftovers day that eats from it, since it is cooked bigger for them. A freezer day's
+            servings are its meals' total.
+        side:
+          description: >-
+            The side served with the dinner: one of the recipe's preferred `sides`, or null when the recipe has
+            none, when the household removed it (`setPlanDaySide`), or when it is no longer one of the recipe's
+            `sides`. A side stops being one when it is taken off the recipe's `sides`, when its side recipe is
+            deleted or made a main, and when the dinner's recipe is deleted (`recipeId` null). The planner picks it
+            (see `Plan`). A side recipe is cooked at the dinner's `servings`: its amounts scale by `servings`
+            divided by the side recipe's own servings, and its ingredients join the plan's shopping. A leftovers
+            day from a day shows its cooking day's side, and a freezer day has none (null); neither has a side of
+            its own to change.
+          oneOf:
+            - $ref: '#/components/schemas/PreferredSide'
+            - type: 'null'
+        leftoversOf:
+          type: [string, 'null']
+          format: date
+          description: >-
+            On a leftovers day from a day, the cooking day it eats from, as `YYYY-MM-DD`; null on every other day.
+          examples: [null]
+        fromFreezer:
+          type: array
+          description: >-
+            On a freezer day, the ready-made meals it eats, in the event's order; empty on every other day. A meal
+            that is no longer in the freezer is left out, and a freezer day with none left has no dinner.
+          items:
+            $ref: '#/components/schemas/FreezerPortion'
+      required: [recipeId, recipeName, servings, side, leftoversOf, fromFreezer]
 
     PlanDay:
       type: object
@@ -1218,26 +1311,213 @@ components:
           examples: ['2026-12-14']
         dinner:
           description: >-
-            The day's dinner, or null when the day has none: no recipe could be placed there, or its recipe was
-            deleted while the day was today or later.
+            The day's dinner, or null when the day has none: it has a `noDinner` event, no recipe could be placed
+            there (see `noSuitableOption`), its recipe was deleted while the day was today or later, or it is a
+            leftovers day with nothing to eat (its cooking day has no dinner of its own or is outside the plan, or
+            its ready-made meals are gone).
           oneOf:
             - $ref: '#/components/schemas/PlanDinner'
             - type: 'null'
-      required: [date, dinner]
+        noSuitableOption:
+          description: >-
+            The No suitable option flag: set when the planner tried to fill the day and no recipe passed its rules,
+            so the day has no dinner. Null on every other day, including a day with a dinner and a day emptied
+            another way, such as by deleting its recipe. Only the planner sets it, and placing a dinner on the day
+            (`setPlanDayDinner`) clears it.
+          oneOf:
+            - $ref: '#/components/schemas/NoSuitableOption'
+            - type: 'null'
+      required: [date, dinner, noSuitableOption]
+
+    NoSuitableOption:
+      type: object
+      description: Why the planner left a day empty.
+      properties:
+        reasons:
+          type: array
+          description: >-
+            Every rule that ruled out at least one of the day's candidates, each rule at most once, in the order
+            `limitedTime`, `weekdayTime`, `special`, `proteinGap`, `proteinFamilyGap`, `recipeGap`. The candidates
+            are the household's main recipes (never a side): on an ordinary day the mains without a special tag, and
+            on a special day the mains with its tag.
+
+
+            Empty when the day had no candidates at all, such as when the household has no main recipes, or none
+            without a special tag. A special day whose tag no recipe has gets only `special`, and `special` appears
+            on no other day. A day with a `limitedTime` event never gets `weekdayTime`, because the event's limit
+            replaces the weekday's.
+          items:
+            $ref: '#/components/schemas/SlotRule'
+      required: [reasons]
+
+    SlotRule:
+      description: >-
+        A rule that can leave a day empty, told apart by `rule`. All the other rules only rank the recipes that
+        pass these.
+      oneOf:
+        - $ref: '#/components/schemas/LimitedTimeRule'
+        - $ref: '#/components/schemas/WeekdayTimeRule'
+        - $ref: '#/components/schemas/SpecialRule'
+        - $ref: '#/components/schemas/ProteinGapRule'
+        - $ref: '#/components/schemas/ProteinFamilyGapRule'
+        - $ref: '#/components/schemas/RecipeGapRule'
+      discriminator:
+        propertyName: rule
+        mapping:
+          limitedTime: '#/components/schemas/LimitedTimeRule'
+          weekdayTime: '#/components/schemas/WeekdayTimeRule'
+          special: '#/components/schemas/SpecialRule'
+          proteinGap: '#/components/schemas/ProteinGapRule'
+          proteinFamilyGap: '#/components/schemas/ProteinFamilyGapRule'
+          recipeGap: '#/components/schemas/RecipeGapRule'
+
+    LimitedTimeRule:
+      type: object
+      description: >-
+        The day's limited-time event: a recipe whose `cookingMinutes` is more than the event's minutes is ruled
+        out. The event's limit replaces the weekday's for that day, even when it is longer.
+      properties:
+        rule:
+          type: string
+          enum: [limitedTime]
+        maxMinutes:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 600
+          description: The event's longest cooking time, in minutes.
+          examples: [20]
+      required: [rule, maxMinutes]
+
+    WeekdayTimeRule:
+      type: object
+      description: >-
+        The household's longest cooking time for the day's weekday (`maxCookingMinutes` in the settings): a recipe
+        whose `cookingMinutes` is more is ruled out. A weekday without a limit rules nothing out.
+      properties:
+        rule:
+          type: string
+          enum: [weekdayTime]
+        maxMinutes:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 600
+          description: The weekday's limit, in minutes, when the plan was made.
+          examples: [30]
+      required: [rule, maxMinutes]
+
+    SpecialRule:
+      type: object
+      description: The day is a special dinner, and no main recipe has its tag.
+      properties:
+        rule:
+          type: string
+          enum: [special]
+        tag:
+          $ref: '#/components/schemas/SpecialTag'
+          description: The special day's tag, as the event has it.
+      required: [rule, tag]
+
+    ProteinGapRule:
+      type: object
+      description: >-
+        The exact-protein gap (`proteinGapDays` in the settings): a recipe whose main protein was planned too
+        recently is ruled out. Recipes without a main protein skip it.
+      properties:
+        rule:
+          type: string
+          enum: [proteinGap]
+        ingredientIds:
+          type: array
+          minItems: 1
+          description: >-
+            The main proteins the gap ruled out, each once, in no particular order. An ingredient the household
+            has since deleted is left out, and the rule with it when none is left.
+          items:
+            type: string
+            format: uuid
+            examples: [9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d]
+      required: [rule, ingredientIds]
+
+    ProteinFamilyGapRule:
+      type: object
+      description: >-
+        The protein-family gap (`proteinFamilyGapDays` in the settings): a recipe whose main protein's family was
+        planned too recently is ruled out. Recipes without a main protein skip it.
+      properties:
+        rule:
+          type: string
+          enum: [proteinFamilyGap]
+        proteinFamilyIds:
+          type: array
+          minItems: 1
+          description: >-
+            The protein families the gap ruled out, each once, in no particular order. A family the household has
+            since deleted is left out, and the rule with it when none is left.
+          items:
+            type: string
+            format: uuid
+            examples: [5d8a1f3c-2b7e-4c9a-8e6f-1a2b3c4d5e6f]
+      required: [rule, proteinFamilyIds]
+
+    RecipeGapRule:
+      type: object
+      description: 'The recipe gap (`recipeGapDays` in the settings): a recipe planned too recently is ruled out.'
+      properties:
+        rule:
+          type: string
+          enum: [recipeGap]
+      required: [rule]
 
     Plan:
       type: object
-      description: >-
+      description: |-
         A plan: its period, its status and every day of the period.
 
-
         **How the planner proposes the days** (`createPlan`): each day gets one main recipe (never a side) at the
-        household's default servings, picked at random among the recipes that pass the rules. The recipe gap
-        (`recipeGapDays` in the settings) is kept: a recipe planned on a day doesn't come back until that many days
-        later, so with 14 days a recipe planned on 20 December can come back on 3 January at the earliest. The gap
-        looks back into the active plans' days before the period, as well as the days already proposed in the
-        period. A day where no recipe passes gets no dinner. Later tickets add rules and preferences (events, the
-        cooking-time limit, the protein gaps, the freezer and sides) and the fields that go with them.
+        household's default servings, picked at random among the day's candidates that pass every rule that can
+        leave a day empty (`SlotRule`). The candidates on an ordinary day are the mains without a special tag. Four
+        rules come from the settings. The weekday time (`maxCookingMinutes`): a recipe's `cookingMinutes` is at most
+        the limit for the day's weekday, and a weekday whose limit is null has none. The exact-protein gap
+        (`proteinGapDays`): a recipe whose main protein (bacon) was planned on an earlier day doesn't come back until
+        that many days later. The protein-family gap (`proteinFamilyGapDays`): the same for the main protein's
+        family (pork). The recipe gap (`recipeGapDays`): the same for the recipe itself.
+
+        Recipes without a main protein skip both protein gaps. A gap of N days lets the recipe, protein or family
+        come back N days later at the earliest: with a recipe gap of 14, a recipe planned on 20 December can come
+        back on 3 January; with a family gap of 2, pork on a Monday can come back on the Wednesday. A gap of 0 rules
+        nothing out. Every gap looks back into the active plans' days before the period, as well as the days
+        already proposed in the period. A recipe's main protein and its family are worked out from its ingredients
+        as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no
+        candidate passes gets no dinner, and `noSuitableOption` says why. Later tickets add the freezer, and the
+        fields that go with it.
+
+        **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
+        recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one
+        on a line of any of the period's dinners, or in a side already picked for an earlier day of the period. A
+        plain ingredient side reuses its ingredient, and a side recipe reuses one when one of its lines has it.
+        Among the sides that reuse one, or among all of the recipe's sides when none does, it picks at random.
+        Nothing carries over from an earlier plan. The household can change or remove a day's side with
+        `setPlanDaySide`.
+
+        **Events** (`PlanEvent`) on the plan's days decide them:
+        - `noDinner`: the day has no dinner.
+        - `needLeftovers`: nothing is cooked. From a day, it eats that day's dinner, and the cooking day is cooked
+          bigger; the cooking day must be in the same plan, otherwise the leftovers day has no dinner. From the
+          freezer, it eats the reserved meals. A leftovers day counts for no gap, and a day with a `noDinner` or
+          `needLeftovers` event is never flagged `noSuitableOption`.
+        - `special`: the day's candidates are the mains with the event's tag among their special tags (compared like
+          tags are), instead of the mains without a special tag.
+        - `limitedTime`: only recipes that cook in at most `maxMinutes` can fill the day. It replaces the weekday
+          time for that day, longer or shorter.
+        - `moreServings`: the day's own servings.
+
+        Events on days from today on can be added, changed and removed at any time, with or without a plan. Each
+        change proposes the days it touches again, in the draft and in the active plan that have them: the event's
+        date, and its earlier date when it moves. Every other day keeps its recipe and its side, and the gaps are
+        then kept towards the days on both sides. A cooking day's servings follow its leftovers days, and a
+        leftovers day eats whatever its cooking day cooks, as the plan is read.
       properties:
         id:
           type: string
@@ -1264,6 +1544,105 @@ components:
             $ref: '#/components/schemas/PlanDay'
       required: [id, firstDay, lastDay, status, days]
 
+    PlanDaySideInput:
+      type: object
+      description: The body of `setPlanDaySide`.
+      properties:
+        side:
+          description: >-
+            The day's new side: one of its dinner's recipe's preferred `sides`, or null for no side. Anything else
+            is `422`: a side the recipe doesn't list, including an id the household doesn't have.
+          oneOf:
+            - $ref: '#/components/schemas/PreferredSide'
+            - type: 'null'
+      required: [side]
+
+    PlanDayDinnerInput:
+      type: object
+      description: The body of `setPlanDayDinner`.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: >-
+            The recipe to place on the day: one of the household's main recipes. A side recipe, or an id the
+            household doesn't have, is `422`.
+          examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
+      required: [recipeId]
+
+    SlotCandidate:
+      type: object
+      description: A main recipe that could be placed on a day, with the rules it would break there.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: The recipe, one of the household's main recipes.
+          examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
+        brokenRules:
+          type: array
+          description: >-
+            The rules the recipe would break on the day, each at most once, in the order `limitedTime`,
+            `weekdayTime`, `missingTag`, `specialRecipe`, `proteinGap`, `proteinFamilyGap`, `recipeGap`. Empty when
+            the recipe passes every rule.
+          items:
+            $ref: '#/components/schemas/CandidateRule'
+      required: [recipeId, brokenRules]
+
+    CandidateRule:
+      description: >-
+        A rule one recipe would break on a day, told apart by `rule`. These are the rules that can leave a day empty
+        (`SlotRule`), seen from one recipe. A day has one time rule: `limitedTime` with its limited-time event's
+        limit, and otherwise `weekdayTime` with the weekday's limit as the settings have it now. A gap names the
+        recipe's own main protein or its family, so `ingredientIds` and `proteinFamilyIds` hold exactly one id. The
+        special rule is split in two, because a recipe can break it either way: `missingTag` on a special day and
+        `specialRecipe` on an ordinary one.
+      oneOf:
+        - $ref: '#/components/schemas/LimitedTimeRule'
+        - $ref: '#/components/schemas/WeekdayTimeRule'
+        - $ref: '#/components/schemas/MissingTagRule'
+        - $ref: '#/components/schemas/SpecialRecipeRule'
+        - $ref: '#/components/schemas/ProteinGapRule'
+        - $ref: '#/components/schemas/ProteinFamilyGapRule'
+        - $ref: '#/components/schemas/RecipeGapRule'
+      discriminator:
+        propertyName: rule
+        mapping:
+          limitedTime: '#/components/schemas/LimitedTimeRule'
+          weekdayTime: '#/components/schemas/WeekdayTimeRule'
+          missingTag: '#/components/schemas/MissingTagRule'
+          specialRecipe: '#/components/schemas/SpecialRecipeRule'
+          proteinGap: '#/components/schemas/ProteinGapRule'
+          proteinFamilyGap: '#/components/schemas/ProteinFamilyGapRule'
+          recipeGap: '#/components/schemas/RecipeGapRule'
+
+    MissingTagRule:
+      type: object
+      description: The day is a special dinner, and the recipe doesn't have its tag (compared ignoring case).
+      properties:
+        rule:
+          type: string
+          enum: [missingTag]
+        tag:
+          $ref: '#/components/schemas/SpecialTag'
+          description: The special day's tag, as the event has it.
+      required: [rule, tag]
+
+    SpecialRecipeRule:
+      type: object
+      description: The day is an ordinary day, and the recipe has special tags, so the planner never proposes it there.
+      properties:
+        rule:
+          type: string
+          enum: [specialRecipe]
+        tags:
+          type: array
+          minItems: 1
+          description: The recipe's special tags, as the recipe has them.
+          items:
+            $ref: '#/components/schemas/SpecialTag'
+      required: [rule, tags]
+
     CurrentPlans:
       type: object
       description: The household's plans that still matter. Each is null when there is none.
@@ -1281,6 +1660,260 @@ components:
             - $ref: '#/components/schemas/Plan'
             - type: 'null'
       required: [active, draft]
+
+    PlanLengthSuggestion:
+      type: object
+      description: >-
+        A plan length suggested from the protein in the freezer, looking at quantities only: the planner's rules,
+        events and the variety of the recipe bank play no part.
+
+
+        For each protein ingredient with packs in the freezer, one dinner needs the household's `defaultServings`
+        times the amount per serving that the household's main recipes with it as their main protein use (the
+        median over those recipes of each recipe's amount divided by its servings). The ingredient covers as many
+        whole dinners as the total size of its packs holds. A protein that no main recipe has as its main protein
+        covers none, and neither do ingredients that aren't proteins or ready-made meals. `freezerDinners` is the
+        sum over the proteins, and `days` is that many days, at most 42 (the longest plan).
+
+
+        Example: 2 400 g of pork tenderloin in three packs, two recipes using 150 g and 200 g per serving (median
+        175 g), and 4 default servings: one dinner needs 700 g, so the tenderloin covers 3 dinners.
+
+
+        Packs a plan has claimed don't count: the dinners of the active plan from today on use them, and a new
+        draft can overlap that plan. The household's existing draft claims none here, because starting a plan
+        replaces it. Until plans claim packs (#68), every pack counts.
+      properties:
+        days:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          maximum: 42
+          description: >-
+            The suggested plan length in days, both the first and the last day included: `freezerDinners`, at most
+            42. Null when `freezerDinners` is 0, since there is nothing to suggest from; the app then keeps its own
+            default.
+          examples: [12]
+        freezerDinners:
+          type: integer
+          format: int32
+          minimum: 0
+          description: How many dinners the protein in the freezer covers at the default servings. It can exceed 42.
+          examples: [12]
+      required: [days, freezerDinners]
+
+    # ───────── Events ─────────
+    EventNote:
+      type: [string, 'null']
+      maxLength: 60
+      description: >-
+        A short note shown on the day, such as "Mormor kommer", or null. Leading and trailing whitespace is removed
+        before it is checked and stored, and a note that is blank after that is stored as null.
+      examples: [Mormor kommer]
+
+    EventServings:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 50
+      description: >-
+        The total servings for that day's dinner, not extra servings on top of the default. The same range as a
+        ready-made meal's servings (`MealServings`).
+      examples: [8]
+
+    EventMinutes:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 600
+      description: >-
+        The longest cooking time that day, in minutes. It replaces the weekday's `maxCookingMinutes` from the
+        settings for that day, whether it is shorter or longer.
+      examples: [20]
+
+    LeftoversSource:
+      description: >-
+        Where a `needLeftovers` day's dinner comes from: an earlier day that is cooked bigger, or ready-made meals
+        from the freezer. Told apart by `from`.
+      oneOf:
+        - $ref: '#/components/schemas/LeftoversFromDay'
+        - $ref: '#/components/schemas/LeftoversFromFreezer'
+      discriminator:
+        propertyName: from
+        mapping:
+          day: '#/components/schemas/LeftoversFromDay'
+          freezer: '#/components/schemas/LeftoversFromFreezer'
+
+    LeftoversFromDay:
+      type: object
+      description: >-
+        The day eats the dinner cooked on an earlier day, which is cooked bigger by this day's servings. Several
+        leftovers days can eat from the same day.
+      properties:
+        from:
+          type: string
+          enum: [day]
+        date:
+          type: string
+          format: date
+          description: >-
+            The cooking day, as `YYYY-MM-DD`. It must be today or later, before the event's date and at most 2 days
+            before it (leftovers keep 2 days in the fridge), otherwise `422`. It must cook: a day with a `noDinner`
+            or `needLeftovers` event is `409` with `code` `leftoversSourceNotCooking`.
+          examples: ['2026-12-16']
+      required: [from, date]
+
+    LeftoversFromFreezer:
+      type: object
+      description: >-
+        The day eats ready-made meals from the freezer, which the event reserves (their `plannedFor` is this day).
+        The meals can be of different recipes, and the day's servings are their total.
+      properties:
+        from:
+          type: string
+          enum: [freezer]
+        mealIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          description: >-
+            The ready-made meals, in the order they are shown. Each must be one of the household's meals in the
+            freezer, and an id twice is `422`. A meal another event has reserved is `409` with `code`
+            `mealReserved`.
+          items:
+            type: string
+            format: uuid
+      required: [from, mealIds]
+
+    MoreServingsEventInput:
+      type: object
+      description: The day's dinner is cooked for `servings` in all, for example when guests come.
+      properties:
+        kind:
+          type: string
+          enum: [moreServings]
+        date:
+          $ref: '#/components/schemas/EventDate'
+        note:
+          $ref: '#/components/schemas/EventNote'
+        servings:
+          $ref: '#/components/schemas/EventServings'
+      required: [kind, date, note, servings]
+
+    LimitedTimeEventInput:
+      type: object
+      description: >-
+        The day's cooking-time limit: only recipes that cook in at most `maxMinutes` are proposed. It replaces the
+        weekday's limit from the settings for that day, so it can allow more time as well as less.
+      properties:
+        kind:
+          type: string
+          enum: [limitedTime]
+        date:
+          $ref: '#/components/schemas/EventDate'
+        note:
+          $ref: '#/components/schemas/EventNote'
+        maxMinutes:
+          $ref: '#/components/schemas/EventMinutes'
+      required: [kind, date, note, maxMinutes]
+
+    NeedLeftoversEventInput:
+      type: object
+      description: Nothing is cooked that day. It eats leftovers from `source`.
+      properties:
+        kind:
+          type: string
+          enum: [needLeftovers]
+        date:
+          $ref: '#/components/schemas/EventDate'
+        note:
+          $ref: '#/components/schemas/EventNote'
+        source:
+          $ref: '#/components/schemas/LeftoversSource'
+      required: [kind, date, note, source]
+
+    SpecialEventInput:
+      type: object
+      description: >-
+        A special dinner: only recipes with `tag` among their special tags fill the day. Recipes with any special tag
+        are never proposed on a day without a matching special event.
+      properties:
+        kind:
+          type: string
+          enum: [special]
+        date:
+          $ref: '#/components/schemas/EventDate'
+        note:
+          $ref: '#/components/schemas/EventNote'
+        tag:
+          $ref: '#/components/schemas/SpecialTag'
+          description: >-
+            One of the special tags on the household's recipes, compared like tags are (`SpecialTag`), otherwise
+            `422`. It is stored as sent, after trimming.
+      required: [kind, date, note, tag]
+
+    NoDinnerEventInput:
+      type: object
+      description: Eating out or away. The day gets no dinner.
+      properties:
+        kind:
+          type: string
+          enum: [noDinner]
+        date:
+          $ref: '#/components/schemas/EventDate'
+        note:
+          $ref: '#/components/schemas/EventNote'
+      required: [kind, date, note]
+
+    EventDate:
+      type: string
+      format: date
+      description: >-
+        The event's day, as `YYYY-MM-DD`. Today or later, in Swedish time (Europe/Stockholm), otherwise `422`. It
+        doesn't have to be in a plan: an event belongs to the household and the date.
+      examples: ['2026-12-17']
+
+    PlanEventInput:
+      description: |-
+        The body of create and update: the event's day, its `kind` with what that kind holds, and an optional note.
+        Update replaces the whole event, so its kind and date can change too.
+
+        A day has at most one event of each kind, and not every kind can share a day:
+        - `noDinner` stands alone.
+        - `needLeftovers` shares a day only with `moreServings`, and not even that when its leftovers come from the
+          freezer, because the meals' servings are the day's.
+        - `moreServings`, `limitedTime` and `special` combine freely with each other.
+      oneOf:
+        - $ref: '#/components/schemas/MoreServingsEventInput'
+        - $ref: '#/components/schemas/LimitedTimeEventInput'
+        - $ref: '#/components/schemas/NeedLeftoversEventInput'
+        - $ref: '#/components/schemas/SpecialEventInput'
+        - $ref: '#/components/schemas/NoDinnerEventInput'
+      discriminator:
+        propertyName: kind
+        mapping:
+          moreServings: '#/components/schemas/MoreServingsEventInput'
+          limitedTime: '#/components/schemas/LimitedTimeEventInput'
+          needLeftovers: '#/components/schemas/NeedLeftoversEventInput'
+          special: '#/components/schemas/SpecialEventInput'
+          noDinner: '#/components/schemas/NoDinnerEventInput'
+
+    PlanEvent:
+      description: >-
+        One of the household's events: something about a day's dinner that the planner follows, such as guests,
+        little time or eating out. An event belongs to the household and its date, not to a plan, so it stays when a
+        draft is discarded or a new plan is started, and every plan that has its date follows it.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Assigned by the backend.
+              examples: [3c9e2a7d-5b1f-4d8e-a2c6-9f0b7e1d4a58]
+          required: [id]
+        - $ref: '#/components/schemas/PlanEventInput'
 
   # ───────── Reusable Responses ─────────
   responses:
@@ -1756,6 +2389,9 @@ paths:
     post:
       operationId: createIngredient
       summary: Add an ingredient to the household's list.
+      description: >-
+        An ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither: both true is `422` with
+        `code` `freshAndFreezable`. The other `422`s have no `code`.
       tags: [Ingredients]
       requestBody:
         required: true
@@ -1801,6 +2437,12 @@ paths:
         unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code`
         `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A
         duplicate name (`duplicateName`) is reported only when neither rule is broken.
+
+
+        An ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither: both true is `422` with `code`
+        `freshAndFreezable`, checked before the `409` rules. The other `422`s have no `code`. So an ingredient with
+        packs in the freezer can't be made perishable until the packs are removed: that needs `canBeFrozen` false,
+        which is `frozenInUse`.
 
 
         `isProtein` and `proteinFamilyId` can always change. Recipes follow the ingredient: their protein family
@@ -2551,6 +3193,29 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/plans/length-suggestion:
+    get:
+      operationId: getPlanLengthSuggestion
+      summary: Suggest how many days the next plan could be, from the protein in the freezer.
+      description: >-
+        How many dinners the protein in the freezer covers at the household's `defaultServings`, and a plan length
+        from it (see `PlanLengthSuggestion`). It looks at quantities only, not the planner's rules, and changes
+        nothing. The household accepts the suggestion or chooses its own period for `createPlan`.
+      tags: [Plans]
+      responses:
+        '200':
+          description: The suggestion.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanLengthSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/plans/{planId}:
     parameters:
       - name: planId
@@ -2611,6 +3276,337 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/days/{date}/side:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    put:
+      operationId: setPlanDaySide
+      summary: Change or remove the side of a planned dinner.
+      description: >-
+        Sets the day's side to another of its recipe's preferred `sides`, or removes it with `side: null`. The rest
+        of the plan stays as it is. It works on the draft and on the active plan, on a day from today on that has a
+        dinner. Sending the side the day already has changes nothing.
+
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
+        today, a day with no dinner, a leftovers day or a freezer day (a day with a `needLeftovers` event has no side
+        of its own), or a side that isn't one of the recipe's `sides`.
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDaySideInput'
+      responses:
+        '200':
+          description: The whole plan, with the day's new side.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # EVENTS
+  # ─────────────────────────
+  /api/v1/events:
+    get:
+      operationId: listEvents
+      summary: List the household's events from one day to another, both included.
+      description: >-
+        Sorted by date, and within a day in the order they were added. Past events are included. `422` when `to` is
+        before `from`, or when the period is longer than 366 days.
+      tags: [Events]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: The first day, as `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+          example: '2026-12-14'
+        - name: to
+          in: query
+          required: true
+          description: The last day, as `YYYY-MM-DD`, included.
+          schema:
+            type: string
+            format: date
+          example: '2026-12-27'
+      responses:
+        '200':
+          description: The events in the period. Empty when there are none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlanEvent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createEvent
+      summary: Add an event to a day, and propose that day again in the plans that have it.
+      description: |-
+        The day must be today or later, and the event's values valid (see `PlanEventInput`), otherwise `422`.
+        `409` when the day can't take it, with a `code`:
+        - `eventKindTaken`: the day already has an event of this kind.
+        - `eventKindsClash`: the day has an event it can't be combined with (see `PlanEventInput`).
+        - `leftoversSourceInUse`: a `noDinner` or `needLeftovers` event on a day that another day's leftovers come
+          from.
+        - `leftoversSourceNotCooking`: leftovers from a day that has a `noDinner` or `needLeftovers` event.
+        - `mealReserved`: leftovers from a ready-made meal that another event has reserved.
+
+        The draft and the active plan that have the day propose it again (see `Plan`).
+      tags: [Events]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanEventInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanEvent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/events/{eventId}:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateEvent
+      summary: Replace an event, which may change its kind and date too.
+      description: >-
+        The same rules as `createEvent`, checked as if the event were not there. An event on a day before today
+        can't be changed (`422`). The plans propose the event's old day and its new day again, except when only the
+        note changed: then no plan day changes.
+      tags: [Events]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanEventInput'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanEvent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteEvent
+      summary: Remove an event, and propose its day again in the plans that have it.
+      description: >-
+        An event on a day before today can't be removed (`422`). Removing a `needLeftovers` event frees its
+        ready-made meals.
+      tags: [Events]
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/days/{date}/candidates:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    get:
+      operationId: listSlotCandidates
+      summary: List every main recipe for a day, fewest broken rules first.
+      description: >-
+        The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would
+        break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special
+        tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then
+        the recipe's name A–Ö (Swedish order).
+
+
+        **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings,
+        the day's events and each recipe's main protein and family. The day is ranked as if it were empty: the
+        dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a
+        recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of
+        N days when it, its main protein or that protein's family is planned fewer than N days before or after the
+        day. Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a
+        main protein skip both protein gaps.
+
+
+        **`protein`** keeps only the recipes with that main protein. It works on any day of the plan, including a
+        day before today, and changes nothing.
+
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a `protein`
+        that is neither an id nor `none`.
+      tags: [Plans]
+      parameters:
+        - name: protein
+          in: query
+          required: false
+          description: >-
+            Keep only the recipes whose main protein is this ingredient (its id), or `none` for the recipes without
+            a main protein. An id that is no recipe's main protein gives an empty list.
+          schema:
+            type: string
+            pattern: '^(none|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$'
+          examples:
+            ingredient:
+              value: 9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d
+            withoutProtein:
+              value: none
+      responses:
+        '200':
+          description: The day's candidates, fewest broken rules first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SlotCandidate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/days/{date}/dinner:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    put:
+      operationId: setPlanDayDinner
+      summary: Place a recipe on a day.
+      description: >-
+        Puts a main recipe on a day of the draft or the active plan, from today on, replacing the dinner the day
+        had. Any main can be placed, whatever rules it breaks (`listSlotCandidates` names them). The dinner gets the
+        day's servings: its more-servings event's, and otherwise the household's `defaultServings` as the settings
+        have it now. It gets a new side, picked as the planner picks one (see `Plan`), with the plan's other days as
+        what the plan already needs. The day's `noSuitableOption` becomes null. Every other day keeps its dinner; a
+        leftovers day that eats this day's dinner follows it, and the day is cooked bigger by its servings, as for
+        any cooking day (see `PlanDinner`). Placing the recipe the day already has changes
+        nothing: the dinner keeps its servings and its side.
+
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
+        today, a day with a no-dinner or need-leftovers event (those change only through their event), and a
+        `recipeId` that is a side recipe or that the household doesn't have.
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDayDinnerInput'
+      responses:
+        '200':
+          description: The whole plan, with the day's new dinner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':

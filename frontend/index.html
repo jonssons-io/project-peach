@@ -28,6 +28,18 @@
       content="Foodie"
     />
     <title>Foodie</title>
+    <style>
+      /* The theme's background before the stylesheet loads, so the page
+         doesn't flash white or grey. Matches --background in styles.css. */
+      html {
+        background: #fff;
+        color-scheme: light;
+      }
+      html.dark {
+        background: #0a0a0a;
+        color-scheme: dark;
+      }
+    </style>
     <script>
       // Apply the saved theme before first paint (see src/features/theme).
       try {

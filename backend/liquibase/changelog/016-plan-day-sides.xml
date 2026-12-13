@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="016-plan-day-sides" author="project-peach">
+        <comment>
+            Issue #72: the side served with a planned dinner, one of its recipe's preferred sides (recipe_sides).
+
+            A day's side is either a plain ingredient (side_ingredient_id) or a side recipe (side_recipe_id), never
+            both, and only on a day with a dinner. Existing days get no side.
+
+            The API shows a stored side only while it is still one of the dinner's recipe's sides: it is worked out
+            when read, against recipe_sides. So editing a recipe's sides, deleting a side recipe or making it a main
+            never touches plan days, and a stale side simply reads as null. Neither reference blocks a delete: ON
+            DELETE SET NULL clears only the side's own column. An ingredient that is still one of a main's sides
+            can't be deleted anyway (recipe_sides_ingredient_fkey), so a side that would still show never loses its
+            ingredient.
+
+            Both foreign keys include household_id, so a day can never point at another household's ingredient or
+            recipe. ingredients and recipes already have UNIQUE (id, household_id).
+        </comment>
+        <sql>
+            ALTER TABLE plan_days
+                ADD COLUMN side_ingredient_id UUID,
+                ADD COLUMN side_recipe_id UUID,
+                ADD CONSTRAINT plan_days_one_side_check CHECK (num_nonnulls(side_ingredient_id, side_recipe_id) &lt;= 1),
+                ADD CONSTRAINT plan_days_side_dinner_check
+                    CHECK (recipe_name IS NOT NULL OR num_nonnulls(side_ingredient_id, side_recipe_id) = 0),
+                ADD CONSTRAINT plan_days_side_ingredient_fkey FOREIGN KEY (side_ingredient_id, household_id)
+                    REFERENCES ingredients (id, household_id) ON DELETE SET NULL (side_ingredient_id),
+                ADD CONSTRAINT plan_days_side_recipe_fkey FOREIGN KEY (side_recipe_id, household_id)
+                    REFERENCES recipes (id, household_id) ON DELETE SET NULL (side_recipe_id);
+            CREATE INDEX plan_days_side_ingredient_id_idx ON plan_days (side_ingredient_id, household_id);
+            CREATE INDEX plan_days_side_recipe_id_idx ON plan_days (side_recipe_id, household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

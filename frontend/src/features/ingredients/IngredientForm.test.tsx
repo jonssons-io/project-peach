@@ -4,7 +4,8 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -17,7 +18,9 @@ import {
   ING_BACON,
   ING_GRADDE
 } from '@/api/mock-ids'
+import { tk } from '@/test/tk'
 import type {
+  BaseUnit,
   Ingredient,
   IngredientInput,
   ProteinFamily,
@@ -25,6 +28,7 @@ import type {
   StoreCategory
 } from './api'
 import { IngredientForm, type IngredientFormProps } from './IngredientForm'
+import { frozenLockedMessage, unitLockedMessage } from './labels'
 
 const categories: StoreCategory[] = [
   {
@@ -55,7 +59,7 @@ const bacon: Ingredient = {
   name: 'Bacon',
   storeCategoryId: CAT_CHARK,
   baseUnit: 'g',
-  fresh: true,
+  fresh: false,
   canBeFrozen: true,
   freezerMode: 'wholePack',
   thawDaysAhead: 1,
@@ -114,6 +118,37 @@ function renderForm(props: Partial<IngredientFormProps> = {}) {
   }
 }
 
+const F = {
+  name: tk('ingredients.form.name.label'),
+  category: tk('ingredients.form.category.label'),
+  newCategory: tk('ingredients.form.category.new'),
+  shelfLife: tk('ingredients.form.shelfLife.label'),
+  freezerMode: tk('ingredients.form.freezerMode.label'),
+  thawDays: tk('ingredients.form.thawDays.label'),
+  protein: tk('ingredients.form.protein.label'),
+  family: tk('ingredients.family.label'),
+  newFamily: tk('ingredients.family.new'),
+  addFamily: tk('ingredients.family.add'),
+  familyName: tk('ingredients.family.nameLabel'),
+  customEmoji: tk('ingredients.family.customEmojiLabel')
+}
+
+/** A shelf-life option's radio button. */
+function shelfLife(option: 'neither' | 'fresh' | 'frozen') {
+  return within(
+    screen.getByRole('group', {
+      name: new RegExp(`^${F.shelfLife}`)
+    })
+  ).getByLabelText<HTMLInputElement>(
+    new RegExp(tk(`ingredients.form.shelfLife.options.${option}.label`))
+  )
+}
+
+/** A base unit's radio label: its name with the short form in brackets. */
+function unitOption(unit: BaseUnit) {
+  return `${tk(`ingredients.units.${unit}.label`)} (${tk(`ingredients.units.${unit}.short`)})`
+}
+
 /** The control labelled exactly `label`, with or without the required `*`. */
 function control<T extends HTMLElement = HTMLInputElement>(label: string) {
   return screen.getByLabelText(new RegExp(`^${label}[*]?$`)) as T
@@ -130,7 +165,7 @@ function type(label: string, value: string) {
 const save = () =>
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Spara'
+      name: tk('common.save')
     })
   )
 
@@ -144,20 +179,26 @@ describe('IngredientForm', () => {
 
     save()
 
-    expect(await screen.findByText('Fyll i ett namn.')).toBeTruthy()
-    expect(screen.getByText('Välj en kategori.')).toBeTruthy()
+    expect(
+      await screen.findByText(tk('ingredients.form.name.required'))
+    ).toBeTruthy()
+    expect(
+      screen.getByText(tk('ingredients.form.category.required'))
+    ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('rejects a name the household already has', async () => {
     const { onSubmit } = renderForm()
 
-    type('Namn', ' grädde ')
+    type(F.name, ' grädde ')
     save()
 
     expect(
       await screen.findByText(
-        'Det finns redan en ingrediens som heter grädde. Välj ett annat namn.'
+        tk('ingredients.errors.duplicateIngredient', {
+          name: 'grädde'
+        })
       )
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
@@ -166,17 +207,21 @@ describe('IngredientForm', () => {
   it('shows freezer fields only when it can be frozen, and saves them', async () => {
     const { onSubmit } = renderForm()
 
-    expect(screen.queryByText('Frysläge')).toBeNull()
-    type('Namn', 'Tortillabröd')
-    fireEvent.change(control<HTMLSelectElement>('Butikskategori'), {
+    expect(screen.queryByText(F.freezerMode)).toBeNull()
+    type(F.name, 'Tortillabröd')
+    fireEvent.change(control<HTMLSelectElement>(F.category), {
       target: {
         value: CAT_MEJERI
       }
     })
-    fireEvent.click(screen.getByLabelText('Styck (st)'))
-    fireEvent.click(screen.getByLabelText('Kan frysas'))
-    fireEvent.click(screen.getByLabelText(/Lösvikt/))
-    type('Antal dagar innan', '2')
+    fireEvent.click(screen.getByLabelText(unitOption('pieces')))
+    fireEvent.click(shelfLife('frozen'))
+    fireEvent.click(
+      screen.getByLabelText(
+        new RegExp(tk('ingredients.freezerModes.loose.label'))
+      )
+    )
+    type(F.thawDays, '2')
     save()
 
     await waitFor(() =>
@@ -194,20 +239,74 @@ describe('IngredientForm', () => {
     )
   })
 
-  it('clears the freezer details when unticked', async () => {
+  it('saves perishable, freezable or neither, never both', async () => {
+    const { onSubmit } = renderForm({
+      ingredient: gradde
+    })
+
+    expect(shelfLife('fresh').checked).toBe(true)
+    fireEvent.click(shelfLife('frozen'))
+    save()
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          fresh: false,
+          canBeFrozen: true
+        })
+      )
+    )
+    fireEvent.click(shelfLife('fresh'))
+    save()
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          fresh: true,
+          canBeFrozen: false
+        })
+      )
+    )
+    fireEvent.click(shelfLife('neither'))
+    save()
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          fresh: false,
+          canBeFrozen: false
+        })
+      )
+    )
+  })
+
+  it('opens an ingredient that still has both flags as freezable', async () => {
+    const { onSubmit } = renderForm({
+      ingredient: {
+        ...bacon,
+        fresh: true
+      }
+    })
+
+    expect(shelfLife('frozen').checked).toBe(true)
+    expect(screen.getByText(F.freezerMode)).toBeTruthy()
+    save()
+    const { id: _id, ...rest } = bacon
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(rest))
+  })
+
+  it('clears the freezer details when no longer freezable', async () => {
     const { onSubmit } = renderForm({
       ingredient: bacon
     })
 
-    expect(control('Antal dagar innan').value).toBe('1')
-    fireEvent.click(screen.getByLabelText('Kan frysas'))
-    expect(screen.queryByText('Frysläge')).toBeNull()
+    expect(control(F.thawDays).value).toBe('1')
+    fireEvent.click(shelfLife('fresh'))
+    expect(screen.queryByText(F.freezerMode)).toBeNull()
     save()
 
     const { id: _id, ...rest } = bacon
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         ...rest,
+        fresh: true,
         canBeFrozen: false,
         freezerMode: null,
         thawDaysAhead: null
@@ -224,24 +323,25 @@ describe('IngredientForm', () => {
       }
     })
 
-    fireEvent.click(screen.getByLabelText('Milliliter (ml)'))
+    fireEvent.click(screen.getByLabelText(unitOption('ml')))
     expect(
       await screen.findByText(
-        'Grundenheten kan inte ändras medan 2 recept och 1 förpackning i frysen använder Bacon. Behåll gram, eller ta bort Bacon ur dem först.'
+        unitLockedMessage(bacon, {
+          recipes: 2,
+          packs: 1
+        }) as string
       )
     ).toBeTruthy()
-    fireEvent.click(screen.getByLabelText('Kan frysas'))
+    fireEvent.click(shelfLife('fresh'))
     expect(
-      await screen.findByText(
-        'Det ligger 1 förpackning Bacon i frysen. Ta ut den ur frysen innan du bockar ur Kan frysas.'
-      )
+      await screen.findByText(frozenLockedMessage(bacon, 1) as string)
     ).toBeTruthy()
     save()
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(onSubmit).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByLabelText('Gram (g)'))
-    fireEvent.click(screen.getByLabelText('Kan frysas'))
+    fireEvent.click(screen.getByLabelText(unitOption('g')))
+    fireEvent.click(shelfLife('frozen'))
     save()
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
   })
@@ -255,8 +355,8 @@ describe('IngredientForm', () => {
       }
     })
 
-    fireEvent.click(screen.getByLabelText('Milliliter (ml)'))
-    fireEvent.click(screen.getByLabelText('Kan frysas'))
+    fireEvent.click(screen.getByLabelText(unitOption('ml')))
+    fireEvent.click(shelfLife('neither'))
     save()
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
   })
@@ -276,11 +376,15 @@ describe('IngredientForm', () => {
       ingredient: bacon
     })
 
-    type('Antal dagar innan', '8')
+    type(F.thawDays, '8')
     save()
 
     expect(
-      await screen.findByText('Ange ett heltal mellan 1 och 7.')
+      await screen.findByText(
+        tk('ingredients.form.thawDays.invalid', {
+          max: 7
+        })
+      )
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
   })
@@ -288,13 +392,13 @@ describe('IngredientForm', () => {
   it('defaults a newly freezable ingredient to thawing 1 day ahead', async () => {
     const { onSubmit } = renderForm()
 
-    type('Namn', 'Kycklingfilé')
-    fireEvent.change(control<HTMLSelectElement>('Butikskategori'), {
+    type(F.name, 'Kycklingfilé')
+    fireEvent.change(control<HTMLSelectElement>(F.category), {
       target: {
         value: CAT_CHARK
       }
     })
-    fireEvent.click(screen.getByLabelText('Kan frysas'))
+    fireEvent.click(shelfLife('frozen'))
     save()
 
     await waitFor(() =>
@@ -312,8 +416,12 @@ describe('IngredientForm', () => {
       ingredient: bacon
     })
 
-    fireEvent.click(screen.getByLabelText(/Samma dag/))
-    expect(screen.queryByLabelText(/^Antal dagar innan/)).toBeNull()
+    fireEvent.click(
+      screen.getByLabelText(
+        new RegExp(tk('ingredients.form.thawMode.options.sameDay.label'))
+      )
+    )
+    expect(screen.queryByLabelText(new RegExp(`^${F.thawDays}`))).toBeNull()
     save()
     await waitFor(() =>
       expect(onSubmit).toHaveBeenLastCalledWith(
@@ -323,7 +431,11 @@ describe('IngredientForm', () => {
       )
     )
 
-    fireEvent.click(screen.getByLabelText(/Behöver inte tinas/))
+    fireEvent.click(
+      screen.getByLabelText(
+        new RegExp(tk('ingredients.form.thawMode.options.none.label'))
+      )
+    )
     save()
     await waitFor(() =>
       expect(onSubmit).toHaveBeenLastCalledWith(
@@ -343,7 +455,11 @@ describe('IngredientForm', () => {
     })
 
     expect(
-      (screen.getByLabelText(/Samma dag/) as HTMLInputElement).checked
+      (
+        screen.getByLabelText(
+          new RegExp(tk('ingredients.form.thawMode.options.sameDay.label'))
+        ) as HTMLInputElement
+      ).checked
     ).toBe(true)
   })
 
@@ -352,10 +468,10 @@ describe('IngredientForm', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ny kategori'
+        name: F.newCategory
       })
     )
-    const input = control('Ny kategori')
+    const input = control(F.newCategory)
     fireEvent.change(input, {
       target: {
         value: 'Frukt och grönt'
@@ -369,9 +485,9 @@ describe('IngredientForm', () => {
       expect(onCreateCategory).toHaveBeenCalledWith('Frukt och grönt')
     )
     await waitFor(() =>
-      expect(screen.queryByLabelText('Ny kategori')).toBeNull()
+      expect(screen.queryByLabelText(F.newCategory)).toBeNull()
     )
-    expect(control<HTMLSelectElement>('Butikskategori').value).toBe(CAT_NEW)
+    expect(control<HTMLSelectElement>(F.category).value).toBe(CAT_NEW)
   })
 
   it('says the category exists when the API answers 409', async () => {
@@ -385,10 +501,10 @@ describe('IngredientForm', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ny kategori'
+        name: F.newCategory
       })
     )
-    const input = control('Ny kategori')
+    const input = control(F.newCategory)
     fireEvent.change(input, {
       target: {
         value: 'Frukt och grönt'
@@ -400,18 +516,20 @@ describe('IngredientForm', () => {
 
     expect(
       await screen.findByText(
-        'Det finns redan en kategori som heter Frukt och grönt. Välj den i listan.'
+        tk('ingredients.errors.duplicateCategory', {
+          name: 'Frukt och grönt'
+        })
       )
     ).toBeTruthy()
   })
 
   it('shows why the last save failed', () => {
     renderForm({
-      saveError: 'Det gick inte att spara. Försök igen.'
+      saveError: tk('ingredients.errors.saveFailed')
     })
 
     expect(screen.getByRole('alert').textContent).toBe(
-      'Det gick inte att spara. Försök igen.'
+      tk('ingredients.errors.saveFailed')
     )
   })
 
@@ -420,20 +538,18 @@ describe('IngredientForm', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ny kategori'
+        name: F.newCategory
       })
     )
-    type('Ny kategori', 'mejeri')
+    type(F.newCategory, 'mejeri')
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till'
+        name: tk('common.add')
       })
     )
 
     await waitFor(() =>
-      expect(control<HTMLSelectElement>('Butikskategori').value).toBe(
-        CAT_MEJERI
-      )
+      expect(control<HTMLSelectElement>(F.category).value).toBe(CAT_MEJERI)
     )
     expect(onCreateCategory).not.toHaveBeenCalled()
   })
@@ -443,16 +559,16 @@ describe('IngredientForm', () => {
       ingredient: gradde
     })
 
-    expect(screen.queryByText('Proteinfamilj')).toBeNull()
-    fireEvent.click(screen.getByLabelText('Protein'))
+    expect(screen.queryByText(F.family)).toBeNull()
+    fireEvent.click(screen.getByLabelText(F.protein))
     save()
 
     expect(
-      await screen.findByText('Välj en familj, eller lägg till en ny.')
+      await screen.findByText(tk('ingredients.form.protein.familyRequired'))
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
 
-    fireEvent.change(control<HTMLSelectElement>('Proteinfamilj'), {
+    fireEvent.change(control<HTMLSelectElement>(F.family), {
       target: {
         value: FAM_NOT
       }
@@ -474,8 +590,8 @@ describe('IngredientForm', () => {
       ingredient: bacon
     })
 
-    expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe(FAM_FLASK)
-    fireEvent.click(screen.getByLabelText('Protein'))
+    expect(control<HTMLSelectElement>(F.family).value).toBe(FAM_FLASK)
+    fireEvent.click(screen.getByLabelText(F.protein))
     save()
 
     await waitFor(() =>
@@ -493,25 +609,27 @@ describe('IngredientForm', () => {
       ingredient: gradde
     })
 
-    fireEvent.click(screen.getByLabelText('Protein'))
+    fireEvent.click(screen.getByLabelText(F.protein))
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ny familj'
+        name: F.newFamily
       })
     )
     const addButton = screen.getByRole('button', {
-      name: 'Lägg till familj'
+      name: F.addFamily
     })
     fireEvent.click(addButton)
-    expect(await screen.findByText('Fyll i ett namn på familjen.')).toBeTruthy()
     expect(
-      screen.getByText('Välj en emoji, eller skriv in en egen.')
+      await screen.findByText(tk('ingredients.family.nameRequired'))
+    ).toBeTruthy()
+    expect(
+      screen.getByText(tk('ingredients.family.emojiRequired'))
     ).toBeTruthy()
 
-    type('Namn på familjen', 'Kalv')
+    type(F.familyName, 'Kalv')
     // Typing a second emoji replaces the first.
-    type('Egen emoji', '🐮🐄')
-    expect(control('Egen emoji').value).toBe('🐄')
+    type(F.customEmoji, '🐮🐄')
+    expect(control(F.customEmoji).value).toBe('🐄')
     fireEvent.click(addButton)
 
     await waitFor(() =>
@@ -524,7 +642,7 @@ describe('IngredientForm', () => {
       )
     )
     await waitFor(() =>
-      expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe(FAM_NEW)
+      expect(control<HTMLSelectElement>(F.family).value).toBe(FAM_NEW)
     )
   })
 
@@ -538,23 +656,25 @@ describe('IngredientForm', () => {
       })
     })
 
-    fireEvent.click(screen.getByLabelText('Protein'))
+    fireEvent.click(screen.getByLabelText(F.protein))
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ny familj'
+        name: F.newFamily
       })
     )
-    type('Namn på familjen', 'Kalv')
-    type('Egen emoji', '🐄')
+    type(F.familyName, 'Kalv')
+    type(F.customEmoji, '🐄')
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till familj'
+        name: F.addFamily
       })
     )
 
     expect(
       await screen.findByText(
-        'Det finns redan en familj som heter Kalv. Välj den i listan.'
+        tk('ingredients.errors.duplicateFamilyNew', {
+          name: 'Kalv'
+        })
       )
     ).toBeTruthy()
   })
@@ -568,24 +688,22 @@ describe('IngredientForm', () => {
       })
     })
 
-    fireEvent.click(screen.getByLabelText('Protein'))
+    fireEvent.click(screen.getByLabelText(F.protein))
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ny familj'
+        name: F.newFamily
       })
     )
-    type('Namn på familjen', 'Kalv')
-    type('Egen emoji', '🐄')
+    type(F.familyName, 'Kalv')
+    type(F.customEmoji, '🐄')
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till familj'
+        name: F.addFamily
       })
     )
 
     expect(
-      await screen.findByText(
-        'Det gick inte att lägga till familjen. Försök igen.'
-      )
+      await screen.findByText(tk('ingredients.family.addFailed'))
     ).toBeTruthy()
   })
 
@@ -594,22 +712,22 @@ describe('IngredientForm', () => {
       ingredient: gradde
     })
 
-    fireEvent.click(screen.getByLabelText('Protein'))
+    fireEvent.click(screen.getByLabelText(F.protein))
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ny familj'
+        name: F.newFamily
       })
     )
-    type('Namn på familjen', 'Kalv')
-    type('Egen emoji', 'k')
+    type(F.familyName, 'Kalv')
+    type(F.customEmoji, 'k')
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till familj'
+        name: F.addFamily
       })
     )
 
     expect(
-      await screen.findByText('Välj en emoji, eller skriv in en egen.')
+      await screen.findByText(tk('ingredients.family.emojiRequired'))
     ).toBeTruthy()
     expect(onSaveFamily).not.toHaveBeenCalled()
   })
@@ -621,26 +739,28 @@ describe('IngredientForm', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Redigera Fläsk'
+        name: tk('ingredients.family.edit', {
+          name: 'Fläsk'
+        })
       })
     )
-    expect(control('Namn på familjen').value).toBe('Fläsk')
+    expect(control(F.familyName).value).toBe('Fläsk')
     expect(
       screen
         .getByRole('button', {
-          name: 'Gris'
+          name: tk('ingredients.family.emojis.pig')
         })
         .getAttribute('aria-pressed')
     ).toBe('true')
-    type('Namn på familjen', 'Gris')
+    type(F.familyName, 'Gris')
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Vilt'
+        name: tk('ingredients.family.emojis.game')
       })
     )
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Spara familj'
+        name: tk('ingredients.family.save')
       })
     )
 
@@ -665,26 +785,26 @@ describe('IngredientForm', () => {
       ingredient: gradde
     })
 
-    fireEvent.click(screen.getByLabelText('Protein'))
+    fireEvent.click(screen.getByLabelText(F.protein))
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ny familj'
+        name: F.newFamily
       })
     )
-    type('Namn på familjen', 'nöt')
+    type(F.familyName, 'nöt')
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ko'
+        name: tk('ingredients.family.emojis.cow')
       })
     )
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till familj'
+        name: F.addFamily
       })
     )
 
     await waitFor(() =>
-      expect(control<HTMLSelectElement>('Proteinfamilj').value).toBe(FAM_NOT)
+      expect(control<HTMLSelectElement>(F.family).value).toBe(FAM_NOT)
     )
     expect(onSaveFamily).not.toHaveBeenCalled()
   })

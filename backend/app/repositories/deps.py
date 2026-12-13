@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.repositories.calendar import CalendarRepository
+from app.repositories.events import EventRepository
 from app.repositories.freezer_meals import FreezerMealRepository
 from app.repositories.freezer_packs import FreezerPackRepository
 from app.repositories.household import HouseholdRepository
@@ -96,6 +97,13 @@ def get_join_link_repository(
 ) -> JoinLinkRepository:
     """Return a JoinLinkRepository using the request's database session."""
     return JoinLinkRepository(session)
+
+
+def get_event_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> EventRepository:
+    """Return an EventRepository using the request's database session."""
+    return EventRepository(session)
 
 
 def get_plan_repository(
