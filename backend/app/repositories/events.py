@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import and_, delete, insert, select, update
+from sqlalchemy import and_, delete, exists, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Event, EventFreezerMeal, FreezerMeal, Recipe
@@ -91,6 +91,20 @@ class EventRepository:
         )
         await self._reserve(household_id, event_id, fields.meal_ids)
         return await self.get(household_id, event_id)
+
+    async def delete_without_meals(self, household_id: str) -> list[date]:
+        has_meals = select(EventFreezerMeal.event_id).where(EventFreezerMeal.event_id == Event.id)
+        result = await self._session.execute(
+            delete(Event)
+            .where(
+                Event.household_id == household_id,
+                Event.kind == "needLeftovers",
+                Event.source_day.is_(None),
+                ~exists(has_meals),
+            )
+            .returning(Event.day)
+        )
+        return sorted(row.day for row in result)
 
     async def delete(self, household_id: str, event_id: UUID) -> bool:
         # Its meals are freed with it (ON DELETE CASCADE).
