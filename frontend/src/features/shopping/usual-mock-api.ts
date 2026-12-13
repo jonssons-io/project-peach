@@ -11,22 +11,26 @@ export function seedUsualItems(): UsualItem[] {
     {
       id: '5b0c1a3e-8d24-4f6a-9c11-7e2a4d6b8f01',
       name: 'Kaffe',
-      storeCategoryId: CAT_SKAFFERI
+      storeCategoryId: CAT_SKAFFERI,
+      unit: 'g'
     },
     {
       id: '5b0c1a3e-8d24-4f6a-9c11-7e2a4d6b8f02',
       name: 'Toalettpapper',
-      storeCategoryId: CAT_HYGIENE
+      storeCategoryId: CAT_HYGIENE,
+      unit: 'pieces'
     },
     {
       id: '5b0c1a3e-8d24-4f6a-9c11-7e2a4d6b8f03',
       name: 'Mjölk',
-      storeCategoryId: CAT_MEJERI
+      storeCategoryId: CAT_MEJERI,
+      unit: 'ml'
     },
     {
       id: '5b0c1a3e-8d24-4f6a-9c11-7e2a4d6b8f04',
       name: 'Diskmedel',
-      storeCategoryId: null
+      storeCategoryId: null,
+      unit: null
     }
   ]
 }
@@ -60,6 +64,14 @@ export function createUsualItemMockHandler(
   const unknownCategory = (id: string | null) =>
     id !== null && categoryIds().length > 0 && !categoryIds().includes(id)
 
+  const unknownUnit = (unit: unknown) =>
+    unit != null &&
+    ![
+      'g',
+      'ml',
+      'pieces'
+    ].includes(unit as string)
+
   return async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
     const method = request.method.toUpperCase()
@@ -72,7 +84,7 @@ export function createUsualItemMockHandler(
         if (existing) return Response.json(existing)
         const name = body.name?.trim() ?? ''
         if (name === '' || name.length > 100) return problem(400, 'Bad Request')
-        if (unknownCategory(body.storeCategoryId)) {
+        if (unknownCategory(body.storeCategoryId) || unknownUnit(body.unit)) {
           return problem(422, 'Unprocessable Content')
         }
         if (items.some((item) => sameUsualName(item.name, name))) {
@@ -81,7 +93,8 @@ export function createUsualItemMockHandler(
         const created: UsualItem = {
           id: body.id,
           name,
-          storeCategoryId: body.storeCategoryId ?? null
+          storeCategoryId: body.storeCategoryId ?? null,
+          unit: body.unit ?? null
         }
         items.push(created)
         return Response.json(created, {
@@ -100,7 +113,7 @@ export function createUsualItemMockHandler(
       const body = (await request.json()) as UsualItemInput
       const name = body.name?.trim() ?? ''
       if (name === '' || name.length > 100) return problem(400, 'Bad Request')
-      if (unknownCategory(body.storeCategoryId)) {
+      if (unknownCategory(body.storeCategoryId) || unknownUnit(body.unit)) {
         return problem(422, 'Unprocessable Content')
       }
       if (
@@ -111,7 +124,8 @@ export function createUsualItemMockHandler(
       items[index] = {
         id,
         name,
-        storeCategoryId: body.storeCategoryId ?? null
+        storeCategoryId: body.storeCategoryId ?? null,
+        unit: body.unit ?? null
       }
       return Response.json(items[index])
     }

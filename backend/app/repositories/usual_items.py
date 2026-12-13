@@ -12,16 +12,26 @@ from sqlalchemy.sql import Executable
 from sqlalchemy.sql.expression import collate
 
 from app.db.models import UsualItem
+from app.generated.models import BaseUnit
 from app.repositories.names import FOREIGN_KEY_VIOLATION, SORT_COLLATION, execute_unique, is_violation
 from app.repositories.protocols import StoredUsualItem, UnknownStoreCategoryError
 
 NAME_INDEX = "usual_items_household_name_key"
 CATEGORY_FKEY = "usual_items_store_category_fkey"
-_COLUMNS = (UsualItem.id, UsualItem.name, UsualItem.store_category_id)
+_COLUMNS = (UsualItem.id, UsualItem.name, UsualItem.store_category_id, UsualItem.unit)
 
 
 def _stored(row) -> StoredUsualItem:
-    return StoredUsualItem(id=row.id, name=row.name, store_category_id=row.store_category_id)
+    return StoredUsualItem(
+        id=row.id,
+        name=row.name,
+        store_category_id=row.store_category_id,
+        unit=None if row.unit is None else BaseUnit(row.unit),
+    )
+
+
+def _value(unit: BaseUnit | None) -> str | None:
+    return None if unit is None else unit.value
 
 
 class UsualItemRepository:
@@ -45,13 +55,15 @@ class UsualItemRepository:
         return None if row is None else _stored(row)
 
     async def create(
-        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None
+        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None, unit: BaseUnit | None
     ) -> StoredUsualItem | None:
         # ON CONFLICT on the key only: another request that adds the same id a moment earlier makes this one wait for
         # it, then do nothing. A clash on the name index still raises, and answers 409.
         stmt = (
             insert(UsualItem)
-            .values(id=item_id, household_id=household_id, name=name, store_category_id=store_category_id)
+            .values(
+                id=item_id, household_id=household_id, name=name, store_category_id=store_category_id, unit=_value(unit)
+            )
             .on_conflict_do_nothing(index_elements=[UsualItem.household_id, UsualItem.id])
             .returning(*_COLUMNS)
         )
@@ -59,12 +71,12 @@ class UsualItemRepository:
         return None if row is None else _stored(row)
 
     async def update(
-        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None
+        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None, unit: BaseUnit | None
     ) -> StoredUsualItem | None:
         stmt = (
             update(UsualItem)
             .where(UsualItem.household_id == household_id, UsualItem.id == item_id)
-            .values(name=name, store_category_id=store_category_id, updated_at=func.now())
+            .values(name=name, store_category_id=store_category_id, unit=_value(unit), updated_at=func.now())
             .returning(*_COLUMNS)
         )
         row = await self._execute(stmt)

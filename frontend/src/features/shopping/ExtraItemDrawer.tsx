@@ -93,11 +93,14 @@ export function usualOnList(
   )
 }
 
-/** A usual item as a new extra item: a name and a category, no amount. */
+/** A usual item as a new extra item: its name and category, and the amount picked. */
 export function usualToExtraItem(
   item: UsualItem,
   id: string,
-  quantity: PickedQuantity = EMPTY_QUANTITY
+  quantity: PickedQuantity = {
+    amount: '',
+    unit: defaultUnit(item)
+  }
 ): ExtraItemInput {
   const hasAmount = quantity.amount.trim() !== ''
   return {
@@ -111,7 +114,8 @@ export function usualToExtraItem(
 
 /**
  * How much of a ticked usual item to buy this time. A usual item itself has
- * no amount: it's chosen when it goes on a list, and not kept.
+ * no amount: it's chosen when it goes on a list, and not kept. Its unit starts
+ * as the item's default unit and can be changed for this time only.
  */
 export type PickedQuantity = {
   /** Kept as text while editing; empty for no amount. */
@@ -119,9 +123,9 @@ export type PickedQuantity = {
   unit: BaseUnit
 }
 
-const EMPTY_QUANTITY: PickedQuantity = {
-  amount: '',
-  unit: 'pieces'
+/** The unit shown when nothing else is picked: the item's own, else pieces. */
+export function defaultUnit(item?: UsualItem): BaseUnit {
+  return item?.unit ?? 'pieces'
 }
 
 type ExtraItemDrawerProps = {
@@ -249,7 +253,11 @@ function DrawerBody({
   const [quantities, setQuantities] = useState<Map<string, PickedQuantity>>(
     new Map()
   )
-  const quantityOf = (id: string) => quantities.get(id) ?? EMPTY_QUANTITY
+  const quantityOf = (id: string): PickedQuantity =>
+    quantities.get(id) ?? {
+      amount: '',
+      unit: defaultUnit(usual.find((item) => item.id === id))
+    }
   const setQuantity = (id: string, change: Partial<PickedQuantity>) =>
     setQuantities((current) =>
       new Map(current).set(id, {
@@ -693,7 +701,9 @@ export function ExtraItemForm({
           item: {
             id: crypto.randomUUID(),
             name: item.name,
-            storeCategoryId: item.storeCategoryId
+            storeCategoryId: item.storeCategoryId,
+            // The unit goes with an amount, so without one there's none.
+            unit: item.unit
           }
         })
       }

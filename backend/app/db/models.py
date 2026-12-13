@@ -127,6 +127,7 @@ class UsualItem(Base):
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     store_category_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    unit: Mapped[str | None] = mapped_column(Text, nullable=True)  # 028-usual-item-unit: g, ml, pieces or NULL
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 

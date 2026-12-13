@@ -809,13 +809,35 @@ def test_delete_recipe_in_use_by_something_else_is_still_409(client, mock_recipe
     assert resp.json()["code"] == "inUse"
 
 
-# TODO(#248): this stub goes when the line parser is built. Until then it answers 401 without a token (so the release
-# check finds it) and 501 with one.
-def test_parse_lines_stub_answers_401_without_a_token_and_501_with_one(client, local_auth_header):
-    path, body = "/api/v1/recipes/parse-lines", {"text": "salt"}
-    assert client.post(path, json=body).status_code == 401
+def test_parse_lines_needs_a_token(client):
+    assert client.post("/api/v1/recipes/parse-lines", json={"text": "salt"}).status_code == 401
 
-    resp = client.post(path, json=body, headers=local_auth_header)
 
-    assert resp.status_code == 501
-    assert resp.headers["content-type"].startswith("application/problem+json")
+def test_parse_lines_answers_a_bare_array_of_drafts_in_order(client, mock_ingredient_repository, local_auth_header):
+    ingredient = _ingredient("household_1", uuid.uuid4(), for_change=False)  # grams, named "Ingrediens"
+    mock_ingredient_repository.list_for_household.return_value = [ingredient]
+
+    resp = client.post(
+        "/api/v1/recipes/parse-lines",
+        json={"text": "  500 g ingrediens \n\n Sås:\nsalt "},
+        headers=local_auth_header,
+    )
+
+    assert resp.status_code == 200
+    lines = resp.json()
+    assert [line["text"] for line in lines] == ["500 g ingrediens", "Sås", "salt"]
+    assert [line["heading"] for line in lines] == [False, True, False]
+    assert lines[0]["ingredientId"] == str(ingredient.id) and lines[0]["amount"] == 500
+    assert lines[0]["flagged"] is False and lines[2]["flagged"] is True
+
+
+@pytest.mark.parametrize("text", ["", "  \n \n", "\n".join(["salt"] * 101), "x" * 20001])
+def test_parse_lines_with_no_line_or_too_many_is_422_without_a_code(client, local_auth_header, text):
+    resp = client.post("/api/v1/recipes/parse-lines", json={"text": text}, headers=local_auth_header)
+
+    assert resp.status_code == 422
+    assert "code" not in resp.json()
+
+
+def test_parse_lines_without_text_is_422(client, local_auth_header):
+    assert client.post("/api/v1/recipes/parse-lines", json={}, headers=local_auth_header).status_code == 422

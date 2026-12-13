@@ -19,7 +19,9 @@ NOT_FOUND = "Usual item not found."
 
 
 def _model(stored: StoredUsualItem) -> UsualItem:
-    return UsualItem.model_validate({"id": stored.id, "name": stored.name, "storeCategoryId": stored.store_category_id})
+    return UsualItem.model_validate(
+        {"id": stored.id, "name": stored.name, "storeCategoryId": stored.store_category_id, "unit": stored.unit}
+    )
 
 
 def _duplicate(name: str) -> str:
@@ -46,7 +48,7 @@ class UsualItemService:
             return _model(existing), False
         await self._check_category(household, body.store_category_id)
         try:
-            stored = await self._repo.create(household.id, body.id, body.name, body.store_category_id)
+            stored = await self._repo.create(household.id, body.id, body.name, body.store_category_id, body.unit)
         except DuplicateNameError:
             raise conflict(_duplicate(body.name), code=ProblemCode.DUPLICATE_NAME) from None
         except UnknownStoreCategoryError:
@@ -65,7 +67,7 @@ class UsualItemService:
         await self._check_category(household, body.store_category_id)
         try:
             stored = await save_named(
-                self._repo.update(household.id, item_id, body.name, body.store_category_id),
+                self._repo.update(household.id, item_id, body.name, body.store_category_id, body.unit),
                 duplicate=_duplicate(body.name),
                 missing=NOT_FOUND,
             )
