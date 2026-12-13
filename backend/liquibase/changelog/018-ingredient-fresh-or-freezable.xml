@@ -5,7 +5,7 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
-    <changeSet id="020-ingredient-fresh-or-freezable" author="project-peach">
+    <changeSet id="018-ingredient-fresh-or-freezable" author="project-peach">
         <comment>
             Issue #211: an ingredient is perishable (fresh), freezable (can_be_frozen) or neither, never both.
 

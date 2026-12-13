@@ -48,7 +48,7 @@ def _duplicate(name: str) -> str:
 def check_fresh_or_freezable(body: IngredientInput) -> None:
     """An ingredient is perishable, freezable or neither, never both. 422 freshAndFreezable otherwise.
 
-    The table CHECK ingredients_fresh_or_freezable_check (020) holds the same rule.
+    The table CHECK ingredients_fresh_or_freezable_check (018) holds the same rule.
     """
     if body.fresh and body.can_be_frozen:
         raise unprocessable(
