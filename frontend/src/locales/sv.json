@@ -181,7 +181,13 @@
     "sendingTest": "Sending…",
     "testSent_one": "Test push sent to {{count}} device. Close the app to check it arrives.",
     "testSent_other": "Test push sent to {{count}} devices. Close the app to check it arrives.",
-    "testFailed": "Could not send the test push."
+    "testFailed": "Could not send the test push.",
+    "thaw": {
+      "label": "Push notis om att tina frysvaror",
+      "description": "Du får en notis om vad som ska tinas: kvällen före kl. 18 (eller så många dagar före som står på varan), eller samma dag kl. 09. Gäller alla dina enheter.",
+      "loadFailed": "Det gick inte att läsa inställningen för push notiser om att tina frysvaror.",
+      "saveFailed": "Det gick inte att spara. Försök igen."
+    }
   },
   "offline": {
     "connectionFailed": "Foodie kunde inte ansluta. Kontrollera uppkopplingen och försök igen."
