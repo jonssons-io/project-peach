@@ -2194,6 +2194,16 @@ components:
         day, see **Freezer packs**), a Google Calendar entry and thaw reminders, and removing or replacing it gives
         the packs back and removes the entry. Its extra is always `none`: no leftovers day and no ready-made box is
         made around it, and a surplus from an oversized pack becomes its own servings, as for a recipe that is not
+        **Shopping lists** (#76, not built yet): a hand-added dinner is a plan day like any other for them. Which list it
+        lands on is decided by the shopping-list contract, which must read the hand-added days next to the active
+        plan's; nothing in #135 builds it. **`brokenRules`** look at hand-added days both ways: a hand-added day's
+        look at the active plan's days and the other hand-added days before and after it, and an active plan day's
+        (and a draft day's, outside the draft's own period) look at the hand-added days next to it. **Past
+        hand-added days** are kept as history, with no clean-up: like the past days of a plan they count for the gaps
+        that look back and claim nothing. **Clearing the plan** (#138) never touches hand-added days: only the active
+        plan's days are the plan's days. The `422`s of the day-level operations have no problem code, like those of
+        `setPlanDayDinner`.
+
         The hand-added days are never a plan to the API: `getCurrentPlans` never returns them as `active` or `draft`, they
         have no plan id, every operation that takes a `planId` answers `404` for the one that holds them, and they never
         make a plan "active" for any rule about the active plan (`confirmPlan` starts the household's plan, or merges,
@@ -5171,7 +5181,8 @@ paths:
 
 
         `422` for a `protein` that is neither an id, `none` nor `unclaimed`. Never `404` for a date: every date is a
-        day.
+        day. A day before today, or a day with a `noDinner` or `needLeftovers` event, is answered normally, as
+        `listSlotCandidates` does; only `setDayDinner` refuses it (`422`).
       tags: [Plans]
       parameters:
         - name: protein
