@@ -2174,6 +2174,26 @@ components:
         then kept towards the days on both sides. A cooking day's servings follow its leftovers days, and a
         leftovers day eats whatever its cooking day cooks, as the plan is read.
 
+        **Hand-added days** (#135): a dinner can also be put on any day from today on without starting a plan, with
+        the day-level operations `listPlanDays`, `listDayCandidates`, `setDayDinner` and `clearDayDinner`, which take
+        a date and no plan id. A date inside the active plan's span (its first to its last day, gaps included) is a
+        day of that plan, and the day-level operations edit it exactly as `setPlanDayDinner` and
+        `clearPlanDayDinner` would. A date outside the span is a hand-added day: it belongs to the household and
+        no plan, it exists only while it has a dinner, and it looks like any other `PlanDay`. A hand-added dinner
+        gets what any planned dinner gets: servings, a side, freezer packs (claimed like an active plan's cooking
+        day, see **Freezer packs**), a Google Calendar entry and thaw reminders, and removing or replacing it gives
+        the packs back and removes the entry. Its extra is always `none`: no leftovers day and no ready-made box is
+        made around it, and a surplus from an oversized pack becomes its own servings, as for a recipe that is not
+        leftover friendly (see **Extra servings and packs**). Its events apply as on any day, except that a day
+        with a `noDinner` or `needLeftovers` event takes no dinner. A draft never lists or changes a hand-added
+        day: confirming a draft deletes the hand-added days inside the draft's period (the new plan replaces
+        everything there) and never touches those outside it, whatever `keepLaterDinners` says, which decides only
+        about the active plan's own days after the period. A hand-added day that ends up between the merged plan's
+        first and last day becomes an ordinary day of it, in place of an empty gap day. The gap rules look at
+        hand-added days both ways, like at an active plan's days: a draft's gaps look back at them before its
+        period and forward at them after it, and `listSlotCandidates` and `listDayCandidates` count them next to
+        the plan's other days.
+
         **Editing by hand**, on the draft and the active plan, from today on: `swapPlanDays` swaps two days'
         dinners or moves one to an empty day, `rerollPlanDay` gives a day another recipe that passes its rules,
         `setPlanDayDinner` places any main, `clearPlanDayDinner` takes a dinner away, and `setPlanDaySide` changes
@@ -5058,6 +5078,177 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/days:
+    get:
+      operationId: listPlanDays
+      summary: List the planned days in a date range, with their dinners.
+      description: >-
+        The calendar's days (#135): the days from `from` to `to`, both included, that are the active plan's days
+        (the empty gap days of its span too, with `dinner` null) or hand-added days, sorted by date and with the
+        same shape as in `Plan`. A draft's days are never listed: the calendar shows what the household has
+        confirmed, and the draft keeps its own view (`getCurrentPlans`). Days before today are listed too, with
+        what they had, and can't be changed. A date that is no day of the active plan and has no hand-added dinner
+        isn't listed. Nothing is stored for it.
+
+
+        `422` when `to` is before `from`, or the range is more than 100 days (`from` and `to` counted).
+      tags: [Plans]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: The first day, as `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: The last day, as `YYYY-MM-DD`. At most 99 days after `from`.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The planned days in the range, earliest first. Empty when there are none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlanDay'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/days/{date}/candidates:
+    parameters:
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    get:
+      operationId: listDayCandidates
+      summary: List every main recipe for a day, with or without a plan, fewest broken rules first.
+      description: >-
+        `listSlotCandidates` for a date with no plan id (#135): the same list, order, rules, freezer `coverage`,
+        `packs` and `protein` filter, for the day wherever it is. A date inside the active plan's span is ranked
+        exactly as `listSlotCandidates` ranks it for the active plan. Any other date is ranked as if it were empty,
+        like a hand-added day would be: the three gaps look both ways at the cooking days of the active plan and
+        the hand-added days around it, within the longest gap on either side, and a draft's days don't count. The
+        day's own events apply, and so does the freezer stock the planned days leave. A day before today is
+        answered the same way.
+
+
+        `422` for a `protein` that is neither an id, `none` nor `unclaimed`. Never `404` for a date: every date is a
+        day.
+      tags: [Plans]
+      parameters:
+        - name: protein
+          in: query
+          required: false
+          description: >-
+            As for `listSlotCandidates`: an ingredient id, `none` or `unclaimed`.
+          schema:
+            type: string
+            pattern: '^(none|unclaimed|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$'
+      responses:
+        '200':
+          description: The day's candidates, fewest broken rules first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SlotCandidate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/days/{date}/dinner:
+    parameters:
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    put:
+      operationId: setDayDinner
+      summary: Place a recipe on a day, with or without a plan.
+      description: >-
+        `setPlanDayDinner` for a date with no plan id (#135), answering the day. A date inside the active plan's
+        span is edited exactly as `setPlanDayDinner` does it for the active plan, and every other day of the plan
+        keeps its dinner (a leftovers day that eats this day follows it; read the range again with `listPlanDays`
+        to see such changes). Any other date gets a hand-added dinner, replacing the one the day had: the day's
+        servings (its more-servings event's, else `defaultServings`), a side picked as the planner picks one, and
+        no extra (see **Hand-added days** in `Plan`). Any main can be placed, whatever rules it breaks. Placing the
+        recipe the day already has changes nothing.
+
+
+        `422` for a day before today, a day with a `noDinner` or `needLeftovers` event, and a `recipeId` that is a
+        side recipe or that the household doesn't have. Never `404` for a date.
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDayDinnerInput'
+      responses:
+        '200':
+          description: The day, with its new dinner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanDay'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: clearDayDinner
+      summary: Take a day's dinner away, with or without a plan.
+      description: >-
+        `clearPlanDayDinner` for a date with no plan id (#135). A date inside the active plan's span is emptied
+        exactly as `clearPlanDayDinner` does it: the day stays in the plan, without a dinner. A hand-added day is
+        gone, and `listPlanDays` no longer lists it. Either way its freezer packs are free and its calendar entry is
+        removed. A date that has neither (no plan day and no hand-added dinner) is a no-op.
+
+
+        `204` with no body. `422` for a day before today, and a day with a `noDinner` or `needLeftovers` event.
+        Never `404` for a date.
+      tags: [Plans]
+      responses:
+        '204':
+          description: The day has no dinner any more.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
