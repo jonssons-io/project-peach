@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptJoinLinkData, AcceptJoinLinkErrors, AcceptJoinLinkResponses, ClearPlanDayDinnerData, ClearPlanDayDinnerErrors, ClearPlanDayDinnerResponses, ConfirmPlanData, ConfirmPlanErrors, ConfirmPlanResponses, CreateEventData, CreateEventErrors, CreateEventResponses, CreateFreezerMealData, CreateFreezerMealErrors, CreateFreezerMealResponses, CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateJoinLinkData, CreateJoinLinkErrors, CreateJoinLinkResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, CreateUsualItemData, CreateUsualItemErrors, CreateUsualItemResponses, DeleteEventData, DeleteEventErrors, DeleteEventResponses, DeleteFreezerMealData, DeleteFreezerMealErrors, DeleteFreezerMealResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteJoinLinkData, DeleteJoinLinkErrors, DeleteJoinLinkResponses, DeletePlanData, DeletePlanErrors, DeletePlanResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, DeleteUsualItemData, DeleteUsualItemErrors, DeleteUsualItemResponses, GetCurrentPlansData, GetCurrentPlansErrors, GetCurrentPlansResponses, GetHealthData, GetHealthResponses, GetJoinLinkData, GetJoinLinkErrors, GetJoinLinkResponses, GetPlanLengthSuggestionData, GetPlanLengthSuggestionErrors, GetPlanLengthSuggestionResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, GetThawRemindersData, GetThawRemindersErrors, GetThawRemindersResponses, ListCalendarsData, ListCalendarsErrors, ListCalendarsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListFreezerMealsData, ListFreezerMealsErrors, ListFreezerMealsResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListSlotCandidatesData, ListSlotCandidatesErrors, ListSlotCandidatesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, ListUsualItemsData, ListUsualItemsErrors, ListUsualItemsResponses, PreviewJoinLinkData, PreviewJoinLinkErrors, PreviewJoinLinkResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, RerollPlanDayData, RerollPlanDayErrors, RerollPlanDayResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, SetPlanDayDinnerData, SetPlanDayDinnerErrors, SetPlanDayDinnerResponses, SetPlanDayExtraData, SetPlanDayExtraErrors, SetPlanDayExtraResponses, SetPlanDaySideData, SetPlanDaySideErrors, SetPlanDaySideResponses, SwapPlanDaysData, SwapPlanDaysErrors, SwapPlanDaysResponses, UpdateEventData, UpdateEventErrors, UpdateEventResponses, UpdateFreezerMealData, UpdateFreezerMealErrors, UpdateFreezerMealResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryOrderData, UpdateStoreCategoryOrderErrors, UpdateStoreCategoryOrderResponses, UpdateStoreCategoryResponses, UpdateThawRemindersData, UpdateThawRemindersErrors, UpdateThawRemindersResponses, UpdateUsualItemData, UpdateUsualItemErrors, UpdateUsualItemResponses } from './types.gen';
+import type { AcceptJoinLinkData, AcceptJoinLinkErrors, AcceptJoinLinkResponses, ClearPlanDayDinnerData, ClearPlanDayDinnerErrors, ClearPlanDayDinnerResponses, ConfirmPlanData, ConfirmPlanErrors, ConfirmPlanResponses, CreateEventData, CreateEventErrors, CreateEventResponses, CreateFreezerMealData, CreateFreezerMealErrors, CreateFreezerMealResponses, CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateJoinLinkData, CreateJoinLinkErrors, CreateJoinLinkResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, CreateUsualItemData, CreateUsualItemErrors, CreateUsualItemResponses, DeleteEventData, DeleteEventErrors, DeleteEventResponses, DeleteFreezerMealData, DeleteFreezerMealErrors, DeleteFreezerMealResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteJoinLinkData, DeleteJoinLinkErrors, DeleteJoinLinkResponses, DeletePlanData, DeletePlanErrors, DeletePlanResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, DeleteUsualItemData, DeleteUsualItemErrors, DeleteUsualItemResponses, GetCurrentPlansData, GetCurrentPlansErrors, GetCurrentPlansResponses, GetHealthData, GetHealthResponses, GetJoinLinkData, GetJoinLinkErrors, GetJoinLinkResponses, GetPlanLengthSuggestionData, GetPlanLengthSuggestionErrors, GetPlanLengthSuggestionResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, GetThawRemindersData, GetThawRemindersErrors, GetThawRemindersResponses, ImportRecipeData, ImportRecipeErrors, ImportRecipeResponses, ListCalendarsData, ListCalendarsErrors, ListCalendarsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListFreezerMealsData, ListFreezerMealsErrors, ListFreezerMealsResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListSlotCandidatesData, ListSlotCandidatesErrors, ListSlotCandidatesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, ListUsualItemsData, ListUsualItemsErrors, ListUsualItemsResponses, ParseIngredientLinesData, ParseIngredientLinesErrors, ParseIngredientLinesResponses, PreviewJoinLinkData, PreviewJoinLinkErrors, PreviewJoinLinkResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, RerollPlanDayData, RerollPlanDayErrors, RerollPlanDayResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, SetPlanDayDinnerData, SetPlanDayDinnerErrors, SetPlanDayDinnerResponses, SetPlanDayExtraData, SetPlanDayExtraErrors, SetPlanDayExtraResponses, SetPlanDaySideData, SetPlanDaySideErrors, SetPlanDaySideResponses, SwapPlanDaysData, SwapPlanDaysErrors, SwapPlanDaysResponses, UpdateEventData, UpdateEventErrors, UpdateEventResponses, UpdateFreezerMealData, UpdateFreezerMealErrors, UpdateFreezerMealResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryOrderData, UpdateStoreCategoryOrderErrors, UpdateStoreCategoryOrderResponses, UpdateStoreCategoryResponses, UpdateThawRemindersData, UpdateThawRemindersErrors, UpdateThawRemindersResponses, UpdateUsualItemData, UpdateUsualItemErrors, UpdateUsualItemResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -416,6 +416,73 @@ export const listRecipes = <ThrowOnError extends boolean = false>(options?: Opti
 export const createRecipe = <ThrowOnError extends boolean = false>(options: Options<CreateRecipeData, ThrowOnError>): RequestResult<CreateRecipeResponses, CreateRecipeErrors, ThrowOnError> => (options.client ?? client).post<CreateRecipeResponses, CreateRecipeErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/recipes',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Read a recipe from a link and answer a draft to review. Nothing is saved.
+ *
+ * The server fetches the page itself and reads the recipe's data from it (schema.org recipe data, as recipe
+ * sites publish it for search engines): title, servings, total time, method and ingredient lines. The client
+ * shows the draft in the recipe form, and saves the reviewed result with `createRecipe`. It is always reviewed:
+ * headings and some lines come out wrong on some sites.
+ *
+ * What is read: servings as a number and time as total minutes (a missing one is `null`, not an error);
+ * ingredient headings from the site's own groups when it gives them (Arla), otherwise lines with no quantity
+ * that end in a colon or are a known heading word; the method as text, one step per line. Each line carries
+ * its original text; what the line parser reads from it (`IngredientLineDraft`) arrives with #248.
+ *
+ * The fetch is made by the API: only `http` and `https` links, only to public addresses, with limits.
+ * - The link's host must be a name or an address of the public internet. Every address it resolves to is
+ * checked, and a link to a private, loopback, link-local, multicast or otherwise reserved address (`10/8`,
+ * `127/8`, `169.254/16` with the cloud metadata address, `fc00::/7`, `::1`, …), or to a host the API only
+ * knows by an internal name, is refused with `linkNotAllowed`, before anything is sent.
+ * - The connection goes to the address that was checked, not to a second lookup, and each redirect (at most 3)
+ * is checked again the same way, so a redirect or a DNS answer that changes can't reach an internal address.
+ * - At most 3 MB is read, for at most 10 seconds in all, and only HTML or XML. Nothing the page says
+ * (`<base>`, scripts, other links) is followed. Cookies are not kept.
+ *
+ * The whole request is bounded at about 15 s: at most 10 s for the fetch (DNS included) and 5 s for reading the
+ * page, and an overrun is `pageNotReadable`, so a client that gives up after 30 s never aborts a request that
+ * would have answered.
+ *
+ * A `422` without a `code` is a body that doesn't fit the schema (a missing `url`, one over 2000 characters).
+ * That is intended: the client limits the field so a user rarely sees it.
+ *
+ * The three codes of this operation are the same `422` as any other validation error, and the client treats every code of
+ * this operation as "Couldn't read this page" and offers manual entry with the link kept. A fetch, a page or a
+ * recipe the API can't read is never a `500`.
+ */
+export const importRecipe = <ThrowOnError extends boolean = false>(options: Options<ImportRecipeData, ThrowOnError>): RequestResult<ImportRecipeResponses, ImportRecipeErrors, ThrowOnError> => (options.client ?? client).post<ImportRecipeResponses, ImportRecipeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/recipes/import',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Read pasted ingredient lines into the same line shape as an import. Nothing is saved.
+ *
+ * For a page that can't be imported (Coop's, a `403`) or a recipe from a book: the client sends the ingredients
+ * as text, one per line, and gets `IngredientLineDraft`s back, matched against the household's ingredients
+ * like an import's lines. Headings are found by the same rule (a line with no quantity that ends in a colon or
+ * is a known heading word).
+ *
+ * Built by #248 (the line parser); until then it answers `501`.
+ *
+ * A `422` without a `code` is intended here too: no line at all, more than 100 lines, or text over 20 000
+ * characters.
+ */
+export const parseIngredientLines = <ThrowOnError extends boolean = false>(options: Options<ParseIngredientLinesData, ThrowOnError>): RequestResult<ParseIngredientLinesResponses, ParseIngredientLinesErrors, ThrowOnError> => (options.client ?? client).post<ParseIngredientLinesResponses, ParseIngredientLinesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/recipes/parse-lines',
     ...options,
     headers: {
         'Content-Type': 'application/json',
