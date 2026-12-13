@@ -15,7 +15,8 @@ const BUSTER = 'shopping-3'
 /** The queries kept on the phone, so the shopping list works offline. */
 const OFFLINE_QUERIES = new Set([
   'shopping-lists',
-  'store-categories'
+  'store-categories',
+  'usual-items'
 ])
 
 const storage = typeof window === 'undefined' ? undefined : window.localStorage

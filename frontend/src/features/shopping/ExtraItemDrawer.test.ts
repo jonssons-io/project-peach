@@ -10,7 +10,8 @@ describe('toExtraItem', () => {
           name: '  Tandkräm ',
           amount: ' ',
           unit: 'pieces',
-          storeCategoryId: ''
+          storeCategoryId: '',
+          saveAsUsual: false
         },
         'x1'
       )
@@ -30,7 +31,8 @@ describe('toExtraItem', () => {
           name: 'Kaffe',
           amount: '1,5',
           unit: 'g',
-          storeCategoryId: CAT_1
+          storeCategoryId: CAT_1,
+          saveAsUsual: false
         },
         'x2'
       )

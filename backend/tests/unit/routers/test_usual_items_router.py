@@ -24,7 +24,12 @@ def test_list_usual_items_returns_the_households_items(
 
     assert resp.status_code == 200
     assert [item["name"] for item in resp.json()] == ["Toalettpapper", "Kaffe"]
-    assert resp.json()[0] == {"id": str(ITEM_ID), "name": "Toalettpapper", "storeCategoryId": str(CATEGORY_ID)}
+    assert resp.json()[0] == {
+        "id": str(ITEM_ID),
+        "name": "Toalettpapper",
+        "storeCategoryId": str(CATEGORY_ID),
+        "unit": None,
+    }
     assert resp.json()[1]["storeCategoryId"] is None
     mock_usual_item_repository.list_for_household.assert_awaited_once_with(local_org_id)
 
@@ -34,12 +39,17 @@ def test_create_trims_the_name_and_answers_201(client, mock_usual_item_repositor
 
     resp = client.post(
         URL,
-        json={"id": str(ITEM_ID), "name": "  Toalettpapper ", "storeCategoryId": str(CATEGORY_ID)},
+        json={"id": str(ITEM_ID), "name": "  Toalettpapper ", "storeCategoryId": str(CATEGORY_ID), "unit": None},
         headers=local_auth_header,
     )
 
     assert resp.status_code == 201
-    assert resp.json() == {"id": str(ITEM_ID), "name": "Toalettpapper", "storeCategoryId": str(CATEGORY_ID)}
+    assert resp.json() == {
+        "id": str(ITEM_ID),
+        "name": "Toalettpapper",
+        "storeCategoryId": str(CATEGORY_ID),
+        "unit": None,
+    }
     mock_usual_item_repository.create.assert_awaited_once_with(local_org_id, ITEM_ID, "Toalettpapper", CATEGORY_ID)
 
 
@@ -49,7 +59,9 @@ def test_create_with_an_id_the_household_has_is_200_and_changes_nothing(
     mock_usual_item_repository.get.return_value = PAPER
 
     resp = client.post(
-        URL, json={"id": str(ITEM_ID), "name": "Something else", "storeCategoryId": None}, headers=local_auth_header
+        URL,
+        json={"id": str(ITEM_ID), "name": "Something else", "storeCategoryId": None, "unit": None},
+        headers=local_auth_header,
     )
 
     assert resp.status_code == 200
@@ -63,7 +75,9 @@ def test_create_that_loses_the_race_for_the_same_id_is_200(client, mock_usual_it
     mock_usual_item_repository.create.return_value = None
 
     resp = client.post(
-        URL, json={"id": str(ITEM_ID), "name": "Toalettpapper", "storeCategoryId": None}, headers=local_auth_header
+        URL,
+        json={"id": str(ITEM_ID), "name": "Toalettpapper", "storeCategoryId": None, "unit": None},
+        headers=local_auth_header,
     )
 
     assert resp.status_code == 200
@@ -74,7 +88,9 @@ def test_create_with_a_taken_name_is_409(client, mock_usual_item_repository, loc
     mock_usual_item_repository.create.side_effect = DuplicateNameError
 
     resp = client.post(
-        URL, json={"id": str(ITEM_ID), "name": "toalettpapper", "storeCategoryId": None}, headers=local_auth_header
+        URL,
+        json={"id": str(ITEM_ID), "name": "toalettpapper", "storeCategoryId": None, "unit": None},
+        headers=local_auth_header,
     )
 
     assert resp.status_code == 409
@@ -93,7 +109,9 @@ def test_create_with_an_unknown_category_is_422(
     mock_store_category_repository.exists.return_value = False
 
     resp = client.post(
-        URL, json={"id": str(ITEM_ID), "name": "Kaffe", "storeCategoryId": str(CATEGORY_ID)}, headers=local_auth_header
+        URL,
+        json={"id": str(ITEM_ID), "name": "Kaffe", "storeCategoryId": str(CATEGORY_ID), "unit": None},
+        headers=local_auth_header,
     )
 
     assert resp.status_code == 422
@@ -106,7 +124,9 @@ def test_create_with_a_category_deleted_in_the_meantime_is_422(client, mock_usua
     mock_usual_item_repository.create.side_effect = UnknownStoreCategoryError
 
     resp = client.post(
-        URL, json={"id": str(ITEM_ID), "name": "Kaffe", "storeCategoryId": str(CATEGORY_ID)}, headers=local_auth_header
+        URL,
+        json={"id": str(ITEM_ID), "name": "Kaffe", "storeCategoryId": str(CATEGORY_ID), "unit": None},
+        headers=local_auth_header,
     )
 
     assert resp.status_code == 422
@@ -114,7 +134,9 @@ def test_create_with_a_category_deleted_in_the_meantime_is_422(client, mock_usua
 
 @pytest.mark.parametrize("name", ["", "   ", "x" * 101])
 def test_create_with_a_blank_or_long_name_is_422(client, mock_usual_item_repository, local_auth_header, name):
-    resp = client.post(URL, json={"id": str(ITEM_ID), "name": name, "storeCategoryId": None}, headers=local_auth_header)
+    resp = client.post(
+        URL, json={"id": str(ITEM_ID), "name": name, "storeCategoryId": None, "unit": None}, headers=local_auth_header
+    )
 
     assert resp.status_code == 422
     mock_usual_item_repository.create.assert_not_awaited()
@@ -123,9 +145,9 @@ def test_create_with_a_blank_or_long_name_is_422(client, mock_usual_item_reposit
 @pytest.mark.parametrize(
     "body",
     [
-        {"name": "Kaffe", "storeCategoryId": None},
-        {"id": "not-a-uuid", "name": "Kaffe", "storeCategoryId": None},
-        {"id": str(ITEM_ID), "storeCategoryId": None},
+        {"name": "Kaffe", "storeCategoryId": None, "unit": None},
+        {"id": "not-a-uuid", "name": "Kaffe", "storeCategoryId": None, "unit": None},
+        {"id": str(ITEM_ID), "storeCategoryId": None, "unit": None},
     ],
 )
 def test_create_without_an_id_or_a_name_is_422(client, mock_usual_item_repository, local_auth_header, body):
@@ -139,15 +161,19 @@ def test_update_replaces_name_and_category(client, mock_usual_item_repository, l
     mock_usual_item_repository.get.return_value = PAPER
     mock_usual_item_repository.update.return_value = StoredUsualItem(id=ITEM_ID, name="Kaffe", store_category_id=None)
 
-    resp = client.put(f"{URL}/{ITEM_ID}", json={"name": " Kaffe ", "storeCategoryId": None}, headers=local_auth_header)
+    resp = client.put(
+        f"{URL}/{ITEM_ID}", json={"name": " Kaffe ", "storeCategoryId": None, "unit": None}, headers=local_auth_header
+    )
 
     assert resp.status_code == 200
-    assert resp.json() == {"id": str(ITEM_ID), "name": "Kaffe", "storeCategoryId": None}
+    assert resp.json() == {"id": str(ITEM_ID), "name": "Kaffe", "storeCategoryId": None, "unit": None}
     mock_usual_item_repository.update.assert_awaited_once_with(local_org_id, ITEM_ID, "Kaffe", None)
 
 
 def test_update_unknown_item_is_404(client, mock_usual_item_repository, local_auth_header):
-    resp = client.put(f"{URL}/{ITEM_ID}", json={"name": "Kaffe", "storeCategoryId": None}, headers=local_auth_header)
+    resp = client.put(
+        f"{URL}/{ITEM_ID}", json={"name": "Kaffe", "storeCategoryId": None, "unit": None}, headers=local_auth_header
+    )
 
     assert resp.status_code == 404
     assert resp.headers["content-type"] == "application/problem+json"
@@ -158,7 +184,9 @@ def test_update_to_a_taken_name_is_409(client, mock_usual_item_repository, local
     mock_usual_item_repository.get.return_value = PAPER
     mock_usual_item_repository.update.side_effect = DuplicateNameError
 
-    resp = client.put(f"{URL}/{ITEM_ID}", json={"name": "Kaffe", "storeCategoryId": None}, headers=local_auth_header)
+    resp = client.put(
+        f"{URL}/{ITEM_ID}", json={"name": "Kaffe", "storeCategoryId": None, "unit": None}, headers=local_auth_header
+    )
 
     assert resp.status_code == 409
     assert resp.json()["code"] == "duplicateName"
@@ -171,7 +199,9 @@ def test_update_with_an_unknown_category_is_422(
     mock_store_category_repository.exists.return_value = False
 
     resp = client.put(
-        f"{URL}/{ITEM_ID}", json={"name": "Kaffe", "storeCategoryId": str(CATEGORY_ID)}, headers=local_auth_header
+        f"{URL}/{ITEM_ID}",
+        json={"name": "Kaffe", "storeCategoryId": str(CATEGORY_ID), "unit": None},
+        headers=local_auth_header,
     )
 
     assert resp.status_code == 422

@@ -21,6 +21,7 @@ export async function enableApiMocks(): Promise<void> {
     { createPlanMockHandler },
     { createEventMockHandler },
     { createShoppingMockHandler },
+    { createUsualItemMockHandler },
     demo,
     { createCalendarMockHandler },
     { createSettingsMockHandler }
@@ -32,6 +33,7 @@ export async function enableApiMocks(): Promise<void> {
     import('@/features/plan/mock-api'),
     import('@/features/plan/events-mock-api'),
     import('@/features/shopping/mock-api'),
+    import('@/features/shopping/usual-mock-api'),
     import('./demo-data'),
     import('@/features/calendar/mock-api'),
     import('@/features/settings/mock-api')
@@ -148,6 +150,9 @@ export async function enableApiMocks(): Promise<void> {
     planHandler,
     events,
     shopping,
+    createUsualItemMockHandler(undefined, () =>
+      ingredientData.storeCategories.map((category) => category.id)
+    ),
     createCalendarMockHandler(),
     createSettingsMockHandler()
   ]
