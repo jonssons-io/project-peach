@@ -944,6 +944,10 @@ components:
           required: [id]
         - $ref: '#/components/schemas/FreezerPackInput'
         - type: object
+          description: >-
+            `size` is what is left of the pack: the active plan's dinners take packs out of the freezer (see **Stash
+            deduction** in `Plan`), so a loose pack shows what they leave, and a pack nothing is left of is not
+            listed. `updateFreezerPack` sets it the same way.
           properties:
             addedOn:
               type: string
@@ -1477,8 +1481,8 @@ components:
                 (`FreezerPortion` lists only meals that are still there). An event that had reserved the box loses it: the
                 id leaves the event's `mealIds`, and an event left with no meal at all is deleted, so the day it was on
                 is planned as usual again (an event with some meals left stays, with those). Where a draft overlaps the active plan, the
-                draft's day decides. The box keeps its id when the draft is confirmed. Once the day is cooked, stash
-                deduction (#20) makes it a real box and `plannedFrom` becomes null.
+                draft's day decides. The box keeps its id when the draft is confirmed. Once the day has passed, the next
+                stash pass (see **Stash deduction** in `Plan`) makes it a real box and `plannedFrom` becomes null.
               examples: [null]
           required: [addedOn, plannedFor, plannedFrom]
 
@@ -1740,8 +1744,8 @@ components:
         packs:
           type: array
           description: >-
-            The freezer packs the dinner uses, as `Plan` works them out every time the plan is read (see **Freezer
-            packs** there). Only a cooking day from today on lists packs: a leftovers day, a freezer day, a day
+            The freezer packs the dinner uses: the packs an active day holds (`deducted` true), or as `Plan` works
+            them out every time the plan is read (see **Freezer packs** and **Stash deduction** there). Only a cooking day from today on lists packs: a leftovers day, a freezer day, a day
             without a dinner and a day before today have none, and a cooking day whose recipe (or side recipe) has
             no freezable ingredient in stock has none either. A cooking day's packs cover `servings`: its own servings,
             those of the leftovers days eating from it and its `extra`'s, and its side recipe's freezable lines too.
@@ -1771,8 +1775,8 @@ components:
           fridge; a constant for now, which may become a setting). That day's dinner has `leftoversOf` set to the
           cooking day, and it has no event.
         - `freezer`: a ready-made meal in the freezer, for a `freezable` recipe only. The freezer list gets a planned
-          box for it at once (`FreezerMeal.plannedFrom`), which a later day of the plan can eat. Once the day is cooked,
-          stash deduction (#20) makes it a real box.
+          box for it at once (`FreezerMeal.plannedFrom`), which a later day of the plan can eat. Once the day has passed,
+          it is a real box (see **Stash deduction** in `Plan`).
         - `none`: nothing extra is cooked.
 
         `servings` is the extra cooked, which `PlanDinner.servings` includes: the leftovers day's servings for `day`,
@@ -1815,7 +1819,17 @@ components:
           description: The ingredient in the pack.
         size:
           $ref: '#/components/schemas/PackSize'
-          description: The pack's size now, in the ingredient's base unit.
+          description: >-
+            The pack's whole size, in the ingredient's base unit, before any plan deducted from it. For a pack that
+            nobody holds it is the `size` in `listFreezerPacks`; for a loose pack partly deducted, that list shows
+            less.
+        deducted:
+          type: boolean
+          description: >-
+            True when the day holds the pack: the active plan has taken it out of the freezer (see **Stash
+            deduction** in `Plan`), so it may be missing from `listFreezerPacks`, or shown smaller. Look the pack up
+            by `packId` only when this is false. False for a draft's dinner, and for the packs a day claims but
+            has not deducted yet.
         amount:
           type: integer
           format: int32
@@ -1826,7 +1840,7 @@ components:
             that is thawed whole (`wholePack`), and for a `loose` one the part of the pack the dinner needs, which
             is less than `size` when a part is left for another day.
           examples: [500]
-      required: [packId, ingredientId, size, amount]
+      required: [packId, ingredientId, size, deducted, amount]
 
     FreezerCoverage:
       type: string
@@ -2061,14 +2075,16 @@ components:
         with the best `coverage` that the stock the days before it leave gives, and among those the ones the
         **Fresh-first ordering** (below) favours.
 
-        **Freezer packs** (`PlanDinner.packs`, `SlotCandidate.packs`): nothing about them is stored. They are
-        worked out every time a plan is read, for all the household's dinners at once, so a changed pack, recipe,
-        ingredient, event or day shows at once, and no pack can be claimed twice.
-        - *Which dinners claim.* Every cooking day from today on, in the draft and in the active plan. A day that
-          cooks no recipe of its own, a day before today and a day whose recipe was deleted claim nothing. Where the
-          draft and the active plan share a date, the draft's day claims and the active plan's day doesn't, because
-          confirming the draft replaces it. The days the active plan has after the draft's period keep claiming when
-          the draft's `keepLaterDinners` is true, and stop claiming when it is false, since confirming deletes them.
+        **Freezer packs** (`PlanDinner.packs`, `SlotCandidate.packs`): which packs a dinner takes is worked out every
+        time a plan is read, for all the household's dinners at once, so a changed pack, recipe, ingredient, event or
+        day shows at once, and no pack can be claimed twice. What the active plan has *deducted* is stored (see
+        **Stash deduction** below); a draft deducts nothing.
+        - *Which dinners claim.* Every cooking day from today on, in the draft and in the active plan, that has not
+          deducted its packs yet. A day that cooks no recipe of its own, a day before today and a day whose recipe
+          was deleted claim nothing. Where the draft and the active plan share a date, the draft's day claims and the
+          active plan's day doesn't, because confirming the draft replaces it. The days the active plan has after the
+          draft's period keep claiming when the draft's `keepLaterDinners` is true, and stop claiming when it is
+          false, since confirming deletes them.
         - *What a dinner needs.* Each line of its recipe, and of its side recipe when the side is one, whose
           ingredient `canBeFrozen` and has a `freezerMode`, at the cooking day's servings (its own plus its leftovers
           days') divided by the recipe's servings, rounded up to a whole base unit. A plain ingredient side has no
@@ -2090,6 +2106,39 @@ components:
           leftovers days', and the extra the planner would propose for that recipe on that day (doubled for a
           leftover-friendly recipe when `alwaysMakeLeftovers` is on; see **Extra servings and packs**). `rerollPlanDay`
           and the planner use the same stock and coverage, and `setPlanDayDinner` places whatever recipe it is given.
+
+        **Stash deduction** (#20). The packs of the active plan's dinners are taken out of the freezer, and the packs
+        of a dinner that goes away are put back. A day of the active plan (the hand-added dinners of the calendar view
+        count as the active plan's days) *holds* its packs: the packs and amounts it took are stored with the day,
+        and `PlanDinner.packs` lists them with `deducted` true. The backend keeps this true on its own, in the same
+        request as every change to a day and in a background pass about once a minute, so no client calls anything.
+        - *When it is taken.* A cooking day from today on of the active plan holds the packs that `Plan` would have
+          given it. Confirming a draft deducts its days; the packs of the days the merge replaces or deletes are put
+          back first, so the draft's days can take them, and the days the merge keeps keep what they hold (nothing
+          is deducted twice). A dinner placed, re-rolled, swapped, cleared or given another extra, an event that
+          changes a day, a recipe deleted from a day: the day's old packs are put back, and the new dinner takes its
+          own. A draft deducts nothing: it only claims, from the freezer plus the packs the active days it replaces
+          or deletes hold. A plan confirmed before this release is deducted by the first background pass, once.
+        - *What is taken.* A `wholePack` ingredient takes the whole pack: it leaves `listFreezerPacks`. A `loose`
+          one takes the amount: the pack's `size` in `listFreezerPacks` is what is left of it, and the pack leaves
+          the list when nothing is left. A held pack is never claimed by another day.
+        - *What a day holds is fixed.* It is not worked out again when something else changes: a recipe or ingredient
+          edit (lines, servings, freezer mode, `canBeFrozen`) changes nothing a day holds, because the packs were
+          thawed for the dinner as it was planned. Only the dinner changing (above) puts the packs back.
+        - *A pack edited or removed.* Editing a pack that a day holds changes what is left of it (`updateFreezerPack`
+          takes the amount left), never what the day took. Removing it (`deleteFreezerPack`) also removes what the
+          day held of it: the day then holds nothing of it and, at the next pass, claims and takes other stock if
+          there is any. A pack added later is never taken by a day that holds packs; a day that holds none claims it
+          as before, and deducts it at the next pass.
+        - *After the day.* A day before today has been eaten: the next pass makes its deductions real (the pack
+          shrinks for good, or is gone), turns the planned boxes it cooked into ordinary boxes (`plannedFrom` null)
+          and deletes the ready-made meals it or an event on it had reserved. A past freezer day then lists no meals
+          (`fromFreezer` is empty and the day has no dinner); an event that reserved only those meals is deleted.
+        - *Ready-made meals.* A box that a day of the active plan from today on has reserved (the planner's freezer
+          day, or an event's) is deducted: `listFreezerMeals` leaves it out. The day's `fromFreezer` still lists it.
+          It is back in the list, free, when the day lets go of it.
+        - *For shopping lists.* Read `PlanDinner.packs` for what a day takes, never the list of packs: it holds
+          the same amounts whether `deducted` is true or false, so nothing is counted twice.
 
         **Extra servings and packs** (#70). A cooking day can cook more than it eats (`PlanDinner.extra`), and a pack
         can give it more or fewer servings than it needs. Both change the servings, and the same rules apply
@@ -2240,10 +2289,9 @@ components:
         - A box can't be changed or removed on the freezer list while the day has it (`409` `mealReserved`), and an
           event on another date can't reserve it (`409` `mealReserved`). An event on the day itself can: it takes
           the day over, and the day lets go of its meals.
-        - After the day has passed the box stays reserved (`plannedFor` is a past date) and read-only, as an event's
-          box does: the day can't be changed any more (`422`), so nothing frees it. Stash deduction (#20) removes the
-          eaten boxes of a past day, an event's and the planner's alike; it is the one place that handles them, and
-          it is not part of this contract.
+        - After the day has passed the box is eaten: the next stash pass deletes the boxes of a past day, an event's
+          and the planner's alike (see **Stash deduction** in `Plan`). Until then (up to about a minute) the box is
+          still reserved (`plannedFor` is a past date) and read-only.
         - `rerollPlanDay`, `setPlanDayDinner` and `clearPlanDayDinner` accept such a day, as they do a planner-made
           leftovers day: it becomes an ordinary cooking day (or an emptied one), and its boxes are free. A swap
           can't move it (`from`, `422`: it cooks no recipe of its own); as `to` it is treated as an empty day, and
@@ -2512,10 +2560,10 @@ components:
         175 g), and 4 default servings: one dinner needs 700 g, so the tenderloin covers 3 dinners.
 
 
-        Packs a plan has claimed don't count: the dinners of the active plan from today on use them, and a new
-        draft can overlap that plan. The household's existing draft claims none here, because starting a plan
-        replaces it. The claims are the ones `Plan` works out (see **Freezer packs** there), from today on, so a pack
-        the active plan's dinner takes only part of counts for what is left of it.
+        Packs the active plan has taken don't count: its dinners from today on have deducted them (see **Stash
+        deduction** in `Plan`), so the total is what the freezer holds now, less what the active days that have not
+        deducted yet claim. The household's existing draft claims none here, because starting a plan replaces it,
+        and the packs the active days a draft replaces hold are not added back.
       properties:
         days:
           type: [integer, 'null']
@@ -3633,7 +3681,11 @@ paths:
       summary: List the packs in the household's freezer, grouped per ingredient.
       description: >-
         One group per ingredient that has at least one pack, sorted by ingredient name A–Ö. Within a group the
-        packs are oldest first.
+        packs are oldest first. The packs the active plan has deducted (see **Stash deduction** in `Plan`) are not
+        in the list, or are smaller: a pack's `size` is what is left of it. The list changes when a plan is
+        confirmed, a day of the active plan changes or a day passes, so re-read it then (and after any plan change
+        that touches a dinner). An ingredient whose packs are all taken still counts as having packs: its
+        `baseUnit` can't change (`unitInUse`) while the active plan holds them.
       tags: [FreezerPacks]
       responses:
         '200':
@@ -3691,7 +3743,9 @@ paths:
       operationId: updateFreezerPack
       summary: Change a pack's size or ingredient. The day it was added stays.
       description: >-
-        Both fields are replaced. The ingredient must have `canBeFrozen`, otherwise the answer is `422`.
+        Both fields are replaced. The ingredient must have `canBeFrozen`, otherwise the answer is `422`. The size is
+        what is left of the pack, so on a pack the active plan has taken part of it changes what is left, and what
+        the plan took stays with the day.
       tags: [FreezerPacks]
       requestBody:
         required: true
@@ -3719,6 +3773,9 @@ paths:
     delete:
       operationId: deleteFreezerPack
       summary: Remove a pack from the household's freezer.
+      description: >-
+        On a pack the active plan has taken part of, it also removes what the plan took: the day holds nothing of
+        it any more and claims other stock at the next pass (see **Stash deduction** in `Plan`).
       tags: [FreezerPacks]
       responses:
         '204':
@@ -3996,7 +4053,9 @@ paths:
         One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are
         oldest first. Planned boxes (`plannedFrom`), the ones a plan will freeze, are listed among the others. The
         meals a day reserves have `plannedFor` set to that day, whether an event reserved them or the planner gave the
-        day ready-made meals.
+        day ready-made meals, except those reserved for a day of the active plan from today on: the active plan has
+        deducted them (see **Stash deduction** in `Plan`), so they are not listed until the day lets go of them. Re-read
+        the list after a plan is confirmed or a day changes.
       tags: [FreezerMeals]
       responses:
         '200':

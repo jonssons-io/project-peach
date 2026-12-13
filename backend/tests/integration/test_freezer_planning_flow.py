@@ -268,10 +268,10 @@ def test_the_picker_gives_coverage_and_packs_and_sorts_better_coverage_before_a_
     )
     by_name = dict(zip((name for name, _ in _by_name(freezer, candidates)), candidates, strict=True))
     assert by_name["Zfilé"]["packs"] == [
-        {"packId": filet, "ingredientId": freezer.ingredients["Fläskfilé"], "size": 600, "amount": 600}
+        {"packId": filet, "ingredientId": freezer.ingredients["Fläskfilé"], "size": 600, "deducted": False, "amount": 600}
     ]
     assert by_name["Tacos"]["packs"] == [
-        {"packId": tortillas, "ingredientId": freezer.ingredients["Tortilla"], "size": 5, "amount": 5}
+        {"packId": tortillas, "ingredientId": freezer.ingredients["Tortilla"], "size": 5, "deducted": False, "amount": 5}
     ]
     assert by_name["Annan"]["packs"] == []
 
