@@ -50,6 +50,7 @@ from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
 from app.services.ingredients import IngredientService
 from app.services.join_links import JoinLinkService
+from app.services.planner import Freshness
 from app.services.plans import PlanService
 from app.services.protein_families import ProteinFamilyService
 from app.services.push import PushService
@@ -213,6 +214,7 @@ def get_plan_service(
         event_repo,
         freezer_meal_repo,
         calendar_sync=calendar_sync,
+        freshness=Freshness(early_max_days=settings.fresh_early_max_days, late_min_days=settings.fresh_late_min_days),
     )
 
 
