@@ -1346,7 +1346,7 @@ class PlanService:
         to the freezer, in the draft and the active plan (where both have a date, the draft's day decides). A box on a
         day in `dropped` is made anew, which drops its reservations. The caller holds `lock_plans`."""
         today = await self._plans.today()
-        # A day that has passed is eaten: its boxes are gone, and its planned boxes are ordinary ones (#20).
+        # A day that has passed is eaten: its boxes are marked eaten, and its planned boxes are ordinary ones (#20).
         await self._meals.eat_past(household_id, today)
         wanted: dict[date, PlannedBoxFields] = {}
         replaced: list[tuple[date, date]] = []
