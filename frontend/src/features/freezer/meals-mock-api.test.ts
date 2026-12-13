@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest'
+import {
+  MEAL_KOTTFARSSAS_1,
+  REC_CHILI,
+  REC_KOTTFARSSAS,
+  REC_SOPPA
+} from '@/api/mock-ids'
+import type { Recipe } from '@/features/recipes/api'
+import type { FreezerMeal, FreezerMealGroup } from './meals-api'
+import { createFreezerMealMockHandler, seedMeals } from './meals-mock-api'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+const recipes = [
+  {
+    id: REC_KOTTFARSSAS,
+    name: 'Köttfärssås',
+    freezable: true
+  },
+  {
+    id: REC_CHILI,
+    name: 'Ärtsoppa',
+    freezable: true
+  },
+  {
+    id: REC_SOPPA,
+    name: 'Zucchinisoppa',
+    freezable: true
+  }
+] as Recipe[]
+
+const url = 'http://localhost/api/v1/freezer-meals'
+
+function post(recipeId: string, servings: number) {
+  return new Request(url, {
+    method: 'POST',
+    body: JSON.stringify({
+      recipeId,
+      servings
+    })
+  })
+}
+
+async function list(
+  handle: ReturnType<typeof createFreezerMealMockHandler>
+): Promise<FreezerMealGroup[]> {
+  const response = await handle(new Request(url))
+  return response?.json()
+}
+
+describe('the ready-made meals mock', () => {
+  it('sorts the groups by recipe name A–Ö', async () => {
+    const handle = createFreezerMealMockHandler(() => recipes, [])
+    // Added in another order than the names sort; Ä comes after Z in Swedish.
+    await handle(post(REC_CHILI, 2))
+    await handle(post(REC_SOPPA, 2))
+    await handle(post(REC_KOTTFARSSAS, 2))
+
+    expect((await list(handle)).map((g) => g.recipeId)).toEqual([
+      REC_KOTTFARSSAS,
+      REC_SOPPA,
+      REC_CHILI
+    ])
+  })
+
+  it('keeps meals added the same day in the order they were added', async () => {
+    const handle = createFreezerMealMockHandler(() => recipes, [])
+    for (const servings of [
+      4,
+      1,
+      3
+    ]) {
+      await handle(post(REC_KOTTFARSSAS, servings))
+    }
+
+    const [group] = await list(handle)
+    expect(group.meals.map((m) => m.servings)).toEqual([
+      4,
+      1,
+      3
+    ])
+  })
+
+  it('gives new meals UUID ids, and the seed meals have them too', async () => {
+    const handle = createFreezerMealMockHandler(() => recipes, [])
+    const response = await handle(post(REC_KOTTFARSSAS, 2))
+    const meal: FreezerMeal = await response?.json()
+
+    expect(response?.status).toBe(201)
+    expect(meal.id).toMatch(UUID)
+    for (const seed of seedMeals()) expect(seed.id).toMatch(UUID)
+  })
+
+  it('refuses servings outside 1–50', async () => {
+    const handle = createFreezerMealMockHandler(() => recipes)
+
+    expect((await handle(post(REC_KOTTFARSSAS, 51)))?.status).toBe(422)
+    expect((await handle(post(REC_KOTTFARSSAS, 0)))?.status).toBe(422)
+    const put = await handle(
+      new Request(`${url}/${MEAL_KOTTFARSSAS_1}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          recipeId: REC_KOTTFARSSAS,
+          servings: 51
+        })
+      })
+    )
+    expect(put?.status).toBe(422)
+  })
+})
