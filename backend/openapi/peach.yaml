@@ -169,8 +169,9 @@ components:
         - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
         - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
         - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
-        - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
-          started or confirmed.
+        - `planActive`: no longer sent. A plan can be started and confirmed while the household has an active plan:
+          confirming merges the draft into it (see `confirmPlan`). The value stays so that existing clients keep
+          compiling.
         - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
         - `eventKindTaken`: the day already has an event of this kind.
         - `eventKindsClash`: the event can't share its day with an event the day has (see `PlanEventInput`), or its
@@ -1188,7 +1189,8 @@ components:
         The body of `createPlan`: the period to plan, from its first to its last day, both included. Dates are
         `YYYY-MM-DD`. "Today" is the household's local date in Swedish time (Europe/Stockholm). The period is `422`
         when the first day is before today, when the last day is before the first day, or when it is longer than 42
-        days. A period of one day has the same first and last day.
+        days. A period of one day has the same first and last day. The period may start at any time from today on,
+        and may overlap the active plan or not touch it: a new plan doesn't have to wait for the active one to end.
       properties:
         firstDay:
           type: string
@@ -1200,6 +1202,15 @@ components:
           format: date
           description: The plan's last day, included in the plan. At most 41 days after `firstDay`.
           examples: ['2026-12-27']
+        keepLaterDinners:
+          type: boolean
+          default: true
+          description: >-
+            Only matters while the household has an active plan with days after `lastDay`. When the draft is
+            confirmed, true keeps those days and false deletes them (see `confirmPlan`). The draft stores it and
+            `Plan.keepLaterDinners` returns it. The draft's own gaps look at the later days only while they are kept.
+            Left out, it is true.
+          examples: [true]
       required: [firstDay, lastDay]
 
     PlanStatus:
@@ -1208,7 +1219,8 @@ components:
       description: >-
         `draft` is the app's proposal, which the household looks through and then confirms or discards. A confirmed
         plan is `active`. The household has at most one draft, and at most one active plan whose last day hasn't
-        passed.
+        passed. Confirming a draft while there is an active plan merges the draft into it, so there is still only one
+        (see `confirmPlan`).
 
     PlanServings:
       type: integer
@@ -1577,8 +1589,8 @@ components:
         - *Which dinners claim.* Every cooking day from today on, in the draft and in the active plan. A day that
           cooks no recipe of its own, a day before today and a day whose recipe was deleted claim nothing. Where the
           draft and the active plan share a date, the draft's day claims and the active plan's day doesn't, because
-          confirming the draft replaces it (only possible once a draft can overlap the active plan, #84). The days
-          the active plan has after the draft's period keep claiming.
+          confirming the draft replaces it. The days the active plan has after the draft's period keep claiming when
+          the draft's `keepLaterDinners` is true, and stop claiming when it is false, since confirming deletes them.
         - *What a dinner needs.* Each line of its recipe, and of its side recipe when the side is one, whose
           ingredient `canBeFrozen` and has a `freezerMode`, at the cooking day's servings (its own plus its leftovers
           days') divided by the recipe's servings, rounded up to a whole base unit. A plain ingredient side has no
@@ -1610,7 +1622,8 @@ components:
         **Events** (`PlanEvent`) on the plan's days decide them:
         - `noDinner`: the day has no dinner.
         - `needLeftovers`: nothing is cooked. From a day, it eats that day's dinner, and the cooking day is cooked
-          bigger; the cooking day must be in the same plan, otherwise the leftovers day has no dinner. From the
+          bigger; the cooking day must be in the same plan, or in the plan it merges into (a draft's leftovers day
+          may eat from a day of the active plan that the merge keeps), otherwise the leftovers day has no dinner. From the
           freezer, it eats the reserved meals. A leftovers day counts for no gap, and a day with a `noDinner` or
           `needLeftovers` event is never flagged `noSuitableOption`.
         - `special`: the day's candidates are the mains with the event's tag among their special tags (compared like
@@ -1646,7 +1659,8 @@ components:
         id:
           type: string
           format: uuid
-          description: Assigned by the backend.
+          description: >-
+            Assigned by the backend. An active plan keeps its id when drafts are merged into it.
           examples: [7b1e4c2a-9d3f-4a8b-b6e5-2c1d0f9a8e7b]
         firstDay:
           type: string
@@ -1660,13 +1674,20 @@ components:
           examples: ['2026-12-27']
         status:
           $ref: '#/components/schemas/PlanStatus'
+        keepLaterDinners:
+          description: >-
+            A draft's `keepLaterDinners` from `createPlan`: what confirming does with the active plan's days after the
+            draft's last day. Null on an active plan.
+          oneOf:
+            - type: boolean
+            - type: 'null'
         days:
           type: array
           minItems: 1
           description: Every day from `firstDay` to `lastDay`, in date order, one entry per day.
           items:
             $ref: '#/components/schemas/PlanDay'
-      required: [id, firstDay, lastDay, status, days]
+      required: [id, firstDay, lastDay, status, keepLaterDinners, days]
 
     PlanDaySideInput:
       type: object
@@ -3302,8 +3323,14 @@ paths:
         household's existing draft, if it has one. Nothing else changes until the draft is confirmed.
 
 
-        `409` with `code` `planActive` while the household has an active plan whose last day hasn't passed. `422` for
-        an invalid period (see `PlanInput`).
+        A draft can be started at any time, while the household has an active plan too: the period may overlap its
+        days or come after them, with or without a gap. The draft's gaps (the rules about how soon a recipe, protein
+        or family may come back) look at the active plan's days before the period, and at its days after the period
+        while `keepLaterDinners` is true, since those are kept. The active plan's days in the period don't count:
+        the draft's replace them. They also don't claim freezer packs any more (see **Freezer packs** in `Plan`).
+
+
+        `422` for an invalid period (see `PlanInput`). Never `409` `planActive` any more.
       tags: [Plans]
       requestBody:
         required: true
@@ -3322,8 +3349,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/NoActiveHousehold'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':
@@ -3410,15 +3435,35 @@ paths:
           format: uuid
     post:
       operationId: confirmPlan
-      summary: Confirm a draft, which makes it the active plan.
-      description: >-
-        The draft becomes the household's active plan, with its days as they are. `409` with `code` `planNotDraft`
-        when the plan isn't a draft, and with `code` `planActive` while the household has another active plan whose
-        last day hasn't passed. `422` when the draft's last day has passed.
+      summary: Confirm a draft. It becomes the active plan, or merges into the active plan the household has.
+      description: |-
+        With no active plan (one whose last day hasn't passed), the draft becomes the household's active plan, with
+        its days as they are.
+
+        With an active plan, the draft **merges into it**, and the response is the merged plan, which keeps the
+        active plan's `id` and `status` (the draft is gone). Its days are:
+        - the active plan's days before the draft's first day, kept as they are (including days before today);
+        - the draft's days, which replace the active plan's days in the draft's period. A draft day before today
+          isn't merged: days before today never change;
+        - the active plan's days after the draft's last day, kept as they are when the draft's `keepLaterDinners`
+          is true and deleted when it is false;
+        - a gap between the draft and a kept active day (the draft starts after the active plan's last day, or ends
+          before its first) is days with `dinner: null` and `noSuitableOption: null`.
+
+        `firstDay` and `lastDay` span every day kept. The merged plan can be longer than 42 days, because that limit
+        is for a started period. Replaced and deleted days stop claiming freezer packs and lose their calendar
+        entries; the draft's days claim and get entries instead. A leftovers day eats the leftovers of its source
+        day in the merged plan, wherever it came from.
+
+        Hand edits, events and sides of the draft's days come along as they are, so a dinner placed by hand and a
+        day emptied by hand keep their state.
+
+        `409` with `code` `planNotDraft` when the plan isn't a draft. `422` when the draft's last day has passed.
+        Never `409` `planActive` any more.
       tags: [Plans]
       responses:
         '200':
-          description: The plan, now active.
+          description: The active plan, which is the draft itself or the active plan with the draft merged into it.
           content:
             application/json:
               schema:

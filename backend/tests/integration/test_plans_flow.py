@@ -127,7 +127,7 @@ def _dinners(plan: dict) -> list:
     return [day["dinner"] for day in plan["days"]]
 
 
-def test_a_plan_is_started_confirmed_and_then_blocks_another(client, household, today):
+def test_a_plan_is_started_and_confirmed(client, household, today):
     org_id, headers = household
     recipes = _recipes(client, headers, "Fläskfilé", "Tacos", "Soppa")
 
@@ -153,7 +153,7 @@ def test_a_plan_is_started_confirmed_and_then_blocks_another(client, household, 
 
     confirmed = request(client, "POST", f"/api/v1/plans/{plan['id']}/confirm", headers=headers)
     assert confirmed.status_code == 200, confirmed.text
-    assert confirmed.json() == {**plan, "status": "active"}
+    assert confirmed.json() == {**plan, "status": "active", "keepLaterDinners": None}
     assert request(client, "GET", "/api/v1/plans/current", headers=headers).json() == {
         "active": confirmed.json(),
         "draft": None,
@@ -162,10 +162,7 @@ def test_a_plan_is_started_confirmed_and_then_blocks_another(client, household, 
     again = request(client, "POST", f"/api/v1/plans/{plan['id']}/confirm", headers=headers)
     assert again.status_code == 409
     assert again.json()["code"] == "planNotDraft"
-    another = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(last, last))
-    assert another.status_code == 409
-    assert another.json()["code"] == "planActive"
-    assert another.json()["detail"] == f"The household already has an active plan, until {last.isoformat()}."
+    # TODO(#84): the contract no longer has `planActive`; the implementation PR tests starting a plan while one is active.
     discard = request(client, "DELETE", f"/api/v1/plans/{plan['id']}", headers=headers)
     assert discard.status_code == 409
     assert discard.json()["code"] == "planNotDraft"
