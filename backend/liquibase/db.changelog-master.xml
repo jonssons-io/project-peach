@@ -35,4 +35,5 @@
     <include file="changelog/025-thaw-reminders.xml" relativeToChangelogFile="true"/>
     <include file="changelog/026-usual-items.xml" relativeToChangelogFile="true"/>
     <include file="changelog/027-planner-freezer-days.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/028-usual-item-unit.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>
