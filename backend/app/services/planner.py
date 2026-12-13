@@ -46,6 +46,8 @@ class Candidate:
     # The ingredients on its lines, and its preferred sides in the order they are listed.
     ingredient_ids: frozenset[UUID] = frozenset()
     sides: tuple[PreferredSideFields, ...] = ()
+    # Whether any of its lines is a fresh (perishable) ingredient; the recipe's own lines, not its sides'.
+    has_fresh: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,64 @@ class History:
 def _keep_latest(latest: dict[UUID, date], key: UUID, day: date) -> None:
     if key not in latest or latest[key] < day:
         latest[key] = day
+
+
+@dataclass(frozen=True)
+class Shopping:
+    """The shopping days of one plan, for the fresh-first ranking.
+
+    `big_day` is the big shop before the plan starts, and the weekly shop (`weekly_weekday`, 0 = Monday) comes every
+    week after it, the way the shopping lists are built: the first one is the first such weekday after `big_day`.
+    """
+
+    big_day: date
+    weekly_weekday: int
+
+    @classmethod
+    def of_plan(cls, first_day: date, today: date, *, big_weekday: int, weekly_weekday: int) -> Shopping:
+        """The big shop is on the last `big_weekday` on or before the plan's first day, but not before today when the
+        plan hasn't started."""
+        big_day = first_day - timedelta(days=(first_day.weekday() - big_weekday) % 7)
+        if first_day >= today:
+            big_day = max(big_day, today)
+        return cls(big_day=big_day, weekly_weekday=weekly_weekday)
+
+    def days_since(self, day: date) -> int | None:
+        """Days from the latest shopping day on or before `day` (0 on the shopping day itself), or None for a day
+        before the big shop."""
+        if day < self.big_day:
+            return None
+        weekly = day - timedelta(days=(day.weekday() - self.weekly_weekday) % 7)
+        latest = weekly if weekly > self.big_day else self.big_day
+        return (day - latest).days
+
+
+@dataclass(frozen=True)
+class Freshness:
+    """The windows of the fresh-first ranking, in days since the latest shopping day (`Shopping.days_since`).
+
+    On a day up to `early_max_days` after shopping, recipes with a fresh ingredient rank first. From `late_min_days`
+    on, recipes without one rank first. In between there is no preference. Perishables are taken to keep from one
+    weekly shop to the next, so by default every day is early.
+    """
+
+    early_max_days: int = 7
+    late_min_days: int = 8
+
+    def __post_init__(self) -> None:
+        if self.early_max_days < 0 or self.late_min_days <= self.early_max_days:
+            raise ValueError("late_min_days must be greater than early_max_days, which is at least 0.")
+
+    def tier(self, recipe: Candidate, day: date, shopping: Shopping | None) -> int:
+        """0 for a recipe the day prefers, 1 for one it doesn't; 0 for all when the day has no preference."""
+        since = None if shopping is None else shopping.days_since(day)
+        if since is None:
+            return 0
+        if since <= self.early_max_days:
+            return 0 if recipe.has_fresh else 1
+        if since >= self.late_min_days:
+            return 1 if recipe.has_fresh else 0
+        return 0
 
 
 def days_of(first_day: date, last_day: date) -> list[date]:
@@ -291,12 +351,27 @@ def broken_rules(recipe: Candidate, day: DayRules, rules: Rules, nearby: _Nearby
 
 
 def rank(
-    candidates: Sequence[Candidate], day: DayRules, *, rules: Rules, nearby: _Nearby
+    candidates: Sequence[Candidate],
+    day: DayRules,
+    *,
+    rules: Rules,
+    nearby: _Nearby,
+    shopping: Shopping | None = None,
+    freshness: Freshness = Freshness(),
 ) -> list[tuple[Candidate, tuple[CandidateReason, ...]]]:
-    """Every candidate with the rules it would break on the day, fewest first. Candidates breaking equally many keep
-    the order they are given in."""
+    """Every candidate with the rules it would break on the day: fewest broken rules first, then the ones the day's
+    freshness preference favours (`Freshness`). Candidates equal on both keep the order they are given in."""
     checked = [(recipe, broken_rules(recipe, day, rules, nearby)) for recipe in candidates]
-    return sorted(checked, key=lambda pair: len(pair[1]))
+    return sorted(checked, key=lambda pair: (len(pair[1]), freshness.tier(pair[0], day.day, shopping)))
+
+
+def prefer_fresh(
+    passing: Sequence[Candidate], day: date, *, shopping: Shopping | None, freshness: Freshness = Freshness()
+) -> list[Candidate]:
+    """The candidates the day's freshness preference favours, in the order given; all of them when it has none, or
+    when none is favoured. It only narrows the list, so it never empties it."""
+    best = min((freshness.tier(recipe, day, shopping) for recipe in passing), default=0)
+    return [recipe for recipe in passing if freshness.tier(recipe, day, shopping) == best]
 
 
 def propose(
@@ -309,14 +384,18 @@ def propose(
     random: Random,
     kept: Sequence[Planned] = (),
     freezer: RunningStock | None = None,
+    shopping: Shopping | None = None,
+    freshness: Freshness = Freshness(),
 ) -> list[PlanDayFields]:
     """
     A proposal for each day, in date order.
 
-    A cooking day gets a dinner picked at random among the day's candidates that pass every rule. A day where none
-    passes gets no dinner, flagged No suitable option with the rules that ruled them out. A leftovers day gets no
-    dinner of its own and keeps its servings for the day it eats from, and a day with nothing to plan gets nothing;
-    neither is flagged, and neither counts for a gap. A day's servings are its more-servings event's, or `servings`.
+    A cooking day gets a dinner picked at random among the day's candidates that pass every rule, with the best
+    freezer coverage, and that the day's freshness preference favours (`prefer_fresh`; `shopping` None for none). A
+    day where none passes gets no dinner, flagged No suitable option with the rules that ruled them out. A leftovers
+    day gets no dinner of its own and keeps its servings for the day it eats from, and a day with nothing to plan
+    gets nothing; neither is flagged, and neither counts for a gap. A day's servings are its more-servings event's, or
+    `servings`.
 
     The candidates on an ordinary day are the mains without a special tag, and on a special day the mains with its
     tag. `history` holds what was planned before the plan, and `kept` the plan's days that keep their dinner when only
@@ -324,7 +403,8 @@ def propose(
     Candidates are picked in the order given, so a seeded `random` gives the same plan.
 
     With a `freezer` (the stock the plan's other days leave), the pick is among the passing candidates with the best
-    freezer coverage, and the packs of the one picked are claimed for the days after it.
+    freezer coverage (then the favoured ones by freshness), and the packs of the one picked are claimed for the days
+    after it.
     """
     nearby = _Nearby()
     for planned, latest in (
@@ -355,7 +435,8 @@ def propose(
             ranks = {recipe.id: COVERAGE_RANK[freezer.coverage(recipe.id, own_servings)] for recipe in passing}
             best = min(ranks.values())
             passing = [recipe for recipe in passing if ranks[recipe.id] == best]
-        recipe = random.choice(passing)
+        # Freshness ranks after coverage: it only narrows what coverage left, never empties it.
+        recipe = random.choice(prefer_fresh(passing, day.day, shopping=shopping, freshness=freshness))
         if freezer is not None:
             freezer.claim(recipe.id, own_servings)
         nearby.add(day.day, recipe.id, recipe.protein_id, recipe.family_id)

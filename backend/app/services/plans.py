@@ -73,21 +73,25 @@ from app.services.planner import (
     Candidate,
     CandidateReason,
     DayRules,
+    Freshness,
     History,
     MissingTagReason,
     Planned,
     Rules,
+    Shopping,
     SpecialRecipeReason,
     broken_rules,
     days_of,
     event_rules,
     nearby_of,
     pick_sides,
+    prefer_fresh,
     propose,
     rank,
 )
 from app.services.recipes import main_protein
 from app.services.settings import DEFAULT_SETTINGS
+from app.weekdays import WEEKDAYS
 
 DRAFT = "draft"
 ACTIVE = "active"
@@ -126,7 +130,9 @@ def _slot_rule(reason: SlotReason) -> dict:
             return {"rule": "recipeGap"}
 
 
-def _candidate(recipe: StoredRecipe, families: dict[UUID, UUID]) -> Candidate:
+def _candidate(
+    recipe: StoredRecipe, families: dict[UUID, UUID], fresh_ingredients: frozenset[UUID] = frozenset()
+) -> Candidate:
     protein = main_protein(recipe.main_protein_ingredient_id, recipe.protein_ingredient_ids)
     return Candidate(
         id=recipe.id,
@@ -137,6 +143,7 @@ def _candidate(recipe: StoredRecipe, families: dict[UUID, UUID]) -> Candidate:
         family_id=None if protein is None else families.get(protein),
         ingredient_ids=frozenset(line.ingredient_id for line in recipe.lines),
         sides=recipe.sides,
+        has_fresh=any(line.ingredient_id in fresh_ingredients for line in recipe.lines),
     )
 
 
@@ -268,6 +275,8 @@ def to_model(
             "firstDay": plan.first_day,
             "lastDay": plan.last_day,
             "status": plan.status,
+            # TODO(#84): the draft's stored keepLaterDinners. Until the implementation, a draft keeps them.
+            "keepLaterDinners": True if plan.status == "draft" else None,
             "days": [
                 {
                     "date": day.day,
@@ -439,6 +448,7 @@ class PlanService:
         random: Random | None = None,
         *,
         calendar_sync: CalendarSyncTriggerProtocol | None = None,
+        freshness: Freshness = Freshness(),
     ) -> None:
         self._plans = plan_repo
         self._recipes = recipe_repo
@@ -447,8 +457,25 @@ class PlanService:
         self._packs = freezer_pack_repo
         self._events = event_repo
         self._random = random or Random()
+        self._freshness = freshness
         # Every change to the active plan's days wakes the calendar sync (#82), which writes their entries.
         self._calendar_sync = calendar_sync or NoCalendarSync()
+
+    async def _fresh_ingredients(self, household_id: str) -> frozenset[UUID]:
+        """The household's perishable ingredients, for the fresh-first ranking."""
+        return frozenset(
+            ingredient.id for ingredient in await self._ingredients.list_for_household(household_id) if ingredient.fresh
+        )
+
+    async def _shopping(self, household_id: str, first_day: date) -> Shopping:
+        """The shopping days of a plan that starts on `first_day`, from the household's settings now."""
+        settings = await self._settings.get(household_id) or DEFAULT_SETTINGS
+        return Shopping.of_plan(
+            first_day,
+            await self._plans.today(),
+            big_weekday=WEEKDAYS.index(settings.big_shopping_day),
+            weekly_weekday=WEEKDAYS.index(settings.weekly_shopping_day),
+        )
 
     async def current(self, household: Household) -> CurrentPlans:
         today = await self._plans.today()
@@ -514,6 +541,8 @@ class PlanService:
             servings=setup.servings,
             random=self._random,
             freezer=RunningStock(freezer.assign(others)[1], freezer.needs),
+            shopping=await self._shopping(household.id, body.first_day),
+            freshness=self._freshness,
         )
         days = pick_sides(days, setup.candidates, side_recipes=setup.side_recipes, random=self._random)
         plan = await self._plans.replace_draft(household.id, body.first_day, body.last_day, days)
@@ -587,6 +616,8 @@ class PlanService:
                 history=history,
                 servings=setup.servings,
                 random=self._random,
+                shopping=await self._shopping(household_id, plan.first_day),
+                freshness=self._freshness,
                 kept=[
                     await self._planned(household_id, day.dinner.recipe_id, day.day, setup)
                     for day in kept
@@ -693,11 +724,14 @@ class PlanService:
         """What the planner needs from the household. The mains and side recipes are locked FOR KEY SHARE."""
         settings = await self._settings.get(household_id) or DEFAULT_SETTINGS
         families = await self._ingredients.protein_families(household_id)
+        fresh = await self._fresh_ingredients(household_id)
         return _Setup(
             rules=_rules(settings),
             servings=settings.default_servings,
             families=families,
-            candidates=[_candidate(recipe, families) for recipe in await self._recipes.list_for_planning(household_id)],
+            candidates=[
+                _candidate(recipe, families, fresh) for recipe in await self._recipes.list_for_planning(household_id)
+            ],
             side_recipes={
                 recipe.id: frozenset(line.ingredient_id for line in recipe.lines)
                 for recipe in await self._recipes.list_sides_for_planning(household_id)
@@ -790,7 +824,8 @@ class PlanService:
     async def candidates(
         self, household: Household, plan_id: UUID, day: date, protein: str | None
     ) -> list[SlotCandidate]:
-        """Every main with the rules it would break on the day, fewest first, then by name A–Ö.
+        """Every main with the rules it would break on the day, fewest first, then the ones the day's freshness
+        preference favours (`Freshness`), then by name A–Ö.
 
         The day's rules come from the settings and its events, as the planner's do, and the gaps count the cooking
         days on both sides (`cooking_days_around`), not the day itself. Then better freezer coverage comes first: from
@@ -803,9 +838,10 @@ class PlanService:
         settings = await self._settings.get(household.id) or DEFAULT_SETTINGS
         rules = _rules(settings)
         families = await self._ingredients.protein_families(household.id)
-        # Sorted by name A–Ö, and the ranking keeps that order among recipes that break equally many rules.
+        fresh = await self._fresh_ingredients(household.id)
+        # Sorted by name A–Ö, and the ranking keeps that order among recipes equal on every key.
         stored = await self._recipes.list_for_household(household.id)
-        by_id = {recipe.id: _candidate(recipe, families) for recipe in stored}
+        by_id = {recipe.id: _candidate(recipe, families, fresh) for recipe in stored}
         mains = [by_id[recipe.id] for recipe in stored if not recipe.is_side]
         today = await self._plans.today()
         freezer = await self._freezer(household.id)
@@ -821,12 +857,20 @@ class PlanService:
         cooking = await self._plans.cooking_days_around(household.id, plan, day - reach, day + reach)
         # A recipe planned as a main, and a side since, still counts with its protein.
         nearby = nearby_of(day, (_planned_as(other, recipe_id, by_id.get(recipe_id)) for other, recipe_id in cooking))
+        shopping = await self._shopping(household.id, plan.first_day)
         ranked = []
         for recipe, broken in rank(mains, day_rules, rules=rules, nearby=nearby):
             coverage, taken = coverage_of(freezer.needs(recipe.id, servings), left)
             ranked.append((recipe, broken, coverage, taken))
-        # Fewest broken rules, then better coverage; the sort is stable, so A–Ö is kept among equals.
-        ranked.sort(key=lambda candidate: (len(candidate[1]), COVERAGE_RANK[candidate[2]]))
+        # Fewest broken rules, then better coverage, then the recipes the day's freshness preference favours; the sort
+        # is stable, so A–Ö is kept among equals.
+        ranked.sort(
+            key=lambda candidate: (
+                len(candidate[1]),
+                COVERAGE_RANK[candidate[2]],
+                self._freshness.tier(candidate[0], day, shopping),
+            )
+        )
         return [
             SlotCandidate.model_validate(
                 {
@@ -929,21 +973,23 @@ class PlanService:
         rules = _rules(settings)
         [day_rules] = event_rules([day], rules, events)
         families = await self._ingredients.protein_families(household.id)
+        fresh_ids = await self._fresh_ingredients(household.id)
         current = None if planned.dinner is None else planned.dinner.recipe_id
         stored = await self._recipes.list_for_household(household.id)
-        by_id = {recipe.id: _candidate(recipe, families) for recipe in stored}
+        by_id = {recipe.id: _candidate(recipe, families, fresh_ids) for recipe in stored}
         reach = timedelta(days=rules.longest_gap)
         cooking = await self._plans.cooking_days_around(household.id, plan, day - reach, day + reach)
         nearby = nearby_of(day, (_planned_as(other, recipe_id, by_id.get(recipe_id)) for other, recipe_id in cooking))
         # In name order, so a seeded random picks the same one.
         passing = [
-            recipe
+            by_id[recipe.id]
             for recipe in stored
             if not recipe.is_side
             and recipe.id != current
             and not broken_rules(by_id[recipe.id], day_rules, rules, nearby)
         ]
-        # The best freezer coverage first, from the stock the plan's other days leave.
+        # The best freezer coverage first, from the stock the plan's other days leave, then the day's freshness
+        # preference among those, as the planner picks.
         freezer = await self._freezer(household.id)
         left = await self._stock_left(household.id, today, freezer, without=(plan.id, day))
         all_events = await self._events.list_between(household.id, plan.first_day, plan.last_day)
@@ -951,15 +997,19 @@ class PlanService:
         ranks = {
             recipe.id: COVERAGE_RANK[coverage_of(freezer.needs(recipe.id, servings), left)[0]] for recipe in passing
         }
+        shopping = await self._shopping(household.id, plan.first_day)
         while passing:
+            # Narrowed by coverage, then by freshness; never the list itself: when the favoured ones are gone
+            # (locked away or changed meanwhile), the rest are still tried.
             best = min(ranks[recipe.id] for recipe in passing)
-            pick = self._random.choice([recipe for recipe in passing if ranks[recipe.id] == best])
+            covered = [recipe for recipe in passing if ranks[recipe.id] == best]
+            pick = self._random.choice(prefer_fresh(covered, day, shopping=shopping, freshness=self._freshness))
             passing.remove(pick)
             locked = await self._recipes.get_locked(household.id, pick.id, for_change=False)
             if locked is None or locked.is_side:
                 continue
             fresh = await self._recipes.get(household.id, pick.id)
-            if fresh is None or broken_rules(_candidate(fresh, families), day_rules, rules, nearby):
+            if fresh is None or broken_rules(_candidate(fresh, families, fresh_ids), day_rules, rules, nearby):
                 continue
             return await self._place(household, plan, day_rules, settings, fresh, stored)
         raise conflict(NO_PASSING_RECIPE.format(day=day.isoformat()), code=ProblemCode.NO_PASSING_RECIPE)
