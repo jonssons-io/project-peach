@@ -1,0 +1,617 @@
+"""
+The calendar view's day-level operations and hand-added dinners (#135), against the local compose stack: dinners put
+on days outside any plan, days inside the active plan edited through the same operations, how a draft's start and
+confirmation treat them, the gap rules that look at them both ways, their freezer packs, and races. Every response is
+checked against openapi/peach.yaml. Every test uses its own household.
+"""
+
+import asyncio
+import os
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+
+import asyncpg
+import httpx
+import pytest
+
+from app.services.thaw_reminders import moment_of
+from tests.conftest import mint_local_token
+from tests.integration.live_api_utils import base_url, request
+from tests.integration.test_calendar_flow import (
+    _calendar_id,
+    _member,
+    _pick,
+    _wait_shown,
+)
+from tests.integration.test_calendar_flow import (
+    _kitchen as _calendar_kitchen,
+)
+from tests.integration.test_events_flow import _add, _event
+from tests.integration.test_freezer_planning_flow import Freezer
+from tests.integration.test_plans_flow import _put_settings, _query, _recipes
+from tests.integration.test_slot_picker_flow import _waiting_on_a_lock
+from tests.integration.test_thaw_reminders_flow import _ahead, _armed, _wait_for
+from tests.integration.test_thaw_reminders_flow import _kitchen as _thaw_kitchen
+
+DAYS = "/api/v1/plans/days"
+PLANS = "/api/v1/plans"
+RECIPES = "/api/v1/recipes"
+
+
+@pytest.fixture
+def client():
+    with httpx.Client(base_url=base_url(), timeout=30.0) as http_client:
+        yield http_client
+
+
+@pytest.fixture
+def household(local_jwt_secret) -> tuple[str, dict[str, str]]:
+    org_id = f"org_it_{uuid.uuid4().hex}"
+    return org_id, {"Authorization": f"Bearer {mint_local_token(local_jwt_secret, 'user_it_hand', org_id)}"}
+
+
+@pytest.fixture(scope="module")
+def today() -> date:
+    return _query("SELECT (now() AT TIME ZONE 'Europe/Stockholm')::date")[0][0]
+
+
+@pytest.fixture
+def recipes(client, household) -> dict[str, str]:
+    """Ten mains, with no gaps, so a planned day always gets a dinner."""
+    _, headers = household
+    names = _recipes(client, headers, *(f"Rätt {n}" for n in range(10)))
+    _put_settings(client, headers, recipeGapDays=0, proteinGapDays=0, proteinFamilyGapDays=0)
+    return names
+
+
+def _put(client, headers, day: date, recipe_id: str) -> httpx.Response:
+    return request(client, "PUT", f"{DAYS}/{day}/dinner", headers=headers, json={"recipeId": recipe_id})
+
+
+def _delete(client, headers, day: date) -> httpx.Response:
+    return request(client, "DELETE", f"{DAYS}/{day}/dinner", headers=headers)
+
+
+def _list(client, headers, first: date, last: date) -> list[dict]:
+    resp = request(client, "GET", DAYS, headers=headers, params={"from": first.isoformat(), "to": last.isoformat()})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _candidates(client, headers, day: date, **params) -> dict[str, list[str]]:
+    resp = request(client, "GET", f"{DAYS}/{day}/candidates", headers=headers, params=params)
+    assert resp.status_code == 200, resp.text
+    return {c["recipeId"]: [rule["rule"] for rule in c["brokenRules"]] for c in resp.json()}
+
+
+def _start(client, headers, first: date, last: date, **body) -> dict:
+    resp = request(
+        client, "POST", PLANS, headers=headers, json={"firstDay": first.isoformat(), "lastDay": last.isoformat()} | body
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def _confirm(client, headers, plan: dict) -> dict:
+    resp = request(client, "POST", f"{PLANS}/{plan['id']}/confirm", headers=headers)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _recipe_on(days: list[dict], day: date) -> str | None:
+    found = next((d for d in days if d["date"] == day.isoformat()), None)
+    return None if found is None or found["dinner"] is None else found["dinner"]["recipeId"]
+
+
+def _rows(org_id: str, day: date) -> list[str]:
+    """The status of every plan but a draft holding this date, from the database."""
+    return [
+        row["status"]
+        for row in _query(
+            "SELECT p.status FROM plan_days d JOIN plans p ON p.id = d.plan_id"
+            " WHERE d.household_id = $1 AND d.day = $2 AND p.status <> 'draft'",
+            org_id,
+            day,
+        )
+    ]
+
+
+# ───────── A hand-added day ─────────
+
+
+def test_a_dinner_is_put_on_a_day_outside_any_plan_listed_replaced_and_removed(client, household, recipes, today):
+    org_id, headers = household
+    day = today + timedelta(days=60)
+
+    placed = _put(client, headers, day, recipes["Rätt 1"])
+
+    assert placed.status_code == 200, placed.text
+    body = placed.json()
+    assert body["date"] == day.isoformat()
+    assert body["dinner"]["recipeId"] == recipes["Rätt 1"]
+    assert body["dinner"]["servings"] == 4
+    assert body["dinner"]["leftoversOf"] is None
+    assert (body["noSuitableOption"], body["brokenRules"]) == (None, [])
+    assert _list(client, headers, day - timedelta(days=3), day + timedelta(days=3)) == [body]
+    assert _rows(org_id, day) == ["hand"]
+
+    # Replacing it, and placing the same recipe again, which changes nothing.
+    replaced = _put(client, headers, day, recipes["Rätt 2"])
+    assert replaced.json()["dinner"]["recipeId"] == recipes["Rätt 2"]
+    assert _put(client, headers, day, recipes["Rätt 2"]).json() == replaced.json()
+    assert _rows(org_id, day) == ["hand"]
+
+    assert _delete(client, headers, day).status_code == 204
+    assert _list(client, headers, day, day) == []
+    assert _query("SELECT count(*) FROM plans WHERE household_id = $1", org_id)[0][0] == 0
+    # A date with nothing on it is a no-op.
+    assert _delete(client, headers, day).status_code == 204
+
+
+def test_a_hand_added_dinner_has_no_extra_even_for_a_leftover_friendly_freezable_recipe(client, household, today):
+    _, headers = household
+    friendly = _recipes(client, headers, "Gryta", leftoverFriendly=True, freezable=True)["Gryta"]
+
+    body = _put(client, headers, today + timedelta(days=30), friendly).json()
+
+    assert body["dinner"]["extra"] in (None, {"use": "none", "servings": 0, "date": None})
+    assert body["dinner"]["servings"] == 4
+    assert _query("SELECT count(*) FROM freezer_meals WHERE household_id = $1", household[0])[0][0] == 0
+
+
+def test_the_list_is_sorted_and_the_range_and_the_dates_are_checked(client, household, recipes, today):
+    _, headers = household
+    late, early = today + timedelta(days=40), today + timedelta(days=20)
+    for day in (late, early):
+        assert _put(client, headers, day, recipes["Rätt 3"]).status_code == 200
+
+    days = _list(client, headers, today, today + timedelta(days=99))
+    assert [d["date"] for d in days] == [early.isoformat(), late.isoformat()]
+
+    bad = lambda first, last: request(  # noqa: E731
+        client, "GET", DAYS, headers=headers, params={"from": first.isoformat(), "to": last.isoformat()}
+    )
+    assert bad(today, today + timedelta(days=100)).status_code == 422
+    assert bad(today, today - timedelta(days=1)).status_code == 422
+    assert bad(today, today).status_code == 200
+
+
+def test_a_past_day_a_side_recipe_an_unknown_recipe_and_an_event_that_decides_the_day_are_422(
+    client, household, recipes, today
+):
+    _, headers = household
+    past = today - timedelta(days=1)
+    assert _put(client, headers, past, recipes["Rätt 1"]).status_code == 422
+    assert _delete(client, headers, past).status_code == 422
+    side = _recipes(client, headers, "Sallad", isSide=True)["Sallad"]
+    day = today + timedelta(days=5)
+    assert _put(client, headers, day, side).status_code == 422
+    assert _put(client, headers, day, str(uuid.uuid4())).status_code == 422
+    _add(client, headers, _event(day, "noDinner"))
+    assert _put(client, headers, day, recipes["Rätt 1"]).status_code == 422
+    assert _delete(client, headers, day).status_code == 422
+    # Nothing was written by any of them.
+    assert _list(client, headers, today, today + timedelta(days=30)) == []
+
+
+def test_another_households_days_are_not_listed(client, household, recipes, today, local_jwt_secret):
+    _, headers = household
+    day = today + timedelta(days=12)
+    _put(client, headers, day, recipes["Rätt 1"])
+    other = {
+        "Authorization": f"Bearer {mint_local_token(local_jwt_secret, 'user_it_other', f'org_it_{uuid.uuid4().hex}')}"
+    }
+    assert _list(client, other, day, day) == []
+    assert _delete(client, other, day).status_code == 204
+    assert _recipe_on(_list(client, headers, day, day), day) == recipes["Rätt 1"]
+
+
+# ───────── A day inside the active plan ─────────
+
+
+def test_a_day_inside_the_active_plan_goes_through_the_plan_and_a_gap_day_is_listed_empty(
+    client, household, recipes, today
+):
+    org_id, headers = household
+    first, last = today, today + timedelta(days=3)
+    active = _confirm(client, headers, _start(client, headers, first, last))
+    outside = today + timedelta(days=10)
+
+    placed = _put(client, headers, today + timedelta(days=1), recipes["Rätt 9"])
+    assert placed.status_code == 200, placed.text
+    assert placed.json()["dinner"]["recipeId"] == recipes["Rätt 9"]
+    assert _rows(org_id, today + timedelta(days=1)) == ["active"]
+
+    assert _delete(client, headers, today + timedelta(days=2)).status_code == 204
+    shown = {d["date"]: d for d in _list(client, headers, first, last)}
+    assert len(shown) == 4
+    assert shown[(today + timedelta(days=2)).isoformat()]["dinner"] is None
+    assert shown[(today + timedelta(days=1)).isoformat()]["dinner"]["recipeId"] == recipes["Rätt 9"]
+    # The plan is the same one, with the day still in it, without a dinner.
+    current = request(client, "GET", f"{PLANS}/current", headers=headers).json()["active"]
+    assert current["id"] == active["id"]
+    assert [d["dinner"] is None for d in current["days"]] == [False, False, True, False]
+
+    # A date outside its span is hand-added and doesn't change the plan's period.
+    assert _put(client, headers, outside, recipes["Rätt 4"]).status_code == 200
+    assert _rows(org_id, outside) == ["hand"]
+    after = request(client, "GET", f"{PLANS}/current", headers=headers).json()["active"]
+    assert (after["firstDay"], after["lastDay"]) == (first.isoformat(), last.isoformat())
+
+
+def test_the_candidates_of_a_day_in_the_plan_are_those_of_the_plan_endpoint(client, household, recipes, today):
+    _, headers = household
+    active = _confirm(client, headers, _start(client, headers, today, today + timedelta(days=4)))
+    day = today + timedelta(days=2)
+    via_plan = request(client, "GET", f"{PLANS}/{active['id']}/days/{day}/candidates", headers=headers).json()
+    via_day = request(client, "GET", f"{DAYS}/{day}/candidates", headers=headers).json()
+    assert via_day == via_plan
+
+
+# ───────── Gaps look at hand-added days both ways ─────────
+
+
+def test_the_candidates_of_a_day_look_at_the_hand_added_days_before_and_after_it(client, household, recipes, today):
+    _, headers = household
+    _put_settings(client, headers, recipeGapDays=5)
+    day = today + timedelta(days=50)
+    assert _put(client, headers, day, recipes["Rätt 1"]).status_code == 200
+
+    assert "recipeGap" in _candidates(client, headers, day + timedelta(days=3))[recipes["Rätt 1"]]
+    assert "recipeGap" in _candidates(client, headers, day - timedelta(days=3))[recipes["Rätt 1"]]
+    assert _candidates(client, headers, day + timedelta(days=5))[recipes["Rätt 1"]] == []
+    # The day itself doesn't count for its own gaps.
+    assert _candidates(client, headers, day)[recipes["Rätt 1"]] == []
+    # The same candidates for a day of a plan around it.
+    active = _confirm(client, headers, _start(client, headers, day + timedelta(days=1), day + timedelta(days=6)))
+    via_plan = request(
+        client, "GET", f"{PLANS}/{active['id']}/days/{day + timedelta(days=2)}/candidates", headers=headers
+    ).json()
+    assert {c["recipeId"]: [r["rule"] for r in c["brokenRules"]] for c in via_plan}[recipes["Rätt 1"]] == ["recipeGap"]
+
+
+@pytest.mark.parametrize("offset", [-1, 2])
+def test_a_new_plans_gaps_look_back_and_forward_at_hand_added_days(client, household, today, offset):
+    """With one recipe and a gap of 3, a plan of two days (start and the day after) can't have the recipe within 3 days
+    of a hand-added dinner the day before it (offset -1) or the second day after its end (offset 2)."""
+    _, headers = household
+    only = _recipes(client, headers, "Enda")["Enda"]
+    _put_settings(client, headers, recipeGapDays=3, proteinGapDays=0, proteinFamilyGapDays=0)
+    start = today + timedelta(days=20)
+    assert _put(client, headers, start + timedelta(days=offset), only).status_code == 200
+
+    draft = _start(client, headers, start, start + timedelta(days=1))
+
+    assert [d["dinner"] for d in draft["days"]] == [None, None]
+    assert [[r["rule"] for r in d["noSuitableOption"]["reasons"]] for d in draft["days"]] == [
+        ["recipeGap"],
+        ["recipeGap"],
+    ]
+
+
+def test_a_hand_added_day_inside_the_new_plans_period_doesnt_count_for_its_gaps(client, household, today):
+    _, headers = household
+    only = _recipes(client, headers, "Enda")["Enda"]
+    _put_settings(client, headers, recipeGapDays=3, proteinGapDays=0, proteinFamilyGapDays=0)
+    start = today + timedelta(days=20)
+    assert _put(client, headers, start + timedelta(days=1), only).status_code == 200
+
+    draft = _start(client, headers, start, start + timedelta(days=1))
+
+    # The new plan replaces the hand-added day, so only its own first day is planned and the second is blocked by it.
+    assert [d["dinner"] is not None for d in draft["days"]] == [True, False]
+
+
+# ───────── A draft and the hand-added days ─────────
+
+
+def test_a_draft_is_never_listed_and_a_date_in_its_period_outside_the_plan_is_hand_added(
+    client, household, recipes, today
+):
+    org_id, headers = household
+    draft = _start(client, headers, today + timedelta(days=2), today + timedelta(days=5))
+    inside = today + timedelta(days=3)
+
+    assert _list(client, headers, today, today + timedelta(days=10)) == []
+    assert _put(client, headers, inside, recipes["Rätt 7"]).status_code == 200
+    assert _rows(org_id, inside) == ["hand"]
+    assert [d["date"] for d in _list(client, headers, today, today + timedelta(days=10))] == [inside.isoformat()]
+    # The draft itself is unchanged.
+    assert request(client, "GET", f"{PLANS}/current", headers=headers).json()["draft"] == draft
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_confirming_never_touches_hand_added_days_outside_the_period_whatever_keep_later_dinners_says(
+    client, household, recipes, today, keep
+):
+    org_id, headers = household
+    active = _confirm(client, headers, _start(client, headers, today, today + timedelta(days=9)))
+    draft = _start(client, headers, today + timedelta(days=3), today + timedelta(days=5), keepLaterDinners=keep)
+    after_plan, much_later = today + timedelta(days=200), today + timedelta(days=300)
+    for day in (after_plan, much_later):
+        assert _put(client, headers, day, recipes["Rätt 5"]).status_code == 200
+
+    merged = _confirm(client, headers, draft)
+
+    assert merged["id"] == active["id"]
+    # The active plan's own days after the draft are what `keepLaterDinners` decides; the hand-added ones stay.
+    later = [d for d in merged["days"] if d["date"] > (today + timedelta(days=5)).isoformat()]
+    assert (len(later) > 0) is keep
+    assert [_rows(org_id, day) for day in (after_plan, much_later)] == [["hand"], ["hand"]]
+    listed = _list(client, headers, after_plan, after_plan + timedelta(days=99))
+    assert _recipe_on(listed, after_plan) == recipes["Rätt 5"]
+
+
+def test_a_hand_added_day_inside_the_drafts_period_is_replaced_and_one_in_a_gap_joins_the_plan(
+    client, household, recipes, today
+):
+    org_id, headers = household
+    active = _confirm(client, headers, _start(client, headers, today, today + timedelta(days=2)))
+    inside_draft = today + timedelta(days=12)
+    in_gap = today + timedelta(days=8)
+    outside = today + timedelta(days=40)
+    for day in (inside_draft, in_gap, outside):
+        assert _put(client, headers, day, recipes["Rätt 6"]).status_code == 200
+    draft = _start(client, headers, today + timedelta(days=10), today + timedelta(days=14))
+
+    merged = _confirm(client, headers, draft)
+
+    assert merged["id"] == active["id"]
+    assert (merged["firstDay"], merged["lastDay"]) == (today.isoformat(), (today + timedelta(days=14)).isoformat())
+    by_day = {d["date"]: d for d in merged["days"]}
+    # The draft's dinner replaced the hand-added one, and the hand-added day in the gap became an ordinary plan day.
+    draft_recipe = next(d["dinner"]["recipeId"] for d in draft["days"] if d["date"] == inside_draft.isoformat())
+    assert by_day[inside_draft.isoformat()]["dinner"]["recipeId"] == draft_recipe
+    assert by_day[in_gap.isoformat()]["dinner"]["recipeId"] == recipes["Rätt 6"]
+    assert _rows(org_id, inside_draft) == ["active"]
+    assert _rows(org_id, in_gap) == ["active"]
+    assert _rows(org_id, outside) == ["hand"]
+    # No other gap day was added where the hand-added one was, and the day appears once in the list.
+    listed = _list(client, headers, today, today + timedelta(days=45))
+    assert [d["date"] for d in listed].count(in_gap.isoformat()) == 1
+    assert _recipe_on(listed, outside) == recipes["Rätt 6"]
+
+
+def test_the_first_plan_replaces_the_hand_added_days_in_its_period_and_keeps_the_rest(
+    client, household, recipes, today
+):
+    org_id, headers = household
+    inside, outside = today + timedelta(days=2), today + timedelta(days=9)
+    for day in (inside, outside):
+        assert _put(client, headers, day, recipes["Rätt 8"]).status_code == 200
+    draft = _start(client, headers, today, today + timedelta(days=4))
+
+    _confirm(client, headers, draft)
+
+    assert _rows(org_id, inside) == ["active"]
+    assert _rows(org_id, outside) == ["hand"]
+
+
+# ───────── Events, recipes and freezer packs ─────────
+
+
+def test_an_event_on_a_hand_added_day_changes_its_servings_or_takes_the_dinner_away(client, household, recipes, today):
+    org_id, headers = household
+    more, none = today + timedelta(days=15), today + timedelta(days=16)
+    for day in (more, none):
+        assert _put(client, headers, day, recipes["Rätt 2"]).status_code == 200
+
+    event = _add(client, headers, _event(more, "moreServings", servings=7))
+    _add(client, headers, _event(none, "noDinner"))
+
+    days = _list(client, headers, more, none)
+    assert [d["date"] for d in days] == [more.isoformat()]
+    assert days[0]["dinner"]["servings"] == 7
+    assert days[0]["dinner"]["recipeId"] == recipes["Rätt 2"]
+    assert _rows(org_id, none) == []
+    # Removing the event cooks the dinner at the default servings again.
+    assert request(client, "DELETE", f"/api/v1/events/{event['id']}", headers=headers).status_code == 204
+    assert _list(client, headers, more, more)[0]["dinner"]["servings"] == 4
+
+
+def test_deleting_a_recipe_takes_its_future_hand_added_dinners_away_and_keeps_past_ones_named(
+    client, household, recipes, today
+):
+    org_id, headers = household
+    day = today + timedelta(days=9)
+    _put(client, headers, day, recipes["Rätt 3"])
+    past = today - timedelta(days=4)
+    # A past hand-added day can't be made through the API, so it is written as the database would hold it.
+    plan_id = _query("SELECT id FROM plans WHERE household_id = $1 AND status = 'hand'", org_id)[0]["id"]
+    _query(
+        "INSERT INTO plan_days (plan_id, household_id, day, recipe_id, recipe_name, servings)"
+        " VALUES ($1, $2, $3, $4, 'Rätt 3', 4)",
+        plan_id,
+        org_id,
+        past,
+        uuid.UUID(recipes["Rätt 3"]),
+    )
+    _query("UPDATE plans SET first_day = $2 WHERE id = $1", plan_id, past)
+
+    deleted = request(client, "DELETE", f"{RECIPES}/{recipes['Rätt 3']}", headers=headers)
+
+    assert deleted.status_code == 204, deleted.text
+    days = _list(client, headers, past, day)
+    assert [d["date"] for d in days] == [past.isoformat()]
+    assert days[0]["dinner"]["recipeName"] == "Rätt 3"
+    assert days[0]["dinner"]["recipeId"] is None
+
+
+@pytest.fixture
+def freezer(client, household) -> Freezer:
+    _, headers = household
+    freezer = Freezer(client, headers)
+    freezer.recipe("Filégryta", {"Fläskfilé": 600, "Salt": 5})
+    freezer.recipe("Filépanna", {"Fläskfilé": 600})
+    return freezer
+
+
+def _packs_of(client, headers, day: date) -> list[tuple[str, int, int]]:
+    [shown] = _list(client, headers, day, day)
+    return [(p["packId"], p["size"], p["amount"]) for p in shown["dinner"]["packs"]]
+
+
+def test_a_hand_added_dinner_claims_packs_in_date_order_and_gives_them_back(client, household, freezer, today):
+    _, headers = household
+    pack = freezer.pack("filé", "Fläskfilé", 600)
+    early, late = today + timedelta(days=30), today + timedelta(days=45)
+    assert _put(client, headers, late, freezer.recipes["Filépanna"]).status_code == 200
+    assert _packs_of(client, headers, late) == [(pack, 600, 600)]
+
+    placed = _put(client, headers, early, freezer.recipes["Filégryta"]).json()
+
+    assert [(p["packId"]) for p in placed["dinner"]["packs"]] == [pack]
+    assert _packs_of(client, headers, late) == []
+    # Removing or replacing the earlier one gives the pack back to the later one.
+    assert _put(client, headers, early, freezer.recipes["Filépanna"]).status_code == 200
+    assert _packs_of(client, headers, early) == [(pack, 600, 600)]
+    assert _delete(client, headers, early).status_code == 204
+    assert _packs_of(client, headers, late) == [(pack, 600, 600)]
+
+
+def test_a_draft_over_a_hand_added_day_claims_its_pack_until_the_draft_is_discarded(client, household, freezer, today):
+    _, headers = household
+    pack = freezer.pack("filé", "Fläskfilé", 600)
+    day = today + timedelta(days=25)
+    assert _put(client, headers, day, freezer.recipes["Filégryta"]).status_code == 200
+    assert _packs_of(client, headers, day) == [(pack, 600, 600)]
+
+    # The draft replaces the day when confirmed, so its own cooking days claim first and the day claims nothing.
+    draft = _start(client, headers, day - timedelta(days=1), day + timedelta(days=1))
+    current = request(client, "GET", f"{PLANS}/current", headers=headers).json()
+    claimed = [d["date"] for d in current["draft"]["days"] if d["dinner"] and d["dinner"]["packs"]]
+    assert claimed == [(day - timedelta(days=1)).isoformat()]
+    assert _list(client, headers, day, day)[0]["dinner"]["packs"] == []
+
+    assert request(client, "DELETE", f"{PLANS}/{draft['id']}", headers=headers).status_code == 204
+    assert _packs_of(client, headers, day) == [(pack, 600, 600)]
+
+
+# ───────── Calendar entries and thaw reminders ─────────
+
+
+def test_a_hand_added_dinner_gets_a_calendar_entry_that_follows_it_and_a_merge_replaces_it(
+    client, local_jwt_secret, today
+):
+    org_id, headers = _member(local_jwt_secret)
+    recipes = _calendar_kitchen(client, headers)
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    day = today + timedelta(days=40)
+    inside = today + timedelta(days=21)
+
+    assert _put(client, headers, day, recipes["Tacos"]).status_code == 200
+    assert _put(client, headers, inside, recipes["Tacos"]).status_code == 200
+    _wait_shown(calendar_id, {day.isoformat(): "🌮 Tacos", inside.isoformat(): "🌮 Tacos"})
+    assert _put(client, headers, day, recipes["Fläskfilé"]).status_code == 200
+    _wait_shown(calendar_id, {day.isoformat(): "🐷 Fläskfilé", inside.isoformat(): "🌮 Tacos"})
+
+    # A plan whose period covers `inside` replaces that dinner, and the entry follows the plan's day.
+    plan = _confirm(client, headers, _start(client, headers, inside, inside))
+    [planned] = plan["days"]
+    shown = {
+        day.isoformat(): "🐷 Fläskfilé",
+        inside.isoformat(): "🐷 Fläskfilé" if planned["dinner"]["recipeName"] == "Fläskfilé" else "🌮 Tacos",
+    }
+    _wait_shown(calendar_id, shown)
+
+    assert _delete(client, headers, day).status_code == 204
+    _wait_shown(calendar_id, {inside.isoformat(): shown[inside.isoformat()]})
+    assert _rows(org_id, day) == []
+
+
+def test_a_hand_added_dinner_gets_thaw_reminders_like_any_cooking_day(client, local_jwt_secret, today):
+    org_id = f"org_it_{uuid.uuid4().hex}"
+    headers = {"Authorization": f"Bearer {mint_local_token(local_jwt_secret, 'user_it_hand_thaw', org_id)}"}
+    ids = _thaw_kitchen(client, headers, thaw=1)
+    day = today + timedelta(days=30)
+
+    assert _put(client, headers, day, ids["recipe"]).status_code == 200
+
+    expected = _ahead([moment_of(day, 1)])
+    _wait_for(lambda: _armed(org_id) == expected, f"the moments {expected}, armed: {_armed(org_id)}")
+    assert _delete(client, headers, day).status_code == 204
+    _wait_for(lambda: _armed(org_id) == [], f"no moments, armed: {_armed(org_id)}")
+
+
+# ───────── Races ─────────
+
+
+async def _hold_the_plans(org_id: str, requests: list, *, count: int) -> list[httpx.Response]:
+    """Run the requests while the household's plans are held, as a plan change holds them, release them together
+    and return the answers."""
+    connection = await asyncpg.connect(os.environ["LIVE_DATABASE_URL"])
+    try:
+        transaction = connection.transaction()
+        await transaction.start()
+        await connection.execute("SELECT 1 FROM households WHERE id = $1 FOR NO KEY UPDATE", org_id)
+        with ThreadPoolExecutor(max_workers=len(requests)) as pool:
+            pending = [asyncio.wrap_future(pool.submit(fn)) for fn in requests]
+            await _waiting_on_a_lock(connection, count=count)
+            assert not any(p.done() for p in pending)
+            await transaction.rollback()
+            return list(await asyncio.gather(*pending))
+    finally:
+        await connection.close()
+
+
+def _own(method: str, path: str, headers: dict[str, str], **kwargs):
+    def call() -> httpx.Response:
+        with httpx.Client(base_url=base_url(), timeout=30.0) as own:
+            return request(own, method, path, headers=headers, **kwargs)
+
+    return call
+
+
+def test_two_members_putting_a_dinner_on_the_same_day_at_once_leave_one_day(client, household, recipes, today):
+    org_id, headers = household
+    day = today + timedelta(days=33)
+    calls = [
+        _own("PUT", f"{DAYS}/{day}/dinner", headers, json={"recipeId": recipes[name]}) for name in ("Rätt 1", "Rätt 2")
+    ]
+
+    answers = asyncio.run(_hold_the_plans(org_id, calls, count=2))
+
+    assert [a.status_code for a in answers] == [200, 200], [a.text for a in answers]
+    assert _rows(org_id, day) == ["hand"]
+    [shown] = _list(client, headers, day, day)
+    assert shown["dinner"]["recipeId"] in (recipes["Rätt 1"], recipes["Rätt 2"])
+    assert _query("SELECT count(*) FROM plans WHERE household_id = $1", org_id)[0][0] == 1
+
+
+def test_a_hand_added_dinner_while_a_plan_is_confirmed_ends_in_one_place(client, household, recipes, today):
+    org_id, headers = household
+    day = today + timedelta(days=4)
+    draft = _start(client, headers, today + timedelta(days=2), today + timedelta(days=6))
+    calls = [
+        _own("PUT", f"{DAYS}/{day}/dinner", headers, json={"recipeId": recipes["Rätt 9"]}),
+        _own("POST", f"{PLANS}/{draft['id']}/confirm", headers),
+    ]
+
+    answers = asyncio.run(_hold_the_plans(org_id, calls, count=2))
+
+    assert [a.status_code for a in answers] == [200, 200], [a.text for a in answers]
+    # Whichever ran first, the date is held by exactly one plan, and the list shows it once.
+    statuses = _rows(org_id, day)
+    assert len(statuses) == 1, statuses
+    assert [d["date"] for d in _list(client, headers, day, day)] == [day.isoformat()]
+    other_hand = _query("SELECT count(*) FROM plans WHERE household_id = $1 AND status = 'hand'", org_id)[0][0]
+    assert other_hand == (1 if statuses == ["hand"] else 0)
+
+
+def test_a_hand_added_dinner_while_an_event_is_added_ends_consistent(client, household, recipes, today):
+    org_id, headers = household
+    day = today + timedelta(days=14)
+    calls = [
+        _own("PUT", f"{DAYS}/{day}/dinner", headers, json={"recipeId": recipes["Rätt 4"]}),
+        _own("POST", "/api/v1/events", headers, json=_event(day, "noDinner")),
+    ]
+
+    answers = asyncio.run(_hold_the_plans(org_id, calls, count=2))
+
+    statuses = sorted(a.status_code for a in answers)
+    # The event first: the dinner is refused (422). The dinner first: the event takes it away again.
+    assert statuses in ([201, 422], [200, 201]), [a.text for a in answers]
+    assert _list(client, headers, day, day) == []
+    assert _rows(org_id, day) == []

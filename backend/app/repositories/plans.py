@@ -42,6 +42,8 @@ from app.repositories.protocols import (
 
 DRAFT = "draft"
 ACTIVE = "active"
+# A household's hand-added days (#135): one extra plan with a row only for each day that has a dinner.
+HAND = "hand"
 
 _PLAN_COLUMNS = (Plan.id, Plan.status, Plan.first_day, Plan.last_day, Plan.keep_later_dinners)
 
@@ -192,9 +194,11 @@ class PlanRepository:
         )
 
     async def get(self, household_id: str, plan_id: UUID) -> StoredPlan | None:
+        # The hand-added days are no plan the API knows by id: they come through `get_hand` and the day-level
+        # operations only.
         rows = (
             await self._session.execute(
-                select(*_PLAN_COLUMNS).where(Plan.id == plan_id, Plan.household_id == household_id)
+                select(*_PLAN_COLUMNS).where(Plan.id == plan_id, Plan.household_id == household_id, Plan.status != HAND)
             )
         ).all()
         plans = await self._with_days(household_id, rows)
@@ -212,13 +216,39 @@ class PlanRepository:
         plans = await self._with_days(household_id, rows)
         return plans[0] if plans else None
 
+    async def get_hand(self, household_id: str) -> StoredPlan | None:
+        rows = (
+            await self._session.execute(
+                select(*_PLAN_COLUMNS).where(Plan.household_id == household_id, Plan.status == HAND)
+            )
+        ).all()
+        plans = await self._with_days(household_id, rows)
+        return plans[0] if plans else None
+
+    async def planned_days_between(self, household_id: str, since: date, until: date) -> list[StoredPlan]:
+        # Every confirmed plan with a day in the range, the expired ones too, and the hand-added days, each read
+        # whole.
+        rows = (
+            await self._session.execute(
+                select(*_PLAN_COLUMNS)
+                .where(
+                    Plan.household_id == household_id,
+                    Plan.status.in_((ACTIVE, HAND)),
+                    Plan.last_day >= since,
+                    Plan.first_day <= until,
+                )
+                .order_by(Plan.first_day, Plan.created_at)
+            )
+        ).all()
+        return await self._with_days(household_id, rows)
+
     async def last_planned(self, household_id: str, since: date, before: date) -> dict[UUID, date]:
         result = await self._session.execute(
             select(PlanDay.recipe_id, func.max(PlanDay.day))
             .join(Plan, and_(Plan.id == PlanDay.plan_id, Plan.household_id == PlanDay.household_id))
             .where(
                 PlanDay.household_id == household_id,
-                Plan.status == ACTIVE,
+                Plan.status.in_((ACTIVE, HAND)),
                 PlanDay.recipe_id.is_not(None),
                 PlanDay.day >= since,
                 PlanDay.day < before,
@@ -298,8 +328,39 @@ class PlanRepository:
             .where(PlanDay.household_id == household_id, PlanDay.plan_id == draft_id, PlanDay.day >= start)
             .values(plan_id=active_id)
         )
+        # The hand-added days in the draft's period are replaced like the active plan's. The ones the merged plan now
+        # spans, in a gap, become its days: they move into it, and no empty gap day is added for their date.
+        hand = select(Plan.id).where(Plan.household_id == household_id, Plan.status == HAND).scalar_subquery()
+        draft_last = (
+            select(Plan.last_day).where(Plan.id == draft_id, Plan.household_id == household_id).scalar_subquery()
+        )
+        await self._session.execute(
+            delete(PlanDay).where(
+                PlanDay.household_id == household_id,
+                PlanDay.plan_id == hand,
+                PlanDay.day >= start,
+                PlanDay.day <= draft_last,
+            )
+        )
+        await self._session.execute(
+            update(PlanDay)
+            .where(
+                PlanDay.household_id == household_id,
+                PlanDay.plan_id == hand,
+                PlanDay.day >= first_day,
+                PlanDay.day <= last_day,
+            )
+            .values(plan_id=active_id)
+        )
+        await self._trim_hand(household_id)
         if gaps:
-            await self._session.execute(insert(PlanDay), [_row(active_id, household_id, day) for day in gaps])
+            taken = set(
+                await self._session.scalars(
+                    select(PlanDay.day).where(PlanDay.plan_id == active_id, PlanDay.household_id == household_id)
+                )
+            )
+            if free := [day for day in gaps if day.day not in taken]:
+                await self._session.execute(insert(PlanDay), [_row(active_id, household_id, day) for day in free])
         await self._session.execute(delete(Plan).where(Plan.id == draft_id, Plan.household_id == household_id))
         await self._session.execute(
             update(Plan)
@@ -311,7 +372,11 @@ class PlanRepository:
             raise AssertionError("The active plan is gone, although the household's plans were locked.")
         return plan
 
-    async def activate(self, household_id: str, plan_id: UUID) -> StoredPlan:
+    async def activate(self, household_id: str, plan_id: UUID, today: date) -> StoredPlan:
+        # The new plan replaces the hand-added days in its period, from today on.
+        period = select(Plan.first_day, Plan.last_day).where(Plan.id == plan_id, Plan.household_id == household_id)
+        first_day, last_day = (await self._session.execute(period)).one()
+        await self._delete_hand_days(household_id, max(first_day, today), last_day)
         await self._session.execute(
             update(Plan)
             .where(Plan.id == plan_id, Plan.household_id == household_id, Plan.status == DRAFT)
@@ -336,6 +401,8 @@ class PlanRepository:
             .where(in_household, PlanDay.day >= today)
             .values(recipe_id=None, recipe_name=None, servings=None, extra_freezer_servings=None, **_side_values(None))
         )
+        # A hand-added day exists only while it has a dinner, so the ones just emptied are gone.
+        await self._delete_hand_days(household_id, today, date.max, only_empty=True)
         # The planned boxes of the emptied days go with them (#70), and with their reservations.
         await self._session.execute(
             delete(FreezerMeal).where(
@@ -381,10 +448,19 @@ class PlanRepository:
     async def cooking_days_around(
         self, household_id: str, plan: StoredPlan, since: date, until: date
     ) -> list[tuple[date, UUID]]:
-        # An active plan's days inside this plan's period are left out: when both have the day, this plan's counts. So
-        # are its days after the period of a draft that deletes them when it is confirmed (keep_later_dinners).
+        # Another plan's days inside this plan's period are left out: when both have the day, this plan's counts. So
+        # are the active plan's days after the period of a draft that deletes them when it is confirmed
+        # (keep_later_dinners). The hand-added days are never replaced, except inside a draft's period.
         after = PlanDay.day > plan.last_day if plan.keep_later_dinners else false()
-        outside = and_(Plan.status == ACTIVE, or_(PlanDay.day < plan.first_day, after))
+        if plan.status == HAND:
+            others = Plan.status == ACTIVE
+        elif plan.status == DRAFT:
+            others = or_(
+                and_(Plan.status == ACTIVE, or_(PlanDay.day < plan.first_day, after)),
+                and_(Plan.status == HAND, or_(PlanDay.day < plan.first_day, PlanDay.day > plan.last_day)),
+            )
+        else:
+            others = Plan.status == HAND
         result = await self._session.execute(
             select(PlanDay.day, PlanDay.recipe_id)
             .join(Plan, and_(Plan.id == PlanDay.plan_id, Plan.household_id == PlanDay.household_id))
@@ -393,11 +469,80 @@ class PlanRepository:
                 PlanDay.recipe_id.is_not(None),
                 PlanDay.day >= since,
                 PlanDay.day <= until,
-                or_(PlanDay.plan_id == plan.id, outside),
+                or_(PlanDay.plan_id == plan.id, others),
             )
             .order_by(PlanDay.day, PlanDay.plan_id)
         )
         return [(day, recipe_id) for day, recipe_id in result]
+
+    async def save_hand_day(self, household_id: str, day: PlanDayFields) -> UUID:
+        # The plan is made with its first day, and its period then covers every day it has.
+        plan_id = await self._session.scalar(
+            select(Plan.id).where(Plan.household_id == household_id, Plan.status == HAND)
+        )
+        if plan_id is None:
+            plan_id = await self._session.scalar(
+                insert(Plan)
+                .values(
+                    household_id=household_id,
+                    status=HAND,
+                    first_day=day.day,
+                    last_day=day.day,
+                    confirmed_at=func.now(),
+                )
+                .returning(Plan.id)
+            )
+        else:
+            await self._session.execute(
+                update(Plan)
+                .where(Plan.id == plan_id, Plan.household_id == household_id)
+                .values(
+                    first_day=func.least(Plan.first_day, day.day),
+                    last_day=func.greatest(Plan.last_day, day.day),
+                )
+            )
+        await self.save_days(household_id, plan_id, [day])
+        return plan_id
+
+    async def delete_hand_day(self, household_id: str, day: date) -> bool:
+        return await self._delete_hand_days(household_id, day, day) > 0
+
+    async def _delete_hand_days(self, household_id: str, since: date, until: date, *, only_empty: bool = False) -> int:
+        """Delete the hand-added days from `since` to `until` (the ones without a dinner when `only_empty`), and trim
+        the hand plan's period to what is left, or delete it with its last day."""
+        hand = select(Plan.id).where(Plan.household_id == household_id, Plan.status == HAND).scalar_subquery()
+        conditions = [
+            PlanDay.household_id == household_id,
+            PlanDay.plan_id == hand,
+            PlanDay.day >= since,
+            PlanDay.day <= until,
+        ]
+        if only_empty:
+            conditions.append(PlanDay.recipe_name.is_(None))
+        deleted = await self._session.execute(delete(PlanDay).where(*conditions).returning(PlanDay.day))
+        count = len(deleted.all())
+        if count:
+            await self._trim_hand(household_id)
+        return count
+
+    async def _trim_hand(self, household_id: str) -> None:
+        """Give the hand plan the period of the days it has left, or delete it when it has none."""
+        hand = select(Plan.id).where(Plan.household_id == household_id, Plan.status == HAND).scalar_subquery()
+        bounds = (
+            await self._session.execute(
+                select(func.min(PlanDay.day), func.max(PlanDay.day)).where(
+                    PlanDay.household_id == household_id, PlanDay.plan_id == hand
+                )
+            )
+        ).one()
+        if bounds[0] is None:
+            await self._session.execute(delete(Plan).where(Plan.household_id == household_id, Plan.status == HAND))
+        else:
+            await self._session.execute(
+                update(Plan)
+                .where(Plan.household_id == household_id, Plan.status == HAND)
+                .values(first_day=bounds[0], last_day=bounds[1])
+            )
 
     async def _with_days(self, household_id: str, rows: Sequence) -> list[StoredPlan]:
         if not rows:

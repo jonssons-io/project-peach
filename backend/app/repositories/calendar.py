@@ -14,6 +14,8 @@ from app.repositories.plans import shown_side
 from app.repositories.protocols import PlannedDinner, StoredCalendarEntry, StoredDinnerCalendar
 
 ACTIVE = "active"
+# The household's hand-added days (#135) are written to the calendar like the active plan's.
+HAND = "hand"
 
 
 class CalendarRepository:
@@ -59,7 +61,7 @@ class CalendarRepository:
             )
             .where(
                 PlanDay.household_id == household_id,
-                Plan.status == ACTIVE,
+                Plan.status.in_((ACTIVE, HAND)),
                 PlanDay.day >= since,
                 PlanDay.recipe_name.is_not(None),
             )
