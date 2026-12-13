@@ -1179,12 +1179,162 @@ components:
           examples: ['2026-12-14']
         dinner:
           description: >-
-            The day's dinner, or null when the day has none: no recipe could be placed there, or its recipe was
-            deleted while the day was today or later.
+            The day's dinner, or null when the day has none: no recipe could be placed there (see
+            `noSuitableOption`), or its recipe was deleted while the day was today or later.
           oneOf:
             - $ref: '#/components/schemas/PlanDinner'
             - type: 'null'
-      required: [date, dinner]
+        noSuitableOption:
+          description: >-
+            The No suitable option flag: set when the planner tried to fill the day and no recipe passed its rules,
+            so the day has no dinner. Null on every other day, including a day with a dinner and a day emptied
+            another way, such as by deleting its recipe. Only the planner sets it, and placing a dinner on the day
+            clears it.
+          oneOf:
+            - $ref: '#/components/schemas/NoSuitableOption'
+            - type: 'null'
+      required: [date, dinner, noSuitableOption]
+
+    NoSuitableOption:
+      type: object
+      description: Why the planner left a day empty.
+      properties:
+        reasons:
+          type: array
+          description: >-
+            Every rule that ruled out at least one of the day's candidates, each rule at most once, in the order
+            `limitedTime`, `weekdayTime`, `special`, `proteinGap`, `proteinFamilyGap`, `recipeGap`. The candidates
+            are the household's main recipes (never a side): on an ordinary day the mains without a special tag, and
+            on a special day the mains with its tag.
+
+
+            Empty when the day had no candidates at all, such as when the household has no main recipes, or none
+            without a special tag. A special day whose tag no recipe has gets only `special`, and `special` appears
+            on no other day. A day with a `limitedTime` event never gets `weekdayTime`, because the event's limit
+            replaces the weekday's.
+          items:
+            $ref: '#/components/schemas/SlotRule'
+      required: [reasons]
+
+    SlotRule:
+      description: >-
+        A rule that can leave a day empty, told apart by `rule`. All the other rules only rank the recipes that
+        pass these.
+      oneOf:
+        - $ref: '#/components/schemas/LimitedTimeRule'
+        - $ref: '#/components/schemas/WeekdayTimeRule'
+        - $ref: '#/components/schemas/SpecialRule'
+        - $ref: '#/components/schemas/ProteinGapRule'
+        - $ref: '#/components/schemas/ProteinFamilyGapRule'
+        - $ref: '#/components/schemas/RecipeGapRule'
+      discriminator:
+        propertyName: rule
+        mapping:
+          limitedTime: '#/components/schemas/LimitedTimeRule'
+          weekdayTime: '#/components/schemas/WeekdayTimeRule'
+          special: '#/components/schemas/SpecialRule'
+          proteinGap: '#/components/schemas/ProteinGapRule'
+          proteinFamilyGap: '#/components/schemas/ProteinFamilyGapRule'
+          recipeGap: '#/components/schemas/RecipeGapRule'
+
+    LimitedTimeRule:
+      type: object
+      description: >-
+        The day's limited-time event: a recipe whose `cookingMinutes` is more than the event's minutes is ruled
+        out. The event's limit replaces the weekday's for that day, even when it is longer.
+      properties:
+        rule:
+          type: string
+          enum: [limitedTime]
+        maxMinutes:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 600
+          description: The event's longest cooking time, in minutes.
+          examples: [20]
+      required: [rule, maxMinutes]
+
+    WeekdayTimeRule:
+      type: object
+      description: >-
+        The household's longest cooking time for the day's weekday (`maxCookingMinutes` in the settings): a recipe
+        whose `cookingMinutes` is more is ruled out. A weekday without a limit rules nothing out.
+      properties:
+        rule:
+          type: string
+          enum: [weekdayTime]
+        maxMinutes:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 600
+          description: The weekday's limit, in minutes, when the plan was made.
+          examples: [30]
+      required: [rule, maxMinutes]
+
+    SpecialRule:
+      type: object
+      description: The day is a special dinner, and no main recipe has its tag.
+      properties:
+        rule:
+          type: string
+          enum: [special]
+        tag:
+          $ref: '#/components/schemas/SpecialTag'
+          description: The special day's tag, as the event has it.
+      required: [rule, tag]
+
+    ProteinGapRule:
+      type: object
+      description: >-
+        The exact-protein gap (`proteinGapDays` in the settings): a recipe whose main protein was planned too
+        recently is ruled out. Recipes without a main protein skip it.
+      properties:
+        rule:
+          type: string
+          enum: [proteinGap]
+        ingredientIds:
+          type: array
+          minItems: 1
+          description: >-
+            The main proteins the gap ruled out, each once, in no particular order. An ingredient the household
+            has since deleted is left out, and the rule with it when none is left.
+          items:
+            type: string
+            format: uuid
+            examples: [9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d]
+      required: [rule, ingredientIds]
+
+    ProteinFamilyGapRule:
+      type: object
+      description: >-
+        The protein-family gap (`proteinFamilyGapDays` in the settings): a recipe whose main protein's family was
+        planned too recently is ruled out. Recipes without a main protein skip it.
+      properties:
+        rule:
+          type: string
+          enum: [proteinFamilyGap]
+        proteinFamilyIds:
+          type: array
+          minItems: 1
+          description: >-
+            The protein families the gap ruled out, each once, in no particular order. A family the household has
+            since deleted is left out, and the rule with it when none is left.
+          items:
+            type: string
+            format: uuid
+            examples: [5d8a1f3c-2b7e-4c9a-8e6f-1a2b3c4d5e6f]
+      required: [rule, proteinFamilyIds]
+
+    RecipeGapRule:
+      type: object
+      description: 'The recipe gap (`recipeGapDays` in the settings): a recipe planned too recently is ruled out.'
+      properties:
+        rule:
+          type: string
+          enum: [recipeGap]
+      required: [rule]
 
     Plan:
       type: object
@@ -1193,12 +1343,23 @@ components:
 
 
         **How the planner proposes the days** (`createPlan`): each day gets one main recipe (never a side) at the
-        household's default servings, picked at random among the recipes that pass the rules. The recipe gap
-        (`recipeGapDays` in the settings) is kept: a recipe planned on a day doesn't come back until that many days
-        later, so with 14 days a recipe planned on 20 December can come back on 3 January at the earliest. The gap
-        looks back into the active plans' days before the period, as well as the days already proposed in the
-        period. A day where no recipe passes gets no dinner. Later tickets add rules and preferences (events, the
-        cooking-time limit, the protein gaps and the freezer) and the fields that go with them.
+        household's default servings, picked at random among the day's candidates that pass every rule that can
+        leave a day empty (`SlotRule`). The candidates on an ordinary day are the mains without a special tag. Four
+        rules come from the settings. The weekday time (`maxCookingMinutes`): a recipe's `cookingMinutes` is at most
+        the limit for the day's weekday, and a weekday whose limit is null has none. The exact-protein gap
+        (`proteinGapDays`): a recipe whose main protein (bacon) was planned on an earlier day doesn't come back until
+        that many days later. The protein-family gap (`proteinFamilyGapDays`): the same for the main protein's
+        family (pork). The recipe gap (`recipeGapDays`): the same for the recipe itself.
+
+
+        Recipes without a main protein skip both protein gaps. A gap of N days lets the recipe, protein or family
+        come back N days later at the earliest: with a recipe gap of 14, a recipe planned on 20 December can come
+        back on 3 January; with a family gap of 2, pork on a Monday can come back on the Wednesday. A gap of 0 rules
+        nothing out. Every gap looks back into the active plans' days before the period, as well as the days
+        already proposed in the period. A recipe's main protein and its family are worked out from its ingredients
+        as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no
+        candidate passes gets no dinner, and `noSuitableOption` says why. Later tickets add the day's events (the
+        `limitedTime` and `special` rules) and the freezer, and the fields that go with them.
 
 
         **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
