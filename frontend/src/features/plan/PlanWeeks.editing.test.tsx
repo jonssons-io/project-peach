@@ -73,6 +73,7 @@ const day = (
   dinner: recipeId
     ? {
         recipeId,
+        recipeName: 'Recept',
         servings: 4,
         leftoversOf: null,
         fromFreezer: [],
@@ -91,6 +92,7 @@ const plan: Plan = {
   firstDay: '2026-12-19',
   lastDay: '2026-12-23',
   status: 'active',
+  keepLaterDinners: null,
   days: [
     day('2026-12-19', REC_FLASKFILE),
     day('2026-12-20', null),
@@ -102,6 +104,7 @@ const plan: Plan = {
       ...day('2026-12-23', REC_KOTTFARSSAS),
       dinner: {
         recipeId: REC_KOTTFARSSAS,
+        recipeName: 'Recept',
         servings: 4,
         leftoversOf: '2026-12-22',
         fromFreezer: [],

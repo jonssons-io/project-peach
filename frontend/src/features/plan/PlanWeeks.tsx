@@ -226,7 +226,12 @@ export function PlanWeeks({
       day
     ])
   )
-  const weeks = weeksOf(plan.firstDay, plan.lastDay)
+  // The view starts at today's week, not the plan's first day (a merged
+  // plan can be long; "today is the starting point").
+  const weeks = weeksOf(
+    plan.firstDay > today ? plan.firstDay : today,
+    plan.lastDay
+  )
   const eventsOn = (date: string) =>
     sortEvents(events.filter((e) => e.date === date))
   // Each cooking day's leftovers days, in date order (#71).
@@ -1434,7 +1439,7 @@ function DayCell({
               changeExtra={changeExtra}
               planId={planId}
               date={day.date}
-              current={day.dinner?.recipeId}
+              current={day.dinner?.recipeId ?? undefined}
               recipes={recipes}
               move={move}
               onReroll={onReroll}
@@ -1543,7 +1548,7 @@ function DayCell({
                 </p>
               ) : (
                 <p className="text-muted-foreground text-sm">
-                  {t('planWeeks.removedRecipe')}
+                  {day.dinner?.recipeName || t('planWeeks.removedRecipe')}
                 </p>
               )}
               {side ? (

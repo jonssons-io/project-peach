@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptJoinLinkData, AcceptJoinLinkErrors, AcceptJoinLinkResponses, ClearPlanDayDinnerData, ClearPlanDayDinnerErrors, ClearPlanDayDinnerResponses, ConfirmPlanData, ConfirmPlanErrors, ConfirmPlanResponses, CreateEventData, CreateEventErrors, CreateEventResponses, CreateFreezerMealData, CreateFreezerMealErrors, CreateFreezerMealResponses, CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateJoinLinkData, CreateJoinLinkErrors, CreateJoinLinkResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteEventData, DeleteEventErrors, DeleteEventResponses, DeleteFreezerMealData, DeleteFreezerMealErrors, DeleteFreezerMealResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteJoinLinkData, DeleteJoinLinkErrors, DeleteJoinLinkResponses, DeletePlanData, DeletePlanErrors, DeletePlanResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, GetCurrentPlansData, GetCurrentPlansErrors, GetCurrentPlansResponses, GetHealthData, GetHealthResponses, GetJoinLinkData, GetJoinLinkErrors, GetJoinLinkResponses, GetPlanLengthSuggestionData, GetPlanLengthSuggestionErrors, GetPlanLengthSuggestionResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListCalendarsData, ListCalendarsErrors, ListCalendarsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListFreezerMealsData, ListFreezerMealsErrors, ListFreezerMealsResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListSlotCandidatesData, ListSlotCandidatesErrors, ListSlotCandidatesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, PreviewJoinLinkData, PreviewJoinLinkErrors, PreviewJoinLinkResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, RerollPlanDayData, RerollPlanDayErrors, RerollPlanDayResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, SetPlanDayDinnerData, SetPlanDayDinnerErrors, SetPlanDayDinnerResponses, SetPlanDaySideData, SetPlanDaySideErrors, SetPlanDaySideResponses, SwapPlanDaysData, SwapPlanDaysErrors, SwapPlanDaysResponses, UpdateEventData, UpdateEventErrors, UpdateEventResponses, UpdateFreezerMealData, UpdateFreezerMealErrors, UpdateFreezerMealResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryOrderData, UpdateStoreCategoryOrderErrors, UpdateStoreCategoryOrderResponses, UpdateStoreCategoryResponses } from './types.gen';
+import type { AcceptJoinLinkData, AcceptJoinLinkErrors, AcceptJoinLinkResponses, ClearPlanDayDinnerData, ClearPlanDayDinnerErrors, ClearPlanDayDinnerResponses, ConfirmPlanData, ConfirmPlanErrors, ConfirmPlanResponses, CreateEventData, CreateEventErrors, CreateEventResponses, CreateFreezerMealData, CreateFreezerMealErrors, CreateFreezerMealResponses, CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateJoinLinkData, CreateJoinLinkErrors, CreateJoinLinkResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteEventData, DeleteEventErrors, DeleteEventResponses, DeleteFreezerMealData, DeleteFreezerMealErrors, DeleteFreezerMealResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteJoinLinkData, DeleteJoinLinkErrors, DeleteJoinLinkResponses, DeletePlanData, DeletePlanErrors, DeletePlanResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, GetCurrentPlansData, GetCurrentPlansErrors, GetCurrentPlansResponses, GetHealthData, GetHealthResponses, GetJoinLinkData, GetJoinLinkErrors, GetJoinLinkResponses, GetPlanLengthSuggestionData, GetPlanLengthSuggestionErrors, GetPlanLengthSuggestionResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListCalendarsData, ListCalendarsErrors, ListCalendarsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListFreezerMealsData, ListFreezerMealsErrors, ListFreezerMealsResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListSlotCandidatesData, ListSlotCandidatesErrors, ListSlotCandidatesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, PreviewJoinLinkData, PreviewJoinLinkErrors, PreviewJoinLinkResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, RerollPlanDayData, RerollPlanDayErrors, RerollPlanDayResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, SetPlanDayDinnerData, SetPlanDayDinnerErrors, SetPlanDayDinnerResponses, SetPlanDayExtraData, SetPlanDayExtraErrors, SetPlanDayExtraResponses, SetPlanDaySideData, SetPlanDaySideErrors, SetPlanDaySideResponses, SwapPlanDaysData, SwapPlanDaysErrors, SwapPlanDaysResponses, UpdateEventData, UpdateEventErrors, UpdateEventResponses, UpdateFreezerMealData, UpdateFreezerMealErrors, UpdateFreezerMealResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryOrderData, UpdateStoreCategoryOrderErrors, UpdateStoreCategoryOrderResponses, UpdateStoreCategoryResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -383,7 +383,7 @@ export const updateRecipe = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * List the ready-made meals in the household's freezer, grouped per recipe.
  *
- * One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are oldest first.
+ * One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are oldest first. Planned boxes (`plannedFrom`), the ones a plan will freeze, are listed among the others.
  */
 export const listFreezerMeals = <ThrowOnError extends boolean = false>(options?: Options<ListFreezerMealsData, ThrowOnError>): RequestResult<ListFreezerMealsResponses, ListFreezerMealsErrors, ThrowOnError> => (options?.client ?? client).get<ListFreezerMealsResponses, ListFreezerMealsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -409,7 +409,7 @@ export const createFreezerMeal = <ThrowOnError extends boolean = false>(options:
 /**
  * Remove a ready-made meal from the household's freezer.
  *
- * A reserved meal can be removed too.
+ * A reserved meal can be removed too. A planned box (`plannedFrom`) follows its dinner and can't be: `409` with `code` `plannedMeal`.
  */
 export const deleteFreezerMeal = <ThrowOnError extends boolean = false>(options: Options<DeleteFreezerMealData, ThrowOnError>): RequestResult<DeleteFreezerMealResponses, DeleteFreezerMealErrors, ThrowOnError> => (options.client ?? client).delete<DeleteFreezerMealResponses, DeleteFreezerMealErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -420,7 +420,7 @@ export const deleteFreezerMeal = <ThrowOnError extends boolean = false>(options:
 /**
  * Change a meal's servings or recipe. The day it was added stays.
  *
- * Both fields are replaced. A new recipe must be tagged freezable, otherwise the answer is `422`; keeping the meal's recipe is allowed even if the recipe has lost the tag since. A reserved meal can be changed too.
+ * Both fields are replaced. A new recipe must be tagged freezable, otherwise the answer is `422`; keeping the meal's recipe is allowed even if the recipe has lost the tag since. A reserved meal can be changed too. A planned box (`plannedFrom`) follows its dinner and can't be: `409` with `code` `plannedMeal`.
  */
 export const updateFreezerMeal = <ThrowOnError extends boolean = false>(options: Options<UpdateFreezerMealData, ThrowOnError>): RequestResult<UpdateFreezerMealResponses, UpdateFreezerMealErrors, ThrowOnError> => (options.client ?? client).put<UpdateFreezerMealResponses, UpdateFreezerMealErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -527,7 +527,9 @@ export const listCalendars = <ThrowOnError extends boolean = false>(options?: Op
  *
  * Makes a draft for the period, with the planner's proposal for every day (see `Plan`). The draft replaces the household's existing draft, if it has one. Nothing else changes until the draft is confirmed.
  *
- * `409` with `code` `planActive` while the household has an active plan whose last day hasn't passed. `422` for an invalid period (see `PlanInput`).
+ * A draft can be started at any time, while the household has an active plan too: the period may overlap its days or come after them, with or without a gap. The draft's gaps (the rules about how soon a recipe, protein or family may come back) look at the active plan's days before the period, and at its days after the period while `keepLaterDinners` is true, since those are kept. The active plan's days in the period don't count: the draft's replace them. They also don't claim freezer packs any more (see **Freezer packs** in `Plan`).
+ *
+ * `422` for an invalid period (see `PlanInput`). Never `409` `planActive` any more.
  */
 export const createPlan = <ThrowOnError extends boolean = false>(options: Options<CreatePlanData, ThrowOnError>): RequestResult<CreatePlanResponses, CreatePlanErrors, ThrowOnError> => (options.client ?? client).post<CreatePlanResponses, CreatePlanErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -571,9 +573,43 @@ export const deletePlan = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
- * Confirm a draft, which makes it the active plan.
+ * Confirm a draft. It becomes the active plan, or merges into the active plan the household has.
  *
- * The draft becomes the household's active plan, with its days as they are. `409` with `code` `planNotDraft` when the plan isn't a draft, and with `code` `planActive` while the household has another active plan whose last day hasn't passed. `422` when the draft's last day has passed.
+ * With no active plan (one whose last day hasn't passed), the draft becomes the household's active plan, with
+ * its days as they are.
+ *
+ * With an active plan, the draft **merges into it**, and the response is the merged plan, which keeps the
+ * active plan's `id` and `status` (the draft is gone). Its days are:
+ * - the active plan's days before the draft's first day, kept as they are (including days before today);
+ * - the draft's days, which replace the active plan's days in the draft's period. A draft day before today
+ * isn't merged: days before today never change;
+ * - the active plan's days after the draft's last day, kept as they are when the draft's `keepLaterDinners`
+ * is true and deleted when it is false;
+ * - a gap between the draft and a kept active day (the draft starts after the active plan's last day, or ends
+ * before its first) is days with `dinner: null` and `noSuitableOption: null`.
+ *
+ * `firstDay` and `lastDay` span every day kept. The merged plan can be longer than 42 days, because that limit
+ * is for a started period. Replaced and deleted days stop claiming freezer packs and lose their calendar
+ * entries; the draft's days claim and get entries instead. A leftovers day eats the leftovers of its source
+ * day in the merged plan, wherever it came from.
+ *
+ * Hand edits, events and sides of the draft's days come along as they are, so a dinner placed by hand and a
+ * day emptied by hand keep their state.
+ *
+ * The merged plan never starts or ends in a gap. Its `firstDay` is the active plan's first day when that plan
+ * has days before the draft's first day (or before today, if the draft's first day has passed), and the first
+ * day merged otherwise; the days before today are the active plan's days, as they were, and no gap day is made
+ * before today. The plan is never pruned, however long it grows and however old its first days are: it is the
+ * client's job to keep `listEvents` within its 366 days, for example by reading events from today on.
+ *
+ * Events belong to the household's dates, not to a plan, so a merge changes none of them. An event on a day the
+ * merge deleted stays, and shows again if a later plan covers the day. A kept day's `needLeftovers` event
+ * whose source day was replaced follows the merge: the day eats what the draft cooks on that source day, and
+ * has no dinner if that day cooks nothing. A gap day is an ordinary empty day, with `brokenRules` empty:
+ * `listSlotCandidates` and `setPlanDayDinner` work on it.
+ *
+ * `409` with `code` `planNotDraft` when the plan isn't a draft. `422` when the draft's last day has passed.
+ * Never `409` `planActive` any more.
  */
 export const confirmPlan = <ThrowOnError extends boolean = false>(options: Options<ConfirmPlanData, ThrowOnError>): RequestResult<ConfirmPlanResponses, ConfirmPlanErrors, ThrowOnError> => (options.client ?? client).post<ConfirmPlanResponses, ConfirmPlanErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -597,11 +633,28 @@ export const confirmPlan = <ThrowOnError extends boolean = false>(options: Optio
  * `from` is left empty, with `noSuitableOption` null. It then stays empty like a day emptied by hand (see
  * `Plan`).
  * - When `to` eats leftovers the planner made (#70, see `Plan`), it is treated as an empty day: the dinner
- * replaces the leftovers there, and its source is no longer cooked bigger for it.
+ * replaces the leftovers there, and its source's `extra` becomes `none`.
  * - A day with a no-dinner or need-leftovers event can't be `to`.
  *
  * A swap is allowed whatever rules it breaks: each day's `brokenRules` shows them. Every other day keeps its
- * dinner. How a dinner's extra-servings choice (#70) follows it is left to #70's contract (see `Plan`).
+ * dinner.
+ *
+ * **The extra (`PlanDinner.extra`) and a swap.** The extra's choice goes with the dinner, except where it is a
+ * leftovers day, which keeps its source date. A dinner moves with a `freezer` or `none` choice, and with the
+ * extra's servings, and its planned box is dropped on the date it leaves and made anew on the date it
+ * arrives on (a box follows its dinner, so any day that ate it has nothing to eat). A leftovers day, from the
+ * planner or from an event, keeps its cooking day's date: it eats whatever that date now cooks, and the
+ * servings that go with the leftovers day stay with the date. When a dinner arrives on a date that has a
+ * leftovers day, the date's leftovers day decides: the dinner's own `freezer` extra is dropped (its planned
+ * box with it), and its `extra` is `day`. When a dinner moves to an empty day, it takes a `freezer` or `none`
+ * choice with it, and the date it left keeps its leftovers day, which then has nothing to eat until that date
+ * cooks again.
+ *
+ * Example. Dinner A, on the 14th, has a `day` extra eaten on the 15th, and dinner B, on the 17th, has a
+ * `freezer` extra. After swapping the 14th and the 17th, B is on the 14th and A on the 17th. The 15th still eats
+ * the 14th, which now cooks B, so B's `extra` is `day` on the 15th, and B's `freezer` extra is dropped with its
+ * planned box. A, now on the 17th, has `extra` `none` (not a new proposal): the household can choose again with
+ * `setPlanDayExtra`. Had the 14th had no leftovers day, B would have arrived with its `freezer` extra.
  *
  * `404` for a plan the household doesn't have. `422` for `from` and `to` on the same day, a day outside the
  * plan's period or before today, a `from` that doesn't cook a recipe of its own, and a `to` with a no-dinner
@@ -627,6 +680,44 @@ export const swapPlanDays = <ThrowOnError extends boolean = false>(options: Opti
 export const setPlanDaySide = <ThrowOnError extends boolean = false>(options: Options<SetPlanDaySideData, ThrowOnError>): RequestResult<SetPlanDaySideResponses, SetPlanDaySideErrors, ThrowOnError> => (options.client ?? client).put<SetPlanDaySideResponses, SetPlanDaySideErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/plans/{planId}/days/{date}/side',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Choose where a dinner's extra servings go.
+ *
+ * Sets the `extra` of a cooking day's dinner (`PlanExtra`): a leftovers day within 2 days after it, the freezer
+ * (a freezable recipe only), or nowhere. It works on the draft and the active plan, on a day from today on, and
+ * changes nothing else: every other day keeps its dinner and its side.
+ *
+ * - `day`: the chosen day gives up its own dinner, if it has one, and becomes the leftovers day, with
+ * `leftoversOf` set to this day. The extra's servings are that day's own servings (the household's
+ * `defaultServings`, since a day with an event can't be chosen). The day that ate the extra before is planned
+ * again.
+ * - `freezer`: the extra's servings are the dinner's own servings again (at most 50), and the freezer list gets
+ * a planned box for them at once (`FreezerMeal.plannedFrom`). A leftovers day that ate the extra is planned
+ * again.
+ * - `none`: no extra is cooked, the leftovers day that ate it is planned again, and a planned box is dropped.
+ *
+ * Sending the choice the dinner already has changes nothing. The pack's servings are not worked out again:
+ * the extra's servings come from the dinner's own servings (see **Extra servings and packs** in `Plan`).
+ *
+ * `404` for a plan the household doesn't have, or a date outside the plan's period. `409` with `code`
+ * `plannedMealReserved` when the extra leaves `freezer` (to `day` or `none`) while a later day's event has
+ * reserved its planned box; the problem names that day. `422` for a day before today, a day that doesn't cook
+ * a recipe of its own, a dinner whose `extra` is null (a recipe that isn't `leftoverFriendly`, with no leftovers day eating
+ * from it and no freezer extra: once such a dinner's extra is `none`, a `freezer` can't be chosen later, and a
+ * leftovers day for it only comes from a swap or an event), `freezer` for a recipe that isn't `freezable`, and a
+ * `day` that isn't one or two days after the cooking day or isn't in the plan, is before today, has an event,
+ * eats another day's leftovers, or is the cooking day of leftovers days itself.
+ */
+export const setPlanDayExtra = <ThrowOnError extends boolean = false>(options: Options<SetPlanDayExtraData, ThrowOnError>): RequestResult<SetPlanDayExtraResponses, SetPlanDayExtraErrors, ThrowOnError> => (options.client ?? client).put<SetPlanDayExtraResponses, SetPlanDayExtraErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/plans/{planId}/days/{date}/extra',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -698,11 +789,11 @@ export const updateEvent = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * List every main recipe for a day, fewest broken rules first.
  *
- * The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then better freezer coverage (`full`, `partial`, `none`), then the recipe's name A–Ö (Swedish order).
+ * The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then better freezer coverage (`full`, `partial`, `none`), then recipes whose oversized pack's surplus has somewhere to go before those where it has none (see **Extra servings and packs** in `Plan`), then the recipes the day's fresh-first ordering favours (see `Plan`: recipes with fresh ingredients just after a shopping day, ones without them late in the week), then the recipe's name A–Ö (Swedish order).
  *
  * **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings, the day's events and each recipe's main protein and family. The day is ranked as if it were empty: the dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of N days when it, its main protein or that protein's family is planned fewer than N days before or after the day. Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a main protein skip both protein gaps.
  *
- * **Freezer coverage:** each recipe's `coverage` and `packs` come from the stock the plan's other days leave (see **Freezer packs** in `Plan`), at the day's servings: its `moreServings` event's, or else the household's `defaultServings`, plus the servings of every leftovers day eating from the day. The day's own dinner gives its packs back, like it doesn't count for the gaps. A day before today is answered the same way, from the stock the plans claim from today on.
+ * **Freezer coverage:** each recipe's `coverage` and `packs` come from the stock the plan's other days leave (see **Freezer packs** in `Plan`), at the day's servings: its `moreServings` event's, or else the household's `defaultServings`, plus the servings of every leftovers day eating from the day, plus the extra the planner would propose for that recipe on that day (see **Extra servings and packs** in `Plan`): doubled for a leftover-friendly recipe when `alwaysMakeLeftovers` is on, so a candidate's `coverage` and `packs` are worked out at the servings the placed dinner would have, before its pack adjusts them. The day's own dinner gives its packs back, like it doesn't count for the gaps. A day before today is answered the same way, from the stock the plans claim from today on.
  *
  * **`protein`** keeps only the recipes with that main protein. It works on any day of the plan, including a day before today, and changes nothing. `unclaimed` keeps the recipes whose main protein still has a pack with something left once the plan's other days have taken theirs, so a recipe without a main protein is left out; it is the filter the picker's *I frysen* choice uses.
  *
@@ -717,7 +808,7 @@ export const listSlotCandidates = <ThrowOnError extends boolean = false>(options
 /**
  * Take a day's dinner away.
  *
- * Empties a day of the draft or the active plan, from today on: its `dinner` becomes null, with its side, and its `noSuitableOption` null. The day stays empty until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or `swapPlanDays`): proposing it again after an event change leaves it empty (see `Plan`). Every other day keeps its dinner. A leftovers day that eats from this day has nothing to eat until it cooks again (see `PlanDay`); its event stays. Taking the dinner away from a day that is already empty changes nothing but that: the day then stays empty too, and loses its `noSuitableOption`. A day that eats leftovers the planner made (#70, see `Plan`) is emptied the same way, and eats no leftovers any more.
+ * Empties a day of the draft or the active plan, from today on: its `dinner` becomes null, with its side, and its `noSuitableOption` null. The day stays empty until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or `swapPlanDays`): proposing it again after an event change leaves it empty (see `Plan`). Every other day keeps its dinner. A leftovers day that eats from this day has nothing to eat until it cooks again (see `PlanDay`); its event stays. Taking the dinner away from a day that is already empty changes nothing but that: the day then stays empty too, and loses its `noSuitableOption`. A day that eats leftovers the planner made (#70, see `Plan`) is emptied the same way, and eats no leftovers any more, and its cooking day's `extra` becomes `none`. Emptying a cooking day with an `extra` leaves its planner-made leftovers day with nothing to eat (an empty day) and drops its planned box (see **Where an extra goes in an edit** in `Plan`).
  *
  * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, and a day with a no-dinner or need-leftovers event (those change only through their event).
  */
@@ -730,7 +821,8 @@ export const clearPlanDayDinner = <ThrowOnError extends boolean = false>(options
 /**
  * Place a recipe on a day.
  *
- * Puts a main recipe on a day of the draft or the active plan, from today on, replacing the dinner the day had. Any main can be placed, whatever rules it breaks (`listSlotCandidates` names them). The dinner gets the day's servings: its more-servings event's, and otherwise the household's `defaultServings` as the settings have it now. It gets a new side, picked as the planner picks one (see `Plan`), with the plan's other days as what the plan already needs. The day's `noSuitableOption` becomes null. Every other day keeps its dinner; a leftovers day that eats this day's dinner follows it, and the day is cooked bigger by its servings, as for any cooking day (see `PlanDinner`). Placing the recipe the day already has changes nothing: the dinner keeps its servings and its side.
+ * Puts a main recipe on a day of the draft or the active plan, from today on, replacing the dinner the day had. Any main can be placed, whatever rules it breaks (`listSlotCandidates` names them). The dinner gets the day's servings: its more-servings event's, and otherwise the household's `defaultServings` as the settings have it now. It gets a new side, picked as the planner picks one (see `Plan`), with the plan's other days as what the plan already needs. The day's `noSuitableOption` becomes null. Every other day keeps its dinner; a leftovers day that eats this day's dinner follows it, and the day is cooked bigger by its servings, as for any cooking day (see `PlanDinner`). Placing the recipe the day already has changes nothing: the dinner keeps its servings, its side and its extra.
+ * The dinner gets a fresh proposal for its extra and its servings from the pack (see **Extra servings and packs** in `Plan`), and the extra of the dinner the day had is gone: a leftovers day it fed is planned again, and its planned box is dropped. A day that eats leftovers the planner made (#70) is no locked day: placing a recipe there makes it a cooking day with a dinner of its own, and its cooking day's `extra` becomes `none`.
  *
  * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, a day with a no-dinner or need-leftovers event (those change only through their event), and a `recipeId` that is a side recipe or that the household doesn't have.
  */
@@ -747,7 +839,7 @@ export const setPlanDayDinner = <ThrowOnError extends boolean = false>(options: 
 /**
  * Give a day another recipe that passes its rules.
  *
- * Replaces the day's dinner with a main picked at random among the household's mains that pass every rule of the day, other than the recipe the day has, and among those the ones with the best freezer `coverage` from the stock the plan's other days leave (`full` before `partial` before `none`), the same way `createPlan` picks a day's recipe, except that the day's current recipe is left out. With only two equally covered recipes, repeated re-rolls therefore alternate between them, as the planner would pick: those that `listSlotCandidates` gives with an empty `brokenRules` for the day, checked the same way, the day's events included: a `limitedTime` event's limit replaces the weekday's, and on a special day only the mains with its tag pass. The day's own dinner doesn't count for its gaps, every other day of the plan does, both ways, and so do the active plans' days outside this plan's period. The dinner gets the day's servings and a new side, as `setPlanDayDinner` gives them, and the day's `noSuitableOption` becomes null. Every other day keeps its dinner; a leftovers day that eats from this day follows it. Works on a day that cooks a recipe of its own, on an empty day (flagged, emptied by hand or emptied by deleting its recipe), and on a day that eats leftovers the planner made (#70, see `Plan`), which then cooks a recipe of its own.
+ * Replaces the day's dinner with a main picked at random among the household's mains that pass every rule of the day, other than the recipe the day has, and among those the ones with the best freezer `coverage` from the stock the plan's other days leave (`full` before `partial` before `none`), and among those the ones the day's fresh-first ordering favours (see `Plan`; when none is favoured, all of them), the same way `createPlan` picks a day's recipe, except that the day's current recipe is left out. With only two equally covered recipes, repeated re-rolls therefore alternate between them, as the planner would pick: those that `listSlotCandidates` gives with an empty `brokenRules` for the day, checked the same way, the day's events included: a `limitedTime` event's limit replaces the weekday's, and on a special day only the mains with its tag pass. The day's own dinner doesn't count for its gaps, every other day of the plan does, both ways, and so do the active plans' days outside this plan's period. The dinner gets the day's servings and a new side, as `setPlanDayDinner` gives them, with a fresh proposal for its extra and its servings from the pack (see **Extra servings and packs** in `Plan`), and the day's `noSuitableOption` becomes null. The recipes are ranked after coverage and before the fresh-first ordering by whether a pack's surplus would have somewhere to go, so a recipe whose oversized pack would leave servings with nowhere to go comes last. The extra of the dinner the day had is gone, as for `setPlanDayDinner`. Every other day keeps its dinner; a leftovers day that eats from this day follows it. Works on a day that cooks a recipe of its own, on an empty day (flagged, emptied by hand or emptied by deleting its recipe), and on a day that eats leftovers the planner made (#70, see `Plan`), which then cooks a recipe of its own.
  *
  * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, and a day with a no-dinner or need-leftovers event (those change only through their event). `409` with the code `noPassingRecipe` when no other main passes every rule of the day; the plan is then unchanged.
  */

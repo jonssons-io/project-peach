@@ -169,6 +169,7 @@ describe('generateDays with events', () => {
     ])
     expect(days[0].dinner).toEqual({
       recipeId: REC_FLASKFILE,
+      recipeName: 'Fläskfilé med gräddsås',
       servings: 8,
       leftoversOf: null,
       fromFreezer: [],
@@ -209,6 +210,7 @@ describe('generateDays with events', () => {
     expect(cooked?.servings).toBe(4 + 4 + 2)
     expect(days[1].dinner).toEqual({
       recipeId: cooked?.recipeId,
+      recipeName: cooked?.recipeName,
       servings: 4,
       leftoversOf: '2026-12-14',
       fromFreezer: [],
@@ -219,6 +221,7 @@ describe('generateDays with events', () => {
     })
     expect(days[2].dinner).toEqual({
       recipeId: cooked?.recipeId,
+      recipeName: cooked?.recipeName,
       servings: 2,
       leftoversOf: '2026-12-14',
       fromFreezer: [],
@@ -257,6 +260,7 @@ describe('generateDays with events', () => {
     ])
     expect(days[1].dinner).toEqual({
       recipeId: REC_KOTTFARSSAS,
+      recipeName: 'Köttfärssås',
       servings: 5,
       leftoversOf: null,
       fromFreezer: [
