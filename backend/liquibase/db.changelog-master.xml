@@ -26,4 +26,5 @@
     <include file="changelog/015-store-category-order.xml" relativeToChangelogFile="true"/>
     <include file="changelog/016-plan-day-sides.xml" relativeToChangelogFile="true"/>
     <include file="changelog/017-plan-day-no-suitable-option.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/018-ingredient-fresh-or-freezable.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>
