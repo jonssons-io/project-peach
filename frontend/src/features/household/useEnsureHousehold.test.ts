@@ -30,7 +30,6 @@ const clerk = vi.hoisted(() => ({
     createdAt: Date
   }[],
   leaveOrganization: vi.fn(),
-  suggestedName: "Jonsson's Household" as string | undefined,
   createOrganization: vi.fn(),
   setActive: vi.fn()
 }))
@@ -44,16 +43,6 @@ vi.mock('@clerk/react', () => ({
       lastName: 'Lovelace',
       leaveOrganization: clerk.leaveOrganization
     }
-  }),
-  useOrganizationCreationDefaults: () => ({
-    isLoading: false,
-    data: clerk.suggestedName
-      ? {
-          form: {
-            name: clerk.suggestedName
-          }
-        }
-      : null
   }),
   useOrganizationList: () => ({
     isLoaded: true,
@@ -95,7 +84,6 @@ beforeEach(() => {
   clerk.memberships = []
   switchHousehold.mockClear()
   clerk.leaveOrganization.mockReset().mockResolvedValue(undefined)
-  clerk.suggestedName = "Jonsson's Household"
   clerk.createOrganization.mockReset().mockResolvedValue({
     id: 'org_new'
   })
@@ -124,7 +112,7 @@ describe('useEnsureHousehold', () => {
     )
     expect(clerk.createOrganization).toHaveBeenCalledTimes(1)
     expect(clerk.createOrganization).toHaveBeenCalledWith({
-      name: "Jonsson's Household"
+      name: 'Lovelaces hushåll'
     })
   })
 
@@ -230,14 +218,19 @@ describe('useEnsureHousehold: in a shared household and others (#148)', () => {
 })
 
 describe('householdName', () => {
-  it("prefers Clerk's suggested name", () => {
-    expect(householdName("Jonsson's Household", 'Lovelace')).toBe(
-      "Jonsson's Household"
-    )
+  it('uses the last name, in Swedish', () => {
+    expect(householdName('Jonsson')).toBe('Jonssons hushåll')
+    expect(householdName(' Lovelace ')).toBe('Lovelaces hushåll')
   })
 
-  it('falls back to the last name', () => {
-    expect(householdName(undefined, 'Lovelace')).toBe("Lovelace's Household")
-    expect(householdName('  ', null)).toBe('Our Household')
+  it('adds no s after s, x or z', () => {
+    expect(householdName('Lars')).toBe('Lars hushåll')
+    expect(householdName('Marx')).toBe('Marx hushåll')
+    expect(householdName('Diaz')).toBe('Diaz hushåll')
+  })
+
+  it('has a name without a last name', () => {
+    expect(householdName(null)).toBe('Vårt hushåll')
+    expect(householdName('  ')).toBe('Vårt hushåll')
   })
 })
