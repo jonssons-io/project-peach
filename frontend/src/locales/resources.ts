@@ -2,6 +2,7 @@ import app from './parts/app.json'
 import freezer from './parts/freezer.json'
 import ingredients from './parts/ingredients.json'
 import plan from './parts/plan.json'
+import planForms from './parts/planForms.json'
 import planWeeks from './parts/planWeeks.json'
 import recipes from './parts/recipes.json'
 import shopping from './parts/shopping.json'
@@ -19,6 +20,7 @@ export const svTranslation = {
   ...freezer,
   ...ingredients,
   ...plan,
+  ...planForms,
   ...planWeeks,
   ...recipes,
   ...shopping
