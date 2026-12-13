@@ -499,11 +499,23 @@ def test_a_planned_box_cant_be_edited_or_removed_and_can_be_eaten_on_a_later_day
     active = _confirm(client, headers, plan)
     assert _dinner(active, first + timedelta(days=1))["fromFreezer"][0]["mealId"] == box["id"]
     assert box["id"] in [meal["id"] for meal in _boxes(client, headers)]
-    # A re-roll on the cooking day drops the box, and the day that ate it has nothing to eat.
-    request(client, "DELETE", f"/api/v1/events/{eaten.json()['id']}", headers=headers)
-    assert request(
-        client, "POST", f"/api/v1/plans/{active['id']}/days/{first.isoformat()}/reroll", headers=headers
-    ).status_code in (200, 409)
+    # Clearing the cooking day drops the box. The reservation goes with it, and an event left with no meal is deleted:
+    # the day it was on is planned as usual again.
+    cleared = request(
+        client, "DELETE", f"/api/v1/plans/{active['id']}/days/{first.isoformat()}/dinner", headers=headers
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert box["id"] not in [meal["id"] for meal in _boxes(client, headers)]
+    listed = request(
+        client,
+        "GET",
+        f"/api/v1/events?from={first.isoformat()}&to={(first + timedelta(days=3)).isoformat()}",
+        headers=headers,
+    )
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == []
+    eating = _days(cleared.json())[(first + timedelta(days=1)).isoformat()]
+    assert eating["dinner"] is not None and eating["dinner"]["fromFreezer"] == []
 
 
 def test_confirming_keeps_the_boxes_and_discarding_the_draft_drops_them(client, household, today):

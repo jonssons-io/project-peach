@@ -788,6 +788,11 @@ class EventRepositoryProtocol(Protocol):
         """Delete an event, which frees its meals. False if the household has none with this id."""
         ...
 
+    async def delete_without_meals(self, household_id: str) -> list[date]:
+        """Delete the household's freezer events that have no meal left (their planned boxes were dropped), and
+        return their days."""
+        ...
+
 
 # ── Calendar entries ─────────────────────────────────────
 

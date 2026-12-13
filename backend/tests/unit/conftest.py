@@ -185,6 +185,7 @@ def mock_event_repository() -> MagicMock:
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
+    repo.delete_without_meals = AsyncMock(return_value=[])
     return repo
 
 

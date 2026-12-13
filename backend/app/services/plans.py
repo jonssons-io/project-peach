@@ -1171,6 +1171,10 @@ class PlanService:
                     )
             replaced.append((plan.first_day, plan.last_day))
         await self._meals.sync_planned(household_id, wanted, from_day=today, dropped=dropped)
+        # A freezer event whose planned boxes were all dropped has nothing to eat: it goes, and its days are planned
+        # as usual again.
+        if emptied := await self._events.delete_without_meals(household_id):
+            await self.repropose(household_id, emptied)
 
     async def _saved(self, household: Household, plan_id: UUID) -> Plan:
         saved = await self._plans.get(household.id, plan_id)
