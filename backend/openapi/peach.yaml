@@ -1620,6 +1620,17 @@ components:
             `Plan.keepLaterDinners` returns it. The draft's own gaps look at the later days only while they are kept.
             Left out, it is true.
           examples: [true]
+        keepHandAddedDinners:
+          type: boolean
+          default: true
+          description: >-
+            Only matters while the household has hand-added dinners (see **Hand-added days** in `Plan`) inside the
+            period from today on. True keeps them: they become days of the draft with their recipe, servings and side,
+            the other days are proposed around them (their recipe, main protein and protein family count for the
+            gaps, and no leftovers day is made on them), and confirming keeps them as days of the plan. False
+            replaces them: confirming deletes them, and they don't count for the draft's gaps. The draft stores it
+            and `Plan.keepHandAddedDinners` returns it. `keepLaterDinners` doesn't affect them. Left out, it is true.
+          examples: [true]
       required: [firstDay, lastDay]
 
     PlanStatus:
@@ -2213,9 +2224,17 @@ components:
         a hand-added day before today claims no pack, sends no reminder and gets no entry, like a past day of a plan.
         leftover friendly (see **Extra servings and packs**). Its events apply as on any day, except that a day
         with a `noDinner` or `needLeftovers` event takes no dinner. A draft never lists or changes a hand-added
-        day: confirming a draft deletes the hand-added days inside the draft's period (the new plan replaces
-        everything there) and never touches those outside it, whatever `keepLaterDinners` says, which decides only
-        about the active plan's own days after the period. A hand-added day that ends up between the merged plan's
+        day, and a hand-added day is no `PlanDay` of a draft until the draft is started with it kept (below).
+        Starting a plan with `keepHandAddedDinners` true (the default) copies the hand-added days of its period from
+        today on into the draft as ordinary days, with their recipe, servings and side, and proposes the other days
+        around them. The hand-added days themselves stay as they are, so discarding the draft changes nothing. The
+        copies are a snapshot for the draft's view: confirming the draft keeps the hand-added days as they are
+        then. A hand-added day still there takes the draft's day on its date, also one added or changed since the
+        start, and becomes an ordinary day of the plan; a copy whose hand-added day was taken away meanwhile becomes
+        an empty day, never a dinner again. With `keepHandAddedDinners` false, confirming deletes the hand-added days
+        inside the draft's period (the new plan replaces everything there). Either way the hand-added days outside
+        the period are never touched, and `keepLaterDinners` decides only about the active plan's own days after the
+        period. A hand-added day that ends up between the merged plan's
         first and last day becomes an ordinary day of it, in place of an empty gap day. The gap rules look at
         hand-added days both ways, like at an active plan's days: a draft's gaps look back at them before its
         period and forward at them after it, and `listSlotCandidates` and `listDayCandidates` count them next to
@@ -2328,13 +2347,20 @@ components:
           oneOf:
             - type: boolean
             - type: 'null'
+        keepHandAddedDinners:
+          description: >-
+            A draft's `keepHandAddedDinners` from `createPlan`: whether the hand-added dinners inside its period are
+            kept (true) or replaced (false) when it is confirmed. Null on an active plan.
+          oneOf:
+            - type: boolean
+            - type: 'null'
         days:
           type: array
           minItems: 1
           description: Every day from `firstDay` to `lastDay`, in date order, one entry per day.
           items:
             $ref: '#/components/schemas/PlanDay'
-      required: [id, firstDay, lastDay, status, keepLaterDinners, days]
+      required: [id, firstDay, lastDay, status, keepLaterDinners, keepHandAddedDinners, days]
 
     PlanDaySideInput:
       type: object
@@ -4327,7 +4353,9 @@ paths:
         days or come after them, with or without a gap. The draft's gaps (the rules about how soon a recipe, protein
         or family may come back) look at the active plan's days before the period, and at its days after the period
         while `keepLaterDinners` is true, since those are kept. The active plan's days in the period don't count:
-        the draft's replace them. They also don't claim freezer packs any more (see **Freezer packs** in `Plan`).
+        the draft's replace them. They also don't claim freezer packs any more (see **Freezer packs** in `Plan`). The
+        hand-added days in the period are kept or replaced as `keepHandAddedDinners` says (see **Hand-added days** in
+        `Plan`).
 
 
         `422` for an invalid period (see `PlanInput`). Never `409` `planActive` any more.
