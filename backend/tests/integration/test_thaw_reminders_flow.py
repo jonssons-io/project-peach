@@ -27,6 +27,7 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.repositories.events import EventRepository
+from app.repositories.freezer_meals import FreezerMealRepository
 from app.repositories.freezer_packs import FreezerPackRepository
 from app.repositories.ingredients import IngredientRepository
 from app.repositories.plans import PlanRepository
@@ -281,6 +282,7 @@ async def _run(now: datetime, clerk: FakeClerk, sender: _RecordingSender, org_id
             ingredients,
             FreezerPackRepository(session),
             EventRepository(session),
+            FreezerMealRepository(session),
         )
         service = ThawReminderService(
             _Clock(session, now), PushSubscriptionRepository(session), plans, recipes, ingredients, clerk, sender

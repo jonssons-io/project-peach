@@ -28,6 +28,7 @@ from app.repositories.deps import (
     get_thaw_reminder_repository,
 )
 from app.repositories.events import EventRepository
+from app.repositories.freezer_meals import FreezerMealRepository
 from app.repositories.freezer_packs import FreezerPackRepository
 from app.repositories.ingredients import IngredientRepository
 from app.repositories.plans import PlanRepository
@@ -269,6 +270,7 @@ def thaw_reminder_service_for(session: AsyncSession) -> ThawReminderService:
         ingredient_repo,
         FreezerPackRepository(session),
         EventRepository(session),
+        FreezerMealRepository(session),
     )
     return ThawReminderService(
         ThawReminderRepository(session),

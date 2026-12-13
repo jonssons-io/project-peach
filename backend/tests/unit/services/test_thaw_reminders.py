@@ -558,3 +558,10 @@ async def test_the_preference_defaults_to_on_and_saves_per_user(enabled):
     assert (await service.save(me, ThawRemindersInput(enabled=enabled))).enabled is enabled
     assert (await service.get(me)).enabled is enabled
     assert (await service.get(Household(id=HOUSEHOLD, user_id="user_other"))).enabled is True
+
+
+def test_the_workers_service_is_built_with_every_repository_the_plan_service_needs():
+    """app/calendar_worker.py builds it on its own session; a PlanService argument added later must be added there."""
+    from app.services.deps import thaw_reminder_service_for
+
+    assert isinstance(thaw_reminder_service_for(MagicMock()), ThawReminderService)
