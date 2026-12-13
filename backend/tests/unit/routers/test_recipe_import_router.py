@@ -28,6 +28,7 @@ def test_import_answers_a_draft_and_fetches_the_link_as_sent(client, local_auth_
     draft = resp.json()
     assert draft["name"] == "Korvstroganoff med ris"
     assert draft["servings"] == 4
+    assert draft["pageServings"] == 4
     assert draft["cookingMinutes"] == 30
     assert draft["sourceUrl"] == URL
     assert draft["instructions"].count("\n") == 2
@@ -78,3 +79,29 @@ def test_import_without_a_url_is_422_without_a_code(client, local_auth_header):
 
     assert resp.status_code == 422
     assert "code" not in resp.json()
+
+
+def test_a_page_with_more_servings_than_a_recipe_holds_keeps_the_pages_number(
+    client, local_auth_header, fake_page_fetcher
+):
+    fake_page_fetcher.fetch.return_value = (
+        (PAGES / "ica.html").read_text(encoding="utf-8").replace('"recipeYield":"4"', '"recipeYield":"24 portioner"')
+    )
+
+    draft = client.post("/api/v1/recipes/import", json={"url": URL}, headers=local_auth_header).json()
+
+    assert draft["servings"] is None
+    assert draft["pageServings"] == 24
+
+
+def test_reading_that_takes_too_long_is_page_not_readable(client, local_auth_header, fake_page_fetcher, monkeypatch):
+    import time
+
+    monkeypatch.setattr("app.services.recipe_import.READ_SECONDS", 0.05)
+    monkeypatch.setattr("app.services.recipe_import.read_recipe", lambda html, url: time.sleep(0.5))
+    fake_page_fetcher.fetch.return_value = "<html></html>"
+
+    resp = client.post("/api/v1/recipes/import", json={"url": URL}, headers=local_auth_header)
+
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "pageNotReadable"

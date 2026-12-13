@@ -48,6 +48,7 @@ def test_import_ica_page_gives_a_draft(client, headers):
     draft = resp.json()
     assert draft["name"] == "Korvstroganoff med ris"
     assert draft["servings"] == 4
+    assert draft["pageServings"] == 4
     assert draft["cookingMinutes"] == 30
     assert draft["sourceUrl"] == f"{SITE}/ica"
     assert draft["instructions"].splitlines()[0] == "Koka riset enligt anvisningen på förpackningen."

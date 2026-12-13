@@ -20,6 +20,7 @@ MAX_INSTRUCTIONS = 10000
 MAX_LINE = 500
 MAX_LINES = 200
 SERVINGS_RANGE = (1, 20)
+MAX_PAGE_SERVINGS = 2**31 - 1
 MINUTES_RANGE = (1, 600)
 
 # What a heading line says when the site gives no groups: a line with no quantity and one of these words (Köket's
@@ -64,6 +65,7 @@ class ReadLine:
 class ReadRecipe:
     name: str | None
     servings: int | None
+    page_servings: int | None
     cooking_minutes: int | None
     instructions: str | None
     lines: list[ReadLine]
@@ -79,9 +81,11 @@ def read_recipe(html: str, url: str) -> ReadRecipe:
     lines = _lines(scraper)
     if not lines:
         raise NoRecipeFound
+    page_servings = _page_servings(_field(scraper.yields))
     return ReadRecipe(
         name=_name(_field(scraper.title)),
-        servings=_servings(_field(scraper.yields)),
+        servings=_servings(page_servings),
+        page_servings=page_servings,
         cooking_minutes=_minutes(_field(scraper.total_time)),
         instructions=_instructions(scraper),
         lines=lines,
@@ -106,13 +110,21 @@ def _name(title: object) -> str | None:
     return _clean(title)[:MAX_NAME].rstrip() or None
 
 
-def _servings(text: object) -> int | None:
-    """The number in the library's `"4 servings"` (a range such as 4-6 gives its upper value), if a recipe holds it."""
+def _page_servings(text: object) -> int | None:
+    """The number in the library's `"4 servings"` (a range such as 4-6 gives its upper value), with no upper limit
+    but the contract's int32."""
     match = re.search(r"\d+", text) if isinstance(text, str) else None
     if match is None:
         return None
     value = int(match.group())
-    return value if SERVINGS_RANGE[0] <= value <= SERVINGS_RANGE[1] else None
+    return value if 1 <= value <= MAX_PAGE_SERVINGS else None
+
+
+def _servings(page_servings: int | None) -> int | None:
+    """The page's servings if a recipe can hold them."""
+    if page_servings is None or not SERVINGS_RANGE[0] <= page_servings <= SERVINGS_RANGE[1]:
+        return None
+    return page_servings
 
 
 def _minutes(value: object) -> int | None:

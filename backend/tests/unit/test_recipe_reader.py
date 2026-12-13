@@ -88,13 +88,25 @@ def test_missing_servings_and_time_are_none_not_an_error():
 
 
 @pytest.mark.parametrize(
-    ("recipe_yield", "servings"),
-    [("4", 4), ("4 portioner", 4), ("4-6 portioner", 6), ("20", 20), ("21", None), ("0", None), ("några", None)],
+    ("recipe_yield", "servings", "page_servings"),
+    [
+        ("4", 4, 4),
+        ("4 portioner", 4, 4),
+        ("4-6 portioner", 6, 6),
+        ("20", 20, 20),
+        ("24 portioner", None, 24),
+        ("21", None, 21),
+        ("0", None, None),
+        ("några", None, None),
+        ("99999999999999", None, None),
+    ],
 )
-def test_servings_are_the_librarys_number_when_a_recipe_can_hold_it(recipe_yield, servings):
+def test_servings_are_the_librarys_number_when_a_recipe_can_hold_it(recipe_yield, servings, page_servings):
     html = _recipe_page(f'{{"@type":"Recipe","name":"X","recipeYield":"{recipe_yield}","recipeIngredient":["1 st x"]}}')
 
-    assert read_recipe(html, "https://example.com/r").servings == servings
+    recipe = read_recipe(html, "https://example.com/r")
+
+    assert (recipe.servings, recipe.page_servings) == (servings, page_servings)
 
 
 @pytest.mark.parametrize(("iso", "minutes"), [("PT45M", 45), ("PT1H30M", 90), ("PT10H", 600), ("PT11H", None)])
