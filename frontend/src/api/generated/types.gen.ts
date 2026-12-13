@@ -41,9 +41,14 @@ export type ProblemDetails = {
  * `noDinner` or `needLeftovers` event.
  * - `leftoversSourceNotCooking`: the leftovers' source day doesn't cook, because it has a `noDinner` or
  * `needLeftovers` event.
- * - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
+ * - `mealReserved`: a day has reserved the ready-made meal (`FreezerMeal.plannedFor`), by an event or because the
+ * planner gave the day ready-made meals. An event can't reserve it again (`createPlanEvent`,
+ * `updatePlanEvent`), and it can't be changed or removed on the freezer list (`updateFreezerMeal`,
+ * `deleteFreezerMeal`) until the day lets go of it. A planned box (`FreezerMeal.plannedFrom`) answers
+ * `plannedMeal` there instead.
  * - `noPassingRecipe`: a re-roll found no other main recipe that passes every rule of the day
- * (`rerollPlanDay`).
+ * (`rerollPlanDay`). On a day the planner gave ready-made meals (#239) it also means that no other
+ * recipe's meals cover the day, and the day keeps its meals.
  * - `plannedMeal`: a planned freezer box (`FreezerMeal.plannedFrom`) follows the dinner that makes it, so it
  * can't be changed or removed on the freezer list (`updateFreezerMeal`, `deleteFreezerMeal`).
  * - `plannedMealReserved`: the dinner's extra can't leave the freezer while a later day's event has reserved its
@@ -52,6 +57,13 @@ export type ProblemDetails = {
  * the calendar scopes. The client asks the member to connect Google Calendar again (re-authorize).
  * - `calendarNotWritable` (`422`): the caller can't add events to that calendar, or it isn't in their Google
  * calendar list. The client asks the member to pick another calendar.
+ * - `linkNotAllowed` (`422`): the link can't be imported: it isn't a full `http://` or `https://` link, or it
+ * points at a private, local or internal address (see `importRecipe`). Nothing was fetched.
+ * - `pageNotReadable` (`422`): the page couldn't be fetched: the site refused us (such as a `403`), answered
+ * with an error, took too long, was too big, redirected too many times or somewhere not allowed, or didn't
+ * answer at all.
+ * - `noRecipeOnPage` (`422`): the page was fetched, but it has no recipe the import can read (a page that builds
+ * its recipe with JavaScript, such as Coop's, or one that isn't a recipe).
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -71,6 +83,9 @@ export const ProblemCode = {
     NO_PASSING_RECIPE: 'noPassingRecipe',
     PLANNED_MEAL: 'plannedMeal',
     PLANNED_MEAL_RESERVED: 'plannedMealReserved',
+    LINK_NOT_ALLOWED: 'linkNotAllowed',
+    PAGE_NOT_READABLE: 'pageNotReadable',
+    NO_RECIPE_ON_PAGE: 'noRecipeOnPage',
     CALENDAR_ACCESS_MISSING: 'calendarAccessMissing',
     CALENDAR_NOT_WRITABLE: 'calendarNotWritable'
 } as const;
@@ -93,9 +108,14 @@ export const ProblemCode = {
  * `noDinner` or `needLeftovers` event.
  * - `leftoversSourceNotCooking`: the leftovers' source day doesn't cook, because it has a `noDinner` or
  * `needLeftovers` event.
- * - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
+ * - `mealReserved`: a day has reserved the ready-made meal (`FreezerMeal.plannedFor`), by an event or because the
+ * planner gave the day ready-made meals. An event can't reserve it again (`createPlanEvent`,
+ * `updatePlanEvent`), and it can't be changed or removed on the freezer list (`updateFreezerMeal`,
+ * `deleteFreezerMeal`) until the day lets go of it. A planned box (`FreezerMeal.plannedFrom`) answers
+ * `plannedMeal` there instead.
  * - `noPassingRecipe`: a re-roll found no other main recipe that passes every rule of the day
- * (`rerollPlanDay`).
+ * (`rerollPlanDay`). On a day the planner gave ready-made meals (#239) it also means that no other
+ * recipe's meals cover the day, and the day keeps its meals.
  * - `plannedMeal`: a planned freezer box (`FreezerMeal.plannedFrom`) follows the dinner that makes it, so it
  * can't be changed or removed on the freezer list (`updateFreezerMeal`, `deleteFreezerMeal`).
  * - `plannedMealReserved`: the dinner's extra can't leave the freezer while a later day's event has reserved its
@@ -104,6 +124,13 @@ export const ProblemCode = {
  * the calendar scopes. The client asks the member to connect Google Calendar again (re-authorize).
  * - `calendarNotWritable` (`422`): the caller can't add events to that calendar, or it isn't in their Google
  * calendar list. The client asks the member to pick another calendar.
+ * - `linkNotAllowed` (`422`): the link can't be imported: it isn't a full `http://` or `https://` link, or it
+ * points at a private, local or internal address (see `importRecipe`). Nothing was fetched.
+ * - `pageNotReadable` (`422`): the page couldn't be fetched: the site refused us (such as a `403`), answered
+ * with an error, took too long, was too big, redirected too many times or somewhere not allowed, or didn't
+ * answer at all.
+ * - `noRecipeOnPage` (`422`): the page was fetched, but it has no recipe the import can read (a page that builds
+ * its recipe with JavaScript, such as Coop's, or one that isn't a recipe).
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -446,6 +473,37 @@ export type StoreCategoryOrderInput = {
 };
 
 /**
+ * The body of update, and the fields of create besides its `id`.
+ */
+export type UsualItemInput = {
+    name: Name;
+    /**
+     * One of the household's store categories, or null for an item with none. A category the household doesn't have is `422`. A usual item doesn't keep a category from being used elsewhere: store categories can't be removed.
+     */
+    storeCategoryId: string | null;
+};
+
+/**
+ * The body of create. It has the usual item's own `id`, chosen by the client, and the fields of `UsualItemInput`.
+ */
+export type UsualItemCreateInput = {
+    /**
+     * Chosen by the client (a UUID it generates), so an item added offline can be sent more than once without being added twice. Ids are scoped to the household: another household's item with the same id is no clash.
+     */
+    id: string;
+} & UsualItemInput;
+
+/**
+ * A usual item of the household, such as Toalettpapper.
+ */
+export type UsualItem = {
+    /**
+     * The id the client chose when it created the item.
+     */
+    id: string;
+} & UsualItemInput;
+
+/**
  * The one unit the ingredient is measured in everywhere in the app (recipes, freezer packs and shopping lists): grams, millilitres or pieces.
  */
 export const BaseUnit = {
@@ -607,6 +665,142 @@ export type RecipeLine = {
 };
 
 /**
+ * The body of `importRecipe`, the link to a recipe page.
+ */
+export type RecipeImportInput = {
+    /**
+     * A full `http://` or `https://` link. Leading and trailing whitespace is removed. Anything else, or a link to a private or local address, is `422` with `code` `linkNotAllowed`.
+     */
+    url: string;
+};
+
+/**
+ * The body of `parseIngredientLines`, ingredient lines typed or pasted in.
+ */
+export type IngredientLinesInput = {
+    /**
+     * One ingredient per line. Blank lines are skipped, and each other line is trimmed and kept as typed in the answer's `text`. More than 100 lines is `422`, and so is no line at all.
+     */
+    text: string;
+};
+
+/**
+ * An amount in one of the three base units.
+ */
+export type BaseUnitAmount = {
+    amount: number;
+    unit: BaseUnit;
+};
+
+/**
+ * The unit a line was written in, as the parser read it. `pieces` is `st` and also a line with a count and no unit (`2 gula lökar`). `pack` is `förp`, `can` is `burk`/`burkar`, `clove` is `klyfta`/`klyftor`, `pot` is `kruka`, `cube` is `tärning` and `portion` is `port`. `tsk`, `msk` and `krm` are teaspoon, tablespoon and pinch.
+ */
+export const ReadUnit = {
+    G: 'g',
+    KG: 'kg',
+    ML: 'ml',
+    DL: 'dl',
+    L: 'l',
+    KRM: 'krm',
+    TSK: 'tsk',
+    MSK: 'msk',
+    PIECES: 'pieces',
+    PACK: 'pack',
+    CAN: 'can',
+    CLOVE: 'clove',
+    POT: 'pot',
+    CUBE: 'cube',
+    PORTION: 'portion'
+} as const;
+
+/**
+ * The unit a line was written in, as the parser read it. `pieces` is `st` and also a line with a count and no unit (`2 gula lökar`). `pack` is `förp`, `can` is `burk`/`burkar`, `clove` is `klyfta`/`klyftor`, `pot` is `kruka`, `cube` is `tärning` and `portion` is `port`. `tsk`, `msk` and `krm` are teaspoon, tablespoon and pinch.
+ */
+export type ReadUnit = typeof ReadUnit[keyof typeof ReadUnit];
+
+/**
+ * One line of an imported or pasted ingredient list, for the user to review. It is not a `RecipeLine`: it can be a heading, it need not match an ingredient, and its amount can be empty. The review turns each kept line into a `RecipeLine` (an `ingredientId` and an `amount`) for `createRecipe`.
+ *
+ * `importRecipe` and `parseIngredientLines` answer with this one shape. The page reading (#247) fills in `text` and `heading`; the line parser (#248) fills in everything else, so until then every other field is null (`approximate` false) and `flagged` is true on a line that isn't a heading.
+ */
+export type IngredientLineDraft = {
+    /**
+     * The line exactly as the page or the user wrote it, apart from collapsed whitespace, cut at 500 characters and, on a heading, a trailing colon removed. Always set, whatever the parser could read.
+     */
+    text: string;
+    /**
+     * A heading such as `Sås:` or `Till servering`, not an ingredient. Taken from the site's own ingredient groups when it gives them (Arla). Otherwise a line with no quantity that ends in a colon or is a known heading word. The review shows headings as rows the user can remove, and they are dropped on save by default. A heading has no other field set and is never `flagged`.
+     */
+    heading: boolean;
+    /**
+     * The ingredient's name with quantity, unit, notes, alternatives and brand noise taken out (`2 gula lökar, finhackade` gives `gula lökar`), for matching and for pre-filling a quick-add of an unknown ingredient. Null on a heading, and until the parser is built.
+     */
+    name: string | null;
+    /**
+     * The number as written (`1/2` is 0.5, `2½` is 2.5, `0,5` is 0.5). A range (`700-900 g`, `1-2 msk`) is its upper value, so a recipe never comes up short. Null when the line has no number (`salt`) and on a heading.
+     */
+    quantity: number | null;
+    /**
+     * The unit as written. Null when the line has none, and on a heading.
+     */
+    unit: ReadUnit | null;
+    /**
+     * The line said `ca` or `ev`, so the quantity is a rough figure or optional.
+     */
+    approximate: boolean;
+    /**
+     * `quantity` in grams, millilitres or pieces: g and kg give grams; ml, dl, l, msk, tsk and krm give millilitres; a count and `clove`, `pot`, `cube` and `portion` give pieces; a `pack` or `can` with a pack size (`à 400 g`, `[à 400 g]`) gives that weight or volume times the count. Null when the line has no quantity, or its unit can't be put in one of the three: a `pack` or `can` with no size (`2 burkar majs`) is not counted as pieces, so its `measured` is null and the line is `flagged` with an empty amount. Nothing is converted between kinds, as there is no density or piece weight: grams are never turned into millilitres. The client uses it to recompute `amount` when the user picks another ingredient.
+     */
+    measured: BaseUnitAmount | null;
+    /**
+     * The household's ingredient that best matches `name` (case, plurals and accents forgiven), or null when none does. Never creates an ingredient: the user picks, quick-adds or removes a line with no match.
+     */
+    ingredientId: string | null;
+    /**
+     * The amount in the matched ingredient's base unit, which is `measured` when its unit is that base unit. Null when there is no match, no `measured`, or `measured` is of another kind than the ingredient's base unit (`200 g grädde` for an ingredient in millilitres).
+     */
+    amount: number | null;
+    /**
+     * The user must fill in this line's amount: it is not a heading and its `amount` is null. The review shows an empty, highlighted amount. It describes the draft as the server returned it: it isn't a rule the server keeps, and it is stale once the user edits a line (the client works it out again from the amount).
+     */
+    flagged: boolean;
+};
+
+/**
+ * A recipe read from a page, for the user to review. Nothing is saved: the client shows it in the recipe form and saves the reviewed result with `createRecipe`. Every field the page didn't give is null (or empty), so the form can ask for it, whereas `RecipeInput` requires `name`, `servings`, `cookingMinutes` and a line.
+ */
+export type RecipeDraft = {
+    /**
+     * The recipe's title, cut to 100 characters. Null when the page has none.
+     */
+    name: string | null;
+    /**
+     * The servings the page's amounts are for, as a number (`"4 servings"` gives 4). Null when the page has none, or has a number outside 1–20, which a recipe can't hold: then `pageServings` still has the page's number, so the client can scale the amounts to the servings the user picks.
+     */
+    servings: number | null;
+    /**
+     * The page's own servings number, with no upper limit (`24 portioner` gives 24 here and `servings` null). Equal to `servings` when that is set. Null when the page gives none. The amounts of `lines` are for this many servings.
+     */
+    pageServings: number | null;
+    /**
+     * The total time in minutes. ICA gives only a rough upper bound (`Under 30 min` is 30). Null when the page has none, or has a time outside 1–600.
+     */
+    cookingMinutes: number | null;
+    /**
+     * The method as text, one step per line, when the page gives it, cut after a whole step if it is longer than the limit. Null when the page has none.
+     */
+    instructions: string | null;
+    /**
+     * The link that was imported, as sent (trimmed). The client keeps it as the recipe's `sourceUrl`.
+     */
+    sourceUrl: string;
+    /**
+     * The page's ingredient lines in page order, headings included, at most 200. Never empty: a page with no ingredients is `422` with `code` `noRecipeOnPage`. Every line the page gives is returned as it is: none are merged, and two lines can match the same ingredient. So a draft may hold more than the 100 lines `RecipeInput` allows, and the same ingredient twice, which `createRecipe` refuses with `422`. The client sums amounts of the same kind and keeps the original texts visible before it saves.
+     */
+    lines: Array<IngredientLineDraft>;
+};
+
+/**
  * One of a main's preferred sides: a plain ingredient (broccoli) or a side recipe (coleslaw), told apart by `kind`.
  */
 export type PreferredSide = ({
@@ -747,7 +941,8 @@ export type FreezerMeal = {
      */
     addedOn: string;
     /**
-     * The day of the `needLeftovers` event that reserved this meal (`LeftoversFromFreezer`), as `YYYY-MM-DD`, or null when the meal is free. Set by the backend; another day can't take a reserved meal. A reserved meal can still be edited and removed (a planned box, `plannedFrom`, excepted), and the day that reserved it then eats what is left of its meals. Deleting or changing the event frees the meal. A planned box (`plannedFrom`) can be reserved only for a day after `plannedFrom`.
+     * The day that reserved this meal, as `YYYY-MM-DD`, or null when the meal is free. Set by the backend. Two things reserve meals: a `needLeftovers` event from the freezer (`LeftoversFromFreezer`), and the planner, which gives a day ready-made meals itself when no recipe fits it (see **Ready-made meals the planner uses** in `Plan`; the day has no event). Another day can't take a reserved meal. While it is reserved it can't be changed or removed: `updateFreezerMeal` and `deleteFreezerMeal` answer `409` with `code` `mealReserved`, and the household frees it by changing the day first. Deleting or changing the event frees the meal, and so does a re-roll, a picked recipe, a swap onto the day, taking the dinner away, a new proposal for the day or the plan around it (a draft that is discarded or replaced, a merge that replaces the day) when the planner made the day. A planned box (`plannedFrom`) can be reserved only for a day after `plannedFrom`, and only by an event: the planner never uses a box that isn't cooked yet.
+     * A box a planner-made day reserves and a planned box are different things: a planned box has `plannedFrom` (a dinner will cook and freeze it, and a later day may eat it), while a box reserved by a day has `plannedFor` (a day will eat it). Either can be set, or both on a planned box an event has reserved. The box a planner day reserves is an ordinary box in the freezer, with `plannedFrom` null.
      */
     plannedFor: string | null;
     /**
@@ -870,7 +1065,7 @@ export type PlanServings = number;
  */
 export type FreezerPortion = {
     /**
-     * The ready-made meal (`FreezerMeal`), reserved by the day's `needLeftovers` event.
+     * The ready-made meal (`FreezerMeal`), reserved by the day (its `needLeftovers` event, or the planner).
      */
     mealId: string;
     /**
@@ -893,8 +1088,11 @@ export type FreezerPortion = {
  * makes it (the event decides the day), or the planner does, as the cooking day's `extra` (`use` `day`, no
  * event; see `PlanExtra`). The two look the same here. A client tells them apart by the day's `needLeftovers`
  * event, and only the planner's can be given a dinner of its own again.
- * - **A freezer day** (a `needLeftovers` event from the freezer) eats ready-made meals: `fromFreezer` lists them,
- * `recipeId` and `recipeName` are the first meal's, and `leftoversOf` is null.
+ * - **A freezer day** (a `needLeftovers` event from the freezer, or the planner's, with no event) eats
+ * ready-made meals: `fromFreezer` lists them, `recipeId` and `recipeName` are the first meal's, `servings` is
+ * their total, `packs` is empty, `side` and `extra` are null, and `leftoversOf` is null. The two look the
+ * same here. A client tells them apart by the day's `needLeftovers` event, and only the planner's can be
+ * given a dinner of its own again (see **Ready-made meals the planner uses** in `Plan`).
  *
  * A dinner keeps its recipe's name, so a past day still reads correctly after the recipe is deleted: deleting a
  * recipe empties the days from today on that cook it (their `dinner` becomes null), while the days before
@@ -923,7 +1121,7 @@ export type PlanDinner = {
      */
     leftoversOf: string | null;
     /**
-     * On a freezer day, the ready-made meals it eats, in the event's order; empty on every other day. A meal that is no longer in the freezer is left out, and a freezer day with none left has no dinner.
+     * On a freezer day, the ready-made meals it eats, in the order they were chosen (the event's, or the planner's); empty on every other day. A meal that is no longer in the freezer is left out, and a freezer day with none left has no dinner.
      */
     fromFreezer: Array<FreezerPortion>;
     /**
@@ -1139,7 +1337,8 @@ export type RecipeGapRule = {
  * nothing out. Every gap looks back into the active plans' days before the period, as well as the days
  * already proposed in the period. A recipe's main protein and its family are worked out from its ingredients
  * as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no
- * candidate passes gets no dinner, and `noSuitableOption` says why. The planner prefers recipes the freezer
+ * candidate passes gets no dinner, and `noSuitableOption` says why, unless the household's ready-made meals
+ * cover it (see **Ready-made meals the planner uses**). The planner prefers recipes the freezer
  * covers (see **Freezer packs**): among the candidates that pass every rule, it picks at random among those
  * with the best `coverage` that the stock the days before it leave gives, and among those the ones the
  * **Fresh-first ordering** (below) favours.
@@ -1275,6 +1474,11 @@ export type RecipeGapRule = {
  * empty, unflagged, until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or
  * `swapPlanDays`): proposing the day again after an event change leaves it empty.
  *
+ * **Ready-made meals on a day** are the planner's fallback only; a day the planner gave them is a freezer day with
+ * no event (see **Ready-made meals the planner uses**). Re-rolling it, placing a recipe on it or emptying it
+ * works as for a planner-made leftovers day, a swap can move a dinner onto it but never move it, and an
+ * event on the day proposes it again.
+ *
  * **Leftovers days the planner makes** (#70): a day that eats an earlier dinner's leftovers without a
  * `needLeftovers` event, because the cooking day's `extra` is `day` (`PlanExtra`). It cooks no recipe of its
  * own, so it can't be a swap's `from`, but it is no locked day: `rerollPlanDay` and `setPlanDayDinner` give it
@@ -1285,6 +1489,52 @@ export type RecipeGapRule = {
  * event is different: the event decides it, and it changes only through the event. A `needLeftovers` event
  * added to a leftovers day the planner made replaces it, and the day is proposed again as the event says; a
  * `moreServings` or other event on one does too, since the day then has an event and is no free day.
+ *
+ * **Ready-made meals the planner uses** (#239): the household's ready-made meals (`FreezerMeal`) are the last
+ * resort, so the reserve isn't eaten as fast as it is built. The planner uses them only on a day that would
+ * otherwise be flagged `noSuitableOption`, that is, a day where no recipe passes every rule. That is most often a
+ * day with a `limitedTime` event, but a day where recipes pass, even a `limitedTime` one, always gets a recipe.
+ * Only a day that cooks its own dinner can get them: not a day with an event of `noDinner` or `needLeftovers`,
+ * not a day emptied by hand, not a day that eats leftovers, and not a day before today.
+ * - Recipes first. Only if no recipe passes does the planner look at the freezer, after the ranking, so
+ * freshness and coverage never change when it does.
+ * - It takes the boxes of one recipe whose servings together cover the day's servings (its `moreServings`
+ * event's, or the household's default): the fewest boxes that cover them, the oldest boxes (`addedOn`) first
+ * among those. When several recipes' boxes cover the day, it takes the one that needs the fewest boxes, then
+ * the one with the oldest box, so a plan repeats. The recipe has to be one the day could cook, apart from its
+ * rules: a main (never a side) and, on a `special` day, one with the tag, on an ordinary day one without a
+ * special tag. Cooking time and the gaps don't apply, since nothing is cooked. If no recipe's boxes cover the
+ * day, it stays as before: no dinner, flagged `noSuitableOption`.
+ * - It never takes a box another day has reserved (an event, or another planner day of the draft or the active
+ * plan), and never a planned box (`plannedFrom`) that isn't cooked yet.
+ * - The day is a freezer day with no event: `dinner.fromFreezer` lists the boxes, `servings` is their total
+ * (more than the day's if the boxes are bigger), `packs` is empty, `side` and `extra` are null and
+ * `leftoversOf` is null, as for a freezer day from an event. Its `noSuitableOption` is null, and
+ * `brokenRules` is empty. It counts for no protein, family or recipe gap and takes no freezer packs. It
+ * has no Google Calendar entry, as for an event's freezer day. The boxes have `plannedFor` set to the day in
+ * `listFreezerMeals`. There is no field that says the planner made the day: a client tells it from an
+ * event's by the day having no `needLeftovers` event.
+ * - The choice of boxes is kept on later reads and edits of other days, and when other days are proposed again.
+ * It is dropped when the day is proposed again (an event on the day changes or is removed, so the day can get
+ * a recipe again, or a plan merge replaces or deletes it), re-rolled, given a recipe, swapped onto, or
+ * emptied; the boxes are free then (`plannedFor` null). When the draft is discarded or replaced, its days'
+ * boxes are free too. Deleting the recipe isn't possible while it has boxes (`409` `inUse`).
+ * - A box can't be changed or removed on the freezer list while the day has it (`409` `mealReserved`), and an
+ * event on another date can't reserve it (`409` `mealReserved`). An event on the day itself can: it takes
+ * the day over, and the day lets go of its meals.
+ * - After the day has passed the box stays reserved (`plannedFor` is a past date) and read-only, as an event's
+ * box does: the day can't be changed any more (`422`), so nothing frees it. Stash deduction (#20) removes the
+ * eaten boxes of a past day, an event's and the planner's alike; it is the one place that handles them, and
+ * it is not part of this contract.
+ * - `rerollPlanDay`, `setPlanDayDinner` and `clearPlanDayDinner` accept such a day, as they do a planner-made
+ * leftovers day: it becomes an ordinary cooking day (or an emptied one), and its boxes are free. A swap
+ * can't move it (`from`, `422`: it cooks no recipe of its own); as `to` it is treated as an empty day, and
+ * the dinner replaces the boxes, which are free. A re-roll of such a day gives it a recipe that passes, as
+ * for any day. When none passes, it looks at the freezer again with the boxes the day had left out, so the
+ * same boxes are never handed back: the day then eats another recipe's boxes, or `409` `noPassingRecipe` when
+ * there are none and the day keeps its boxes. A re-roll of any other day never uses the freezer.
+ * `setPlanDayDinner` with the recipe the boxes are of still cooks it: the day gets an ordinary dinner of that
+ * recipe.
  *
  * **Where an extra goes in an edit**, the household's choice and the planner's proposal:
  * - A dinner's choice stays while it keeps the recipe. `rerollPlanDay`, `setPlanDayDinner` (with another recipe)
@@ -1527,7 +1777,7 @@ export type LeftoversFromDay = {
 export type LeftoversFromFreezer = {
     from: 'freezer';
     /**
-     * The ready-made meals, in the order they are shown. Each must be one of the household's meals in the freezer, and an id twice is `422`. A meal another event has reserved is `409` with `code` `mealReserved`. A planned box (`FreezerMeal.plannedFrom`) can be reserved like any box, but only for a day after `plannedFrom`, otherwise `422`.
+     * The ready-made meals, in the order they are shown. Each must be one of the household's meals in the freezer, and an id twice is `422`. A meal another day has reserved, an event or the planner, is `409` with `code` `mealReserved`. A planned box (`FreezerMeal.plannedFrom`) can be reserved like any box, but only for a day after `plannedFrom`, otherwise `422`.
      */
     mealIds: Array<string>;
 };
@@ -2080,6 +2330,170 @@ export type UpdateStoreCategoryResponses = {
 };
 
 export type UpdateStoreCategoryResponse = UpdateStoreCategoryResponses[keyof UpdateStoreCategoryResponses];
+
+export type ListUsualItemsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/usual-items';
+};
+
+export type ListUsualItemsErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListUsualItemsError = ListUsualItemsErrors[keyof ListUsualItemsErrors];
+
+export type ListUsualItemsResponses = {
+    /**
+     * Every usual item the household has. Empty when it has none.
+     */
+    200: Array<UsualItem>;
+};
+
+export type ListUsualItemsResponse = ListUsualItemsResponses[keyof ListUsualItemsResponses];
+
+export type CreateUsualItemData = {
+    body: UsualItemCreateInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/usual-items';
+};
+
+export type CreateUsualItemErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Conflicts with what the household already has. `code` says which rule it broke.
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type CreateUsualItemError = CreateUsualItemErrors[keyof CreateUsualItemErrors];
+
+export type CreateUsualItemResponses = {
+    /**
+     * The household already had a usual item with this id. It is returned as it is, unchanged.
+     */
+    200: UsualItem;
+    /**
+     * Created
+     */
+    201: UsualItem;
+};
+
+export type CreateUsualItemResponse = CreateUsualItemResponses[keyof CreateUsualItemResponses];
+
+export type DeleteUsualItemData = {
+    body?: never;
+    path: {
+        usualItemId: string;
+    };
+    query?: never;
+    url: '/api/v1/usual-items/{usualItemId}';
+};
+
+export type DeleteUsualItemErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type DeleteUsualItemError = DeleteUsualItemErrors[keyof DeleteUsualItemErrors];
+
+export type DeleteUsualItemResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteUsualItemResponse = DeleteUsualItemResponses[keyof DeleteUsualItemResponses];
+
+export type UpdateUsualItemData = {
+    body: UsualItemInput;
+    path: {
+        usualItemId: string;
+    };
+    query?: never;
+    url: '/api/v1/usual-items/{usualItemId}';
+};
+
+export type UpdateUsualItemErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has. `code` says which rule it broke.
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateUsualItemError = UpdateUsualItemErrors[keyof UpdateUsualItemErrors];
+
+export type UpdateUsualItemResponses = {
+    /**
+     * Updated
+     */
+    200: UsualItem;
+};
+
+export type UpdateUsualItemResponse = UpdateUsualItemResponses[keyof UpdateUsualItemResponses];
 
 export type ListIngredientsData = {
     body?: never;
@@ -2646,6 +3060,80 @@ export type CreateRecipeResponses = {
 };
 
 export type CreateRecipeResponse = CreateRecipeResponses[keyof CreateRecipeResponses];
+
+export type ImportRecipeData = {
+    body: RecipeImportInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/recipes/import';
+};
+
+export type ImportRecipeErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The body is invalid (no `code`), or the link can't be read: `linkNotAllowed` (not a public `http` or `https` link), `pageNotReadable` (a refusal such as `403`, an error answer, a timeout, a page too big or no answer) or `noRecipeOnPage` (fetched, but no recipe data on it).
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ImportRecipeError = ImportRecipeErrors[keyof ImportRecipeErrors];
+
+export type ImportRecipeResponses = {
+    /**
+     * The draft. Its `lines` are never empty, and its `sourceUrl` is the link that was sent.
+     */
+    200: RecipeDraft;
+};
+
+export type ImportRecipeResponse = ImportRecipeResponses[keyof ImportRecipeResponses];
+
+export type ParseIngredientLinesData = {
+    body: IngredientLinesInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/recipes/parse-lines';
+};
+
+export type ParseIngredientLinesErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ParseIngredientLinesError = ParseIngredientLinesErrors[keyof ParseIngredientLinesErrors];
+
+export type ParseIngredientLinesResponses = {
+    /**
+     * One line per non-blank line sent, in the order sent.
+     */
+    200: Array<IngredientLineDraft>;
+};
+
+export type ParseIngredientLinesResponse = ParseIngredientLinesResponses[keyof ParseIngredientLinesResponses];
 
 export type DeleteRecipeData = {
     body?: never;

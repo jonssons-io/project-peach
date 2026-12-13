@@ -945,6 +945,8 @@
       "events": "Det gick inte att hämta villkoren.",
       "swap": "Det gick inte att flytta middagen. Försök igen.",
       "reroll": "Det gick inte att ta fram ett nytt förslag. Försök igen.",
+      "rerollNoRecipe": "Inget annat recept passar dagens regler.",
+      "rerollNoFreezer": "Varken något annat recept eller andra färdiga matlådor passar dagen. Den behåller sina matlådor.",
       "extra": "Det gick inte att ändra resterna. Försök igen.",
       "extraReserved": "Lådan som middagen fryser in är planerad en senare dag. Ändra Rester på den dagen först.",
       "clear": "Det gick inte att ta bort middagen. Försök igen.",

@@ -607,24 +607,36 @@ function MealRow({
                 servings,
                 name: lowerName
               })
+          // A reserved box follows the day that eats it, so it can't be
+          // edited or removed here: take it off the day first (#240).
+          if (plannedFor) {
+            return (
+              <span
+                key={meal.id}
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-sky-500/50 bg-sky-500/10 px-3 text-sky-800 text-sm dark:text-sky-200 [&_svg]:size-3.5"
+                title={t('freezer.mealRow.boxPlannedTitle', {
+                  plannedFor
+                })}
+              >
+                <CalendarCheckIcon className="text-sky-700 dark:text-sky-300" />
+                <span className="tabular-nums">{meal.servings}</span>
+                <span
+                  aria-hidden="true"
+                  className="tabular-nums"
+                >
+                  · {plannedFor}
+                </span>
+                <span className="sr-only">{label}</span>
+              </span>
+            )
+          }
           return (
             <DropdownMenu key={meal.id}>
               <DropdownMenuTrigger
                 className={CHIP}
                 aria-label={label}
-                title={
-                  plannedFor
-                    ? t('freezer.mealRow.boxPlannedTitle', {
-                        plannedFor
-                      })
-                    : undefined
-                }
               >
-                {plannedFor ? (
-                  <CalendarCheckIcon className="text-primary" />
-                ) : (
-                  <BoxIcon className="text-muted-foreground" />
-                )}
+                <BoxIcon className="text-muted-foreground" />
                 <span className="tabular-nums">{meal.servings}</span>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
