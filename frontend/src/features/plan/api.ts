@@ -14,7 +14,8 @@
 // last day before the first, or more than 42 days.
 //
 // Still hand-written, because the contract doesn't have them yet:
-//   - `PlanDinner.extra` and PUT …/days/{date}/extra (#70)
+//   - `PlanDinner.extra` and PUT …/days/{date}/extra (#70): in the contract
+//     since #250, switched over by the leftover days frontend
 //   - `unusedBought` on the answer to a change (#80, #81), see
 //     unused-bought.ts
 import {
@@ -100,13 +101,14 @@ export type PlanDayExtra =
 /**
  * The dinner planned for a day: the contract's, with the day's extra
  * servings (#71).
- * TODO(#70): `extra` isn't in the contract yet, so it's optional here (the
- * live API doesn't send it) and the UI reads a missing one as null. What it
- * holds: on a cooking day whose recipe is leftover friendly (or whose
+ * TODO(#70): the contract has `extra` now (leftover days, #250), with a
+ * `date` on `PlanExtra`, but the plan screen and its mock still use this
+ * hand-written shape, which the generated one is assignable to. Optional
+ * here, and the UI reads a missing one as null. What it holds: on a cooking day whose recipe is leftover friendly (or whose
  * oversized pack gives extra servings, #19), what happens to the extra
  * servings; null on any other day. `servings` already includes the extra.
  */
-export type PlanDinner = ContractPlanDinner & {
+export type PlanDinner = Omit<ContractPlanDinner, 'extra'> & {
   extra?: PlanExtra | null
 }
 
@@ -239,7 +241,8 @@ export async function clearPlanDinner(
 }
 
 /**
- * TODO(#70): not in the contract yet, so this is a hand-written request.
+ * TODO(#70): the contract has `setPlanDayExtra` now, but the plan screen
+ * still uses the hand-written body, so this is a hand-written request.
  */
 export async function setPlanDayExtra(
   planId: string,
