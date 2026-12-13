@@ -159,12 +159,13 @@ components:
         - `inUse`: something in the household still uses what is being removed.
         - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
         - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+        - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
         - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
           started or confirmed.
         - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
 
         More codes may be added, so treat one you don't know as no code.
-      enum: [duplicateName, inUse, frozenInUse, unitInUse, planActive, planNotDraft]
+      enum: [duplicateName, inUse, frozenInUse, unitInUse, freshAndFreezable, planActive, planNotDraft]
       examples: [duplicateName]
 
     # ───────── Health ─────────
@@ -520,6 +521,12 @@ components:
         ingredient, so every field is sent each time.
 
 
+        Perishable or freezable, never both: an ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or
+        neither. A body with both true is `422` with `code` `freshAndFreezable`. Of the rules the backend checks
+        rather than the schema, this one comes first, so it is the answer even when the body also breaks a freezer
+        or protein rule, or a `409` rule.
+
+
         Freezer rules (`422` when broken): when `canBeFrozen` is false, `freezerMode` and `thawDaysAhead` are
         both null. When it is true, `freezerMode` is set, and `thawDaysAhead` is 0–7 or null. The schema keeps
         the fields flat, so the backend checks these rules rather than the schema.
@@ -539,10 +546,12 @@ components:
           $ref: '#/components/schemas/BaseUnit'
         fresh:
           type: boolean
-          description: Fresh or perishable, so it is bought close to when it is cooked.
+          description: >-
+            Fresh or perishable, so it is bought close to when it is cooked. Never true together with
+            `canBeFrozen`.
         canBeFrozen:
           type: boolean
-          description: Whether it can be kept in the freezer stash.
+          description: Whether it can be kept in the freezer stash. Never true together with `fresh`.
         freezerMode:
           description: How it comes out of the freezer. Set when `canBeFrozen`, otherwise null.
           oneOf:
@@ -1888,6 +1897,9 @@ paths:
     post:
       operationId: createIngredient
       summary: Add an ingredient to the household's list.
+      description: >-
+        An ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither: both true is `422` with
+        `code` `freshAndFreezable`. The other `422`s have no `code`.
       tags: [Ingredients]
       requestBody:
         required: true
@@ -1933,6 +1945,12 @@ paths:
         unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code`
         `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A
         duplicate name (`duplicateName`) is reported only when neither rule is broken.
+
+
+        An ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither: both true is `422` with `code`
+        `freshAndFreezable`, checked before the `409` rules. The other `422`s have no `code`. So an ingredient with
+        packs in the freezer can't be made perishable until the packs are removed: that needs `canBeFrozen` false,
+        which is `frozenInUse`.
 
 
         `isProtein` and `proteinFamilyId` can always change. Recipes follow the ingredient: their protein family
