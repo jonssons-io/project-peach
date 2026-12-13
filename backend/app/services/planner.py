@@ -24,6 +24,7 @@ from app.repositories.protocols import (
     StoredEvent,
     WeekdayTimeReason,
 )
+from app.services.packs import COVERAGE_RANK, RunningStock
 from app.weekdays import WEEKDAYS
 
 # What a day does (DayRules.kind): it cooks its own dinner, eats an earlier day's leftovers, or has nothing to plan.
@@ -307,6 +308,7 @@ def propose(
     servings: int,
     random: Random,
     kept: Sequence[Planned] = (),
+    freezer: RunningStock | None = None,
 ) -> list[PlanDayFields]:
     """
     A proposal for each day, in date order.
@@ -320,6 +322,9 @@ def propose(
     tag. `history` holds what was planned before the plan, and `kept` the plan's days that keep their dinner when only
     some days are proposed again; the days proposed here count too. A gap is kept towards the days on both sides.
     Candidates are picked in the order given, so a seeded `random` gives the same plan.
+
+    With a `freezer` (the stock the plan's other days leave), the pick is among the passing candidates with the best
+    freezer coverage, and the packs of the one picked are claimed for the days after it.
     """
     nearby = _Nearby()
     for planned, latest in (
@@ -346,7 +351,13 @@ def propose(
         if not passing:
             proposed.append(PlanDayFields(day=day.day, dinner=None, no_suitable_option=_reasons(day, checked)))
             continue
+        if freezer is not None:
+            ranks = {recipe.id: COVERAGE_RANK[freezer.coverage(recipe.id, own_servings)] for recipe in passing}
+            best = min(ranks.values())
+            passing = [recipe for recipe in passing if ranks[recipe.id] == best]
         recipe = random.choice(passing)
+        if freezer is not None:
+            freezer.claim(recipe.id, own_servings)
         nearby.add(day.day, recipe.id, recipe.protein_id, recipe.family_id)
         proposed.append(
             PlanDayFields(
