@@ -447,6 +447,10 @@ class _Claim:
     side: PreferredSideFields | None
 
 
+# A cooking day's dinner as `cooking_dinners` returns it.
+CookingDinner = _Claim
+
+
 def _event_eaters(
     days: Iterable[PlanDayFields], events: Sequence[StoredEvent], skip: Collection[date] = ()
 ) -> dict[date, int]:
@@ -489,6 +493,28 @@ def _claims_of(
     ]
 
 
+def dinner_needs(
+    recipes: Mapping[UUID, StoredRecipe],
+    modes: Mapping[UUID, FreezerMode],
+    recipe_id: UUID,
+    servings: int,
+    side: PreferredSideFields | None = None,
+) -> list[Need]:
+    """What a dinner needs of the ingredients in `modes` at `servings`: its recipe's lines, and its side recipe's, each
+    scaled from the recipe's own servings. Added per ingredient and rounded up to a whole base unit (`needs_of`)."""
+    recipe = recipes.get(recipe_id)
+    if recipe is None:
+        return []
+    parts = [(((line.ingredient_id, line.amount) for line in recipe.lines), recipe.servings, servings)]
+    match side:
+        case RecipeSideFields(recipe_id=side_id) if side_id in recipes:
+            side_recipe = recipes[side_id]
+            parts.append(
+                (((line.ingredient_id, line.amount) for line in side_recipe.lines), side_recipe.servings, servings)
+            )
+    return needs_of(parts, modes)
+
+
 @dataclass(frozen=True)
 class _Freezer:
     """The freezer and what the recipes need from it. `modes` holds the freezer mode of each ingredient that can be
@@ -500,21 +526,7 @@ class _Freezer:
 
     def needs(self, recipe_id: UUID, servings: int, side: PreferredSideFields | None = None) -> list[Need]:
         """What the dinner needs from the freezer at `servings`: its recipe's freezable lines, and its side recipe's."""
-        recipe = self.recipes.get(recipe_id)
-        if recipe is None:
-            return []
-        parts = [(((line.ingredient_id, line.amount) for line in recipe.lines), recipe.servings, servings)]
-        match side:
-            case RecipeSideFields(recipe_id=side_id) if side_id in self.recipes:
-                side_recipe = self.recipes[side_id]
-                parts.append(
-                    (
-                        ((line.ingredient_id, line.amount) for line in side_recipe.lines),
-                        side_recipe.servings,
-                        servings,
-                    )
-                )
-        return needs_of(parts, self.modes)
+        return dinner_needs(self.recipes, self.modes, recipe_id, servings, side)
 
     def assign(self, claims: Sequence[_Claim]) -> tuple[dict[tuple[UUID, date], list[Taken]], Stock]:
         """The packs each dinner takes, assigned for all of them at once, and the stock they leave."""
@@ -874,6 +886,12 @@ class PlanService:
                 eaten[source] += sum(day.leftovers_servings for day in eating)
         claims = [claim for plan, days in plans for claim in _claims_of(plan.id, days, events, eaten, today)]
         return sorted(claims, key=lambda claim: claim.day)
+
+    async def cooking_dinners(self, household_id: str, today: date) -> list[CookingDinner]:
+        """The active plan's dinners from `today` on that cook a recipe of their own, in date order, at the servings
+        they are cooked at (their own plus their leftovers days'). The draft's days are not included. Thaw reminders
+        (app/services/thaw_reminders.py) are worked out from these."""
+        return await self._claims(household_id, today, (ACTIVE,))
 
     async def _assignment(self, household_id: str, today: date) -> dict[tuple[UUID, date], list[Taken]]:
         """The packs every dinner of the draft and the active plan takes, assigned for all of them at once."""

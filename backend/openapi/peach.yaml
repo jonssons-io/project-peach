@@ -91,6 +91,12 @@ tags:
       The household's own store categories (aisles), such as Chark or Mejeri, that ingredients are grouped by. The
       household keeps them in its store order, the way it walks through the store, and the shopping list groups by
       that order.
+  - name: UsualItems
+    description: >-
+      The household's list of usual items: the things it buys again and again that aren't part of a recipe, such as
+      toilet paper or coffee. Each has a name and, optionally, a store category. Ticking a usual item onto a shopping
+      list is done with the extra items of that list, not with an operation here: a usual item is only a template, and
+      the list's item doesn't refer back to it, so changing or removing a usual item never changes a list.
   - name: ProteinFamilies
     description: >-
       The household's own protein families, such as Fläsk for bacon and pork tenderloin. Each protein ingredient
@@ -690,6 +696,54 @@ components:
           examples:
             - [3f6c2a8e-5b1d-4c7e-9a0f-2d4b6e8c1a35, 9b2e4d6f-1a3c-4e5b-8d7f-0c2a4e6b8d1f]
       required: [ids]
+
+    # ───────── Usual items ─────────
+    UsualItemInput:
+      type: object
+      description: The body of update, and the fields of create besides its `id`.
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        storeCategoryId:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            One of the household's store categories, or null for an item with none. A category the household doesn't
+            have is `422`. A usual item doesn't keep a category from being used elsewhere: store categories can't be
+            removed.
+          examples: [3f6c2a8e-5b1d-4c7e-9a0f-2d4b6e8c1a35]
+      required: [name, storeCategoryId]
+
+    UsualItemCreateInput:
+      description: >-
+        The body of create. It has the usual item's own `id`, chosen by the client, and the fields of
+        `UsualItemInput`.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: >-
+                Chosen by the client (a UUID it generates), so an item added offline can be sent more than once
+                without being added twice. Ids are scoped to the household: another household's item with the same
+                id is no clash.
+              examples: [7d1f0b5a-2c4e-4a96-8e3b-5f9a1c7d2e40]
+          required: [id]
+        - $ref: '#/components/schemas/UsualItemInput'
+
+    UsualItem:
+      description: A usual item of the household, such as Toalettpapper.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: The id the client chose when it created the item.
+              examples: [7d1f0b5a-2c4e-4a96-8e3b-5f9a1c7d2e40]
+          required: [id]
+        - $ref: '#/components/schemas/UsualItemInput'
 
     # ───────── Ingredients ─────────
     BaseUnit:
@@ -2984,6 +3038,133 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # USUAL ITEMS
+  # ─────────────────────────
+  /api/v1/usual-items:
+    get:
+      operationId: listUsualItems
+      summary: List the household's usual items, sorted by name A–Ö.
+      tags: [UsualItems]
+      responses:
+        '200':
+          description: Every usual item the household has. Empty when it has none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UsualItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createUsualItem
+      summary: Add a usual item to the household's list, with an id the client chose.
+      description: >-
+        Safe to send again. If the household already has a usual item with this `id`, nothing is added or changed and
+        the answer is `200` with the item as it is now, whatever the body says: a client that kept an item while
+        offline can replay it, and a replay never undoes a rename another member made in the meantime. A client that
+        wants to change the item sends `updateUsualItem`. A new item is `201`.
+
+
+        The name is checked only for an id the household doesn't have: another item with the same name (see `Name`)
+        is `409` with `code` `duplicateName`, also when two members add the same name at the same moment (one of them
+        gets the `409`). A `storeCategoryId` the household doesn't have is `422`.
+      tags: [UsualItems]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UsualItemCreateInput'
+      responses:
+        '200':
+          description: The household already had a usual item with this id. It is returned as it is, unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsualItem'
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsualItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/usual-items/{usualItemId}:
+    parameters:
+      - name: usualItemId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateUsualItem
+      summary: Change a usual item's name and store category.
+      description: >-
+        Replaces both fields. Renaming to a name another usual item has is `409` with `code` `duplicateName`, and
+        sending the item's own name again is fine. A `storeCategoryId` the household doesn't have is `422`.
+        Shopping lists aren't touched.
+      tags: [UsualItems]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UsualItemInput'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsualItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteUsualItem
+      summary: Remove a usual item.
+      description: >-
+        Nothing refers to a usual item, so it can always be removed: the extra items already on shopping lists stay.
+        An id the household doesn't have, also one that was just removed, is `404`.
+      tags: [UsualItems]
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
 

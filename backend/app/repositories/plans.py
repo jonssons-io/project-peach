@@ -152,7 +152,7 @@ def _row(plan_id: UUID, household_id: str, day: PlanDayFields) -> dict:
 
 
 def _meal_rows(plan_id: UUID, household_id: str, days: Sequence[PlanDayFields]) -> list[dict]:
-    """The reservations of the days' ready-made meals (026-planner-freezer-days)."""
+    """The reservations of the days' ready-made meals (027-planner-freezer-days)."""
     return [
         {
             "plan_id": plan_id,

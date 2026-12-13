@@ -322,8 +322,7 @@ function CandidateList({
         (protein === NO_PROTEIN
           ? !row.protein
           : protein === IN_FREEZER
-            ? // TODO(#68): packs are absent until freezer-aware planning.
-              (row.candidate.packs ?? []).some(
+            ? row.candidate.packs.some(
                 (pack) => pack.ingredientId === row.protein?.ingredient.id
               )
             : row.protein?.ingredient.id === protein))
@@ -481,10 +480,7 @@ function CandidateList({
                     ingredients,
                     proteinFamilies
                   }}
-                  packLines={plannedPackLines(
-                    row.candidate.packs ?? [],
-                    ingredients
-                  )}
+                  packLines={plannedPackLines(row.candidate.packs, ingredients)}
                   ready={readyFor(boxes.get(row.recipe.id))}
                   placing={
                     placingId === row.recipe.id ||
@@ -569,7 +565,7 @@ function CandidateRow({
         <span className="text-muted-foreground text-xs">{proteinName}</span>
       ) : null}
       <span className="flex flex-wrap items-center gap-1">
-        {candidate.coverage && candidate.coverage !== 'none' ? (
+        {candidate.coverage !== 'none' ? (
           <span
             className={cn(
               'inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-xs [&_svg]:size-3 [&_svg]:shrink-0',

@@ -234,15 +234,26 @@ export function PlanWeeks({
   )
   const eventsOn = (date: string) =>
     sortEvents(events.filter((e) => e.date === date))
-  // Each cooking day's leftovers days, in date order (#71).
+  // The days that eat a cooking day's leftovers (#71): the day its extra
+  // names, or the days a Rester condition takes from it (the extra is null
+  // there, as the condition decides).
   const leftoversTo = new Map<string, string[]>()
   for (const day of plan.days) {
-    const source = day.dinner?.leftoversOf
-    if (source)
+    const extra = day.dinner?.extra
+    if (extra?.use === 'day' && extra.date) {
+      leftoversTo.set(day.date, [
+        extra.date
+      ])
+    } else if (
+      day.dinner?.leftoversOf &&
+      eventsOn(day.date).some((e) => e.kind === 'needLeftovers')
+    ) {
+      const source = day.dinner.leftoversOf
       leftoversTo.set(source, [
         ...(leftoversTo.get(source) ?? []),
         day.date
       ])
+    }
   }
 
   // Editing (#67): a day from today that cooks its own recipe can be moved
@@ -270,10 +281,7 @@ export function PlanWeeks({
       })),
       freezable: !!recipes.find((r) => r.id === day.dinner?.recipeId)
         ?.freezable,
-      current:
-        extra.use === 'day'
-          ? (leftoversTo.get(date)?.[0] ?? 'none')
-          : extra.use,
+      current: extra.use === 'day' ? (extra.date ?? 'none') : extra.use,
       eatenOn: extra.use === 'freezer' ? eatenOn(date) : undefined,
       onChange: (choice) => onSetExtra(date, choice)
     }

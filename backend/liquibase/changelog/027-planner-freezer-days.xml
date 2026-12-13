@@ -5,7 +5,7 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
-    <changeSet id="026-planner-freezer-days" author="project-peach">
+    <changeSet id="027-planner-freezer-days" author="project-peach">
         <comment>
             Issue #239: the ready-made meals the planner gives a day when no recipe fits it (a freezer day with no
             event). plan_day_freezer_meals holds the boxes such a day reserves, in the order they are shown, like
