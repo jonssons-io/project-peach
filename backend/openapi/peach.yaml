@@ -190,7 +190,8 @@ components:
           `deleteFreezerMeal`) until the day lets go of it. A planned box (`FreezerMeal.plannedFrom`) answers
           `plannedMeal` there instead.
         - `noPassingRecipe`: a re-roll found no other main recipe that passes every rule of the day
-          (`rerollPlanDay`).
+          (`rerollPlanDay`). On a day the planner gave ready-made meals (#239) it also means that no other
+          recipe's meals cover the day, and the day keeps its meals.
         - `plannedMeal`: a planned freezer box (`FreezerMeal.plannedFrom`) follows the dinner that makes it, so it
           can't be changed or removed on the freezer list (`updateFreezerMeal`, `deleteFreezerMeal`).
         - `plannedMealReserved`: the dinner's extra can't leave the freezer while a later day's event has reserved its
@@ -1973,7 +1974,12 @@ components:
           emptied; the boxes are free then (`plannedFor` null). When the draft is discarded or replaced, its days'
           boxes are free too. Deleting the recipe isn't possible while it has boxes (`409` `inUse`).
         - A box can't be changed or removed on the freezer list while the day has it (`409` `mealReserved`), and an
-          event can't reserve it (`409` `mealReserved`).
+          event on another date can't reserve it (`409` `mealReserved`). An event on the day itself can: it takes
+          the day over, and the day lets go of its meals.
+        - After the day has passed the box stays reserved (`plannedFor` is a past date) and read-only, as an event's
+          box does: the day can't be changed any more (`422`), so nothing frees it. Stash deduction (#20) removes the
+          eaten boxes of a past day, an event's and the planner's alike; it is the one place that handles them, and
+          it is not part of this contract.
         - `rerollPlanDay`, `setPlanDayDinner` and `clearPlanDayDinner` accept such a day, as they do a planner-made
           leftovers day: it becomes an ordinary cooking day (or an emptied one), and its boxes are free. A swap
           can't move it (`from`, `422`: it cooks no recipe of its own); as `to` it is treated as an empty day, and
@@ -4203,7 +4209,10 @@ paths:
         - `leftoversSourceInUse`: a `noDinner` or `needLeftovers` event on a day that another day's leftovers come
           from.
         - `leftoversSourceNotCooking`: leftovers from a day that has a `noDinner` or `needLeftovers` event.
-        - `mealReserved`: leftovers from a ready-made meal that another event has reserved.
+        - `mealReserved`: leftovers from a ready-made meal that another day has reserved: another event, or a day
+          the planner gave ready-made meals (#239). The event's own day is no other day: a planner day on the event's
+          date lets go of its meals to the event (the day is proposed again, see `Plan`), so the event may choose
+          them.
 
         The draft and the active plan that have the day propose it again (see `Plan`).
       tags: [Events]
@@ -4536,8 +4545,9 @@ paths:
 
         `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
         today, and a day with a no-dinner or need-leftovers event (those change only through their event). `409`
-        with the code `noPassingRecipe` when no other main passes every rule of the day; the plan is then
-        unchanged.
+        with the code `noPassingRecipe` when no other main passes every rule of the day (and, on a day the planner
+        gave ready-made meals, no other recipe's meals cover it); the plan is then unchanged. A day before today
+        can't be re-rolled (`422`), so a past day keeps its meals.
       tags: [Plans]
       responses:
         '200':
