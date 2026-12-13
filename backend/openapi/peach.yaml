@@ -722,7 +722,17 @@ components:
             have is `422`. A usual item doesn't keep a category from being used elsewhere: store categories can't be
             removed.
           examples: [3f6c2a8e-5b1d-4c7e-9a0f-2d4b6e8c1a35]
-      required: [name, storeCategoryId]
+        unit:
+          oneOf:
+            - $ref: '#/components/schemas/BaseUnit'
+            - type: 'null'
+          description: >-
+            The unit the item is usually bought in, or null for an item with none (Toalettpapper has `pieces`,
+            Mjölk `ml`). Only a default for the frontend to suggest when the item is ticked onto a list: a usual item
+            has no amount, and ticking one onto a list is unchanged. Items added before this field existed have null.
+            Anything but `g`, `ml`, `pieces` or null is `422`.
+          examples: [pieces]
+      required: [name, storeCategoryId, unit]
 
     UsualItemCreateInput:
       description: >-
@@ -3320,7 +3330,7 @@ paths:
       operationId: updateUsualItem
       summary: Change a usual item's name and store category.
       description: >-
-        Replaces both fields. Renaming to a name another usual item has is `409` with `code` `duplicateName`, and
+        Replaces all three fields (name, store category and unit; send the unit again to keep it). Renaming to a name another usual item has is `409` with `code` `duplicateName`, and
         sending the item's own name again is fine. A `storeCategoryId` the household doesn't have is `422`.
         Shopping lists aren't touched.
       tags: [UsualItems]
