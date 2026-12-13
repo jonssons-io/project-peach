@@ -1662,7 +1662,8 @@ components:
         as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no
         candidate passes gets no dinner, and `noSuitableOption` says why. The planner prefers recipes the freezer
         covers (see **Freezer packs**): among the candidates that pass every rule, it picks at random among those
-        with the best `coverage` that the stock the days before it leave gives.
+        with the best `coverage` that the stock the days before it leave gives, and among those the ones the
+        **Fresh-first ordering** (below) favours.
 
         **Freezer packs** (`PlanDinner.packs`, `SlotCandidate.packs`): nothing about them is stored. They are
         worked out every time a plan is read, for all the household's dinners at once, so a changed pack, recipe,
@@ -1719,13 +1720,36 @@ components:
           servings), and failing that, when it is also `freezable`, the freezer. A recipe that isn't
           `leftoverFriendly` sends nothing to the freezer either. When the servings have nowhere to go, they are the
           dinner's own servings. The planner and `rerollPlanDay` rank a recipe whose pack surplus has nowhere to go
-          lower, right after freezer coverage, and `listSlotCandidates` sorts it the same way. Days with more servings
+          lower, right after freezer coverage and before the fresh-first ordering, and `listSlotCandidates` sorts it the same way. Days with more servings
           get the oversized packs first, as they get their pick of the packs first.
         - *A smaller pack.* Beyond the tolerance, the shortfall comes off the extra first, down to nothing, and then
           off the dinner's own servings, which never go below 1 and the servings of the leftovers days that
           `needLeftovers` events send to the day. An extra shrunk to nothing is `none`: a `day` extra then leaves its
           eating day an empty day, planned like any other.
         - A loose ingredient never changes the servings.
+
+        **Fresh-first ordering:** among the recipes that pass, the planner prefers fresh ones just after a shopping
+        day and ones without fresh ingredients late in the week. It only ranks: it never leaves a day empty, never
+        makes a recipe that breaks a rule beat one that doesn't, never makes a recipe with worse freezer `coverage`
+        beat one with better, never makes a recipe whose oversized pack's surplus has nowhere to go beat one where it
+        has somewhere (see **Extra servings and packs**), and when no recipe is favoured it changes nothing.
+        - *Shopping days.* The big shop (`bigShoppingDay`) is on the last such weekday on or before the plan's first
+          day, but not before today when the plan hasn't started. The weekly shop (`weeklyShoppingDay`) is on every
+          such weekday after the big shop. A day's distance is the days since the latest shopping day on or before
+          it: 0 on the shopping day itself. A day before the big shop has no preference.
+        - *Fresh recipes.* A recipe is fresh when any line of the recipe itself has an ingredient with `fresh`
+          true (perishable). Its sides don't count: the side is picked after the dinner.
+        - *The windows.* Up to `early` days after a shopping day, recipes with fresh ingredients are favoured. From
+          `late` days after, recipes without any are favoured. Between the two, nothing is favoured. The two
+          windows are the server's configuration, not a household setting (the environment variables
+          `FRESH_EARLY_MAX_DAYS` and `FRESH_LATE_MIN_DAYS`, default 7 and 8). Perishables are taken to keep from one
+          weekly shop to the next, so with the defaults every day is early: fresh recipes are favoured on every day,
+          and no day favours the others.
+        - *Where it applies.* `createPlan`, the planner's proposals for days whose events changed, and
+          `rerollPlanDay` pick at random among the favoured recipes of those with the best freezer `coverage` of
+          those that pass every rule: freshness ranks after coverage, never above it. The picker
+          (`listSlotCandidates`) lists the favoured recipes before the others among those that break equally many
+          rules and have the same `coverage` and surplus placement. Nothing else changes: `setPlanDayDinner` takes whatever recipe the household picks.
 
         **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
         recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one
@@ -3991,7 +4015,8 @@ paths:
         tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then
         better freezer coverage (`full`, `partial`, `none`), then recipes whose oversized pack's surplus has
         somewhere to go before those where it has none (see **Extra servings and packs** in `Plan`), then the
-        recipe's name A–Ö (Swedish order).
+        recipes the day's fresh-first ordering favours (see `Plan`: recipes with fresh ingredients just after a
+        shopping day, ones without them late in the week), then the recipe's name A–Ö (Swedish order).
 
 
         **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings,
@@ -4179,15 +4204,19 @@ paths:
       description: >-
         Replaces the day's dinner with a main picked at random among the household's mains that pass every rule
         of the day, other than the recipe the day has, and among those the ones with the best freezer `coverage`
-        from the stock the plan's other days leave (`full` before `partial` before `none`), the same way `createPlan` picks a day's recipe, except that the day's current recipe is left out. With only two equally covered recipes, repeated re-rolls therefore alternate between them, as the planner would pick: those that `listSlotCandidates` gives with an empty
+        from the stock the plan's other days leave (`full` before `partial` before `none`), and among those the ones
+        the day's fresh-first ordering favours (see `Plan`; when none is favoured, all of them), the same way
+        `createPlan` picks a day's recipe, except that the day's current recipe is left out. With only two equally
+        covered recipes, repeated re-rolls therefore alternate between them, as the planner would pick: those that `listSlotCandidates` gives with an empty
         `brokenRules` for the day, checked the same way, the day's events included: a `limitedTime` event's limit
         replaces the weekday's, and on a special day only the mains with its tag pass. The day's own dinner
         doesn't count for its gaps, every other day of the plan does, both ways, and so do the active plans' days
         outside this plan's period. The
         dinner gets the day's servings and a new side, as `setPlanDayDinner` gives them, with a fresh proposal
         for its extra and its servings from the pack (see **Extra servings and packs** in `Plan`), and the day's
-        `noSuitableOption` becomes null. The recipes are ranked after coverage by whether a pack's surplus would
-        have somewhere to go, so a recipe whose oversized pack would leave servings with nowhere to go comes last.
+        `noSuitableOption` becomes null. The recipes are ranked after coverage and before the fresh-first ordering by
+        whether a pack's surplus would have somewhere to go, so a recipe whose oversized pack would leave servings
+        with nowhere to go comes last.
         The extra of the dinner the day had is gone, as for `setPlanDayDinner`. Every other day keeps its dinner; a leftovers day that eats from this day
         follows it. Works on a day that cooks a recipe of its own, on an empty day (flagged, emptied by hand or
         emptied by deleting its recipe), and on a day that eats leftovers the planner made (#70, see `Plan`),
