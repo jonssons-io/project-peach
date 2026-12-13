@@ -3483,7 +3483,8 @@ paths:
         day's servings: its more-servings event's, and otherwise the household's `defaultServings` as the settings
         have it now. It gets a new side, picked as the planner picks one (see `Plan`), with the plan's other days as
         what the plan already needs. The day's `noSuitableOption` becomes null. Every other day keeps its dinner; a
-        leftovers day that eats this day's dinner follows it. Placing the recipe the day already has changes
+        leftovers day that eats this day's dinner follows it, and the day is cooked bigger by its servings, as for
+        any cooking day (see `PlanDinner`). Placing the recipe the day already has changes
         nothing: the dinner keeps its servings and its side.
 
 
