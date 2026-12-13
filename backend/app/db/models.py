@@ -294,6 +294,8 @@ class FreezerMeal(Base):
     servings: Mapped[int] = mapped_column(Integer, nullable=False)
     # The day in Europe/Stockholm, set by the database's default.
     added_on: Mapped[date] = mapped_column(Date, nullable=False)
+    # A planned box: the plan day that cooks and freezes it, which is also its added_on (023-leftover-days).
+    planned_from: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -379,6 +381,10 @@ class PlanDay(Base):
     no_suitable_reasons: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # Emptied by hand (021): stays empty when proposed again, until a dinner is placed there by hand.
     emptied_by_hand: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # A leftovers day the planner made eats from this earlier day, and stores only its own servings (023-leftover-days).
+    leftovers_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # A cooking day's extra servings that go to the freezer (023-leftover-days).
+    extra_freezer_servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Event(Base):

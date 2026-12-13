@@ -163,6 +163,26 @@ def coverage_of(needs: Sequence[Need], stock: Stock) -> tuple[str, list[Taken]]:
     return (PARTIAL, taken) if taken else (NONE, taken)
 
 
+def pack_servings(needs: Sequence[Need], stock: Stock, servings: int, tolerance_percent: int) -> int | None:
+    """The servings the packs give a dinner cooked at `servings`, when they differ beyond the pack tolerance.
+
+    The whole-pack ingredient with the largest need, which the others follow, gets its closest pack or pair from the
+    stock, which isn't used up. When that total differs from the need by at most `tolerance_percent` of the need, the
+    servings stay (None) and the amounts scale. Beyond it the servings follow the pack: they are the servings its
+    total gives, at least 1. A loose ingredient, and a recipe with no whole pack to take, never change the servings.
+    """
+    left = copy_of(stock)
+    for need in sorted(needs, key=lambda need: -need.amount):
+        taken = take(left, need)
+        if need.mode != FreezerMode.WHOLE_PACK or not taken:
+            continue
+        total = sum(pack.size for pack in taken)
+        if abs(total - need.amount) * 100 <= tolerance_percent * need.amount:
+            return None
+        return max(1, round(servings * total / need.amount))
+    return None
+
+
 def claimed_totals(assigned: Mapping[Hashable, Sequence[Taken]]) -> dict[UUID, int]:
     """How much of each ingredient the assigned dinners take."""
     totals: dict[UUID, int] = {}
@@ -181,12 +201,18 @@ class RunningStock:
     """The stock while the planner proposes days one after the other: it asks how well a recipe is covered, and claims
     the packs of the one it picked, so the days after it see what is left."""
 
-    def __init__(self, stock: Stock, needs: Callable[[UUID, int], list[Need]]) -> None:
+    def __init__(self, stock: Stock, needs: Callable[[UUID, int], list[Need]], tolerance_percent: int = 20) -> None:
         self._stock = copy_of(stock)
         self._needs = needs
+        self._tolerance = tolerance_percent
 
     def coverage(self, recipe_id: UUID, servings: int) -> str:
         return coverage_of(self._needs(recipe_id, servings), self._stock)[0]
+
+    def fit(self, recipe_id: UUID, servings: int) -> int | None:
+        """The servings the packs would give the recipe cooked at `servings`, or None when they stay (see
+        `pack_servings`). It doesn't claim."""
+        return pack_servings(self._needs(recipe_id, servings), self._stock, servings, self._tolerance)
 
     def claim(self, recipe_id: UUID, servings: int) -> None:
         for need in sorted(self._needs(recipe_id, servings), key=lambda need: -need.amount):

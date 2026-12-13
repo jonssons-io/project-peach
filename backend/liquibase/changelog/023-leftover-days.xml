@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="023-leftover-days" author="project-peach">
+        <comment>
+            Issue #70: the extra servings a dinner cooks, and the freezer boxes a plan will freeze.
+
+            plan_days.leftovers_of marks a leftovers day the planner made: the cooking day it eats from, 1 or 2 days
+            earlier (the fridge window). Such a day has no recipe and stores its own servings, like an event's
+            leftovers day, and no event decides it. There is no foreign key to the cooking day, because saving a day
+            rewrites its row; the service keeps the link valid, and a link whose cooking day cooks nothing is ignored
+            when the plan is read.
+
+            plan_days.extra_freezer_servings is the extra of a cooking day that goes to the freezer. The choice
+            "day" is the days that point at the cooking day, and "none" is the absence of both.
+
+            freezer_meals.planned_from marks a planned box: the plan day that cooks and freezes it. At most one per
+            household and day, and its added_on is that day, so oldest first still holds. A planned box has no
+            foreign key to its plan day either: PlanService keeps the boxes in step with the plans after every change.
+        </comment>
+        <sql>
+            ALTER TABLE plan_days ADD COLUMN leftovers_of DATE;
+            ALTER TABLE plan_days ADD COLUMN extra_freezer_servings INTEGER;
+            ALTER TABLE plan_days ADD CONSTRAINT plan_days_leftovers_of_check CHECK (
+                leftovers_of IS NULL OR (
+                    recipe_id IS NULL AND recipe_name IS NULL AND servings IS NOT NULL
+                    AND no_suitable_reasons IS NULL AND NOT emptied_by_hand AND extra_freezer_servings IS NULL
+                    AND day - leftovers_of BETWEEN 1 AND 2
+                )
+            );
+            ALTER TABLE plan_days ADD CONSTRAINT plan_days_extra_freezer_servings_check CHECK (
+                extra_freezer_servings IS NULL OR (extra_freezer_servings BETWEEN 1 AND 50 AND recipe_name IS NOT NULL)
+            );
+
+            ALTER TABLE freezer_meals ADD COLUMN planned_from DATE;
+            ALTER TABLE freezer_meals ADD CONSTRAINT freezer_meals_planned_from_check
+                CHECK (planned_from IS NULL OR added_on = planned_from);
+            CREATE UNIQUE INDEX freezer_meals_planned_from_key ON freezer_meals (household_id, planned_from)
+                WHERE planned_from IS NOT NULL;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

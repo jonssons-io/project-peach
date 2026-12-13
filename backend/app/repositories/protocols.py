@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -503,6 +503,16 @@ class FreezerMealFields:
 class StoredFreezerMeal(FreezerMealFields):
     id: UUID
     added_on: date
+    # A planned box (#70): the plan day that cooks and freezes it. None for a box in the freezer.
+    planned_from: date | None = None
+
+
+@dataclass(frozen=True)
+class PlannedBoxFields:
+    """A box a plan will freeze: the dinner's recipe and the extra servings."""
+
+    recipe_id: UUID
+    servings: int
 
 
 class FreezerMealRepositoryProtocol(Protocol):
@@ -522,7 +532,29 @@ class FreezerMealRepositoryProtocol(Protocol):
         ...
 
     async def count_for_recipe(self, household_id: str, recipe_id: UUID) -> int:
-        """How many meals of this recipe the household has."""
+        """How many meals of this recipe the household has. A planned box on a day from today on isn't counted:
+        deleting the recipe empties that day and drops the box."""
+        ...
+
+    async def planned_from_of(self, household_id: str, meal_ids: Sequence[UUID]) -> dict[UUID, date]:
+        """The planned boxes among `meal_ids`, each with the day that cooks it."""
+        ...
+
+    async def planned_box(self, household_id: str, day: date) -> UUID | None:
+        """The id of the planned box that `day` cooks, or None."""
+        ...
+
+    async def sync_planned(
+        self,
+        household_id: str,
+        wanted: Mapping[date, PlannedBoxFields],
+        *,
+        from_day: date,
+        dropped: Collection[date] = (),
+    ) -> None:
+        """Make the household's planned boxes from `from_day` on exactly `wanted`, by cooking day. A box on a day in
+        `dropped` is deleted first, so it comes back as a new box with a new id, without its reservations. Any other
+        box on a wanted day keeps its id and its reservations, and takes the wanted recipe and servings."""
         ...
 
     async def create(self, household_id: str, fields: FreezerMealFields) -> StoredFreezerMeal:
@@ -550,6 +582,9 @@ class PlanDinnerFields:
     recipe_name: str
     servings: int
     side: PreferredSideFields | None = None
+    # The extra servings that go to the freezer, as a planned box (#70). They are in `servings`' sense extra: the
+    # API adds them to the dinner's servings.
+    extra_freezer_servings: int | None = None
 
 
 @dataclass(frozen=True)
@@ -612,6 +647,8 @@ class PlanDayFields:
     no_suitable_option: tuple[SlotReason, ...] | None = None
     leftovers_servings: int | None = None
     emptied_by_hand: bool = False
+    # A leftovers day the planner made (#70) eats from this earlier day, and `leftovers_servings` are its own.
+    leftovers_of: date | None = None
 
 
 @dataclass(frozen=True)

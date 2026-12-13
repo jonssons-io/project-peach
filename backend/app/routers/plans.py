@@ -20,7 +20,6 @@ from app.generated.models import (
 )
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
-from app.services.errors import not_implemented
 from app.services.plans import PlanService
 
 logger = logging.getLogger(__name__)
@@ -123,9 +122,12 @@ async def set_plan_day_dinner(
     return plan
 
 
-# TODO(#70): a stub until the implementation PR. Answers 501 with a token, 401 without one.
 @router.put("/{planId}/days/{date}/extra", operation_id="setPlanDayExtra", response_model=Plan)
 async def set_plan_day_extra(
     plan_id: PlanId, day: PlanDate, body: PlanDayExtraInput, household: CurrentHousehold, service: Service
 ) -> Plan:
-    raise not_implemented()
+    plan = await service.set_extra(household, plan_id, day, body)
+    logger.info(
+        "setPlanDayExtra | household=%s id=%s date=%s use=%s", household.id, plan_id, day.isoformat(), body.root.use
+    )
+    return plan

@@ -1422,15 +1422,3 @@ def test_a_cooking_day_claims_for_the_leftovers_days_eating_from_it(
     # 8 servings need 1 200 g: the large pack, not the small one.
     assert _packs_of(body, "draft", "2026-12-14") == [(str(PEAS_PACK_ID), 1200)]
     assert body["draft"]["days"][1]["dinner"]["packs"] == []
-
-
-# ───────── setPlanDayExtra (stub until #70's implementation) ─────────
-
-
-def test_set_plan_day_extra_answers_501_with_a_token_and_401_without(client, local_auth_header):
-    url = f"/api/v1/plans/{PLAN_ID}/days/2026-12-14/extra"
-
-    assert client.put(url, json={"use": "none"}).status_code == 401
-    # TODO(#70): the implementation PR replaces this with the real operation's tests.
-    resp = client.put(url, json={"use": "none"}, headers=local_auth_header)
-    assert resp.status_code == 501

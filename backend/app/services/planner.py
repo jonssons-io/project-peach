@@ -24,6 +24,7 @@ from app.repositories.protocols import (
     StoredEvent,
     WeekdayTimeReason,
 )
+from app.services.extras import DAY, FREEZER, FRIDGE_DAYS, Settled, settle
 from app.services.packs import COVERAGE_RANK, RunningStock
 from app.weekdays import WEEKDAYS
 
@@ -46,6 +47,9 @@ class Candidate:
     # The ingredients on its lines, and its preferred sides in the order they are listed.
     ingredient_ids: frozenset[UUID] = frozenset()
     sides: tuple[PreferredSideFields, ...] = ()
+    # Its tags: it can be cooked bigger for a leftovers day, and a box of it can go in the freezer (#70).
+    leftover_friendly: bool = False
+    freezable: bool = False
 
 
 @dataclass(frozen=True)
@@ -60,6 +64,9 @@ class Rules:
     protein_gap_days: int
     protein_family_gap_days: int
     recipe_gap_days: int
+    # Cook leftover-friendly recipes double (`alwaysMakeLeftovers`), and the pack tolerance (`packTolerancePercent`).
+    always_make_leftovers: bool = False
+    pack_tolerance_percent: int = 20
 
     @property
     def longest_gap(self) -> int:
@@ -155,6 +162,10 @@ class DayRules:
     special_tag: str | None = None
     kind: str = COOK
     servings: int | None = None
+    # Any event on the day: such a day can't be a leftovers day the planner makes (#70).
+    has_event: bool = False
+    # For a day that eats an event's leftovers from an earlier day, that day.
+    leftovers_from: date | None = None
 
 
 def weekday_rules(days: Sequence[date], rules: Rules) -> list[DayRules]:
@@ -169,11 +180,16 @@ def event_rules(days: Sequence[date], rules: Rules, events: Iterable[StoredEvent
         day = by_day.get(event.day)
         if day is None:
             continue
+        day = replace(day, has_event=True)
         match event.kind:
             case "noDinner":
                 day = replace(day, kind=NONE)
             case "needLeftovers":
-                day = replace(day, kind=NONE if event.source_day is None else LEFTOVERS)
+                day = replace(
+                    day,
+                    kind=NONE if event.source_day is None else LEFTOVERS,
+                    leftovers_from=event.source_day,
+                )
             case "moreServings":
                 day = replace(day, servings=event.servings)
             case "special":
@@ -309,14 +325,16 @@ def propose(
     random: Random,
     kept: Sequence[Planned] = (),
     freezer: RunningStock | None = None,
+    eaten: Mapping[date, int] | None = None,
 ) -> list[PlanDayFields]:
     """
     A proposal for each day, in date order.
 
     A cooking day gets a dinner picked at random among the day's candidates that pass every rule. A day where none
-    passes gets no dinner, flagged No suitable option with the rules that ruled them out. A leftovers day gets no
-    dinner of its own and keeps its servings for the day it eats from, and a day with nothing to plan gets nothing;
-    neither is flagged, and neither counts for a gap. A day's servings are its more-servings event's, or `servings`.
+    passes gets no dinner, flagged No suitable option with the rules that ruled the candidates out. A leftovers day
+    gets no dinner of its own and keeps its servings for the day it eats from, and a day with nothing to plan gets
+    nothing; neither is flagged, and neither counts for a gap. A day's servings are its more-servings event's, or
+    `servings`.
 
     The candidates on an ordinary day are the mains without a special tag, and on a special day the mains with its
     tag. `history` holds what was planned before the plan, and `kept` the plan's days that keep their dinner when only
@@ -324,7 +342,12 @@ def propose(
     Candidates are picked in the order given, so a seeded `random` gives the same plan.
 
     With a `freezer` (the stock the plan's other days leave), the pick is among the passing candidates with the best
-    freezer coverage, and the packs of the one picked are claimed for the days after it.
+    freezer coverage, and then among those whose oversized pack leaves no servings stranded. The packs of the one
+    picked are claimed for the days after it, at the servings it ends up with, and its servings follow the pack
+    (`settle`). A leftover-friendly dinner gets an extra when `rules.always_make_leftovers` is on: a box in the
+    freezer, or one of the next days in `days` that has no event, which then becomes its leftovers day (`leftovers_of`),
+    so the day after it is planned as usual. `eaten` holds the servings that leftovers days of events outside `days`
+    already eat from a day.
     """
     nearby = _Nearby()
     for planned, latest in (
@@ -337,9 +360,43 @@ def propose(
     for planned_day in kept:
         nearby.add(planned_day.day, planned_day.recipe_id, planned_day.protein_id, planned_day.family_id)
 
+    by_day = {day.day: day for day in days}
+    # What leftovers days of events eat from each day, which the cooking day is cooked bigger by.
+    fixed_by_day: dict[date, int] = defaultdict(int, eaten or {})
+    for day in days:
+        if day.kind == LEFTOVERS and day.leftovers_from is not None:
+            fixed_by_day[day.leftovers_from] += day.servings or servings
+    # The days the planner has turned into leftovers days so far: the day, the cooking day and the servings.
+    reserved: dict[date, tuple[date, int]] = {}
+
+    def free_after(cooking_day: date) -> list[date]:
+        """The days within the fridge window after the cooking day that are still to be proposed here and are free."""
+        window = [cooking_day + timedelta(days=offset) for offset in range(1, FRIDGE_DAYS + 1)]
+        return [
+            day
+            for day in window
+            if day in by_day and by_day[day].kind == COOK and not by_day[day].has_event and day not in reserved
+        ]
+
+    def settled(recipe: Candidate, day: DayRules, own_servings: int) -> Settled:
+        return settle(
+            leftover_friendly=recipe.leftover_friendly,
+            freezable=recipe.freezable,
+            own=own_servings,
+            fixed=fixed_by_day[day.day],
+            day_servings=servings,
+            make_leftovers=rules.always_make_leftovers,
+            free=free_after(day.day),
+            fit=(lambda total: None) if freezer is None else (lambda total: freezer.fit(recipe.id, total)),
+        )
+
     proposed: list[PlanDayFields] = []
     for day in sorted(days, key=lambda rule: rule.day):
         own_servings = day.servings or servings
+        if day.day in reserved:
+            source, eating = reserved[day.day]
+            proposed.append(PlanDayFields(day=day.day, dinner=None, leftovers_servings=eating, leftovers_of=source))
+            continue
         if day.kind == NONE:
             proposed.append(PlanDayFields(day=day.day, dinner=None))
             continue
@@ -355,14 +412,25 @@ def propose(
             ranks = {recipe.id: COVERAGE_RANK[freezer.coverage(recipe.id, own_servings)] for recipe in passing}
             best = min(ranks.values())
             passing = [recipe for recipe in passing if ranks[recipe.id] == best]
+            # A pack whose surplus has nowhere to go ranks lower, right after coverage.
+            unstranded = [recipe for recipe in passing if not settled(recipe, day, own_servings).stranded]
+            passing = unstranded or passing
         recipe = random.choice(passing)
+        result = settled(recipe, day, own_servings)
         if freezer is not None:
-            freezer.claim(recipe.id, own_servings)
+            freezer.claim(recipe.id, result.total(fixed_by_day[day.day]))
+        if result.extra.use == DAY and result.extra.day is not None:
+            reserved[result.extra.day] = (day.day, result.extra.servings)
         nearby.add(day.day, recipe.id, recipe.protein_id, recipe.family_id)
         proposed.append(
             PlanDayFields(
                 day=day.day,
-                dinner=PlanDinnerFields(recipe_id=recipe.id, recipe_name=recipe.name, servings=own_servings),
+                dinner=PlanDinnerFields(
+                    recipe_id=recipe.id,
+                    recipe_name=recipe.name,
+                    servings=result.own,
+                    extra_freezer_servings=result.extra.servings if result.extra.use == FREEZER else None,
+                ),
             )
         )
     return proposed

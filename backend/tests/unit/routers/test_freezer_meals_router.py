@@ -232,6 +232,7 @@ def test_update_freezer_meal_that_keeps_a_recipe_that_lost_the_tag_is_200(
 
 
 def test_delete_freezer_meal_is_204(client, mock_freezer_meal_repository, local_auth_header, local_org_id):
+    mock_freezer_meal_repository.get_locked.return_value = MEAL
     mock_freezer_meal_repository.delete.return_value = True
 
     resp = client.delete(f"/api/v1/freezer-meals/{MEAL_ID}", headers=local_auth_header)
@@ -252,4 +253,30 @@ def test_freezer_meal_id_that_is_not_a_uuid_is_422(client, mock_freezer_meal_rep
     resp = client.delete("/api/v1/freezer-meals/meal-1", headers=local_auth_header)
 
     assert resp.status_code == 422
+    mock_freezer_meal_repository.delete.assert_not_awaited()
+
+
+# ───────── Planned boxes (#70) ─────────
+
+PLANNED = replace(MEAL, added_on=date(2026, 12, 16), planned_from=date(2026, 12, 16))
+
+
+def test_a_planned_box_is_listed_with_the_day_that_makes_it(client, mock_freezer_meal_repository, local_auth_header):
+    mock_freezer_meal_repository.list_for_household.return_value = [PLANNED]
+
+    resp = client.get("/api/v1/freezer-meals", headers=local_auth_header)
+
+    assert resp.json()[0]["meals"] == [{**meal_json(PLANNED), "plannedFrom": "2026-12-16"}]
+
+
+def test_a_planned_box_cant_be_changed_or_removed(client, mock_freezer_meal_repository, local_auth_header):
+    mock_freezer_meal_repository.get_locked.return_value = PLANNED
+
+    updated = client.put(f"/api/v1/freezer-meals/{MEAL_ID}", json=meal_body(servings=2), headers=local_auth_header)
+    deleted = client.delete(f"/api/v1/freezer-meals/{MEAL_ID}", headers=local_auth_header)
+
+    for resp in (updated, deleted):
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["code"] == "plannedMeal"
+    mock_freezer_meal_repository.update.assert_not_awaited()
     mock_freezer_meal_repository.delete.assert_not_awaited()

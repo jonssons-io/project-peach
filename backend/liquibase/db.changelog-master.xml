@@ -30,4 +30,5 @@
     <include file="changelog/019-events.xml" relativeToChangelogFile="true"/>
     <include file="changelog/021-plan-day-emptied-by-hand.xml" relativeToChangelogFile="true"/>
     <include file="changelog/022-calendar-entries.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/023-leftover-days.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>
