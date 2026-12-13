@@ -1287,6 +1287,7 @@
       "hintList": "Här syns det som är kvar att köpa.",
       "hintShop": "Bocka av det ni lägger i korgen.",
       "addItem": "Lägg till vara",
+      "usualItems": "Vanliga varor",
       "finish": "Handla klart",
       "finishForEveryone": "Handla klart för alla",
       "basketNotice_one": "En vara ligger i korgen. Tryck på Handla klart i Handla när ni är färdiga.",
@@ -1377,7 +1378,42 @@
       "amountInvalid": "Ange ett tal mellan 0 och {{max}}, eller lämna tomt.",
       "unitLabel": "Enhet",
       "categoryLabel": "Butikskategori",
-      "categoryAssistive": "Var i butiken, så hamnar den rätt på listan"
+      "categoryAssistive": "Var i butiken, så hamnar den rätt på listan",
+      "saveAsUsual": "Spara som vanlig vara",
+      "saveAsUsualAssistive": "Namn och butikskategori sparas. Mängd väljer ni varje gång.",
+      "usualOnList": "Redan på listan",
+      "usualAdd_one": "Lägg till {{count}} vald",
+      "usualAdd_other": "Lägg till {{count}} valda"
+    },
+    "usual": {
+      "title": "Vanliga varor",
+      "description": "Det ni köper om och om igen.",
+      "searchLabel": "Sök eller skriv en vara",
+      "searchPlaceholder": "t.ex. Kaffe",
+      "newItem": "Lägg till \"{{name}}\" som ny vara",
+      "newUsual": "Lägg till \"{{name}}\" som vanlig vara",
+      "otherItem": "Annan vara",
+      "add": "Ny vanlig vara",
+      "edit": "Ändra {{name}}",
+      "remove": "Ta bort {{name}}",
+      "loadFailed": "Det gick inte att hämta vanliga varor.",
+      "empty": "Inga vanliga varor än",
+      "emptyDescription": "Lägg till det ni ofta köper, som kaffe eller toalettpapper.",
+      "emptyOnList": "Skriv en vara och spara den som vanlig vara, så finns den här nästa gång.",
+      "noMatch": "Ingen vanlig vara heter så.",
+      "removeTitle": "Ta bort {{name}}?",
+      "removeDescription": "Ta bort {{name}} från vanliga varor? Varor som redan ligger på listor påverkas inte.",
+      "drawer": {
+        "titleAdd": "Ny vanlig vara",
+        "titleEdit": "Ändra vanlig vara",
+        "nameLabel": "Vara",
+        "namePlaceholder": "t.ex. Kaffe",
+        "nameRequired": "Skriv vad varan heter.",
+        "nameTooLong": "Högst {{max}} tecken.",
+        "nameTaken": "Det finns redan en vanlig vara med det namnet.",
+        "categoryLabel": "Butikskategori",
+        "categoryAssistive": "Var i butiken, så hamnar den rätt på listan"
+      }
     }
   },
   "calendar": {
