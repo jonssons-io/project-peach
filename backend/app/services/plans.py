@@ -27,6 +27,7 @@ from app.generated.models import (
     SlotCandidate,
 )
 from app.repositories.protocols import (
+    EventMeal,
     EventRepositoryProtocol,
     FreezerMealRepositoryProtocol,
     FreezerPackRepositoryProtocol,
@@ -95,7 +96,9 @@ from app.services.planner import (
     prefer_fresh,
     propose,
     rank,
+    ready_recipes,
 )
+from app.services.ready_meals import ReadyStock
 from app.services.recipes import main_protein
 from app.services.settings import DEFAULT_SETTINGS
 from app.weekdays import WEEKDAYS
@@ -291,7 +294,7 @@ def to_model(
         if "noDinner" in kinds:
             dinners[day.day] = None
         elif leftovers is not None and leftovers.source_day is None:
-            dinners[day.day] = _freezer_dinner(leftovers)
+            dinners[day.day] = _freezer_dinner(leftovers.meals)
         elif leftovers is not None:
             cooking_day = stored.get(leftovers.source_day)
             cooked = None if cooking_day is None else cooking_day.dinner
@@ -314,6 +317,9 @@ def to_model(
                 side=day.dinner.side,
                 packs=packs.get(day.day, ()),
             )
+        elif day.meals:
+            # The ready-made meals the planner gave the day (#239): a freezer day, with no event.
+            dinners[day.day] = _freezer_dinner(day.meals)
         else:
             dinners[day.day] = None
     for source, eating in planner_eaters.items():
@@ -395,16 +401,17 @@ def _dinner(
     }
 
 
-def _freezer_dinner(event: StoredEvent) -> dict | None:
-    """A freezer day's dinner: the meals still in the freezer, or None when they are all gone. It has no side."""
-    if not event.meals:
+def _freezer_dinner(meals: Sequence[EventMeal]) -> dict | None:
+    """A freezer day's dinner (an event's, or the planner's): the meals still in the freezer, or None when they are
+    all gone. It has no side."""
+    if not meals:
         return None
-    first = event.meals[0]
+    first = meals[0]
     return {
-        **_dinner(first.recipe_id, first.recipe_name, sum(meal.servings for meal in event.meals)),
+        **_dinner(first.recipe_id, first.recipe_name, sum(meal.servings for meal in meals)),
         "fromFreezer": [
             {"mealId": meal.id, "recipeId": meal.recipe_id, "recipeName": meal.recipe_name, "servings": meal.servings}
-            for meal in event.meals
+            for meal in meals
         ],
     }
 
@@ -644,6 +651,8 @@ class PlanService:
             freezer=RunningStock(freezer.assign(others)[1], freezer.needs, setup.rules.pack_tolerance_percent),
             shopping=await self._shopping(household.id, body.first_day),
             freshness=self._freshness,
+            # The draft being replaced lets go of the meals its days reserve.
+            ready=await self._ready_stock(household.id, today, replacing_draft=True),
         )
         days = pick_sides(days, setup.candidates, side_recipes=setup.side_recipes, random=self._random)
         plan = await self._plans.replace_draft(household.id, body.first_day, body.last_day, days, keep)
@@ -770,6 +779,8 @@ class PlanService:
                 kept=await self._planned_days(household_id, [*kept, *later], setup),
                 freezer=RunningStock(freezer.assign(others)[1], freezer.needs, setup.rules.pack_tolerance_percent),
                 eaten=_event_eaters(plan.days, events, skip=touched),
+                # The days proposed again let go of their meals; the kept days keep theirs.
+                ready=await self._ready_stock(household_id, today, [(plan.id, day) for day in touched]),
             )
             proposed = [replace(day, emptied_by_hand=True) if day.day in emptied else day for day in proposed]
             with_sides = pick_sides(
@@ -820,6 +831,22 @@ class PlanService:
         return to_model(
             plan, events, await self._broken(household_id, plan, events), packs, others, leftover_friendly=friendly
         )
+
+    async def _ready_stock(
+        self,
+        household_id: str,
+        today: date,
+        released: Collection[tuple[UUID, date]] = (),
+        avoid: Collection[UUID] = (),
+        *,
+        replacing_draft: bool = False,
+    ) -> ReadyStock:
+        """The ready-made meals the planner may give a day (#239), locked FOR SHARE so none changes or goes before it
+        is reserved. The plan days in `released` are written again by the caller, so their meals are free, and so are
+        the meals of every draft day when `replacing_draft`; the meals in `avoid` are left out. The caller holds
+        `lock_plans`."""
+        boxes = await self._meals.available(household_id, today, released, replacing_draft=replacing_draft)
+        return ReadyStock(boxes, avoid=avoid)
 
     async def _freezer(self, household_id: str) -> _Freezer:
         """The freezer's packs and what the recipes need from it. Without packs nothing else is read."""
@@ -1188,7 +1215,7 @@ class PlanService:
             if other > plan.last_day or other < today or other in with_events:
                 continue
             planned = next((planned for planned in plan.days if planned.day == other), None)
-            if planned is None or planned.dinner is not None or planned.emptied_by_hand:
+            if planned is None or planned.dinner is not None or planned.emptied_by_hand or planned.meals:
                 continue
             if planned.leftovers_of is not None and planned.leftovers_of != day:
                 continue
@@ -1329,6 +1356,18 @@ class PlanService:
             if fresh is None or broken_rules(_candidate(fresh, families, fresh_ids), day_rules, rules, nearby):
                 continue
             return await self._place(household, plan, day_rules, settings, fresh, stored)
+        if planned.meals:
+            # No recipe passes, so the planner's fallback runs again for a day it gave ready-made meals: other boxes,
+            # never the ones the day has (#239). Without any, the day keeps its boxes.
+            ready = await self._ready_stock(
+                household.id, today, [(plan.id, day)], avoid={meal.id for meal in planned.meals}
+            )
+            mains = [by_id[recipe.id] for recipe in stored if not recipe.is_side]
+            servings = day_rules.servings or settings.default_servings
+            if meals := ready.take(servings, ready_recipes(day_rules, mains)):
+                await self._plans.save_days(household.id, plan.id, [PlanDayFields(day=day, dinner=None, meals=meals)])
+                self._calendar_sync.wake(household.id)
+                return await self._saved(household, plan.id)
         raise conflict(NO_PASSING_RECIPE.format(day=day.isoformat()), code=ProblemCode.NO_PASSING_RECIPE)
 
     async def clear_dinner(self, household: Household, plan_id: UUID, day: date) -> Plan:
