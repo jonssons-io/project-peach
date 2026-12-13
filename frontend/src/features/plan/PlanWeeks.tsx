@@ -1514,7 +1514,8 @@ function DayCell({
                           }
                         />
                       ) : (
-                        t('planWeeks.removedRecipe')
+                        (fromFreezer.find((p) => p.recipeId === id)
+                          ?.recipeName ?? t('planWeeks.removedRecipe'))
                       )}
                     </span>
                   )
