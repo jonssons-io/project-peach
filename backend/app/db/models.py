@@ -124,7 +124,10 @@ class ProteinFamily(Base):
 
 
 class Ingredient(Base):
-    """An ingredient on a household's list (005-ingredients, 006-protein-families). Names are unique per household."""
+    """An ingredient on a household's list (005-ingredients, 006-protein-families). Names are unique per household.
+
+    fresh and can_be_frozen are never both true (020-ingredient-fresh-or-freezable).
+    """
 
     __tablename__ = "ingredients"
     __table_args__ = (

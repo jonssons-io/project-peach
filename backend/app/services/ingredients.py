@@ -45,6 +45,18 @@ def _duplicate(name: str) -> str:
     return f"An ingredient named {name} already exists."
 
 
+def check_fresh_or_freezable(body: IngredientInput) -> None:
+    """An ingredient is perishable, freezable or neither, never both. 422 freshAndFreezable otherwise.
+
+    The table CHECK ingredients_fresh_or_freezable_check (020) holds the same rule.
+    """
+    if body.fresh and body.can_be_frozen:
+        raise unprocessable(
+            "fresh and canBeFrozen can't both be true: an ingredient is perishable, freezable or neither.",
+            code=ProblemCode.FRESH_AND_FREEZABLE,
+        )
+
+
 def check_freezer_settings(body: IngredientInput) -> None:
     """Freezer mode is set exactly when it can be frozen, and thaw days only when it can be frozen. 422 otherwise."""
     if body.can_be_frozen:
@@ -160,6 +172,8 @@ class IngredientService:
             )
 
     async def _fields(self, household: Household, body: IngredientInput) -> IngredientFields:
+        # First of the body rules, and before update's 409s, as the contract says.
+        check_fresh_or_freezable(body)
         check_freezer_settings(body)
         check_protein_settings(body)
         # Store categories can't be deleted yet, so the category can't disappear between this check and the save.
