@@ -107,7 +107,7 @@ def _side(ingredient_id: UUID | None, recipe_id: UUID | None) -> PreferredSideFi
     return None
 
 
-def _shown_side(column, side_column):
+def shown_side(column, side_column):
     """The day's stored side in `column`, or null when it isn't one of the dinner's recipe's sides any longer.
 
     Worked out when read (016-plan-day-sides): taking a side off a recipe, deleting a side recipe or making it a main
@@ -278,8 +278,8 @@ class PlanRepository:
                 func.coalesce(Recipe.name, PlanDay.recipe_name).label("recipe_name"),
                 PlanDay.servings,
                 PlanDay.no_suitable_reasons,
-                _shown_side(PlanDay.side_ingredient_id, RecipeSide.ingredient_id).label("side_ingredient_id"),
-                _shown_side(PlanDay.side_recipe_id, RecipeSide.side_recipe_id).label("side_recipe_id"),
+                shown_side(PlanDay.side_ingredient_id, RecipeSide.ingredient_id).label("side_ingredient_id"),
+                shown_side(PlanDay.side_recipe_id, RecipeSide.side_recipe_id).label("side_recipe_id"),
             )
             .outerjoin(Recipe, and_(Recipe.id == PlanDay.recipe_id, Recipe.household_id == PlanDay.household_id))
             .where(PlanDay.household_id == household_id, PlanDay.plan_id.in_([row.id for row in rows]))

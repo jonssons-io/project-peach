@@ -122,29 +122,39 @@ def _kitchen(client, headers) -> dict[str, str]:
     category = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": "Chark"})
     family = request(client, "POST", "/api/v1/protein-families", headers=headers, json={"name": "Fläsk", "emoji": "🐷"})
     assert family.status_code == 201, family.text
-    pork = request(
+    pork_body = {
+        "name": "Fläskfilé",
+        "storeCategoryId": category.json()["id"],
+        "baseUnit": "g",
+        "fresh": True,
+        "canBeFrozen": False,
+        "freezerMode": None,
+        "thawDaysAhead": None,
+        "isProtein": True,
+        "proteinFamilyId": family.json()["id"],
+    }
+    pork = request(client, "POST", "/api/v1/ingredients", headers=headers, json=pork_body)
+    assert pork.status_code == 201, pork.text
+    # Tacos is of beef, another family, so the planner can put the two on days next to each other.
+    beef_family = request(
+        client, "POST", "/api/v1/protein-families", headers=headers, json={"name": "Nöt", "emoji": "🐮"}
+    )
+    assert beef_family.status_code == 201, beef_family.text
+    beef = request(
         client,
         "POST",
         "/api/v1/ingredients",
         headers=headers,
-        json={
-            "name": "Fläskfilé",
-            "storeCategoryId": category.json()["id"],
-            "baseUnit": "g",
-            "fresh": True,
-            "canBeFrozen": False,
-            "freezerMode": None,
-            "thawDaysAhead": None,
-            "isProtein": True,
-            "proteinFamilyId": family.json()["id"],
-        },
+        json=pork_body | {"name": "Nötfärs", "proteinFamilyId": beef_family.json()["id"]},
     )
-    assert pork.status_code == 201, pork.text
+    assert beef.status_code == 201, beef.text
     lines = [{"ingredientId": pork.json()["id"], "amount": 500}]
-    ids = {"family": family.json()["id"]}
+    ids = {"family": family.json()["id"], "pork": pork.json()["id"]}
     for body in (
         _recipe_body("Fläskfilé", lines=lines, main=pork.json()["id"]),
-        _recipe_body("Tacos", lines=lines, main=pork.json()["id"], emoji="🌮"),
+        _recipe_body(
+            "Tacos", lines=[{"ingredientId": beef.json()["id"], "amount": 500}], main=beef.json()["id"], emoji="🌮"
+        ),
     ):
         resp = request(client, "POST", "/api/v1/recipes", headers=headers, json=body)
         assert resp.status_code == 201, resp.text
@@ -306,6 +316,57 @@ def test_confirmed_dinners_become_all_day_entries_that_follow_the_plan(client, l
     # Deleting a recipe empties its days from today on, and their entries go.
     assert request(client, "DELETE", f"/api/v1/recipes/{recipes['Tacos']}", headers=headers).status_code == 204
     _wait_shown(calendar_id, {d: "🐖 Fläskfilé med gratäng" for d, n in days.items() if n == "Fläskfilé"})
+
+
+def test_the_side_the_picker_and_events_reach_the_entry(client, local_jwt_secret, today):
+    org_id, headers = _member(local_jwt_secret)
+    recipes = _kitchen(client, headers)
+    coleslaw_body = _recipe_body("Coleslaw", lines=[{"ingredientId": recipes["pork"], "amount": 50}]) | {"isSide": True}
+    coleslaw = request(client, "POST", "/api/v1/recipes", headers=headers, json=coleslaw_body)
+    assert coleslaw.status_code == 201, coleslaw.text
+    pork = request(client, "GET", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers).json()
+    with_side = {key: value for key, value in pork.items() if key != "id"} | {
+        "sides": [{"kind": "recipe", "recipeId": coleslaw.json()["id"]}]
+    }
+    resp = request(client, "PUT", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers, json=with_side)
+    assert resp.status_code == 200, resp.text
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    draft = request(
+        client,
+        "POST",
+        "/api/v1/plans",
+        headers=headers,
+        json={"firstDay": today.isoformat(), "lastDay": today.isoformat()},
+    )
+    assert draft.status_code == 201, draft.text
+    plan_id = draft.json()["id"]
+    assert request(client, "POST", f"/api/v1/plans/{plan_id}/confirm", headers=headers).status_code == 200
+    day = f"/api/v1/plans/{plan_id}/days/{today.isoformat()}"
+
+    # The picker places Fläskfilé, which gets its only side, and the title names both.
+    resp = request(client, "PUT", f"{day}/dinner", headers=headers, json={"recipeId": recipes["Fläskfilé"]})
+    assert resp.status_code == 200, resp.text
+    _wait_shown(calendar_id, {today.isoformat(): "🐷 Fläskfilé + Coleslaw"})
+
+    # No side, no "+".
+    resp = request(client, "PUT", f"{day}/side", headers=headers, json={"side": None})
+    assert resp.status_code == 200, resp.text
+    _wait_shown(calendar_id, {today.isoformat(): "🐷 Fläskfilé"})
+
+    # A no-dinner event empties the day, so its entry goes; removing the event plans the day again.
+    event = request(
+        client,
+        "POST",
+        "/api/v1/events",
+        headers=headers,
+        json={"kind": "noDinner", "date": today.isoformat(), "note": None},
+    )
+    assert event.status_code == 201, event.text
+    _wait_shown(calendar_id, {})
+    assert request(client, "DELETE", f"/api/v1/events/{event.json()['id']}", headers=headers).status_code == 204
+    _wait_for(lambda: len(_shown(calendar_id)) == 1, f"{calendar_id} to show the day's dinner again")
+    assert len(_query("SELECT 1 FROM calendar_entries WHERE household_id = $1", org_id)) == 1
 
 
 def test_another_calendar_moves_the_entries_and_no_sync_removes_them(client, local_jwt_secret, today):

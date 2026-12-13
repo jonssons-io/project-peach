@@ -765,11 +765,12 @@ class StoredCalendarEntry:
 
 @dataclass(frozen=True)
 class PlannedDinner:
-    """A dinner of the active plan, for its calendar entry."""
+    """A dinner of the active plan, for its calendar entry, with its side's name (None for no side)."""
 
     day: date
     recipe_id: UUID | None
     recipe_name: str
+    side_name: str | None = None
 
 
 class CalendarRepositoryProtocol(Protocol):

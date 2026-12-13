@@ -58,9 +58,8 @@ def event_id(household_id: str, day: date) -> str:
 
 
 def entry_title(emoji: str | None, recipe: str, side: str | None) -> str:
-    """The entry's title: the dinner's emoji, the recipe and its side, as "🐷 Fläskfilé + Coleslaw".
-
-    The side format waits on the frontend's answer on #82; it lives only here."""
+    """The entry's title: the dinner's emoji, the recipe and its side, as "🐷 Fläskfilé + Coleslaw" (decided on #82).
+    Each name keeps its own capitalisation."""
     title = recipe if side is None else f"{recipe} + {side}"
     return title if emoji is None else f"{emoji} {title}"
 
@@ -227,8 +226,8 @@ class CalendarSyncService:
         emojis = await self._emojis(household_id) if dinners else {}
         wanted: dict[date, _Wanted] = {}
         for dinner in dinners:
-            # TODO(#72): the day's side, once plan days have one.
-            title = entry_title(emojis.get(dinner.recipe_id) if dinner.recipe_id else None, dinner.recipe_name, None)
+            emoji = emojis.get(dinner.recipe_id) if dinner.recipe_id else None
+            title = entry_title(emoji, dinner.recipe_name, dinner.side_name)
             link = f"{self._app_url}/?day={dinner.day.isoformat()}"
             event = entry_event(day=dinner.day, title=title, color_id=calendar.color_id, link=link)
             wanted[dinner.day] = _Wanted(day=dinner.day, event=event, content_hash=content_hash(event))

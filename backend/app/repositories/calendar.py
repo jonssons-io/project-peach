@@ -1,4 +1,4 @@
-"""Calendar repository — the entries written to Google calendars, and what they should show (016-calendar-entries)."""
+"""Calendar repository — the entries written to Google calendars, and what they should show (020-calendar-entries)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ from datetime import date
 from sqlalchemy import and_, delete, func, select, text, union, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from app.db.models import CalendarEntry, HouseholdSettings, Plan, PlanDay, Recipe
+from app.db.models import CalendarEntry, HouseholdSettings, Ingredient, Plan, PlanDay, Recipe, RecipeSide
+from app.repositories.plans import shown_side
 from app.repositories.protocols import PlannedDinner, StoredCalendarEntry, StoredDinnerCalendar
 
 ACTIVE = "active"
@@ -30,14 +32,31 @@ class CalendarRepository:
 
     async def planned_dinners(self, household_id: str, since: date) -> list[PlannedDinner]:
         # At most one active plan covers a day; DISTINCT ON keeps the latest confirmed one should two ever overlap.
+        # The side is the one the plan shows: only while it is still one of the recipe's sides.
+        side_recipe = aliased(Recipe)
         result = await self._session.execute(
             select(
                 PlanDay.day,
                 PlanDay.recipe_id,
                 func.coalesce(Recipe.name, PlanDay.recipe_name).label("recipe_name"),
+                func.coalesce(Ingredient.name, side_recipe.name).label("side_name"),
             )
             .join(Plan, and_(Plan.id == PlanDay.plan_id, Plan.household_id == PlanDay.household_id))
             .outerjoin(Recipe, and_(Recipe.id == PlanDay.recipe_id, Recipe.household_id == PlanDay.household_id))
+            .outerjoin(
+                Ingredient,
+                and_(
+                    Ingredient.id == shown_side(PlanDay.side_ingredient_id, RecipeSide.ingredient_id),
+                    Ingredient.household_id == PlanDay.household_id,
+                ),
+            )
+            .outerjoin(
+                side_recipe,
+                and_(
+                    side_recipe.id == shown_side(PlanDay.side_recipe_id, RecipeSide.side_recipe_id),
+                    side_recipe.household_id == PlanDay.household_id,
+                ),
+            )
             .where(
                 PlanDay.household_id == household_id,
                 Plan.status == ACTIVE,
@@ -47,7 +66,10 @@ class CalendarRepository:
             .distinct(PlanDay.day)
             .order_by(PlanDay.day, Plan.confirmed_at.desc())
         )
-        return [PlannedDinner(day=row.day, recipe_id=row.recipe_id, recipe_name=row.recipe_name) for row in result]
+        return [
+            PlannedDinner(day=row.day, recipe_id=row.recipe_id, recipe_name=row.recipe_name, side_name=row.side_name)
+            for row in result
+        ]
 
     async def entries(self, household_id: str, since: date) -> list[StoredCalendarEntry]:
         rows = await self._session.scalars(

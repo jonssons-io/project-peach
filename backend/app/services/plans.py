@@ -511,6 +511,7 @@ class PlanService:
                 raise unprocessable(NOT_A_SIDE.format(recipe=dinner.recipe_name))
         if side != dinner.side:
             await self._plans.set_side(household.id, plan_id, day, side)
+            self._calendar_sync.wake(household.id)
         stored = await self._plans.get(household.id, plan_id)
         if stored is None:
             raise AssertionError("The plan is gone, although the household's plans were locked.")
@@ -600,6 +601,7 @@ class PlanService:
             await self._ingredients.protein_families(household.id),
         )
         await self._plans.save_days(household.id, plan_id, [placed])
+        self._calendar_sync.wake(household.id)
         saved = await self._plans.get(household.id, plan_id)
         if saved is None:
             raise AssertionError("The plan is gone, although the household's plans were locked.")

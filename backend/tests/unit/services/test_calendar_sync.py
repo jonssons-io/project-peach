@@ -160,10 +160,13 @@ class Setup:
             app_url=APP_URL + "/",
         )
 
-    def plan(self, *dinners: tuple[int, uuid.UUID | None, str]) -> None:
-        """Dinners by days from today."""
+    def plan(self, *dinners: tuple[int, uuid.UUID | None, str] | tuple[int, uuid.UUID | None, str, str]) -> None:
+        """Dinners by days from today, each with its side's name when it has one."""
         self.repo.dinners = [
-            PlannedDinner(day=TODAY + timedelta(days=d), recipe_id=r, recipe_name=n) for d, r, n in dinners
+            PlannedDinner(
+                day=TODAY + timedelta(days=d[0]), recipe_id=d[1], recipe_name=d[2], side_name=(d[3:] or (None,))[0]
+            )
+            for d in dinners
         ]
 
     async def sync(self) -> None:
@@ -230,6 +233,21 @@ async def test_confirmed_dinners_get_one_entry_each_with_the_writers_account():
     assert events[event_id(HOUSEHOLD, TODAY)]["colorId"] == "6"
     assert {(cid, day) for cid, day in setup.repo.rows} == {(FAMILY_CAL, TODAY + timedelta(days=d)) for d in (0, 1, 3)}
     assert all(e.written_by == WRITER for e in setup.repo.rows.values())
+
+
+async def test_a_dinners_side_is_in_its_title_and_a_new_side_rewrites_the_entry():
+    setup = Setup()
+    setup.plan((0, FLASKFILE, "Fläskfilé", "Coleslaw"), (1, TACOS, "Tacos"))
+    await setup.sync()
+
+    assert setup.titles() == {_day(0): "🐷 Fläskfilé + Coleslaw", _day(1): "🌮 Tacos"}
+
+    setup.plan((0, FLASKFILE, "Fläskfilé", "ugnsrostad potatis"), (1, TACOS, "Tacos"))
+    setup.google.calls.clear()
+    await setup.sync()
+
+    assert setup.titles() == {_day(0): "🐷 Fläskfilé + ugnsrostad potatis", _day(1): "🌮 Tacos"}
+    assert len(setup.google.calls) == 1  # only the day whose side changed
 
 
 async def test_a_second_run_with_nothing_changed_calls_google_for_nothing():
