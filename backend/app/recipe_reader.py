@@ -1,7 +1,7 @@
 """Reading a recipe out of a page's HTML with recipe-scrapers (pinned in pyproject.toml). Pure: no network.
 
-The page is fetched by app/page_fetcher.py and handed over as text, so the library never goes online: `scrape_me` and
-`online=True` are not used (ICA answers 403 to the library's own fetch). `supported_only=False` lets sites the
+The page is fetched by app/page_fetcher.py and handed over as text, so the library never goes online. Its own
+fetch is not used: ICA answers 403 to it, and it would skip our address checks. `supported_only=False` lets sites the
 library has no scraper for go through its generic schema.org reader.
 """
 
