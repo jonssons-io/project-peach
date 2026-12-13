@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="030-keep-hand-added-dinners" author="project-peach">
+        <comment>
+            Issue #135: a draft stores whether confirming it keeps the hand-added dinners inside its period (true) or
+            replaces them (false). Only a draft reads it. Every plan saved before is true, which changes nothing: there
+            were no hand-added dinners.
+
+            plan_days.from_hand marks a draft's day that was copied from a hand-added day when the draft was started.
+            Confirming looks at the hand-added days as they are then: a hand-added day still there takes the copy's
+            place, and a copy whose hand-added day is gone becomes an empty day. Saving a day writes it unmarked, so a
+            day proposed again or placed by hand is no copy any more. Only drafts have marked days, and confirming
+            clears the marks.
+        </comment>
+        <sql>
+            ALTER TABLE plans ADD COLUMN keep_hand_added_dinners BOOLEAN NOT NULL DEFAULT true;
+            ALTER TABLE plan_days ADD COLUMN from_hand BOOLEAN NOT NULL DEFAULT false;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

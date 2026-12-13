@@ -783,6 +783,8 @@ class PlanDayFields:
     # The ready-made meals the planner gave the day when no recipe fit it (#239), in the order they are shown: a freezer
     # day with no event, which has no dinner of its own. Saving the day writes exactly these as its reservations.
     meals: tuple[EventMeal, ...] = ()
+    # A draft's day copied from a hand-added day when the draft was started (#135); see 030-keep-hand-added-dinners.
+    from_hand: bool = False
 
 
 # The plan statuses, as stored. The hand-added days (#135) are a plan with status `hand`; everything that reads "the
@@ -808,6 +810,8 @@ class StoredPlan:
     days: tuple[PlanDayFields, ...]
     # A draft's choice for the active plan's days after its last day: kept, or deleted when it is confirmed (#84).
     keep_later_dinners: bool = True
+    # A draft's choice for the hand-added dinners in its period: kept, or replaced when it is confirmed (#135).
+    keep_hand_added_dinners: bool = True
 
 
 class PlanRepositoryProtocol(Protocol):
@@ -860,6 +864,7 @@ class PlanRepositoryProtocol(Protocol):
         last_day: date,
         days: Sequence[PlanDayFields],
         keep_later_dinners: bool = True,
+        keep_hand_added_dinners: bool = True,
     ) -> StoredPlan:
         """Delete the household's draft, if any, and save a new one with these days."""
         ...

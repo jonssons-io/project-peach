@@ -365,6 +365,7 @@ def to_model(
             "lastDay": plan.last_day,
             "status": plan.status,
             "keepLaterDinners": plan.keep_later_dinners if plan.status == DRAFT else None,
+            "keepHandAddedDinners": plan.keep_hand_added_dinners if plan.status == DRAFT else None,
             "days": [
                 {
                     "date": day.day,
@@ -648,33 +649,57 @@ class PlanService:
         # dinners, the active plan's days after it: only the active plan's other days claim.
         keep = body.keep_later_dinners
         freezer = await self._freezer(household.id)
+        keep_hand = body.keep_hand_added_dinners
+        # The hand-added dinners in the period that are kept (#135) become days of the draft: their packs are taken,
+        # and the other days are proposed around them. Those that are replaced take nothing.
+        hand = await self._plans.find_current(household.id, HAND, today)
+        copies = [
+            replace(day, from_hand=True)
+            for day in ([] if hand is None or not keep_hand else hand.days)
+            if body.first_day <= day.day <= body.last_day
+            and day.day >= today
+            and day.dinner is not None
+            and day.dinner.recipe_id is not None
+        ]
+        copied = {day.day for day in copies}
         others = [
             claim
             for claim in await self._claims(household.id, today, CONFIRMED_STATUSES)
-            if not body.first_day <= claim.day <= body.last_day
-            and (keep or claim.day < body.first_day or claim.status == HAND)
+            if (claim.day in copied and claim.status == HAND)
+            or (
+                not body.first_day <= claim.day <= body.last_day
+                and (keep or claim.day < body.first_day or claim.status == HAND)
+            )
         ]
         # The active plan's days after the period that are kept count for the gaps, as the days before it do (history).
         active = await self._plans.find_current(household.id, ACTIVE, today)
         later = [] if active is None or not keep else [day for day in active.days if day.day > body.last_day]
         # The hand-added days after the period are never deleted, so they count whatever `keep` says.
         later += await self._hand_days_after(household.id, body.last_day, today)
-        days = propose(
-            event_rules(days_of(body.first_day, body.last_day), setup.rules, events),
+        proposed = propose(
+            event_rules(
+                [day for day in days_of(body.first_day, body.last_day) if day not in copied], setup.rules, events
+            ),
             setup.candidates,
             rules=setup.rules,
             history=history,
             servings=setup.servings,
             random=self._random,
-            kept=await self._planned_days(household.id, later, setup),
+            kept=await self._planned_days(household.id, [*later, *copies], setup),
             freezer=RunningStock(freezer.assign(others)[1], freezer.needs, setup.rules.pack_tolerance_percent),
             shopping=await self._shopping(household.id, body.first_day),
             freshness=self._freshness,
             # The draft being replaced lets go of the meals its days reserve.
             ready=await self._ready_stock(household.id, today, replacing_draft=True),
         )
-        days = pick_sides(days, setup.candidates, side_recipes=setup.side_recipes, random=self._random)
-        plan = await self._plans.replace_draft(household.id, body.first_day, body.last_day, days, keep)
+        days = pick_sides(
+            sorted([*copies, *proposed], key=lambda day: day.day),
+            setup.candidates,
+            side_recipes=setup.side_recipes,
+            random=self._random,
+            only=[day.day for day in proposed] if copies else None,
+        )
+        plan = await self._plans.replace_draft(household.id, body.first_day, body.last_day, days, keep, keep_hand)
         await self._sync_boxes(household.id)
         return await self._model(household.id, plan)
 

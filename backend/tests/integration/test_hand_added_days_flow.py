@@ -297,7 +297,7 @@ def test_a_hand_added_day_inside_the_new_plans_period_doesnt_count_for_its_gaps(
     start = today + timedelta(days=20)
     assert _put(client, headers, start + timedelta(days=1), only).status_code == 200
 
-    draft = _start(client, headers, start, start + timedelta(days=1))
+    draft = _start(client, headers, start, start + timedelta(days=1), keepHandAddedDinners=False)
 
     # The new plan replaces the hand-added day, so only its own first day is planned and the second is blocked by it.
     assert [d["dinner"] is not None for d in draft["days"]] == [True, False]
@@ -383,7 +383,7 @@ def test_a_hand_added_day_inside_the_drafts_period_is_replaced_and_one_in_a_gap_
     outside = today + timedelta(days=40)
     for day in (inside_draft, in_gap, outside):
         assert _put(client, headers, day, recipes["Rätt 6"]).status_code == 200
-    draft = _start(client, headers, today + timedelta(days=10), today + timedelta(days=14))
+    draft = _start(client, headers, today + timedelta(days=10), today + timedelta(days=14), keepHandAddedDinners=False)
 
     merged = _confirm(client, headers, draft)
 
@@ -410,12 +410,119 @@ def test_the_first_plan_replaces_the_hand_added_days_in_its_period_and_keeps_the
     inside, outside = today + timedelta(days=2), today + timedelta(days=9)
     for day in (inside, outside):
         assert _put(client, headers, day, recipes["Rätt 8"]).status_code == 200
-    draft = _start(client, headers, today, today + timedelta(days=4))
+    draft = _start(client, headers, today, today + timedelta(days=4), keepHandAddedDinners=False)
 
     _confirm(client, headers, draft)
 
     assert _rows(org_id, inside) == ["active"]
     assert _rows(org_id, outside) == ["hand"]
+
+
+# ───────── Keeping the hand-added dinners in a new plan's period ─────────
+
+
+def test_a_new_plan_keeps_the_hand_added_dinners_in_its_period_by_default_and_plans_around_them(
+    client, household, today
+):
+    org_id, headers = household
+    only = _recipes(client, headers, "Enda")["Enda"]
+    _put_settings(client, headers, recipeGapDays=3, proteinGapDays=0, proteinFamilyGapDays=0)
+    start = today + timedelta(days=20)
+    hand = start + timedelta(days=1)
+    assert _put(client, headers, hand, only).status_code == 200
+
+    draft = _start(client, headers, start, start + timedelta(days=4))
+
+    assert draft["keepHandAddedDinners"] is True
+    # The hand-added dinner is the draft's day, and the gaps count it: only the fourth day after it is free.
+    assert [d["dinner"] is not None for d in draft["days"]] == [False, True, False, False, True]
+    assert draft["days"][1]["dinner"]["recipeId"] == only
+    assert request(client, "GET", f"{PLANS}/current", headers=headers).json()["draft"] == draft
+    # The hand-added day is still where it was, so discarding the draft changes nothing.
+    assert _rows(org_id, hand) == ["hand"]
+    assert request(client, "DELETE", f"{PLANS}/{draft['id']}", headers=headers).status_code == 204
+    assert _rows(org_id, hand) == ["hand"]
+    assert _recipe_on(_list(client, headers, hand, hand), hand) == only
+
+    # Confirming keeps it as a day of the plan, and the hand plan is gone with its last day.
+    kept = _confirm(client, headers, _start(client, headers, start, start + timedelta(days=4)))
+    assert _recipe_on(kept["days"], hand) == only
+    assert _rows(org_id, hand) == ["active"]
+    assert _query("SELECT count(*) FROM plans WHERE household_id = $1 AND status = 'hand'", org_id)[0][0] == 0
+
+
+def test_keeping_is_decided_when_confirming_by_the_hand_added_days_as_they_are_then(client, household, recipes, today):
+    org_id, headers = household
+    start = today + timedelta(days=20)
+    changed, removed, added = start + timedelta(days=1), start + timedelta(days=2), start + timedelta(days=3)
+    for day in (changed, removed):
+        assert _put(client, headers, day, recipes["Rätt 1"]).status_code == 200
+    draft = _start(client, headers, start, start + timedelta(days=5))
+    assert [_recipe_on(draft["days"], d) for d in (changed, removed)] == [recipes["Rätt 1"]] * 2
+
+    # After the start: one is changed, one is taken away and one is added.
+    assert _put(client, headers, changed, recipes["Rätt 2"]).status_code == 200
+    assert _delete(client, headers, removed).status_code == 204
+    assert _put(client, headers, added, recipes["Rätt 3"]).status_code == 200
+
+    merged = _confirm(client, headers, draft)
+
+    assert _recipe_on(merged["days"], changed) == recipes["Rätt 2"]
+    assert _recipe_on(merged["days"], added) == recipes["Rätt 3"]
+    gone = next(d for d in merged["days"] if d["date"] == removed.isoformat())
+    # The copy of the removed hand-added day isn't a dinner again: an empty day, with no flag.
+    assert (gone["dinner"], gone["noSuitableOption"]) == (None, None)
+    assert [_rows(org_id, d) for d in (changed, removed, added)] == [["active"]] * 3
+    assert _query("SELECT count(*) FROM plans WHERE household_id = $1 AND status = 'hand'", org_id)[0][0] == 0
+    # Confirmed days carry no copy mark, so nothing is emptied a second time.
+    assert _query("SELECT count(*) FROM plan_days WHERE household_id = $1 AND from_hand", org_id)[0][0] == 0
+
+
+def test_a_merge_keeps_the_hand_added_dinners_in_the_period_and_the_ones_outside_it(client, household, recipes, today):
+    org_id, headers = household
+    active = _confirm(client, headers, _start(client, headers, today, today + timedelta(days=2)))
+    inside, outside = today + timedelta(days=12), today + timedelta(days=60)
+    for day in (inside, outside):
+        assert _put(client, headers, day, recipes["Rätt 6"]).status_code == 200
+
+    draft = _start(client, headers, today + timedelta(days=10), today + timedelta(days=14), keepLaterDinners=False)
+    merged = _confirm(client, headers, draft)
+
+    assert merged["id"] == active["id"]
+    assert _recipe_on(merged["days"], inside) == recipes["Rätt 6"]
+    assert [_rows(org_id, day) for day in (inside, outside)] == [["active"], ["hand"]]
+
+
+def test_a_kept_hand_added_dinner_claims_its_pack_once_through_the_draft(client, household, freezer, today):
+    _, headers = household
+    pack = freezer.pack("filé", "Fläskfilé", 600)
+    day = today + timedelta(days=25)
+    assert _put(client, headers, day, freezer.recipes["Filégryta"]).status_code == 200
+
+    draft = _start(client, headers, day - timedelta(days=1), day + timedelta(days=1))
+
+    # The pack is claimed once, in date order as always, by a day of the draft; the hand-added day claims nothing
+    # meanwhile, so the copy is never counted twice.
+    claimed = [p["packId"] for d in draft["days"] if d["dinner"] for p in d["dinner"]["packs"]]
+    assert claimed == [pack]
+    assert _list(client, headers, day, day)[0]["dinner"]["packs"] == []
+
+
+def test_confirming_while_a_kept_hand_added_day_is_taken_away_ends_in_one_state(client, household, recipes, today):
+    org_id, headers = household
+    day = today + timedelta(days=20)
+    assert _put(client, headers, day, recipes["Rätt 1"]).status_code == 200
+    draft = _start(client, headers, day - timedelta(days=1), day + timedelta(days=1))
+    calls = [_own("DELETE", f"{DAYS}/{day}/dinner", headers), _own("POST", f"{PLANS}/{draft['id']}/confirm", headers)]
+
+    answers = asyncio.run(_hold_the_plans(org_id, calls, count=2))
+
+    assert [a.status_code for a in answers] == [204, 200], [a.text for a in answers]
+    [shown] = _list(client, headers, day, day)
+    # Taken away first: an empty day. Confirmed first: the plan's day, which the delete then emptied. Never a dinner.
+    assert shown["dinner"] is None
+    assert _rows(org_id, day) == ["active"]
+    assert _query("SELECT count(*) FROM plans WHERE household_id = $1 AND status = 'hand'", org_id)[0][0] == 0
 
 
 # ───────── Events, recipes and freezer packs ─────────
@@ -508,7 +615,7 @@ def test_a_draft_over_a_hand_added_day_claims_its_pack_until_the_draft_is_discar
     assert _packs_of(client, headers, day) == [(pack, 600, 600)]
 
     # The draft replaces the day when confirmed, so its own cooking days claim first and the day claims nothing.
-    draft = _start(client, headers, day - timedelta(days=1), day + timedelta(days=1))
+    draft = _start(client, headers, day - timedelta(days=1), day + timedelta(days=1), keepHandAddedDinners=False)
     current = request(client, "GET", f"{PLANS}/current", headers=headers).json()
     claimed = [d["date"] for d in current["draft"]["days"] if d["dinner"] and d["dinner"]["packs"]]
     assert claimed == [(day - timedelta(days=1)).isoformat()]
@@ -600,7 +707,7 @@ def test_a_hand_added_dinner_gets_a_calendar_entry_that_follows_it_and_a_merge_r
     _wait_shown(calendar_id, {day.isoformat(): "🐷 Fläskfilé", inside.isoformat(): "🌮 Tacos"})
 
     # A plan whose period covers `inside` replaces that dinner, and the entry follows the plan's day.
-    plan = _confirm(client, headers, _start(client, headers, inside, inside))
+    plan = _confirm(client, headers, _start(client, headers, inside, inside, keepHandAddedDinners=False))
     [planned] = plan["days"]
     shown = {
         day.isoformat(): "🐷 Fläskfilé",
