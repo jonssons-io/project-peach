@@ -323,7 +323,7 @@ def test_the_planner_follows_the_events(client, household, today):
     _add(client, headers, _event(d[4], "needLeftovers", source=_from_day(d[2])))
 
     dinners = _dinners(_plan(client, headers, d[0], d[5]))
-    fresh = {"side": None, "leftoversOf": None, "fromFreezer": []}
+    fresh = {"side": None, "leftoversOf": None, "fromFreezer": [], "packs": []}
     assert dinners[d[0].isoformat()] == {
         "recipeId": recipes["Snabbpasta"],
         "recipeName": "Snabbpasta",
@@ -346,6 +346,7 @@ def test_the_planner_follows_the_events(client, household, today):
             "side": None,
             "leftoversOf": d[2].isoformat(),
             "fromFreezer": [],
+            "packs": [],
         }
     # A recipe with a special tag never fills an ordinary day, and Snabbpasta is kept away by the recipe gap.
     assert dinners[d[5].isoformat()] == {"recipeId": recipes["Gryta"], "recipeName": "Gryta", "servings": 4, **fresh}
@@ -376,6 +377,7 @@ def test_a_freezer_day_eats_its_reserved_meals(client, household, today):
             {"mealId": soup, "recipeId": recipes["Soppa"], "recipeName": "Soppa", "servings": 3},
             {"mealId": lasagne, "recipeId": recipes["Lasagne"], "recipeName": "Lasagne", "servings": 2},
         ],
+        "packs": [],
     }
 
     # A changed or removed meal shows as it is now; with none left, the day has no dinner.
@@ -536,6 +538,7 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking
         "side": side,
         "leftoversOf": d[0].isoformat(),
         "fromFreezer": [],
+        "packs": [],
     }
     assert days[d[2].isoformat()]["dinner"]["side"] is None
     assert [days[day.isoformat()]["noSuitableOption"] for day in d[:3]] == [None, None, None]

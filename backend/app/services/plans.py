@@ -85,12 +85,13 @@ NOT_A_SIDE = "side is not one of the preferred sides of {recipe}."
 ACTIVE_PLAN = "The household already has an active plan, until {last_day}."
 NOT_A_MAIN = "recipeId is not one of the household's main recipes."
 NOT_COOKING_DAY = "{day} has a no dinner or need leftovers event, so its dinner changes only through that event."
-BAD_PROTEIN = "protein is an ingredient's id, or none."
+BAD_PROTEIN = "protein is an ingredient's id, none or unclaimed."
 NOT_A_PLAN_DAY = "{day} is not a day of the plan: it runs from {first_day} to {last_day}."
 SAME_DAY = "from and to are the same day."
 NOT_COOKING_ITS_OWN = "{day} doesn't cook a recipe of its own, so it has no dinner to move."
 NO_PASSING_RECIPE = "No other main recipe passes every rule of {day}."
 WITHOUT_PROTEIN = "none"
+UNCLAIMED = "unclaimed"
 
 
 def _slot_rule(reason: SlotReason) -> dict:
@@ -173,6 +174,7 @@ class _ProteinFilter:
     """Keep the recipes with this main protein, or with none (None)."""
 
     protein_id: UUID | None
+    unclaimed: bool = False
 
 
 def _protein_filter(protein: str | None) -> _ProteinFilter | None:
@@ -181,6 +183,8 @@ def _protein_filter(protein: str | None) -> _ProteinFilter | None:
         return None
     if protein == WITHOUT_PROTEIN:
         return _ProteinFilter(None)
+    if protein == UNCLAIMED:
+        return _ProteinFilter(None, unclaimed=True)
     try:
         return _ProteinFilter(UUID(protein))
     except ValueError:
@@ -278,6 +282,8 @@ def _dinner(
         "side": _side_json(side),
         "leftoversOf": leftovers_of,
         "fromFreezer": [],
+        # TODO(#68): the packs the dinner uses, once plans claim packs.
+        "packs": [],
     }
 
 
@@ -595,7 +601,9 @@ class PlanService:
         stored = await self._recipes.list_for_household(household.id)
         by_id = {recipe.id: _candidate(recipe, families) for recipe in stored}
         mains = [by_id[recipe.id] for recipe in stored if not recipe.is_side]
-        if wanted is not None:
+        if wanted is not None and wanted.unclaimed:
+            mains = []  # TODO(#68): the recipes whose main protein has an unclaimed pack.
+        elif wanted is not None:
             mains = [recipe for recipe in mains if recipe.protein_id == wanted.protein_id]
         [day_rules] = event_rules([day], rules, await self._events.list_between(household.id, day, day))
         reach = timedelta(days=rules.longest_gap)
@@ -604,7 +612,13 @@ class PlanService:
         nearby = nearby_of(day, (_planned_as(other, recipe_id, by_id.get(recipe_id)) for other, recipe_id in cooking))
         return [
             SlotCandidate.model_validate(
-                {"recipeId": recipe.id, "brokenRules": [_candidate_rule(reason) for reason in broken]}
+                {
+                    "recipeId": recipe.id,
+                    "brokenRules": [_candidate_rule(reason) for reason in broken],
+                    # TODO(#68): coverage and packs from the stock the plan's other days leave.
+                    "coverage": "none",
+                    "packs": [],
+                }
             )
             for recipe, broken in rank(mains, day_rules, rules=rules, nearby=nearby)
         ]

@@ -1249,7 +1249,55 @@ components:
             that is no longer in the freezer is left out, and a freezer day with none left has no dinner.
           items:
             $ref: '#/components/schemas/FreezerPortion'
-      required: [recipeId, recipeName, servings, side, leftoversOf, fromFreezer]
+        packs:
+          type: array
+          description: >-
+            The freezer packs the dinner uses, as `Plan` works them out every time the plan is read (see **Freezer
+            packs** there). Only a cooking day from today on lists packs: a leftovers day, a freezer day, a day
+            without a dinner and a day before today have none, and a cooking day whose recipe (or side recipe) has
+            no freezable ingredient in stock has none either. A cooking day's packs cover its own servings and those
+            of the leftovers days eating from it, and its side recipe's freezable lines too. Ordered by ingredient
+            (A–Ö), then by the order the packs were claimed in.
+          items:
+            $ref: '#/components/schemas/PlannedPack'
+      required: [recipeId, recipeName, servings, side, leftoversOf, fromFreezer, packs]
+
+    PlannedPack:
+      type: object
+      description: One freezer pack a dinner uses, and how much of it the dinner takes.
+      properties:
+        packId:
+          type: string
+          format: uuid
+          description: The pack, one of the household's `FreezerPack`s.
+        ingredientId:
+          type: string
+          format: uuid
+          description: The ingredient in the pack.
+        size:
+          $ref: '#/components/schemas/PackSize'
+          description: The pack's size now, in the ingredient's base unit.
+        amount:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100000
+          description: >-
+            How much of the pack the dinner takes, in the ingredient's base unit: the whole `size` for an ingredient
+            that is thawed whole (`wholePack`), and for a `loose` one the part of the pack the dinner needs, which
+            is less than `size` when a part is left for another day.
+          examples: [500]
+      required: [packId, ingredientId, size, amount]
+
+    FreezerCoverage:
+      type: string
+      enum: [full, partial, none]
+      description: >-
+        How well the freezer covers a recipe on a day, from the stock no other day has claimed (see **Freezer
+        packs** in `Plan`). `full`: every freezable ingredient of the recipe and of its side is covered at the
+        day's servings. A `wholePack` ingredient counts as covered by any pack, since the dinner follows the pack.
+        `partial`: at least one is covered, at least in part, but not all. `none`: nothing is covered, or the recipe
+        has no freezable ingredient.
 
     PlanDay:
       type: object
@@ -1466,8 +1514,34 @@ components:
         nothing out. Every gap looks back into the active plans' days before the period, as well as the days
         already proposed in the period. A recipe's main protein and its family are worked out from its ingredients
         as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no
-        candidate passes gets no dinner, and `noSuitableOption` says why. Later tickets add the freezer, and the
-        fields that go with it.
+        candidate passes gets no dinner, and `noSuitableOption` says why. The planner prefers recipes the freezer
+        covers (see **Freezer packs**): among the candidates that pass every rule, it picks at random among those
+        with the best `coverage` that the stock the days before it leave gives.
+
+        **Freezer packs** (`PlanDinner.packs`, `SlotCandidate.packs`): nothing about them is stored. They are
+        worked out every time a plan is read, for all the household's dinners at once, so a changed pack, recipe,
+        ingredient, event or day shows at once, and no pack can be claimed twice.
+        - *Which dinners claim.* Every cooking day from today on, in the draft and in the active plan. A day that
+          cooks no recipe of its own, a day before today and a day whose recipe was deleted claim nothing. Where the
+          draft and the active plan share a date, the draft's day claims and the active plan's day doesn't, because
+          confirming the draft replaces it (only possible once a draft can overlap the active plan, #84). The days
+          the active plan has after the draft's period keep claiming.
+        - *What a dinner needs.* Each line of its recipe, and of its side recipe when the side is one, whose
+          ingredient `canBeFrozen` and has a `freezerMode`, at the cooking day's servings (its own plus its leftovers
+          days') divided by the recipe's servings, rounded up to a whole base unit. A plain ingredient side has no
+          amount and claims nothing. Ingredients that can't be frozen, ready-made meals and ingredients without a
+          pack in the freezer need nothing from it.
+        - *The order.* Largest need first, then the earlier day, then the ingredient's id. So a day with more
+          servings gets its pick of the packs before an ordinary day does.
+        - *Which packs.* A `wholePack` ingredient takes the closest total to the need of one untouched pack or of two
+          (the older pack, and a single pack before a pair, on a tie); a `loose` one takes a pack whose remainder is
+          exactly the need, otherwise empties the smallest remainders first and takes the last part from the next.
+          Within a kind, older packs (`addedOn`, then the order they were added) come first. A need the stock
+          can't cover takes what is there. Packs don't change a dinner's servings here: servings that a pack would
+          change, and a pack's extra servings, come with #70.
+        - *Coverage.* `listSlotCandidates` gives each recipe `full`, `partial` or `none` (see `FreezerCoverage`), from
+          the stock the other days leave. `rerollPlanDay` and the planner use the same stock and coverage, and
+          `setPlanDayDinner` places whatever recipe it is given.
 
         **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
         recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one
@@ -1581,7 +1655,17 @@ components:
             the recipe passes every rule.
           items:
             $ref: '#/components/schemas/CandidateRule'
-      required: [recipeId, brokenRules]
+        coverage:
+          $ref: '#/components/schemas/FreezerCoverage'
+        packs:
+          type: array
+          description: >-
+            The packs the recipe would use on the day, taken from the stock no other day has claimed: the day's own
+            dinner gives its packs back while the day is picked again. Empty when `coverage` is `none`. At the day's
+            servings (see `listSlotCandidates`).
+          items:
+            $ref: '#/components/schemas/PlannedPack'
+      required: [recipeId, brokenRules, coverage, packs]
 
     CandidateRule:
       description: >-
@@ -1696,7 +1780,8 @@ components:
 
         Packs a plan has claimed don't count: the dinners of the active plan from today on use them, and a new
         draft can overlap that plan. The household's existing draft claims none here, because starting a plan
-        replaces it. Until plans claim packs (#68), every pack counts.
+        replaces it. The claims are the ones `Plan` works out (see **Freezer packs** there), from today on, so a pack
+        the active plan's dinner takes only part of counts for what is left of it.
       properties:
         days:
           type: [integer, 'null']
@@ -3529,7 +3614,7 @@ paths:
         The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would
         break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special
         tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then
-        the recipe's name A–Ö (Swedish order).
+        better freezer coverage (`full`, `partial`, `none`), then the recipe's name A–Ö (Swedish order).
 
 
         **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings,
@@ -3541,28 +3626,40 @@ paths:
         main protein skip both protein gaps.
 
 
+        **Freezer coverage:** each recipe's `coverage` and `packs` come from the stock the plan's other days leave
+        (see **Freezer packs** in `Plan`), at the day's servings: its `moreServings` event's, or else the household's
+        `defaultServings`, plus the servings of every leftovers day eating from the day. The day's own dinner gives
+        its packs back, like it doesn't count for the gaps. A day before today is answered the same way, from the
+        stock the plans claim from today on.
+
+
         **`protein`** keeps only the recipes with that main protein. It works on any day of the plan, including a
-        day before today, and changes nothing.
+        day before today, and changes nothing. `unclaimed` keeps the recipes whose main protein still has a pack
+        with something left once the plan's other days have taken theirs, so a recipe without a main protein is left
+        out; it is the filter the picker's *I frysen* choice uses.
 
 
         `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a `protein`
-        that is neither an id nor `none`.
+        that is neither an id, `none` nor `unclaimed`.
       tags: [Plans]
       parameters:
         - name: protein
           in: query
           required: false
           description: >-
-            Keep only the recipes whose main protein is this ingredient (its id), or `none` for the recipes without
-            a main protein. An id that is no recipe's main protein gives an empty list.
+            Keep only the recipes whose main protein is this ingredient (its id), `none` for the recipes without
+            a main protein, or `unclaimed` for the recipes whose main protein still has an unclaimed pack. An id that
+            is no recipe's main protein gives an empty list.
           schema:
             type: string
-            pattern: '^(none|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$'
+            pattern: '^(none|unclaimed|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$'
           examples:
             ingredient:
               value: 9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d
             withoutProtein:
               value: none
+            unclaimed:
+              value: unclaimed
       responses:
         '200':
           description: The day's candidates, fewest broken rules first.
@@ -3694,7 +3791,8 @@ paths:
       summary: Give a day another recipe that passes its rules.
       description: >-
         Replaces the day's dinner with a main picked at random among the household's mains that pass every rule
-        of the day, other than the recipe the day has: those that `listSlotCandidates` gives with an empty
+        of the day, other than the recipe the day has, and among those the ones with the best freezer `coverage`
+        from the stock the plan's other days leave (`full` before `partial` before `none`): those that `listSlotCandidates` gives with an empty
         `brokenRules` for the day, checked the same way, the day's events included: a `limitedTime` event's limit
         replaces the weekday's, and on a special day only the mains with its tag pass. The day's own dinner
         doesn't count for its gaps, every other day of the plan does, both ways, and so do the active plans' days

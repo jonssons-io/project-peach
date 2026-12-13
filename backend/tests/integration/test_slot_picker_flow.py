@@ -211,7 +211,7 @@ def test_candidates_filtered_by_protein(client, household, kitchen, today):
         "Äggröra",
     ]
     assert salt.json() == []
-    for protein in ("unclaimed", "NONE"):
+    for protein in ("Unclaimed", "NONE"):
         resp = request(client, "GET", path, headers=headers, params={"protein": protein})
         assert resp.status_code == 422, resp.text
 
@@ -258,6 +258,7 @@ def test_a_rule_breaking_recipe_is_placed_on_a_flagged_day_and_clears_the_flag(c
             "side": None,
             "leftoversOf": None,
             "fromFreezer": [],
+            "packs": [],
         },
         "noSuitableOption": None,
         # The day shows the rule the placed recipe breaks, as its candidate did.
@@ -303,7 +304,9 @@ def test_a_recipe_is_placed_on_a_day_of_the_draft(client, household, today):
     assert plan["days"][1]["noSuitableOption"] == {"reasons": [{"rule": "recipeGap"}]}
     tomorrow = today + timedelta(days=1)
     candidates = request(client, "GET", _candidates_path(plan["id"], tomorrow), headers=headers)
-    assert candidates.json() == [{"recipeId": kitchen.recipes["Soppa"], "brokenRules": [{"rule": "recipeGap"}]}]
+    assert candidates.json() == [
+        {"recipeId": kitchen.recipes["Soppa"], "brokenRules": [{"rule": "recipeGap"}], "coverage": "none", "packs": []}
+    ]
 
     resp = _place(client, headers, plan["id"], tomorrow, kitchen.recipes["Soppa"])
 
