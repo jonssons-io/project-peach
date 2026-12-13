@@ -9,7 +9,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, case, delete, exists, func, insert, select, text, update
+from sqlalchemy import and_, case, delete, exists, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Household, Ingredient, Plan, PlanDay, ProteinFamily, Recipe, RecipeSide
@@ -247,6 +247,25 @@ class PlanRepository:
             )
         )
         await self._session.execute(insert(PlanDay), [_row(plan_id, household_id, day) for day in days])
+
+    async def cooking_days_around(
+        self, household_id: str, plan: StoredPlan, since: date, until: date
+    ) -> list[tuple[date, UUID]]:
+        # An active plan's days inside this plan's period are left out: when both have the day, this plan's counts.
+        outside = and_(Plan.status == ACTIVE, or_(PlanDay.day < plan.first_day, PlanDay.day > plan.last_day))
+        result = await self._session.execute(
+            select(PlanDay.day, PlanDay.recipe_id)
+            .join(Plan, and_(Plan.id == PlanDay.plan_id, Plan.household_id == PlanDay.household_id))
+            .where(
+                PlanDay.household_id == household_id,
+                PlanDay.recipe_id.is_not(None),
+                PlanDay.day >= since,
+                PlanDay.day <= until,
+                or_(PlanDay.plan_id == plan.id, outside),
+            )
+            .order_by(PlanDay.day, PlanDay.plan_id)
+        )
+        return [(day, recipe_id) for day, recipe_id in result]
 
     async def _with_days(self, household_id: str, rows: Sequence) -> list[StoredPlan]:
         if not rows:

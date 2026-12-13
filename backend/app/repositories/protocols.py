@@ -670,6 +670,14 @@ class PlanRepositoryProtocol(Protocol):
         """Replace these days of one of the household's plans. Every day must be in the plan's period."""
         ...
 
+    async def cooking_days_around(
+        self, household_id: str, plan: StoredPlan, since: date, until: date
+    ) -> list[tuple[date, UUID]]:
+        """The days from `since` to `until`, both included, that cook a recipe of their own, each with its recipe: the
+        plan's own days, and the active plans' days outside the plan's period. In date order. Leftovers and freezer
+        days store no recipe, so they aren't among them."""
+        ...
+
 
 EVENT_KINDS = ("moreServings", "limitedTime", "needLeftovers", "special", "noDinner")
 

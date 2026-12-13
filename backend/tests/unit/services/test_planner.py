@@ -26,12 +26,17 @@ from app.services.planner import (
     Candidate,
     DayRules,
     History,
+    MissingTagReason,
     Planned,
     Rules,
+    SpecialRecipeReason,
+    broken_rules,
     days_of,
     event_rules,
+    nearby_of,
     pick_sides,
     propose,
+    rank,
     weekday_rules,
 )
 from app.weekdays import WEEKDAYS
@@ -512,3 +517,114 @@ def test_only_the_days_proposed_again_get_a_new_side_and_kept_sides_count_as_nee
         assert with_sides[0] == days[0]
         assert with_sides[1].dinner.side == broccoli
         assert with_sides[2] == days[2]
+
+
+# ───────── The rules one recipe would break (the empty-slot picker) ─────────
+
+BACON_PASTA = _recipe(11, "Baconpasta", minutes=45, protein=BACON, family=PORK_FAMILY)
+PORK_STEW = _recipe(12, "Fläskgryta", protein=PORK_LOIN, family=PORK_FAMILY)
+CRAYFISH = _recipe(13, "Kräftor", tags=("Kräftor", "Fest"))
+WEDNESDAY = MONDAY + timedelta(days=2)
+
+
+def _planned(day: date, recipe: Candidate) -> Planned:
+    return Planned(day, recipe.id, recipe.protein_id, recipe.family_id)
+
+
+def _broken(recipe, day=None, planned=(), **rules):
+    day = day or DayRules(day=WEDNESDAY, max_minutes=None)
+    return broken_rules(recipe, day, _rules(**rules), nearby_of(day.day, planned))
+
+
+def test_a_recipe_that_passes_every_rule_breaks_none():
+    assert _broken(PORK) == ()
+
+
+def test_broken_rules_come_in_the_apis_order_and_name_the_recipes_own_protein_and_family():
+    day = DayRules(day=WEDNESDAY, max_minutes=30)
+    planned = [_planned(MONDAY, BACON_PASTA)]
+
+    broken = _broken(BACON_PASTA, day, planned, protein_gap=7, family_gap=3)
+
+    assert broken == (
+        WeekdayTimeReason(max_minutes=30),
+        ProteinGapReason(ingredient_ids=(BACON,)),
+        ProteinFamilyGapReason(protein_family_ids=(PORK_FAMILY,)),
+        RecipeGapReason(),
+    )
+
+
+def test_a_limited_time_day_names_its_event_rather_than_the_weekday():
+    day = DayRules(day=WEDNESDAY, max_minutes=20, limited_time=True)
+
+    assert _broken(PORK, day) == (LimitedTimeReason(max_minutes=20),)
+
+
+def test_a_special_recipe_on_an_ordinary_day_breaks_the_special_rule_with_its_tags():
+    assert _broken(CRAYFISH) == (SpecialRecipeReason(tags=("Kräftor", "Fest")),)
+
+
+def test_a_recipe_without_a_special_days_tag_breaks_the_missing_tag_rule():
+    day = DayRules(day=WEDNESDAY, max_minutes=None, special_tag="kräftor")
+
+    assert _broken(PORK, day) == (MissingTagReason(tag="kräftor"),)
+    assert _broken(CRAYFISH, day) == ()
+
+
+def test_the_gaps_look_both_ways_from_the_day():
+    friday = WEDNESDAY + timedelta(days=2)
+    later = [_planned(friday, PORK_STEW)]
+
+    # Pork two days later: the family is back too soon with a gap of 3, and not with a gap of 2.
+    assert _broken(BACON_PASTA, planned=later, family_gap=3, recipe_gap=0) == (
+        ProteinFamilyGapReason(protein_family_ids=(PORK_FAMILY,)),
+    )
+    assert _broken(BACON_PASTA, planned=later, family_gap=2, recipe_gap=0) == ()
+    assert _broken(PORK_STEW, planned=later, recipe_gap=3) == (RecipeGapReason(),)
+    assert _broken(PORK_STEW, planned=later, protein_gap=3, recipe_gap=0) == (
+        ProteinGapReason(ingredient_ids=(PORK_LOIN,)),
+    )
+
+
+def test_the_nearest_day_decides_a_gap_whichever_side_it_is_on():
+    planned = [_planned(WEDNESDAY - timedelta(days=10), PORK), _planned(WEDNESDAY + timedelta(days=1), PORK)]
+
+    assert _broken(PORK, planned=planned, recipe_gap=2) == (RecipeGapReason(),)
+    assert _broken(PORK, planned=list(reversed(planned)), recipe_gap=2) == (RecipeGapReason(),)
+
+
+def test_the_day_itself_counts_for_no_gap():
+    assert _broken(PORK, planned=[_planned(WEDNESDAY, PORK)], recipe_gap=14) == ()
+
+
+def test_a_recipe_without_a_main_protein_skips_both_protein_gaps():
+    planned = [_planned(MONDAY, TACOS)]
+
+    assert _broken(SOUP, planned=planned, protein_gap=7, family_gap=7) == ()
+
+
+def test_rank_puts_the_fewest_broken_rules_first_and_keeps_the_given_order_among_equals():
+    day = DayRules(day=WEDNESDAY, max_minutes=30)
+    planned = [_planned(MONDAY, BACON_PASTA)]
+    rules = _rules(recipe_gap=14, family_gap=3)
+
+    ranked = rank([BACON_PASTA, CRAYFISH, PORK_STEW, SOUP, TACOS], day, rules=rules, nearby=nearby_of(day.day, planned))
+
+    assert [(recipe.name, len(broken)) for recipe, broken in ranked] == [
+        ("Soppa", 0),
+        ("Tacos", 0),
+        ("Kräftor", 1),
+        ("Fläskgryta", 1),
+        ("Baconpasta", 3),
+    ]
+
+
+def test_a_limited_time_event_and_a_special_event_decide_the_rules_one_recipe_breaks():
+    events = [
+        StoredEvent(id=uuid.uuid4(), day=WEDNESDAY, kind="limitedTime", note=None, max_minutes=20),
+        StoredEvent(id=uuid.uuid4(), day=WEDNESDAY, kind="special", note=None, tag="Kräftor"),
+    ]
+    [day] = event_rules([WEDNESDAY], _rules(limits={WEEKDAYS[WEDNESDAY.weekday()]: 60}), events)
+
+    assert _broken(PORK, day) == (LimitedTimeReason(max_minutes=20), MissingTagReason(tag="Kräftor"))
+    assert _broken(CRAYFISH, day) == (LimitedTimeReason(max_minutes=20),)
