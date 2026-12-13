@@ -245,6 +245,7 @@ def test_the_recipe_gap_looks_back_into_the_active_plan_before_the_period(client
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
+            "extra": None,
         },
         None,
         {
@@ -255,6 +256,7 @@ def test_the_recipe_gap_looks_back_into_the_active_plan_before_the_period(client
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
+            "extra": None,
         },
     ]
 
@@ -287,6 +289,7 @@ def test_deleting_a_recipe_empties_its_days_from_today_and_keeps_its_last_name_b
         "leftoversOf": None,
         "fromFreezer": [],
         "packs": [],
+        "extra": None,
     }
 
     resp = request(client, "DELETE", f"/api/v1/recipes/{gryta}", headers=headers)
@@ -302,6 +305,7 @@ def test_deleting_a_recipe_empties_its_days_from_today_and_keeps_its_last_name_b
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
+            "extra": None,
         },
         None,
         {
@@ -312,6 +316,7 @@ def test_deleting_a_recipe_empties_its_days_from_today_and_keeps_its_last_name_b
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
+            "extra": None,
         },
     ]
     assert _dinners(after["draft"]) == [None]
@@ -432,6 +437,7 @@ def test_a_day_can_have_more_servings_than_a_recipe(client, household, today):
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
+            "extra": None,
         }
     ]
 
@@ -455,6 +461,7 @@ def test_the_planner_never_picks_a_side_as_a_dinner(client, household, today):
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
+            "extra": None,
         }
     ]
     assert dinners.count(None) == 13
@@ -485,6 +492,7 @@ def test_a_recipe_with_ready_made_meals_is_not_deleted_and_its_plan_days_are_lef
                 "leftoversOf": None,
                 "fromFreezer": [],
                 "packs": [],
+                "extra": None,
             }
         ]
         * 2
