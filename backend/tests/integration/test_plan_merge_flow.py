@@ -372,3 +372,67 @@ def test_a_merge_and_an_edit_of_the_active_plan_or_an_event_at_once_both_succeed
     assert (merged["firstDay"], merged["lastDay"]) == (_day(today, 0), _day(today, 8))
     assert merged["days"][1]["dinner"] is None
     assert merged["days"][5]["dinner"] is None
+
+
+# ───────── Gap days, and the gaps of a draft on read ─────────
+
+
+def test_a_gap_day_is_an_ordinary_empty_day_for_the_picker(client, household, today):
+    _, headers = household
+    _active(client, headers, today, today + timedelta(days=2))
+    merged = _confirm(client, headers, _start(client, headers, today + timedelta(days=5), today + timedelta(days=6)))
+    gap = _day(today, 3)
+    assert merged["days"][3] == {"date": gap, "dinner": None, "noSuitableOption": None, "brokenRules": []}
+
+    candidates = request(client, "GET", f"{PLANS}/{merged['id']}/days/{gap}/candidates", headers=headers)
+    assert candidates.status_code == 200, candidates.text
+    assert len(candidates.json()) == 10
+    recipe_id = candidates.json()[0]["recipeId"]
+    placed = request(
+        client, "PUT", f"{PLANS}/{merged['id']}/days/{gap}/dinner", headers=headers, json={"recipeId": recipe_id}
+    )
+    assert placed.status_code == 200, placed.text
+    assert placed.json()["days"][3]["dinner"]["recipeId"] == recipe_id
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_a_drafts_broken_rules_look_at_the_kept_later_days_only_and_not_at_the_days_it_replaces(
+    client, household, today, keep
+):
+    """The recipe gap is 5 days. The active plan has a recipe on day 4 and on day 6, the draft covers days 3 to 5."""
+    org_id, headers = household
+    settings = request(client, "GET", "/api/v1/settings", headers=headers).json()
+    settings.update(recipeGapDays=5)
+    assert request(client, "PUT", "/api/v1/settings", headers=headers, json=settings).status_code == 200
+    recipe = _query("SELECT id FROM recipes WHERE household_id = $1 LIMIT 1", org_id)[0]["id"]
+    active = uuid.UUID(_active(client, headers, today + timedelta(days=4), today + timedelta(days=4))["id"])
+    _query(
+        "INSERT INTO plan_days (plan_id, household_id, day, recipe_id, recipe_name, servings)"
+        " VALUES ($1, $2, $3, $4, 'X', 4)",
+        active,
+        org_id,
+        today + timedelta(days=7),
+        recipe,
+    )
+    _query("UPDATE plans SET last_day = $2 WHERE id = $1", active, today + timedelta(days=7))
+    draft = _start(client, headers, today + timedelta(days=3), today + timedelta(days=5), keepLaterDinners=keep)
+
+    # The draft's other days are emptied, so only the active plan's days can break the rule.
+    for other in (4, 5):
+        emptied = request(client, "DELETE", f"{PLANS}/{draft['id']}/days/{_day(today, other)}/dinner", headers=headers)
+        assert emptied.status_code == 200, emptied.text
+
+    def broken(day: int) -> list:
+        placed = request(
+            client,
+            "PUT",
+            f"{PLANS}/{draft['id']}/days/{_day(today, day)}/dinner",
+            headers=headers,
+            json={"recipeId": str(recipe)},
+        )
+        assert placed.status_code == 200, placed.text
+        return placed.json()["days"][day - 3]["brokenRules"]
+
+    # Day 4 of the active plan is replaced by the draft: it counts for nothing, so day 3 only meets day 7's recipe
+    # (4 days later, inside the gap) while it is kept.
+    assert broken(3) == ([{"rule": "recipeGap"}] if keep else [])
