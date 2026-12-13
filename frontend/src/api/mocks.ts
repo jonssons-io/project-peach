@@ -87,11 +87,13 @@ export async function enableApiMocks(): Promise<void> {
       ...demo.demoMeals()
     ],
     {
-      plannedFor: (mealId) => events.plannedFor(mealId),
+      // Reserved by an event, or by a day the planner made (#240).
+      plannedFor: (mealId) =>
+        events.plannedFor(mealId) ?? planHandler.plannedBy(mealId),
       // The boxes the plans will freeze (#71).
       planned: () => planHandler.plannedMeals(),
       onChange: (mealId) => {
-        const date = events.plannedFor(mealId)
+        const date = events.plannedFor(mealId) ?? planHandler.plannedBy(mealId)
         if (date)
           planHandler.reproposeDays([
             date
