@@ -67,6 +67,7 @@ import {
 } from './dates'
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { FRIDGE_DAYS, leftoversDaysFor } from './leftovers'
+import { suggestPlanLength } from './length-suggestion-mock'
 import { mergePlans } from './overlap'
 import {
   assignPacks,
@@ -1201,6 +1202,26 @@ export function createPlanMockHandler({
           keepLaterDinners: draft?.keepLaterDinners ?? true
         }
       } satisfies CurrentPlans)
+    }
+
+    // The plan length suggestion (#74). Packs the active plan's dinners from
+    // today on have claimed don't count.
+    if (pathname === '/api/v1/plans/length-suggestion' && method === 'GET') {
+      const stock = stockOf(packs())
+      withPacks<Plan>(
+        [
+          current(active)
+        ],
+        stock
+      )
+      return Response.json(
+        suggestPlanLength({
+          recipes: recipes(),
+          ingredients: ingredients(),
+          stock,
+          defaultServings: settings().defaultServings
+        })
+      )
     }
 
     // Plan editing (#67): swap two days, or re-roll one.

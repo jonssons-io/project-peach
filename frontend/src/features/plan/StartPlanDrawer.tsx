@@ -1,8 +1,41 @@
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
-import { type Plan, type StartPlanBody, useStartPlan } from './api'
+import {
+  type Plan,
+  planLengthSuggestionQueryOptions,
+  type StartPlanBody,
+  useStartPlan
+} from './api'
 import { today } from './dates'
-import { StartPlanForm } from './StartPlanForm'
+import { StartPlanForm, type StartPlanFormProps } from './StartPlanForm'
+
+/**
+ * The form with the freezer's plan length suggestion (#75), asked for when
+ * the drawer opens. A new plan's period is prefilled from it, so the form
+ * waits for the answer; without one (the request failed) it opens as usual.
+ * Changing a draft's period doesn't wait: the suggestion is only shown.
+ */
+function SuggestedStartPlanForm(props: Omit<StartPlanFormProps, 'suggestion'>) {
+  const { t } = useTranslation()
+  const suggestion = useQuery(planLengthSuggestionQueryOptions())
+  if (!props.period && suggestion.isPending) {
+    return (
+      <p
+        role="status"
+        className="p-4 text-muted-foreground text-sm"
+      >
+        {t('common.loading')}
+      </p>
+    )
+  }
+  return (
+    <StartPlanForm
+      {...props}
+      suggestion={suggestion.data}
+    />
+  )
+}
 
 type StartPlanDrawerProps = {
   open: boolean
@@ -44,7 +77,7 @@ export function StartPlanDrawer({
       }
     >
       {open ? (
-        <StartPlanForm
+        <SuggestedStartPlanForm
           today={today()}
           period={period}
           confirmed={confirmed}
