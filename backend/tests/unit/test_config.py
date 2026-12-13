@@ -82,6 +82,27 @@ def test_cors_origins_accept_csv_or_json(raw, expected):
     assert _settings(cors_allow_origins=raw).cors_allow_origins_list == expected
 
 
+# ── Fresh-first ranking windows ────────────────────────
+
+
+def test_the_fresh_first_windows_default_to_every_day_of_a_weekly_cycle_being_early():
+    settings = _settings()
+
+    assert (settings.fresh_early_max_days, settings.fresh_late_min_days) == (7, 8)
+
+
+def test_the_fresh_first_windows_can_be_set():
+    settings = _settings(fresh_early_max_days=2, fresh_late_min_days=4)
+
+    assert (settings.fresh_early_max_days, settings.fresh_late_min_days) == (2, 4)
+
+
+@pytest.mark.parametrize(("early", "late"), [(3, 3), (4, 3), (-1, 3), (0, 0)])
+def test_the_late_window_must_start_after_the_early_one(early, late):
+    with pytest.raises(ValidationError):
+        _settings(fresh_early_max_days=early, fresh_late_min_days=late)
+
+
 # ── Web push (VAPID) ────────────────────────────────────
 
 
