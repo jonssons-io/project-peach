@@ -7,7 +7,11 @@ import {
   waitFor
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type DinnerCalendar, eventColorName } from '@/features/calendar/api'
+import {
+  type DinnerCalendar,
+  type DinnerCalendarProblem,
+  eventColorName
+} from '@/features/calendar/api'
 import { seedCalendars } from '@/features/calendar/mock-api'
 import { tk } from '@/test/tk'
 import { type CalendarContext, SettingsForm } from './SettingsDrawer'
@@ -62,7 +66,8 @@ const annasCalendar: DinnerCalendar = {
   calendarId: 'familjen@group.calendar.google.com',
   calendarName: 'Familjen',
   colorId: '2',
-  connectedByUserId: 'user-anna'
+  connectedByUserId: 'user-anna',
+  problem: null
 }
 
 describe('SettingsForm, Google Kalender (#83)', () => {
@@ -107,7 +112,8 @@ describe('SettingsForm, Google Kalender (#83)', () => {
       calendarId: 'mat@group.calendar.google.com',
       calendarName: 'Mat',
       colorId: '6',
-      connectedByUserId: 'user-me'
+      connectedByUserId: 'user-me',
+      problem: null
     })
   })
 
@@ -161,5 +167,83 @@ describe('SettingsForm, Google Kalender (#83)', () => {
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(onSubmit.mock.calls[0][0].dinnerCalendar).toBeNull()
+  })
+
+  describe('a dinner calendar with a problem', () => {
+    const noAccess = () =>
+      context({
+        access: {
+          granted: false,
+          connect: vi.fn(async () => undefined),
+          connecting: false,
+          failed: false
+        },
+        calendars: undefined
+      })
+
+    it('asks to connect again for reconnect', () => {
+      const calendar = noAccess()
+      renderForm(calendar, {
+        ...annasCalendar,
+        problem: 'reconnect'
+      })
+      expect(
+        screen.getByText(tk('settings.calendar.problem.reconnectTitle'))
+      ).toBeTruthy()
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: tk('settings.calendar.reconnect')
+        })
+      )
+      expect(calendar.access.connect).toHaveBeenCalledTimes(1)
+    })
+
+    it('treats a problem it does not know like reconnect', () => {
+      renderForm(noAccess(), {
+        ...annasCalendar,
+        problem: 'somethingNew' as DinnerCalendarProblem
+      })
+      expect(
+        screen.getByRole('button', {
+          name: tk('settings.calendar.reconnect')
+        })
+      ).toBeTruthy()
+    })
+
+    it('asks to pick a calendar for calendarUnavailable', () => {
+      renderForm(context(), {
+        ...annasCalendar,
+        problem: 'calendarUnavailable'
+      })
+      expect(
+        screen.getByText(tk('settings.calendar.problem.unavailableText'))
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole('button', {
+          name: tk('settings.calendar.reconnect')
+        })
+      ).toBeNull()
+    })
+
+    it('says to save once Google is connected again, and saves the same calendar', async () => {
+      const onSubmit = renderForm(context(), {
+        ...annasCalendar,
+        problem: 'reconnect'
+      })
+      expect(
+        screen.getByText(tk('settings.calendar.problem.reconnectSave'))
+      ).toBeTruthy()
+      save()
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+      expect(onSubmit.mock.calls[0][0].dinnerCalendar?.calendarId).toBe(
+        annasCalendar.calendarId
+      )
+    })
+
+    it('shows no banner without a problem', () => {
+      renderForm(context(), annasCalendar)
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
   })
 })

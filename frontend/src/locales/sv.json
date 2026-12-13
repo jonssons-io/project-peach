@@ -119,7 +119,17 @@
       "colorAssistive": "För middagarna i kalendern",
       "connect": "Koppla Google Kalender",
       "connecting": "Öppnar Google…",
-      "connectFailed": "Det gick inte att öppna Google. Försök igen."
+      "connectFailed": "Det gick inte att öppna Google. Försök igen.",
+      "reconnect": "Koppla igen",
+      "calendarAccessMissing": "Foodie har inte tillgång till din Google Kalender. Koppla Google Kalender igen och spara på nytt.",
+      "calendarNotWritable": "Du kan inte lägga in händelser i den kalendern. Välj en annan kalender.",
+      "problem": {
+        "reconnectTitle": "Middagarna når inte kalendern",
+        "reconnectText": "Googles åtkomst har försvunnit, till exempel för att den som kopplade kalendern lämnade hushållet eller drog tillbaka åtkomsten. Koppla ditt Google-konto igen och spara.",
+        "reconnectSave": "Ditt Google-konto är kopplat. Spara inställningarna så skrivs middagarna med ditt konto.",
+        "unavailableTitle": "Kalendern går inte att använda",
+        "unavailableText": "Google tillåter inte att middagar läggs in i den här kalendern, till exempel för att den togs bort. Välj en kalender och spara."
+      }
     },
     "cookingTime": {
       "title": "Matlagningstid",
