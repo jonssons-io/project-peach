@@ -17,6 +17,7 @@ const plan: Plan = {
   firstDay: '2026-12-19',
   lastDay: '2026-12-20',
   status: 'active',
+  keepLaterDinners: null,
   days: [
     {
       date: '2026-12-19',

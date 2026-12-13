@@ -21,7 +21,7 @@ import type { Recipe } from '@/features/recipes/api'
 import { recipeEmoji, recipeProtein } from '@/features/recipes/protein'
 import { cn } from '@/lib/utils'
 import type { Plan } from './api'
-import { formatDay, weekdayShort } from './dates'
+import { eventsPeriodOf, formatDay, weekdayShort } from './dates'
 import { kindBlockedOn } from './events'
 import { eventsQueryOptions, useSaveEvent } from './events-api'
 import { coverageLabel, plannedPackLines } from './freezer-packs'
@@ -245,7 +245,8 @@ function CandidateList({
   const { t } = useTranslation()
   const candidates = useQuery(slotCandidatesQueryOptions(plan.id, date))
   const meals = useQuery(freezerMealsQueryOptions())
-  const events = useQuery(eventsQueryOptions(plan.firstDay, plan.lastDay))
+  const period = eventsPeriodOf(plan)
+  const events = useQuery(eventsQueryOptions(period.from, period.to))
   const [search, setSearch] = useState('')
   const [protein, setProtein] = useState('')
   const [readyMade, setReadyMade] = useState(false)

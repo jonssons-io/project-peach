@@ -201,6 +201,7 @@ def get_plan_service(
     ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
     freezer_pack_repo: Annotated[FreezerPackRepositoryProtocol, Depends(get_freezer_pack_repository)],
     event_repo: Annotated[EventRepositoryProtocol, Depends(get_event_repository)],
+    freezer_meal_repo: Annotated[FreezerMealRepositoryProtocol, Depends(get_freezer_meal_repository)],
     calendar_sync: Annotated[CalendarSyncTriggerProtocol, Depends(get_calendar_sync_trigger)],
 ) -> PlanService:
     """Return PlanService with its repositories bound to the request session."""
@@ -211,6 +212,7 @@ def get_plan_service(
         ingredient_repo,
         freezer_pack_repo,
         event_repo,
+        freezer_meal_repo,
         calendar_sync=calendar_sync,
         freshness=Freshness(early_max_days=settings.fresh_early_max_days, late_min_days=settings.fresh_late_min_days),
     )

@@ -44,6 +44,7 @@ const cooking = (
   noSuitableOption: null,
   dinner: {
     recipeId,
+    recipeName: 'Recept',
     servings,
     leftoversOf: null,
     fromFreezer: [],
@@ -58,6 +59,7 @@ const plan = (days: PlanDay[]): Plan => ({
   firstDay: days[0].date,
   lastDay: days[days.length - 1].date,
   status: 'draft',
+  keepLaterDinners: true,
   days
 })
 

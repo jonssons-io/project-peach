@@ -6,7 +6,7 @@ from datetime import date
 from itertools import groupby
 from uuid import UUID
 
-from app.generated.models import FreezerMeal, FreezerMealGroup, FreezerMealInput
+from app.generated.models import FreezerMeal, FreezerMealGroup, FreezerMealInput, ProblemCode
 from app.repositories.protocols import (
     EventRepositoryProtocol,
     FreezerMealFields,
@@ -15,7 +15,7 @@ from app.repositories.protocols import (
     RecipeRepositoryProtocol,
     StoredFreezerMeal,
 )
-from app.services.errors import not_found, unprocessable
+from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
 
 NOT_FOUND = "Ready-made meal not found."
@@ -30,6 +30,7 @@ def _model(stored: StoredFreezerMeal, planned_for: date | None) -> FreezerMeal:
             "servings": stored.servings,
             "addedOn": stored.added_on,
             "plannedFor": planned_for,
+            "plannedFrom": stored.planned_from,
         }
     )
 
@@ -71,6 +72,7 @@ class FreezerMealService:
         current = await self._meals.get_locked(household.id, meal_id)
         if current is None:
             raise not_found(NOT_FOUND)
+        _refuse_planned(current)
         _check_recipe(recipe, keeps_recipe=body.recipe_id == current.recipe_id)
         stored = await self._meals.update(household.id, meal_id, _fields(body))
         if stored is None:
@@ -82,8 +84,21 @@ class FreezerMealService:
     async def delete(self, household: Household, meal_id: UUID) -> None:
         # A reserved meal is taken off its event (ON DELETE CASCADE). The day that reserved it eats what is left of its
         # meals, as the plan is read, so no plan day is written here.
+        current = await self._meals.get_locked(household.id, meal_id)
+        if current is None:
+            raise not_found(NOT_FOUND)
+        _refuse_planned(current)
         if not await self._meals.delete(household.id, meal_id):
             raise not_found(NOT_FOUND)
+
+
+def _refuse_planned(meal: StoredFreezerMeal) -> None:
+    """409: a planned box follows the dinner that makes it, so it can't be changed or removed here."""
+    if meal.planned_from is not None:
+        raise conflict(
+            f"This box is planned: {meal.planned_from.isoformat()}'s dinner makes it, so it follows that dinner.",
+            code=ProblemCode.PLANNED_MEAL,
+        )
 
 
 def _check_recipe(recipe: LockedRecipe | None, *, keeps_recipe: bool) -> None:

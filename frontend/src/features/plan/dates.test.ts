@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tk } from '@/test/tk'
 import {
   addDays,
+  eventsPeriodOf,
   formatDay,
   formatLongDay,
   formatPeriod,
@@ -117,5 +118,52 @@ describe('dates', () => {
         year: 2027
       })
     )
+  })
+})
+
+describe('eventsPeriodOf (#84)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('starts at the start of today\u2019s week, not the plan\u2019s first day', () => {
+    vi.useFakeTimers({
+      toFake: [
+        'Date'
+      ]
+    })
+    vi.setSystemTime(new Date('2026-12-16T12:00:00'))
+    expect(
+      eventsPeriodOf({
+        firstDay: '2026-01-05',
+        lastDay: '2027-02-28'
+      })
+    ).toEqual({
+      from: '2026-12-14',
+      to: '2027-02-28'
+    })
+  })
+
+  it('keeps a later first day, and stays within 366 days', () => {
+    vi.useFakeTimers({
+      toFake: [
+        'Date'
+      ]
+    })
+    vi.setSystemTime(new Date('2026-12-16T12:00:00'))
+    expect(
+      eventsPeriodOf({
+        firstDay: '2026-12-21',
+        lastDay: '2026-12-27'
+      })
+    ).toEqual({
+      from: '2026-12-21',
+      to: '2026-12-27'
+    })
+    const long = eventsPeriodOf({
+      firstDay: '2026-12-21',
+      lastDay: '2030-01-01'
+    })
+    expect(periodLength(long.from, long.to)).toBe(366)
   })
 })

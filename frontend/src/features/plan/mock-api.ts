@@ -155,13 +155,13 @@ export type KeptDay = string | NoSuitableOption | null
 
 /** A cooking day's choice for its extra servings, with its recipe (#71). */
 export type KeptExtra = {
-  recipeId: string
+  recipeId: string | null
   choice: PlanDayExtra
 }
 
 /** A day's side, with the recipe it was picked for. */
 export type KeptSide = {
-  recipeId: string
+  recipeId: string | null
   side: PreferredSide | null
 }
 
@@ -218,7 +218,7 @@ function pickSides<D extends Pick<PlanDay, 'date' | 'dinner'>>(
 
   for (const day of cooking) {
     if (!day.dinner) continue
-    const recipe = recipeOf(day.dinner.recipeId)
+    const recipe = recipeOf(day.dinner.recipeId ?? '')
     const options = recipe ? usableSides(recipe, recipes) : []
     const keep = kept.get(day.date)
     let side: PreferredSide | null
@@ -395,7 +395,7 @@ export function generateDays(
   // Recipes planned so far, for the gap: earlier days and the kept days.
   const planned: Planned[] = [
     ...earlier.flatMap((day) =>
-      day.dinner && !day.dinner.leftoversOf
+      day.dinner?.recipeId && !day.dinner.leftoversOf
         ? [
             {
               date: day.date,
@@ -633,6 +633,7 @@ export function generateDays(
           dinner: fromFreezer[0]
             ? {
                 recipeId: fromFreezer[0].recipeId,
+                recipeName: fromFreezer[0].recipeName,
                 servings: fromFreezer.reduce((sum, m) => sum + m.servings, 0),
                 leftoversOf: null,
                 fromFreezer,
@@ -652,6 +653,7 @@ export function generateDays(
           cooked && !cooked.leftoversOf && cooked.fromFreezer.length === 0
             ? {
                 recipeId: cooked.recipeId,
+                recipeName: cooked.recipeName,
                 servings: servingsOn(date),
                 leftoversOf: source.date,
                 fromFreezer: [],
@@ -672,6 +674,7 @@ export function generateDays(
         date,
         dinner: {
           recipeId: cookedThere.recipeId,
+          recipeName: cookedThere.recipeName,
           servings: servingsOn(date),
           leftoversOf: from,
           fromFreezer: [],
@@ -690,6 +693,7 @@ export function generateDays(
         typeof picked === 'string'
           ? {
               recipeId: picked,
+              recipeName: recipes.find((r) => r.id === picked)?.name ?? '',
               servings: servingsOn(date),
               leftoversOf: null,
               fromFreezer: [],
@@ -967,7 +971,7 @@ export function rankCandidates(
     ...days
   ].flatMap((day) =>
     day.date !== date &&
-    day.dinner &&
+    day.dinner?.recipeId &&
     !day.dinner.leftoversOf &&
     day.dinner.fromFreezer.length === 0
       ? [
@@ -1051,7 +1055,6 @@ export function createPlanMockHandler({
   previous = null
 }: PlanMockOptions) {
   let { active, draft } = plans
-  let nextId = 1
 
   /** The other plans' days before `plan` starts, for the gaps. */
   const earlierThan = (
@@ -1156,10 +1159,7 @@ export function createPlanMockHandler({
   /** Stores an edited plan as the draft or the active plan. */
   const save = (plan: Plan): Plan => {
     if (plan.status === 'draft') {
-      draft = {
-        ...plan,
-        keepLaterDinners: draft?.keepLaterDinners ?? true
-      }
+      draft = plan
     } else active = plan
     return plan
   }
@@ -1183,6 +1183,8 @@ export function createPlanMockHandler({
       previous = active
       active = null
     }
+    // A draft disappears once its last day has passed.
+    if (draft && draft.lastDay < today()) draft = null
 
     if (pathname === '/api/v1/plans/current' && method === 'GET') {
       // Stored, so a side picked for an older plan stays put (#73).
@@ -1195,10 +1197,7 @@ export function createPlanMockHandler({
       ])
       return Response.json({
         active: activeNow,
-        draft: draftNow && {
-          ...draftNow,
-          keepLaterDinners: draft?.keepLaterDinners ?? true
-        }
+        draft: draftNow
       } satisfies CurrentPlans)
     }
 
@@ -1317,7 +1316,7 @@ export function createPlanMockHandler({
       const error = invalidPeriod(body, today())
       if (error) return problem(422, 'Unprocessable Entity', error)
       draft = {
-        id: `plan-mock-${nextId++}`,
+        id: crypto.randomUUID(),
         firstDay: body.firstDay,
         lastDay: body.lastDay,
         status: 'draft',
@@ -1577,8 +1576,12 @@ export function createPlanMockHandler({
         return problem(404, 'Not Found', 'No draft plan with that id.')
       }
       // Confirming merges the draft into the active plan (#85).
-      const { keepLaterDinners, ...proposal } = draft
-      active = mergePlans(active, proposal, keepLaterDinners)
+      active = mergePlans(
+        active,
+        draft,
+        draft.keepLaterDinners ?? true,
+        today()
+      )
       draft = null
       return Response.json(presented(active))
     }
@@ -1611,7 +1614,7 @@ export function createPlanMockHandler({
         draft
       ]) {
         for (const day of plan?.days ?? []) {
-          if (day.dinner?.extra?.use !== 'freezer') {
+          if (day.dinner?.extra?.use !== 'freezer' || !day.dinner.recipeId) {
             if (plan === draft) byDate.delete(day.date)
             continue
           }
