@@ -48,7 +48,7 @@ HEADING_WORDS = frozenset(
         "duchessemos",
     }
 )
-_QUANTITY = re.compile(r"\d|[¼½¾⅓⅔⅛]")
+_STARTS_WITH_QUANTITY = re.compile(r"(?:(?:ca|cirka|ev)\.?\s*)?[\d¼½¾⅓⅔⅛]", re.IGNORECASE)
 
 
 class NoRecipeFound(Exception):
@@ -182,7 +182,8 @@ def _line(text: object) -> ReadLine:
 
 
 def is_heading_line(text: str) -> bool:
-    """A line with no quantity that ends in ":" or is a known heading word, in the sense of the import contract."""
-    if not text or _QUANTITY.search(text):
+    """A line that doesn't start with a quantity and ends in ":" or is a known heading word, in the sense of the import
+    contract (`Sås:`, `Till 4 portioner:`, `Servering`)."""
+    if not text or _STARTS_WITH_QUANTITY.match(text):
         return False
     return text.endswith(":") or text.lower().rstrip(":").strip() in HEADING_WORDS

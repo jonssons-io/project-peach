@@ -9,8 +9,8 @@ from fastapi import APIRouter, Depends, Path, Response, status
 from app.generated.models import IngredientLineDraft, IngredientLinesInput, Recipe, RecipeDraft
 from app.household import CurrentHousehold
 from app.request_bodies import RecipeBody, RecipeImportBody
-from app.services.deps import get_recipe_import_service, get_recipe_service
-from app.services.errors import not_implemented
+from app.services.deps import get_ingredient_line_service, get_recipe_import_service, get_recipe_service
+from app.services.ingredient_lines import IngredientLineService
 from app.services.recipe_import import RecipeImportService
 from app.services.recipes import RecipeService
 
@@ -40,15 +40,20 @@ async def import_recipe(
     household: CurrentHousehold,
     service: Annotated[RecipeImportService, Depends(get_recipe_import_service)],
 ) -> RecipeDraft:
-    draft = await service.import_url(body.url)
+    draft = await service.import_url(household.id, body.url)
     logger.info("importRecipe | household=%s lines=%d", household.id, len(draft.lines))
     return draft
 
 
-# TODO(#248): the line parser ticket replaces this stub.
 @router.post("/parse-lines", operation_id="parseIngredientLines", response_model=list[IngredientLineDraft])
-async def parse_ingredient_lines(body: IngredientLinesInput, household: CurrentHousehold) -> list[IngredientLineDraft]:
-    raise not_implemented()
+async def parse_ingredient_lines(
+    body: IngredientLinesInput,
+    household: CurrentHousehold,
+    service: Annotated[IngredientLineService, Depends(get_ingredient_line_service)],
+) -> list[IngredientLineDraft]:
+    lines = await service.parse_text(household.id, body.text)
+    logger.info("parseIngredientLines | household=%s lines=%d", household.id, len(lines))
+    return lines
 
 
 @router.get("/{recipeId}", operation_id="getRecipe", response_model=Recipe)
