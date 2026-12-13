@@ -1256,8 +1256,8 @@ components:
             packs** there). Only a cooking day from today on lists packs: a leftovers day, a freezer day, a day
             without a dinner and a day before today have none, and a cooking day whose recipe (or side recipe) has
             no freezable ingredient in stock has none either. A cooking day's packs cover its own servings and those
-            of the leftovers days eating from it, and its side recipe's freezable lines too. Ordered by ingredient
-            (A–Ö), then by the order the packs were claimed in.
+            of the leftovers days eating from it, and its side recipe's freezable lines too. In the order the freezer
+            lists its packs (`listFreezerPacks`): by ingredient A–Ö, and each ingredient's packs oldest first.
           items:
             $ref: '#/components/schemas/PlannedPack'
       required: [recipeId, recipeName, servings, side, leftoversOf, fromFreezer, packs]
@@ -1294,10 +1294,11 @@ components:
       enum: [full, partial, none]
       description: >-
         How well the freezer covers a recipe on a day, from the stock no other day has claimed (see **Freezer
-        packs** in `Plan`). `full`: every freezable ingredient of the recipe and of its side is covered at the
+        packs** in `Plan`). `full`: every freezable ingredient of the recipe is covered at the
         day's servings. A `wholePack` ingredient counts as covered by any pack, since the dinner follows the pack.
         `partial`: at least one is covered, at least in part, but not all. `none`: nothing is covered, or the recipe
-        has no freezable ingredient.
+        has no freezable ingredient. A candidate's side isn't picked until the dinner is placed, so only the recipe's
+        own lines count; a placed dinner's `packs` also hold its side recipe's.
 
     PlanDay:
       type: object
@@ -1531,14 +1532,17 @@ components:
           days') divided by the recipe's servings, rounded up to a whole base unit. A plain ingredient side has no
           amount and claims nothing. Ingredients that can't be frozen, ready-made meals and ingredients without a
           pack in the freezer need nothing from it.
-        - *The order.* Largest need first, then the earlier day, then the ingredient's id. So a day with more
-          servings gets its pick of the packs before an ordinary day does.
+        - *The order.* Only needs for the same ingredient compete for its packs, so per ingredient: the largest
+          need first, then the earlier day. A day with more servings thus gets its pick of the packs before an
+          ordinary day does.
         - *Which packs.* A `wholePack` ingredient takes the closest total to the need of one untouched pack or of two
           (the older pack, and a single pack before a pair, on a tie); a `loose` one takes a pack whose remainder is
           exactly the need, otherwise empties the smallest remainders first and takes the last part from the next.
           Within a kind, older packs (`addedOn`, then the order they were added) come first. A need the stock
-          can't cover takes what is there. Packs don't change a dinner's servings here: servings that a pack would
-          change, and a pack's extra servings, come with #70.
+          can't cover takes what is there. Packs don't change a dinner's servings here. The pack tolerance
+          (`packTolerancePercent` in the settings) is not used by this choice: servings that follow the pack beyond
+          the tolerance, and a pack's extra servings, come with #70, which also makes `PlanDinner.servings` include
+          the extra. The packs and the coverage then follow `PlanDinner.servings`.
         - *Coverage.* `listSlotCandidates` gives each recipe `full`, `partial` or `none` (see `FreezerCoverage`), from
           the stock the other days leave. `rerollPlanDay` and the planner use the same stock and coverage, and
           `setPlanDayDinner` places whatever recipe it is given.
