@@ -5,6 +5,7 @@ import {
   Outlet,
   redirect
 } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { TopBar } from '@/components/layout/TopBar'
 import { Button } from '@/components/ui/button'
 import { JoinHouseholdDialog } from '@/features/household/JoinHouseholdDialog'
@@ -76,6 +77,7 @@ function AuthenticatedLayout() {
 }
 
 function HouseholdGate() {
+  const { t } = useTranslation()
   const { state, prompt } = useEnsureHousehold()
 
   return (
@@ -83,14 +85,22 @@ function HouseholdGate() {
       <HouseholdContent state={state} />
       {prompt ? (
         <JoinHouseholdDialog
-          title={`Byta till ${prompt.household.name}?`}
-          intro={`Du är med i hushållet ${prompt.household.name}.`}
+          title={t('household.switchPrompt.title', {
+            name: prompt.household.name
+          })}
+          intro={t('household.switchPrompt.intro', {
+            name: prompt.household.name
+          })}
           leaving={prompt.leaving}
-          confirmLabel={`Byt till ${prompt.household.name}`}
-          declineLabel={`Lämna ${prompt.household.name}`}
-          pendingDeclineLabel="Lämnar…"
+          confirmLabel={t('household.switchPrompt.confirm', {
+            name: prompt.household.name
+          })}
+          declineLabel={t('household.switchPrompt.decline', {
+            name: prompt.household.name
+          })}
+          pendingDeclineLabel={t('household.switchPrompt.declining')}
           busy={prompt.busy}
-          error={prompt.failed ? 'Något gick fel. Försök igen.' : undefined}
+          error={prompt.failed ? t('app.somethingWentWrong') : undefined}
           onConfirm={prompt.confirm}
           onDecline={prompt.decline}
           onClose={prompt.askLater}
@@ -101,6 +111,7 @@ function HouseholdGate() {
 }
 
 function HouseholdContent({ state }: { state: HouseholdState }) {
+  const { t } = useTranslation()
   if (state === 'ready') return <Outlet />
 
   if (state === 'error') {
@@ -109,11 +120,15 @@ function HouseholdContent({ state }: { state: HouseholdState }) {
         role="alert"
         className="grid justify-items-start gap-3"
       >
-        <p>Det gick inte att förbereda ert hushåll.</p>
-        <Button onClick={() => window.location.reload()}>Försök igen</Button>
+        <p>{t('household.gate.failed')}</p>
+        <Button onClick={() => window.location.reload()}>
+          {t('common.retry')}
+        </Button>
       </div>
     )
   }
 
-  return <p className="text-muted-foreground">Förbereder ert hushåll…</p>
+  return (
+    <p className="text-muted-foreground">{t('household.gate.preparing')}</p>
+  )
 }

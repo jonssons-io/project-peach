@@ -1,5 +1,6 @@
 import { Loader2Icon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The screen around starting the app, signing in and opening a join link.
@@ -7,9 +8,10 @@ import type { ReactNode } from 'react'
  * going from one step to the next doesn't jump around.
  */
 export function StartScreen({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation()
   return (
     <main className="flex min-h-dvh flex-col items-center gap-8 px-4 pt-[18vh] pb-8">
-      <h1 className="font-semibold text-2xl">Foodie</h1>
+      <h1 className="font-semibold text-2xl">{t('app.name')}</h1>
       {children}
     </main>
   )

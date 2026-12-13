@@ -2,6 +2,7 @@ import { useAuth, useOrganizationList, useUser } from '@clerk/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   StartScreen,
   StartScreenCard,
@@ -77,6 +78,7 @@ type Phase =
  * it changes.
  */
 function JoinFlow({ token }: { token: string | null }) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { orgId } = useAuth()
@@ -132,7 +134,11 @@ function JoinFlow({ token }: { token: string | null }) {
   if (phase.kind === 'joining') {
     return (
       <StartScreen>
-        <StartScreenLoading label={`Går med i ${phase.householdName}…`} />
+        <StartScreenLoading
+          label={t('household.joinPage.joiningHousehold', {
+            name: phase.householdName
+          })}
+        />
       </StartScreen>
     )
   }
@@ -145,13 +151,12 @@ function JoinFlow({ token }: { token: string | null }) {
   if (linkGone) {
     return (
       <StartScreen>
-        <StartScreenCard title="Länken fungerar inte längre">
+        <StartScreenCard title={t('household.joinPage.linkGoneTitle')}>
           <p className="text-muted-foreground text-sm">
-            En länk gäller i 7 dagar och kan bara användas en gång. Be den som
-            bjöd in dig om en ny.
+            {t('household.joinPage.linkGoneText')}
           </p>
           <div className="flex justify-end">
-            <Button onClick={goHome}>Till Foodie</Button>
+            <Button onClick={goHome}>{t('household.joinPage.toApp')}</Button>
           </div>
         </StartScreenCard>
       </StartScreen>
@@ -161,12 +166,14 @@ function JoinFlow({ token }: { token: string | null }) {
   if (preview.isError) {
     return (
       <StartScreen>
-        <StartScreenCard title="Det gick inte att läsa länken">
+        <StartScreenCard title={t('household.joinPage.readFailedTitle')}>
           <p className="text-muted-foreground text-sm">
-            Kontrollera att du har internet och försök igen.
+            {t('household.joinPage.readFailedText')}
           </p>
           <div className="flex justify-end">
-            <Button onClick={() => preview.refetch()}>Försök igen</Button>
+            <Button onClick={() => preview.refetch()}>
+              {t('common.retry')}
+            </Button>
           </div>
         </StartScreenCard>
       </StartScreen>
@@ -176,7 +183,7 @@ function JoinFlow({ token }: { token: string | null }) {
   if (!preview.data || !isLoaded || userMemberships.isLoading) {
     return (
       <StartScreen>
-        <StartScreenLoading label="Läser inbjudan…" />
+        <StartScreenLoading label={t('household.joinPage.readingInvitation')} />
       </StartScreen>
     )
   }
@@ -192,7 +199,11 @@ function JoinFlow({ token }: { token: string | null }) {
   if (memberships.some((m) => m.id === household.organizationId)) {
     return (
       <StartScreen>
-        <StartScreenCard title={`Du är redan med i ${household.householdName}`}>
+        <StartScreenCard
+          title={t('household.joinPage.alreadyMemberTitle', {
+            name: household.householdName
+          })}
+        >
           <div className="flex justify-end">
             <Button
               onClick={async () => {
@@ -204,7 +215,7 @@ function JoinFlow({ token }: { token: string | null }) {
                 await goHome()
               }}
             >
-              Till Foodie
+              {t('household.joinPage.toApp')}
             </Button>
           </div>
         </StartScreenCard>
@@ -215,9 +226,15 @@ function JoinFlow({ token }: { token: string | null }) {
   const leaving = leavingAllBut(memberships, household.organizationId)
   return (
     <StartScreen>
-      <StartScreenCard title={`Gå med i ${household.householdName}?`}>
+      <StartScreenCard
+        title={t('household.joinPage.title', {
+          name: household.householdName
+        })}
+      >
         <p className="text-muted-foreground text-sm">
-          Du är inbjuden till hushållet {household.householdName}.{' '}
+          {t('household.joinPage.invited', {
+            name: household.householdName
+          })}{' '}
           {leavingText(leaving)}
         </p>
         {phase.kind === 'failed' ? (
@@ -225,7 +242,7 @@ function JoinFlow({ token }: { token: string | null }) {
             role="alert"
             className="text-destructive text-sm"
           >
-            Något gick fel. Försök igen.
+            {t('app.somethingWentWrong')}
           </p>
         ) : null}
         <div className="flex justify-end gap-2">
@@ -233,13 +250,13 @@ function JoinFlow({ token }: { token: string | null }) {
             variant="outline"
             onClick={goHome}
           >
-            Avböj
+            {t('household.joinPage.decline')}
           </Button>
           <Button
             variant={leaving.deleted.length > 0 ? 'destructive' : 'default'}
             onClick={() => join(household.householdName)}
           >
-            Gå med
+            {t('household.joinPage.join')}
           </Button>
         </div>
       </StartScreenCard>

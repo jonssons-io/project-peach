@@ -9,6 +9,7 @@ import {
   Trash2Icon
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
@@ -36,6 +37,7 @@ import {
 import {
   formatDay,
   formatPeriod,
+  formatWeekdayAndDay,
   fromToday,
   today,
   weekdayShort
@@ -62,6 +64,7 @@ type DrawerState = {
  * confirming it merges it into the confirmed plan (#85).
  */
 export function PlanPage() {
+  const { t } = useTranslation()
   const plans = useQuery(currentPlansQueryOptions())
   const recipes = useQuery(recipesQueryOptions())
   const [drawer, setDrawer] = useState<DrawerState>({
@@ -88,7 +91,7 @@ export function PlanPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 font-semibold text-2xl">
           <CalendarDaysIcon className="size-6" />
-          Planering
+          {t('planPage.title')}
         </h1>
         {/* A new plan can be made while one is confirmed (#85). With a
             draft, its own Ändra period button changes it instead. */}
@@ -101,7 +104,7 @@ export function PlanPage() {
             }
           >
             <PlusIcon />
-            Ny plan
+            {t('planPage.newPlan')}
           </Button>
         ) : null}
       </div>
@@ -111,19 +114,20 @@ export function PlanPage() {
           role="status"
           className="rounded-lg border bg-muted p-3 text-sm"
         >
-          {formatDay(day)} finns inte i någon aktuell plan. Planen kan vara
-          avslutad eller borttagen.
+          {t('planPage.dayNotInPlan', {
+            day: formatDay(day)
+          })}
         </p>
       ) : null}
 
       {plans.isPending || recipes.isPending ? (
-        <p className="text-muted-foreground">Laddar planen…</p>
+        <p className="text-muted-foreground">{t('planPage.loading')}</p>
       ) : plans.isError || recipes.isError ? (
         <div
           role="alert"
           className="grid justify-items-start gap-3"
         >
-          <p>Det gick inte att hämta planen.</p>
+          <p>{t('planPage.loadFailed')}</p>
           <Button
             variant="outline"
             onClick={() => {
@@ -131,7 +135,7 @@ export function PlanPage() {
               void recipes.refetch()
             }}
           >
-            Försök igen
+            {t('common.retry')}
           </Button>
         </div>
       ) : shown.length > 0 ? (
@@ -162,16 +166,13 @@ export function PlanPage() {
         ))
       ) : (
         <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
-          <p className="font-medium">Ingen plan just nu</p>
+          <p className="font-medium">{t('planPage.empty.title')}</p>
           <p className="text-muted-foreground text-sm">
-            Välj vilka dagar planen ska gälla, så föreslår appen en middag per
-            dag från receptbanken. Sedan kan ni se över förslaget och bekräfta
-            det.
+            {t('planPage.empty.description')}
           </p>
           {recipes.data.every((recipe) => recipe.isSide) ? (
             <p className="text-muted-foreground text-sm">
-              Receptbanken har inga huvudrätter, så förslaget blir tomt. Lägg
-              till recept först.
+              {t('planPage.empty.noMainCourses')}
             </p>
           ) : null}
           <Button
@@ -182,7 +183,7 @@ export function PlanPage() {
             }
           >
             <PlusIcon />
-            Planera middagar
+            {t('planPage.empty.start')}
           </Button>
         </div>
       )}
@@ -216,6 +217,7 @@ function PlanDays({
   /** YYYY-MM-DD: a day to mark, from a calendar link (#83). */
   highlightDay?: string
 }) {
+  const { t } = useTranslation()
   const events = useQuery(eventsQueryOptions(plan.firstDay, plan.lastDay))
   // For the empty-slot picker (#65): each recipe's protein, and the
   // proteins that left a day empty.
@@ -295,13 +297,13 @@ function PlanDays({
           role="alert"
           className="flex flex-wrap items-center gap-3 text-sm"
         >
-          <p>Det gick inte att hämta villkoren.</p>
+          <p>{t('planPage.errors.events')}</p>
           <Button
             variant="outline"
             size="sm"
             onClick={() => void events.refetch()}
           >
-            Försök igen
+            {t('common.retry')}
           </Button>
         </div>
       ) : null}
@@ -310,7 +312,7 @@ function PlanDays({
           role="alert"
           className="text-destructive text-sm"
         >
-          Det gick inte att flytta middagen. Försök igen.
+          {t('planPage.errors.swap')}
         </p>
       ) : null}
       {reroll.isError ? (
@@ -318,7 +320,7 @@ function PlanDays({
           role="alert"
           className="text-destructive text-sm"
         >
-          Det gick inte att ta fram ett nytt förslag. Försök igen.
+          {t('planPage.errors.reroll')}
         </p>
       ) : null}
       {setExtra.isError ? (
@@ -326,7 +328,7 @@ function PlanDays({
           role="alert"
           className="text-destructive text-sm"
         >
-          Det gick inte att ändra resterna. Försök igen.
+          {t('planPage.errors.extra')}
         </p>
       ) : null}
       {clear.isError ? (
@@ -334,7 +336,7 @@ function PlanDays({
           role="alert"
           className="text-destructive text-sm"
         >
-          Det gick inte att ta bort middagen. Försök igen.
+          {t('planPage.errors.clear')}
         </p>
       ) : null}
       {setSide.isError ? (
@@ -342,7 +344,7 @@ function PlanDays({
           role="alert"
           className="text-destructive text-sm"
         >
-          Det gick inte att byta tillbehör. Försök igen.
+          {t('planPage.errors.side')}
         </p>
       ) : null}
       <PlanWeeks
@@ -405,8 +407,13 @@ function PlanDays({
               servings,
               // A side opened from its dinner (#73) says so.
               description: recipes.find((r) => r.id === recipeId)?.isSide
-                ? `Tillbehör · ${weekdayShort(date).toLowerCase()} ${formatDay(date)}`
-                : `${weekdayShort(date)} ${formatDay(date)}`
+                ? t('planPage.recipeDrawer.sideDescription', {
+                    day: formatWeekdayAndDay(date)
+                  })
+                : t('planWeeks.dayLabel', {
+                    weekday: weekdayShort(date),
+                    day: formatDay(date)
+                  })
             }
           })
         }
@@ -475,6 +482,7 @@ function PlanView({
   onChangePeriod: () => void
   children: ReactNode
 }) {
+  const { t } = useTranslation()
   const confirm = useConfirmPlan()
   const discard = useDiscardPlan()
   const [discarding, setDiscarding] = useState(false)
@@ -497,7 +505,8 @@ function PlanView({
   // Texts count from today; earlier days of a running plan don't matter.
   const daysLeft = plan.days.filter((day) => day.date >= today()).length
   const recipeName = (id: string) =>
-    recipes.find((recipe) => recipe.id === id)?.name ?? 'Okänt recept'
+    recipes.find((recipe) => recipe.id === id)?.name ??
+    t('planPage.unknownRecipe')
 
   return (
     <div className="grid gap-4">
@@ -512,13 +521,21 @@ function PlanView({
                   : 'rounded-full bg-primary px-2 py-0.5 font-normal text-primary-foreground text-xs'
               }
             >
-              {isDraft ? 'Förslag' : 'Bekräftad'}
+              {isDraft
+                ? t('planPage.plan.statusDraft')
+                : t('planPage.plan.statusConfirmed')}
             </span>
           </p>
           <p className="text-muted-foreground text-sm">
             {isDraft
-              ? 'Se över förslaget och bekräfta det när det ser bra ut.'
-              : `${daysLeft} ${daysLeft === 1 ? 'dag' : 'dagar'}${plan.firstDay < today() ? ' kvar' : ''}, en middag per dag.`}
+              ? t('planPage.plan.draftHint')
+              : plan.firstDay < today()
+                ? t('planPage.plan.daysLeft', {
+                    count: daysLeft
+                  })
+                : t('planPage.plan.days', {
+                    count: daysLeft
+                  })}
           </p>
           {merged ? (
             <p className="text-amber-900 text-sm dark:text-amber-200">
@@ -536,14 +553,14 @@ function PlanView({
               }}
             >
               <Trash2Icon />
-              Släng förslaget
+              {t('planPage.plan.discard')}
             </Button>
             <Button
               variant="outline"
               onClick={onChangePeriod}
             >
               <CalendarRangeIcon />
-              Ändra period
+              {t('planPage.plan.changePeriod')}
             </Button>
             <Button
               disabled={confirm.isPending}
@@ -557,7 +574,9 @@ function PlanView({
               }}
             >
               <CheckIcon />
-              {confirm.isPending ? 'Bekräftar…' : 'Bekräfta plan'}
+              {confirm.isPending
+                ? t('planPage.plan.confirming')
+                : t('planPage.plan.confirm')}
             </Button>
           </div>
         ) : (
@@ -566,7 +585,7 @@ function PlanView({
             className="inline-flex h-9 items-center gap-2 rounded-md border bg-background px-4 font-medium text-sm transition-colors hover:bg-accent [&_svg]:size-4"
           >
             <ShoppingCartIcon />
-            Inköpslistor
+            {t('planPage.plan.shoppingLists')}
           </Link>
         )}
       </div>
@@ -576,7 +595,7 @@ function PlanView({
           role="alert"
           className="text-destructive text-sm"
         >
-          Det gick inte att bekräfta planen. Försök igen.
+          {t('planPage.errors.confirm')}
         </p>
       ) : null}
 
@@ -585,17 +604,15 @@ function PlanView({
       <ConfirmDialog
         open={discarding}
         onOpenChange={setDiscarding}
-        title="Släng förslaget?"
-        description={`Förslaget för ${formatPeriod(plan.firstDay, plan.lastDay)} tas bort. Ni kan starta en ny plan efteråt.`}
-        confirmLabel="Släng"
-        pendingLabel="Slänger…"
+        title={t('planPage.discardDialog.title')}
+        description={t('planPage.discardDialog.description', {
+          period: formatPeriod(plan.firstDay, plan.lastDay)
+        })}
+        confirmLabel={t('planPage.discardDialog.confirm')}
+        pendingLabel={t('planPage.discardDialog.pending')}
         destructive
         pending={discard.isPending}
-        error={
-          discard.isError
-            ? 'Det gick inte att slänga förslaget. Försök igen.'
-            : undefined
-        }
+        error={discard.isError ? t('planPage.errors.discard') : undefined}
         onConfirm={() =>
           discard.mutate(plan, {
             onSuccess: () => setDiscarding(false)
@@ -606,16 +623,12 @@ function PlanView({
       <ConfirmDialog
         open={confirmingOverlap}
         onOpenChange={setConfirmingOverlap}
-        title="Skriva över planerade middagar?"
-        description="De här dagarna i den bekräftade planen ändras. Frysvaror som var avsatta för dem går tillbaka till frysen, och deras kalenderhändelser tas bort."
-        confirmLabel="Bekräfta plan"
-        pendingLabel="Bekräftar…"
+        title={t('planPage.overlapDialog.title')}
+        description={t('planPage.overlapDialog.description')}
+        confirmLabel={t('planPage.plan.confirm')}
+        pendingLabel={t('planPage.plan.confirming')}
         pending={confirm.isPending}
-        error={
-          confirm.isError
-            ? 'Det gick inte att bekräfta planen. Försök igen.'
-            : undefined
-        }
+        error={confirm.isError ? t('planPage.errors.confirm') : undefined}
         onConfirm={() =>
           confirm.mutate(plan, {
             onSuccess: () => setConfirmingOverlap(false)
@@ -625,11 +638,11 @@ function PlanView({
         <div className="grid max-h-64 gap-3 overflow-y-auto text-sm">
           {[
             {
-              label: 'Skrivs över av den nya planen',
+              label: t('planPage.overlapDialog.overwritten'),
               days: overlap.overwritten
             },
             {
-              label: 'Tas bort',
+              label: t('planPage.overlapDialog.removed'),
               days: removedLater
             }
           ]
@@ -647,15 +660,17 @@ function PlanView({
                       className="flex gap-2"
                     >
                       <span className="w-24 shrink-0 whitespace-nowrap text-muted-foreground">
-                        {weekdayShort(removedDay.date)}{' '}
-                        {formatDay(removedDay.date)}
+                        {t('planWeeks.dayLabel', {
+                          weekday: weekdayShort(removedDay.date),
+                          day: formatDay(removedDay.date)
+                        })}
                       </span>
                       <span>
                         {removedDay.dinner
                           ? recipeName(removedDay.dinner.recipeId)
                           : removedDay.noSuitableOption
-                            ? 'Inget passande recept'
-                            : 'Ingen middag'}
+                            ? t('planWeeks.day.noSuitableRecipe')
+                            : t('planWeeks.day.noDinner')}
                       </span>
                     </li>
                   ))}

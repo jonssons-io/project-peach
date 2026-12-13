@@ -1,4 +1,5 @@
 import { TriangleAlertIcon, XIcon } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import type { Recipe } from '@/features/recipes/api'
 import {
@@ -40,8 +41,10 @@ export function UnusedBoughtNotice({
   recipes: Recipe[]
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const recipeName = (id: string) =>
-    recipes.find((recipe) => recipe.id === id)?.name ?? 'Okänt recept'
+    recipes.find((recipe) => recipe.id === id)?.name ??
+    t('planForms.unusedBought.unknownRecipe')
   const unused = warning.items.length > 0
   const stale = (warning.mayGoStale ?? []).length > 0
   return (
@@ -53,23 +56,25 @@ export function UnusedBoughtNotice({
       <div className="grid flex-1 gap-4">
         {unused ? (
           <section className="grid gap-2">
-            <p className="font-medium">Köpta varor blir över</p>
+            <p className="font-medium">
+              {t('planForms.unusedBought.unusedTitle')}
+            </p>
             <p>{unusedBoughtLead(warning, recipeName)}</p>
             <ItemList items={warning.items} />
             <p className="text-amber-900/80 dark:text-amber-100/80">
-              Nytt förslag väljer helst recept som går att laga av det som är
-              köpt eller finns i frysen.
+              {t('planForms.unusedBought.unusedHint')}
             </p>
           </section>
         ) : null}
         {stale ? (
           <section className="grid gap-2">
-            <p className="font-medium">Färskvaror kan bli dåliga</p>
+            <p className="font-medium">
+              {t('planForms.unusedBought.staleTitle')}
+            </p>
             <p>{mayGoStaleLead(warning, recipeName)}</p>
             <ItemList items={warning.mayGoStale} />
             <p className="text-amber-900/80 dark:text-amber-100/80">
-              De står på inköpslistan igen, märkta Köpt tidigare. Håller de
-              fortfarande kan ni bocka av dem som hemma i Inventera.
+              {t('planForms.unusedBought.staleHint')}
             </p>
           </section>
         ) : null}
@@ -78,7 +83,7 @@ export function UnusedBoughtNotice({
         variant="ghost"
         size="icon"
         className="-mt-1 -mr-1 shrink-0 hover:bg-amber-100 dark:hover:bg-amber-900"
-        aria-label="Stäng varningen"
+        aria-label={t('planForms.unusedBought.close')}
         onClick={onClose}
       >
         <XIcon />

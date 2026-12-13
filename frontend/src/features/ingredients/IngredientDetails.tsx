@@ -1,8 +1,16 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import type { Ingredient, ProteinFamily } from './api'
 import { FreshIcon, FrozenIcon, ProteinIcon, ThawIcon } from './icons'
-import { freezerLabel, freezerShort, thawPhrase, thawShort } from './labels'
+import {
+  freezerLabel,
+  freezerShort,
+  frozenTitle,
+  thawPhrase,
+  thawShort,
+  thawTitle
+} from './labels'
 
 /**
  * An ingredient's protein, fresh and freezer details in its list row. From
@@ -20,8 +28,13 @@ export function IngredientDetails({
   /** The ingredient's protein family, when it's a protein. */
   family?: ProteinFamily
 }) {
+  const { t } = useTranslation()
   const protein = ingredient.isProtein
-  const proteinTitle = family ? `Protein: ${family.name}` : 'Protein'
+  const proteinTitle = family
+    ? t('ingredients.details.proteinTitle', {
+        family: family.name
+      })
+    : t('ingredients.details.protein')
   const frozen = ingredient.canBeFrozen
   const thaw = frozen ? thawShort(ingredient.thawDaysAhead) : undefined
   const thawText = frozen ? thawPhrase(ingredient.thawDaysAhead) : undefined
@@ -36,19 +49,19 @@ export function IngredientDetails({
             icon={family ? <span>{family.emoji}</span> : <ProteinIcon />}
             title={proteinTitle}
           >
-            {family?.name ?? 'Protein'}
+            {family?.name ?? t('ingredients.details.protein')}
           </IconText>
         ) : null}
         {ingredient.fresh ? (
           <IconText
             icon={<FreshIcon />}
-            title="Färskvara"
+            title={t('ingredients.details.fresh')}
           />
         ) : null}
         {frozen ? (
           <IconText
             icon={<FrozenIcon />}
-            title={`Kan frysas: ${freezerLabel(ingredient.freezerMode).toLocaleLowerCase('sv')}`}
+            title={frozenTitle(ingredient.freezerMode)}
           >
             {freezerShort(ingredient.freezerMode)}
           </IconText>
@@ -56,7 +69,7 @@ export function IngredientDetails({
         {thaw ? (
           <IconText
             icon={<ThawIcon />}
-            title={`Tina ${thaw.toLocaleLowerCase('sv')}`}
+            title={thawTitle(ingredient.thawDaysAhead) ?? ''}
           >
             {thaw}
           </IconText>
@@ -71,13 +84,17 @@ export function IngredientDetails({
             ) : (
               <ProteinIcon className="text-current" />
             )}
-            {family ? `Protein · ${family.name}` : 'Protein'}
+            {family
+              ? t('ingredients.details.proteinChip', {
+                  family: family.name
+                })
+              : t('ingredients.details.protein')}
           </Chip>
         ) : null}
         {ingredient.fresh ? (
           <Chip className="bg-green-500/10 text-green-800 dark:text-green-300">
             <FreshIcon className="text-current" />
-            Färskvara
+            {t('ingredients.details.fresh')}
           </Chip>
         ) : null}
         {frozen ? (

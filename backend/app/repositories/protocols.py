@@ -468,6 +468,11 @@ class FreezerPackRepositoryProtocol(Protocol):
         """How many packs of this ingredient the household has."""
         ...
 
+    async def protein_totals(self, household_id: str) -> dict[UUID, int]:
+        """The total size of the household's packs per ingredient that is a protein now, in its base unit. Proteins
+        without packs are left out."""
+        ...
+
     async def create(self, household_id: str, fields: FreezerPackFields) -> StoredFreezerPack:
         """Add a pack, dated today in Europe/Stockholm."""
         ...

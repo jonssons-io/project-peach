@@ -21,6 +21,7 @@ import {
   ING_GRADDE,
   ING_TORTILLA
 } from '@/api/mock-ids'
+import { tk } from '@/test/tk'
 import {
   type Ingredient,
   ingredientsQueryOptions,
@@ -98,7 +99,9 @@ async function row(category: string, name: string) {
 async function pickFromMenu(name: string, item: string) {
   fireEvent.keyDown(
     await screen.findByRole('button', {
-      name: `Fler val för ${name}`
+      name: tk('ingredients.page.moreActions', {
+        name
+      })
     }),
     {
       key: 'Enter'
@@ -121,15 +124,28 @@ describe('IngredientsPage', () => {
     renderPage()
 
     const bacon = await row('Chark', 'Bacon')
-    expect(bacon.textContent).toContain('Färskvara')
-    expect(bacon.textContent).toContain('Tina 1 dag innan')
-    expect(bacon.textContent).toContain('Hel förpackning · tina 1 dag innan')
+    expect(bacon.textContent).toContain(tk('ingredients.details.fresh'))
+    expect(bacon.textContent).toContain(
+      tk('ingredients.thaw.title.daysBefore', {
+        count: 1
+      })
+    )
+    expect(bacon.textContent).toContain(
+      `${tk('ingredients.freezerModes.wholePack.label')} · ${tk(
+        'ingredients.thaw.phrase.daysBefore',
+        {
+          count: 1
+        }
+      )}`
+    )
     expect((await row('Skafferi', 'Tortillabröd')).textContent).toContain(
-      'Lösvikt'
+      tk('ingredients.freezerModes.loose.label')
     )
     expect(
       within(bacon).getByRole('button', {
-        name: 'Flytta Bacon'
+        name: tk('ingredients.page.move', {
+          name: 'Bacon'
+        })
       })
     ).toBeTruthy()
   })
@@ -139,56 +155,76 @@ describe('IngredientsPage', () => {
     renderPage()
 
     const bacon = await row('Chark', 'Bacon')
-    expect(bacon.textContent).toContain('Protein: Fläsk')
-    expect(bacon.textContent).toContain('Protein · Fläsk')
-    expect((await row('Mejeri', 'Grädde')).textContent).not.toContain('Protein')
+    expect(bacon.textContent).toContain(
+      tk('ingredients.details.proteinTitle', {
+        family: 'Fläsk'
+      })
+    )
+    expect(bacon.textContent).toContain(
+      tk('ingredients.details.proteinChip', {
+        family: 'Fläsk'
+      })
+    )
+    // Every protein key (protein, proteinTitle, proteinChip) starts with this.
+    expect((await row('Mejeri', 'Grädde')).textContent).not.toContain(
+      tk('ingredients.details.protein')
+    )
   })
 
   it('marks an ingredient as a protein with a new family', async () => {
     const data = mockBackend()
     renderPage()
 
-    await pickFromMenu('Grädde', 'Redigera')
+    await pickFromMenu('Grädde', tk('common.edit'))
     const drawer = await screen.findByRole('dialog', {
-      name: 'Redigera ingrediens'
+      name: tk('ingredients.drawer.titleEdit')
     })
-    fireEvent.click(await within(drawer).findByLabelText('Protein'))
+    fireEvent.click(
+      await within(drawer).findByLabelText(tk('ingredients.form.protein.label'))
+    )
     fireEvent.click(
       within(drawer).getByRole('button', {
-        name: 'Ny familj'
+        name: tk('ingredients.family.new')
       })
     )
-    fireEvent.change(within(drawer).getByLabelText(/^Namn på familjen/), {
-      target: {
-        value: 'Mejeri'
+    fireEvent.change(
+      within(drawer).getByLabelText(
+        new RegExp(`^${tk('ingredients.family.nameLabel')}`)
+      ),
+      {
+        target: {
+          value: 'Mejeri'
+        }
       }
-    })
+    )
     fireEvent.click(
       within(drawer).getByRole('button', {
-        name: 'Ost'
+        name: tk('ingredients.family.emojis.cheese')
       })
     )
     fireEvent.click(
       within(drawer).getByRole('button', {
-        name: 'Lägg till familj'
+        name: tk('ingredients.family.add')
       })
     )
     await waitFor(() =>
       expect(
         within(drawer).queryByRole('button', {
-          name: 'Lägg till familj'
+          name: tk('ingredients.family.add')
         })
       ).toBeNull()
     )
     fireEvent.click(
       within(drawer).getByRole('button', {
-        name: 'Spara'
+        name: tk('common.save')
       })
     )
 
     await waitFor(async () =>
       expect((await row('Mejeri', 'Grädde')).textContent).toContain(
-        'Protein · Mejeri'
+        tk('ingredients.details.proteinChip', {
+          family: 'Mejeri'
+        })
       )
     )
     const family = data.proteinFamilies.find((f) => f.name === 'Mejeri')
@@ -203,11 +239,14 @@ describe('IngredientsPage', () => {
     mockBackend()
     renderPage()
 
-    fireEvent.change(await screen.findByLabelText('Sök ingrediens'), {
-      target: {
-        value: 'grä'
+    fireEvent.change(
+      await screen.findByLabelText(tk('ingredients.page.search')),
+      {
+        target: {
+          value: 'grä'
+        }
       }
-    })
+    )
 
     expect(screen.getByText('Grädde')).toBeTruthy()
     expect(screen.queryByText('Bacon')).toBeNull()
@@ -226,25 +265,32 @@ describe('IngredientsPage', () => {
     })
     renderPage()
 
-    expect(await screen.findByText('Inga ingredienser än')).toBeTruthy()
+    expect(
+      await screen.findByText(tk('ingredients.page.emptyTitle'))
+    ).toBeTruthy()
   })
 
   it('edits an ingredient from its menu', async () => {
     const data = mockBackend()
     renderPage()
 
-    await pickFromMenu('Broccoli', 'Redigera')
+    await pickFromMenu('Broccoli', tk('common.edit'))
     const drawer = await screen.findByRole('dialog', {
-      name: 'Redigera ingrediens'
+      name: tk('ingredients.drawer.titleEdit')
     })
-    fireEvent.change(await within(drawer).findByLabelText(/^Namn/), {
-      target: {
-        value: 'Broccolibuketter'
+    fireEvent.change(
+      await within(drawer).findByLabelText(
+        new RegExp(`^${tk('ingredients.form.name.label')}`)
+      ),
+      {
+        target: {
+          value: 'Broccolibuketter'
+        }
       }
-    })
+    )
     fireEvent.click(
       within(drawer).getByRole('button', {
-        name: 'Spara'
+        name: tk('common.save')
       })
     )
 
@@ -258,13 +304,15 @@ describe('IngredientsPage', () => {
     const data = mockBackend()
     renderPage()
 
-    await pickFromMenu('Grädde', 'Ta bort')
+    await pickFromMenu('Grädde', tk('common.remove'))
     const dialog = await screen.findByRole('dialog', {
-      name: 'Ta bort Grädde?'
+      name: tk('ingredients.page.confirmRemove.title', {
+        name: 'Grädde'
+      })
     })
     fireEvent.click(
       within(dialog).getByRole('button', {
-        name: 'Ta bort'
+        name: tk('common.remove')
       })
     )
 
@@ -276,19 +324,23 @@ describe('IngredientsPage', () => {
     const data = mockBackend(seedData(), false, (id) => id === ING_GRADDE)
     renderPage()
 
-    await pickFromMenu('Grädde', 'Ta bort')
+    await pickFromMenu('Grädde', tk('common.remove'))
     const dialog = await screen.findByRole('dialog', {
-      name: 'Ta bort Grädde?'
+      name: tk('ingredients.page.confirmRemove.title', {
+        name: 'Grädde'
+      })
     })
     fireEvent.click(
       within(dialog).getByRole('button', {
-        name: 'Ta bort'
+        name: tk('common.remove')
       })
     )
 
     expect(
       await within(dialog).findByText(
-        'Det går inte att ta bort Grädde eftersom den används, till exempel i ett recept eller i frysen.'
+        tk('ingredients.errors.ingredientInUse', {
+          name: 'Grädde'
+        })
       )
     ).toBeTruthy()
     expect(data.ingredients.some((i) => i.id === ING_GRADDE)).toBe(true)
@@ -305,24 +357,31 @@ describe('IngredientsPage', () => {
       name: 'Gräddfil'
     })
 
-    await pickFromMenu('Grädde', 'Redigera')
+    await pickFromMenu('Grädde', tk('common.edit'))
     const drawer = await screen.findByRole('dialog', {
-      name: 'Redigera ingrediens'
+      name: tk('ingredients.drawer.titleEdit')
     })
-    fireEvent.change(await within(drawer).findByLabelText(/^Namn/), {
-      target: {
-        value: 'gräddfil'
+    fireEvent.change(
+      await within(drawer).findByLabelText(
+        new RegExp(`^${tk('ingredients.form.name.label')}`)
+      ),
+      {
+        target: {
+          value: 'gräddfil'
+        }
       }
-    })
+    )
     fireEvent.click(
       within(drawer).getByRole('button', {
-        name: 'Spara'
+        name: tk('common.save')
       })
     )
 
     expect(
       await within(drawer).findByText(
-        'Det finns redan en ingrediens som heter gräddfil. Välj ett annat namn.'
+        tk('ingredients.errors.duplicateIngredient', {
+          name: 'gräddfil'
+        })
       )
     ).toBeTruthy()
     expect(data.ingredients.find((i) => i.id === ING_GRADDE)?.name).toBe(
@@ -335,20 +394,27 @@ describe('IngredientsPage', () => {
 
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Byt namn på Chark'
+        name: tk('ingredients.page.renameCategory', {
+          name: 'Chark'
+        })
       })
     )
     const drawer = await screen.findByRole('dialog', {
-      name: 'Byt namn på kategori'
+      name: tk('ingredients.categoryDrawer.title')
     })
-    fireEvent.change(within(drawer).getByLabelText(/^Namn/), {
-      target: {
-        value: '  Kött och chark '
+    fireEvent.change(
+      within(drawer).getByLabelText(
+        new RegExp(`^${tk('ingredients.categoryDrawer.nameLabel')}`)
+      ),
+      {
+        target: {
+          value: '  Kött och chark '
+        }
       }
-    })
+    )
     fireEvent.click(
       within(drawer).getByRole('button', {
-        name: 'Spara'
+        name: tk('common.save')
       })
     )
 
@@ -370,12 +436,14 @@ describe('IngredientsPage', () => {
 
     expect(
       await screen.findByRole('region', {
-        name: 'Utan kategori'
+        name: tk('ingredients.uncategorised')
       })
     ).toBeTruthy()
     expect(
       screen.queryByRole('button', {
-        name: 'Byt namn på Utan kategori'
+        name: tk('ingredients.page.renameCategory', {
+          name: tk('ingredients.uncategorised')
+        })
       })
     ).toBeNull()
   })
@@ -386,13 +454,17 @@ describe('IngredientsPage', () => {
 
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Byt namn på Chark'
+        name: tk('ingredients.page.renameCategory', {
+          name: 'Chark'
+        })
       })
     )
     const drawer = await screen.findByRole('dialog', {
-      name: 'Byt namn på kategori'
+      name: tk('ingredients.categoryDrawer.title')
     })
-    const name = within(drawer).getByLabelText(/^Namn/)
+    const name = within(drawer).getByLabelText(
+      new RegExp(`^${tk('ingredients.categoryDrawer.nameLabel')}`)
+    )
     fireEvent.change(name, {
       target: {
         value: 'mejeri'
@@ -400,13 +472,15 @@ describe('IngredientsPage', () => {
     })
     expect(
       await within(drawer).findByText(
-        'Det finns redan en kategori som heter mejeri. Välj ett annat namn.'
+        tk('ingredients.errors.categoryNameTaken', {
+          name: 'mejeri'
+        })
       )
     ).toBeTruthy()
     expect(
       (
         within(drawer).getByRole('button', {
-          name: 'Spara'
+          name: tk('common.save')
         }) as HTMLButtonElement
       ).disabled
     ).toBe(true)
@@ -418,7 +492,7 @@ describe('IngredientsPage', () => {
     })
     fireEvent.click(
       within(drawer).getByRole('button', {
-        name: 'Spara'
+        name: tk('common.save')
       })
     )
     await waitFor(() =>
@@ -440,26 +514,35 @@ describe('IngredientsPage', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Byt namn på Chark'
+        name: tk('ingredients.page.renameCategory', {
+          name: 'Chark'
+        })
       })
     )
     const drawer = await screen.findByRole('dialog', {
-      name: 'Byt namn på kategori'
+      name: tk('ingredients.categoryDrawer.title')
     })
-    fireEvent.change(within(drawer).getByLabelText(/^Namn/), {
-      target: {
-        value: 'kött'
+    fireEvent.change(
+      within(drawer).getByLabelText(
+        new RegExp(`^${tk('ingredients.categoryDrawer.nameLabel')}`)
+      ),
+      {
+        target: {
+          value: 'kött'
+        }
       }
-    })
+    )
     fireEvent.click(
       within(drawer).getByRole('button', {
-        name: 'Spara'
+        name: tk('common.save')
       })
     )
 
     expect(
       await within(drawer).findByText(
-        'Det finns redan en kategori som heter kött. Välj ett annat namn.'
+        tk('ingredients.errors.categoryNameTaken', {
+          name: 'kött'
+        })
       )
     ).toBeTruthy()
     expect(data.storeCategories.find((c) => c.id === CAT_CHARK)?.name).toBe(

@@ -12,6 +12,7 @@ import {
   DEFAULT_SETTINGS,
   type HouseholdSettings
 } from '@/features/settings/settings'
+import { tk } from '@/test/tk'
 import type { PlanDay, SlotRule } from './api'
 import type { PlanEvent } from './events-api'
 import { generateDays } from './mock-api'
@@ -213,6 +214,88 @@ describe('the slot-emptying rules', () => {
     ])
   })
 
+  // The contract (#62): a gap of N days lets a repeat come N days later.
+  it('lets the protein come back when the gap has passed', () => {
+    const days = generate(
+      [
+        recipe('bacon', 20, ING_BACON)
+      ],
+      {
+        lastDay: '2026-12-18',
+        settings: {
+          proteinGapDays: 3
+        }
+      }
+    )
+    expect(days.map((d) => d.dinner?.recipeId ?? null)).toEqual([
+      'bacon',
+      null,
+      null,
+      'bacon',
+      null
+    ])
+  })
+
+  it('lets the family come back two days later with a gap of two', () => {
+    const days = generate(
+      [
+        recipe('bacon', 20, ING_BACON),
+        recipe('kotlett', 20, ING_KOTLETT)
+      ],
+      {
+        lastDay: '2026-12-16',
+        settings: {
+          proteinFamilyGapDays: 2
+        }
+      }
+    )
+    // Pork on Monday and Wednesday is fine.
+    expect(days.map((d) => d.dinner?.recipeId ?? null)).toEqual([
+      'bacon',
+      null,
+      'bacon'
+    ])
+  })
+
+  it('lets the recipe come back when the recipe gap has passed', () => {
+    const days = generate(
+      [
+        recipe('soup', 20, null)
+      ],
+      {
+        lastDay: '2026-12-16',
+        settings: {
+          recipeGapDays: 2
+        }
+      }
+    )
+    expect(days.map((d) => d.dinner?.recipeId ?? null)).toEqual([
+      'soup',
+      null,
+      'soup'
+    ])
+  })
+
+  it('rules nothing out with a gap of one day', () => {
+    const days = generate(
+      [
+        recipe('bacon', 20, ING_BACON)
+      ],
+      {
+        lastDay: '2026-12-15',
+        settings: {
+          recipeGapDays: 1,
+          proteinGapDays: 1,
+          proteinFamilyGapDays: 1
+        }
+      }
+    )
+    expect(days.map((d) => d.dinner?.recipeId ?? null)).toEqual([
+      'bacon',
+      'bacon'
+    ])
+  })
+
   it('lets recipes without a protein skip the protein gaps', () => {
     const days = generate(
       [
@@ -242,7 +325,7 @@ describe('the slot-emptying rules', () => {
       {
         settings: {
           recipeGapDays: 5,
-          proteinFamilyGapDays: 2
+          proteinFamilyGapDays: 3
         },
         earlier: [
           day('2026-12-12', 'kyckling'),
@@ -418,12 +501,23 @@ describe('slotRuleLabel', () => {
       }
     ]
     expect(rules.map((rule) => slotRuleLabel(rule, tuesday, names))).toEqual([
-      'Tidsgräns: max 20 min',
-      'Max 30 min på tisdagar',
-      'Inget recept har taggen Fest',
-      'Samma protein nyligen: bacon och kycklingfilé',
-      'Samma proteinfamilj nyligen: fläsk',
-      'Samma recept nyligen'
+      tk('plan.slotRules.limitedTime', {
+        minutes: 20
+      }),
+      tk('plan.slotRules.weekdayTime', {
+        minutes: 30,
+        weekdays: tk('plan.slotRules.weekdayPlural.tuesday')
+      }),
+      tk('plan.slotRules.special', {
+        tag: 'Fest'
+      }),
+      tk('plan.slotRules.proteinGapNamed', {
+        names: 'bacon och kycklingfilé'
+      }),
+      tk('plan.slotRules.proteinFamilyGapNamed', {
+        names: 'fläsk'
+      }),
+      tk('plan.slotRules.recipeGap')
     ])
   })
 
@@ -438,7 +532,7 @@ describe('slotRuleLabel', () => {
         },
         '2026-12-15'
       )
-    ).toBe('Samma protein nyligen')
+    ).toBe(tk('plan.slotRules.proteinGap'))
   })
 
   it('explains a flag with no rule', () => {
@@ -450,7 +544,45 @@ describe('slotRuleLabel', () => {
         '2026-12-15'
       )
     ).toEqual([
-      'Receptbanken har inga huvudrätter'
+      tk('plan.slotRules.noCandidates')
+    ])
+  })
+
+  it('says the recipe bank has no mains only when that is the cause (#206)', () => {
+    const lines = (recipes: Recipe[]) =>
+      noSuitableOptionLines(
+        {
+          reasons: []
+        },
+        '2026-12-15',
+        {
+          recipes
+        }
+      )
+    const side = {
+      ...recipe('ris', 20, null),
+      isSide: true
+    }
+    expect(lines([])).toEqual([
+      tk('plan.slotRules.noMainRecipes')
+    ])
+    expect(
+      lines([
+        side
+      ])
+    ).toEqual([
+      tk('plan.slotRules.noMainRecipes')
+    ])
+    // Every main has a special tag, so an ordinary day has no candidates.
+    expect(
+      lines([
+        side,
+        recipe('wraps', 20, ING_BACON, [
+          'Fest'
+        ])
+      ])
+    ).toEqual([
+      tk('plan.slotRules.noCandidates')
     ])
   })
 })
@@ -465,7 +597,11 @@ describe('candidateRuleLabel (#65)', () => {
         },
         '2026-12-15'
       )
-    ).toBe('Saknar taggen Kräftor')
+    ).toBe(
+      tk('plan.slotRules.missingTag', {
+        tag: 'Kräftor'
+      })
+    )
     expect(
       candidateRuleLabel(
         {
@@ -477,7 +613,11 @@ describe('candidateRuleLabel (#65)', () => {
         },
         '2026-12-15'
       )
-    ).toBe('Specialrecept (Fest och Jul)')
+    ).toBe(
+      tk('plan.slotRules.specialRecipe', {
+        tags: 'Fest och Jul'
+      })
+    )
   })
 
   it('labels the other rules like the flag', () => {
@@ -489,6 +629,11 @@ describe('candidateRuleLabel (#65)', () => {
         },
         '2026-12-15'
       )
-    ).toBe('Max 30 min på tisdagar')
+    ).toBe(
+      tk('plan.slotRules.weekdayTime', {
+        minutes: 30,
+        weekdays: tk('plan.slotRules.weekdayPlural.tuesday')
+      })
+    )
   })
 })

@@ -1,6 +1,7 @@
 import { type AnyFieldApi, useForm, useStore } from '@tanstack/react-form'
 import { PlusIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { isConflict } from '@/api/problem'
 import { CheckboxField } from '@/components/form/CheckboxField'
 import { Field, fieldError } from '@/components/form/Field'
@@ -20,10 +21,10 @@ import type {
 } from './api'
 import { FreshIcon, FrozenIcon, ProteinIcon, ThawIcon } from './icons'
 import {
-  BASE_UNITS,
+  baseUnits,
   duplicateCategoryMessage,
   duplicateIngredientMessage,
-  FREEZER_MODES,
+  freezerModes,
   frozenLockedMessage,
   type IngredientUsage,
   sameName,
@@ -37,26 +38,10 @@ export const MAX_THAW_DAYS = 7
 /** How a freezable ingredient is thawed, as picked in the form. */
 type ThawMode = 'none' | 'sameDay' | 'daysAhead'
 
-const THAW_OPTIONS: {
-  value: ThawMode
-  label: string
-  description: string
-}[] = [
-  {
-    value: 'daysAhead',
-    label: 'Dagar innan',
-    description: 'Påminnelse några dagar innan den lagas'
-  },
-  {
-    value: 'sameDay',
-    label: 'Samma dag',
-    description: 'Påminnelse på morgonen samma dag'
-  },
-  {
-    value: 'none',
-    label: 'Behöver inte tinas',
-    description: 'Kan tas direkt ur frysen, t.ex. ärtor'
-  }
+const THAW_MODES: ThawMode[] = [
+  'daysAhead',
+  'sameDay',
+  'none'
 ]
 
 function thawMode(days: number | null | undefined): ThawMode {
@@ -64,11 +49,6 @@ function thawMode(days: number | null | undefined): ThawMode {
   if (days === 0) return 'sameDay'
   return 'daysAhead'
 }
-
-const UNIT_OPTIONS = BASE_UNITS.map((unit) => ({
-  value: unit.value,
-  label: `${unit.label} (${unit.short})`
-}))
 
 type FormValues = {
   name: string
@@ -176,6 +156,7 @@ export function IngredientForm({
   saveError,
   usage
 }: IngredientFormProps) {
+  const { t } = useTranslation()
   const form = useForm({
     defaultValues: toFormValues(ingredient, initialName),
     onSubmit: ({ value }) => onSubmit(toInput(value))
@@ -183,6 +164,15 @@ export function IngredientForm({
   const canBeFrozen = useStore(form.store, (state) => state.values.canBeFrozen)
   const thawModeValue = useStore(form.store, (state) => state.values.thawMode)
   const isProtein = useStore(form.store, (state) => state.values.isProtein)
+  const unitOptions = baseUnits().map((unit) => ({
+    value: unit.value,
+    label: `${unit.label} (${unit.short})`
+  }))
+  const thawOptions = THAW_MODES.map((value) => ({
+    value,
+    label: t(`ingredients.form.thawMode.options.${value}.label`),
+    description: t(`ingredients.form.thawMode.options.${value}.description`)
+  }))
 
   return (
     <form
@@ -199,9 +189,8 @@ export function IngredientForm({
           validators={{
             onChange: ({ value }) => {
               const name = value.trim()
-              if (!name) return 'Fyll i ett namn.'
-              if (name.length > 100)
-                return 'Korta namnet till högst 100 tecken.'
+              if (!name) return t('ingredients.form.name.required')
+              if (name.length > 100) return t('ingredients.form.name.tooLong')
               const taken = existingNames.some(
                 (other) =>
                   sameName(other, name) &&
@@ -217,9 +206,9 @@ export function IngredientForm({
           {(field) => (
             <TextField
               field={field}
-              label="Namn"
+              label={t('ingredients.form.name.label')}
               required
-              placeholder="t.ex. Bacon"
+              placeholder={t('ingredients.form.name.placeholder')}
             />
           )}
         </form.Field>
@@ -227,7 +216,8 @@ export function IngredientForm({
         <form.Field
           name="storeCategoryId"
           validators={{
-            onChange: ({ value }) => (value ? undefined : 'Välj en kategori.')
+            onChange: ({ value }) =>
+              value ? undefined : t('ingredients.form.category.required')
           }}
         >
           {(field) => (
@@ -251,11 +241,11 @@ export function IngredientForm({
           {(field) => (
             <RadioGroupField
               field={field}
-              label="Grundenhet"
+              label={t('ingredients.form.baseUnit.label')}
               required
               columns={3}
-              options={UNIT_OPTIONS}
-              info="Mängder i recept, frysen och inköpslistan anges i den här enheten."
+              options={unitOptions}
+              info={t('ingredients.form.baseUnit.info')}
             />
           )}
         </form.Field>
@@ -272,10 +262,10 @@ export function IngredientForm({
           {(field) => (
             <CheckboxField
               field={field}
-              label="Protein"
+              label={t('ingredients.form.protein.label')}
               icon={<ProteinIcon />}
-              assistiveText="Kött, fisk eller annat som rätten byggs kring"
-              info="Planeringen undviker samma protein, och samma proteinfamilj, för tätt inpå varandra. Hur tätt ställer ni in under Inställningar."
+              assistiveText={t('ingredients.form.protein.assistiveText')}
+              info={t('ingredients.form.protein.info')}
             />
           )}
         </form.Field>
@@ -290,7 +280,7 @@ export function IngredientForm({
                 ],
                 onChange: ({ value, fieldApi }) =>
                   fieldApi.form.getFieldValue('isProtein') && !value
-                    ? 'Välj en familj, eller lägg till en ny.'
+                    ? t('ingredients.form.protein.familyRequired')
                     : undefined
               }}
             >
@@ -309,10 +299,10 @@ export function IngredientForm({
           {(field) => (
             <CheckboxField
               field={field}
-              label="Färskvara"
+              label={t('ingredients.form.fresh.label')}
               icon={<FreshIcon />}
-              assistiveText="Kort hållbarhet, handlas nära dagen den lagas"
-              info="Planeringen lägger rätter med färskvaror tidigt efter en handling."
+              assistiveText={t('ingredients.form.fresh.assistiveText')}
+              info={t('ingredients.form.fresh.info')}
             />
           )}
         </form.Field>
@@ -339,9 +329,9 @@ export function IngredientForm({
           {(field) => (
             <CheckboxField
               field={field}
-              label="Kan frysas"
+              label={t('ingredients.form.canBeFrozen.label')}
               icon={<FrozenIcon />}
-              assistiveText="Kan ligga i frysen och planeras därifrån"
+              assistiveText={t('ingredients.form.canBeFrozen.assistiveText')}
             />
           )}
         </form.Field>
@@ -352,9 +342,9 @@ export function IngredientForm({
               {(field) => (
                 <RadioGroupField
                   field={field}
-                  label="Frysläge"
+                  label={t('ingredients.form.freezerMode.label')}
                   required
-                  options={FREEZER_MODES}
+                  options={freezerModes()}
                 />
               )}
             </form.Field>
@@ -364,11 +354,11 @@ export function IngredientForm({
                 {(field) => (
                   <RadioGroupField
                     field={field}
-                    label="Tina i förväg"
+                    label={t('ingredients.form.thawMode.label')}
                     icon={<ThawIcon />}
                     required
-                    options={THAW_OPTIONS}
-                    info="Appen påminner er om att ta fram den ur frysen."
+                    options={thawOptions}
+                    info={t('ingredients.form.thawMode.info')}
                   />
                 )}
               </form.Field>
@@ -385,7 +375,9 @@ export function IngredientForm({
                         days < 1 ||
                         days > MAX_THAW_DAYS
                       ) {
-                        return `Ange ett heltal mellan 1 och ${MAX_THAW_DAYS}.`
+                        return t('ingredients.form.thawDays.invalid', {
+                          max: MAX_THAW_DAYS
+                        })
                       }
                       return undefined
                     }
@@ -394,10 +386,15 @@ export function IngredientForm({
                   {(field) => (
                     <NumberField
                       field={field}
-                      label="Antal dagar innan"
+                      label={t('ingredients.form.thawDays.label')}
                       required
-                      unit="dagar"
-                      assistiveText={`1–${MAX_THAW_DAYS} dagar`}
+                      unit={t('ingredients.form.thawDays.unit')}
+                      assistiveText={t(
+                        'ingredients.form.thawDays.assistiveText',
+                        {
+                          max: MAX_THAW_DAYS
+                        }
+                      )}
                       className="max-w-48"
                     />
                   )}
@@ -429,13 +426,13 @@ export function IngredientForm({
                 variant="outline"
                 onClick={onCancel}
               >
-                Avbryt
+                {t('common.cancel')}
               </Button>
               <Button
                 type="submit"
                 disabled={!canSubmit || isSubmitting}
               >
-                {isSubmitting ? 'Sparar…' : 'Spara'}
+                {isSubmitting ? t('common.saving') : t('common.save')}
               </Button>
             </div>
           )}
@@ -458,6 +455,7 @@ function CategoryField({
   categories,
   onCreateCategory
 }: CategoryFieldProps) {
+  const { t } = useTranslation()
   const newId = useId()
   // Categories added here, shown even before the parent's list refetches.
   const [added, setAdded] = useState<StoreCategory[]>([])
@@ -480,7 +478,7 @@ function CategoryField({
   const add = async () => {
     const trimmed = name.trim()
     if (!trimmed) {
-      setAddError('Fyll i ett namn på kategorin.')
+      setAddError(t('ingredients.form.category.newNameRequired'))
       return
     }
     const existing = options.find((c) => sameName(c.name, trimmed))
@@ -502,7 +500,7 @@ function CategoryField({
       setAddError(
         isConflict(error)
           ? duplicateCategoryMessage(trimmed)
-          : 'Det gick inte att lägga till kategorin. Försök igen.'
+          : t('ingredients.form.category.addFailed')
       )
     } finally {
       setPending(false)
@@ -512,10 +510,10 @@ function CategoryField({
   return (
     <div className="grid gap-3">
       <Field
-        label="Butikskategori"
+        label={t('ingredients.form.category.label')}
         required
-        assistiveText="Var i butiken den finns"
-        info="Inköpslistan grupperas efter butikskategori."
+        assistiveText={t('ingredients.form.category.assistiveText')}
+        info={t('ingredients.form.category.info')}
         error={fieldError(field)}
       >
         {(control) => (
@@ -532,7 +530,7 @@ function CategoryField({
                 value=""
                 disabled
               >
-                Välj kategori
+                {t('ingredients.form.category.placeholder')}
               </option>
               {options.map((category) => (
                 <option
@@ -549,7 +547,7 @@ function CategoryField({
                 onClick={() => setAdding(true)}
               >
                 <PlusIcon />
-                Ny kategori
+                {t('ingredients.form.category.new')}
               </Button>
             )}
           </div>
@@ -562,13 +560,13 @@ function CategoryField({
             htmlFor={newId}
             className="font-medium text-sm"
           >
-            Ny kategori
+            {t('ingredients.form.category.new')}
           </label>
           <div className="flex gap-2">
             <Input
               id={newId}
               autoComplete="off"
-              placeholder="t.ex. Chark"
+              placeholder={t('ingredients.form.category.newPlaceholder')}
               value={name}
               onChange={(event) => {
                 setName(event.target.value)
@@ -589,7 +587,9 @@ function CategoryField({
               disabled={pending}
               onClick={() => void add()}
             >
-              {pending ? 'Lägger till…' : 'Lägg till'}
+              {pending
+                ? t('ingredients.form.category.adding')
+                : t('common.add')}
             </Button>
             {options.length > 0 ? (
               <Button
@@ -600,7 +600,7 @@ function CategoryField({
                   setAddError(undefined)
                 }}
               >
-                Avbryt
+                {t('common.cancel')}
               </Button>
             ) : null}
           </div>

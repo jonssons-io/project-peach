@@ -164,6 +164,7 @@ components:
         - `inUse`: something in the household still uses what is being removed.
         - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
         - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+        - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
         - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
           started or confirmed.
         - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
@@ -182,6 +183,7 @@ components:
         - inUse
         - frozenInUse
         - unitInUse
+        - freshAndFreezable
         - planActive
         - planNotDraft
         - eventKindTaken
@@ -544,6 +546,12 @@ components:
         ingredient, so every field is sent each time.
 
 
+        Perishable or freezable, never both: an ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or
+        neither. A body with both true is `422` with `code` `freshAndFreezable`. Of the rules the backend checks
+        rather than the schema, this one comes first, so it is the answer even when the body also breaks a freezer
+        or protein rule, or a `409` rule.
+
+
         Freezer rules (`422` when broken): when `canBeFrozen` is false, `freezerMode` and `thawDaysAhead` are
         both null. When it is true, `freezerMode` is set, and `thawDaysAhead` is 0–7 or null. The schema keeps
         the fields flat, so the backend checks these rules rather than the schema.
@@ -563,10 +571,12 @@ components:
           $ref: '#/components/schemas/BaseUnit'
         fresh:
           type: boolean
-          description: Fresh or perishable, so it is bought close to when it is cooked.
+          description: >-
+            Fresh or perishable, so it is bought close to when it is cooked. Never true together with
+            `canBeFrozen`.
         canBeFrozen:
           type: boolean
-          description: Whether it can be kept in the freezer stash.
+          description: Whether it can be kept in the freezer stash. Never true together with `fresh`.
         freezerMode:
           description: How it comes out of the freezer. Set when `canBeFrozen`, otherwise null.
           oneOf:
@@ -1513,6 +1523,47 @@ components:
             - type: 'null'
       required: [active, draft]
 
+    PlanLengthSuggestion:
+      type: object
+      description: >-
+        A plan length suggested from the protein in the freezer, looking at quantities only: the planner's rules,
+        events and the variety of the recipe bank play no part.
+
+
+        For each protein ingredient with packs in the freezer, one dinner needs the household's `defaultServings`
+        times the amount per serving that the household's main recipes with it as their main protein use (the
+        median over those recipes of each recipe's amount divided by its servings). The ingredient covers as many
+        whole dinners as the total size of its packs holds. A protein that no main recipe has as its main protein
+        covers none, and neither do ingredients that aren't proteins or ready-made meals. `freezerDinners` is the
+        sum over the proteins, and `days` is that many days, at most 42 (the longest plan).
+
+
+        Example: 2 400 g of pork tenderloin in three packs, two recipes using 150 g and 200 g per serving (median
+        175 g), and 4 default servings: one dinner needs 700 g, so the tenderloin covers 3 dinners.
+
+
+        Packs a plan has claimed don't count: the dinners of the active plan from today on use them, and a new
+        draft can overlap that plan. The household's existing draft claims none here, because starting a plan
+        replaces it. Until plans claim packs (#68), every pack counts.
+      properties:
+        days:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          maximum: 42
+          description: >-
+            The suggested plan length in days, both the first and the last day included: `freezerDinners`, at most
+            42. Null when `freezerDinners` is 0, since there is nothing to suggest from; the app then keeps its own
+            default.
+          examples: [12]
+        freezerDinners:
+          type: integer
+          format: int32
+          minimum: 0
+          description: How many dinners the protein in the freezer covers at the default servings. It can exceed 42.
+          examples: [12]
+      required: [days, freezerDinners]
+
     # ───────── Events ─────────
     EventNote:
       type: [string, 'null']
@@ -2188,6 +2239,9 @@ paths:
     post:
       operationId: createIngredient
       summary: Add an ingredient to the household's list.
+      description: >-
+        An ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither: both true is `422` with
+        `code` `freshAndFreezable`. The other `422`s have no `code`.
       tags: [Ingredients]
       requestBody:
         required: true
@@ -2233,6 +2287,12 @@ paths:
         unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code`
         `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A
         duplicate name (`duplicateName`) is reported only when neither rule is broken.
+
+
+        An ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither: both true is `422` with `code`
+        `freshAndFreezable`, checked before the `409` rules. The other `422`s have no `code`. So an ingredient with
+        packs in the freezer can't be made perishable until the packs are removed: that needs `canBeFrozen` false,
+        which is `frozenInUse`.
 
 
         `isProtein` and `proteinFamilyId` can always change. Recipes follow the ingredient: their protein family
@@ -2944,6 +3004,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CurrentPlans'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/length-suggestion:
+    get:
+      operationId: getPlanLengthSuggestion
+      summary: Suggest how many days the next plan could be, from the protein in the freezer.
+      description: >-
+        How many dinners the protein in the freezer covers at the household's `defaultServings`, and a plan length
+        from it (see `PlanLengthSuggestion`). It looks at quantities only, not the planner's rules, and changes
+        nothing. The household accepts the suggestion or chooses its own period for `createPlan`.
+      tags: [Plans]
+      responses:
+        '200':
+          description: The suggestion.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanLengthSuggestion'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

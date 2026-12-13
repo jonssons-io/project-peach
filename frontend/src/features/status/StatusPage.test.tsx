@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
+import { tk } from '@/test/tk'
 import { StatusPage } from './StatusPage'
 
 function renderWithQuery() {
@@ -68,7 +69,7 @@ describe('StatusPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      'Could not reach the backend.'
+      tk('status.unreachable')
     )
   })
 })

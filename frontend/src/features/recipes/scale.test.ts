@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { unitShort } from '@/features/ingredients/labels'
 import {
   amountText,
   formatAmount,
@@ -35,14 +36,14 @@ describe('roundAmount', () => {
 
 describe('formatAmount', () => {
   it('uses a decimal comma and the short unit', () => {
-    expect(formatAmount(2.66, 'g')).toBe('2,7 g')
-    expect(formatAmount(1500, 'ml')).toBe('1 500 ml')
+    expect(formatAmount(2.66, 'g')).toBe(`2,7 ${unitShort('g')}`)
+    expect(formatAmount(1500, 'ml')).toBe(`1 500 ${unitShort('ml')}`)
   })
 
   it('shows halves of pieces as ½', () => {
-    expect(formatAmount(1.5, 'pieces')).toBe('1½ st')
-    expect(formatAmount(0.4, 'pieces')).toBe('½ st')
-    expect(formatAmount(3, 'pieces')).toBe('3 st')
+    expect(formatAmount(1.5, 'pieces')).toBe(`1½ ${unitShort('pieces')}`)
+    expect(formatAmount(0.4, 'pieces')).toBe(`½ ${unitShort('pieces')}`)
+    expect(formatAmount(3, 'pieces')).toBe(`3 ${unitShort('pieces')}`)
   })
 })
 

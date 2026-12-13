@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REC_FLASKFILE, REC_KOTTFARSSAS, REC_WRAPS } from '@/api/mock-ids'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
+import { tk } from '@/test/tk'
 import type { Plan } from './api'
 import { boxesToTake, SlotPickerDrawer } from './SlotPickerDrawer'
 import type { SlotCandidate } from './slot-picker-api'
@@ -145,10 +146,19 @@ function renderDrawer() {
 describe('SlotPickerDrawer with ready-made boxes', () => {
   it('offers to cook a recipe again or take its boxes', async () => {
     renderDrawer()
-    expect(await screen.findByText('4 port. färdiga i frysen')).toBeTruthy()
+    expect(
+      await screen.findByText(
+        tk('planForms.slotPicker.readyTotal', {
+          servings: 4
+        })
+      )
+    ).toBeTruthy()
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Ta 4 port. Köttfärssås från frysen'
+        name: tk('planForms.slotPicker.takeLabel', {
+          servings: 4,
+          name: 'Köttfärssås'
+        })
       })
     )
     expect(save.mock.calls[0][0]).toEqual({
@@ -167,7 +177,9 @@ describe('SlotPickerDrawer with ready-made boxes', () => {
     })
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Laga Köttfärssås'
+        name: tk('planForms.slotPicker.cookLabel', {
+          name: 'Köttfärssås'
+        })
       })
     )
     expect(place.mock.calls[0][0]).toMatchObject({
@@ -178,7 +190,9 @@ describe('SlotPickerDrawer with ready-made boxes', () => {
   it('filters to the recipes with ready-made boxes', async () => {
     renderDrawer()
     const filter = await screen.findByRole('button', {
-      name: 'Färdiga matlådor i frysen (1)'
+      name: tk('planForms.slotPicker.readyMadeFilter', {
+        recipes: 1
+      })
     })
     expect(screen.getByText('Fläskfilé med gräddsås')).toBeTruthy()
     fireEvent.click(filter)

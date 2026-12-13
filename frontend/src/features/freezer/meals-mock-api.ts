@@ -1,9 +1,16 @@
-// PROVISIONAL (#57): an in-memory stand-in for the ready-made meal endpoints
-// until the backend (#56) serves them. TODO(#56): delete with the
-// provisional meals-api.ts. It is loaded only when VITE_MOCK_API=true (see
-// src/api/mocks.ts). Data lives for the page's lifetime and resets on
-// reload. The seed meals use the recipe mock's seed ids.
-import { REC_KOTTFARSSAS } from '@/api/mock-ids'
+// An in-memory stand-in for the ready-made meal endpoints (#56's contract,
+// PR #157). The backend serves them, but the dev mock keeps them so the plan
+// and event mocks can read and reserve meals from the same list (#61, #71).
+// It is loaded only when VITE_MOCK_API=true (see src/api/mocks.ts). Data
+// lives for the page's lifetime and resets on reload. The seed meals use the
+// recipe mock's seed ids.
+// TODO: delete with the mocks once the backend serves everything.
+import {
+  MEAL_KOTTFARSSAS_1,
+  MEAL_KOTTFARSSAS_2,
+  MEAL_KOTTFARSSAS_3,
+  REC_KOTTFARSSAS
+} from '@/api/mock-ids'
 import type { Recipe } from '@/features/recipes/api'
 import { daysAgoIso, todayIso } from './labels'
 import type {
@@ -15,7 +22,7 @@ import type {
 export function seedMeals(today = new Date()): FreezerMeal[] {
   return [
     {
-      id: 'meal-kottfarssas-1',
+      id: MEAL_KOTTFARSSAS_1,
       recipeId: REC_KOTTFARSSAS,
       servings: 2,
       addedOn: daysAgoIso(21, today),
@@ -23,7 +30,7 @@ export function seedMeals(today = new Date()): FreezerMeal[] {
       plannedFrom: null
     },
     {
-      id: 'meal-kottfarssas-2',
+      id: MEAL_KOTTFARSSAS_2,
       recipeId: REC_KOTTFARSSAS,
       servings: 2,
       addedOn: daysAgoIso(21, today),
@@ -31,7 +38,7 @@ export function seedMeals(today = new Date()): FreezerMeal[] {
       plannedFrom: null
     },
     {
-      id: 'meal-kottfarssas-3',
+      id: MEAL_KOTTFARSSAS_3,
       recipeId: REC_KOTTFARSSAS,
       servings: 4,
       addedOn: daysAgoIso(5, today),
@@ -57,6 +64,21 @@ function problem(status: number, title: string, detail: string) {
   )
 }
 
+/** The contract's range of servings (`MealServings`). */
+const MAX_SERVINGS = 50
+
+/** The 422 for servings outside the contract's range, or undefined. */
+function invalidServings(servings: number): Response | undefined {
+  if (!Number.isInteger(servings) || servings < 1 || servings > MAX_SERVINGS) {
+    return problem(
+      422,
+      'Unprocessable Entity',
+      `servings must be a whole number from 1 to ${MAX_SERVINGS}`
+    )
+  }
+  return undefined
+}
+
 /** The 422 the backend gives for a body it can't accept, or undefined. */
 function invalid(
   body: FreezerMealInput,
@@ -64,23 +86,30 @@ function invalid(
 ): Response | undefined {
   const recipe = recipes.find((r) => r.id === body.recipeId)
   if (!recipe) {
-    return problem(422, 'Unprocessable Entity', 'Unknown recipe')
+    return problem(
+      422,
+      'Unprocessable Entity',
+      "recipeId is not one of the household's recipes."
+    )
   }
   if (!recipe.freezable) {
     return problem(
       422,
       'Unprocessable Entity',
-      `${recipe.name} isn't freezable`
+      `${recipe.name} isn't tagged freezable.`
     )
   }
-  if (!Number.isInteger(body.servings) || body.servings < 1) {
-    return problem(422, 'Unprocessable Entity', 'servings must be at least 1')
-  }
-  return undefined
+  return invalidServings(body.servings)
 }
 
-/** Meals grouped per recipe, each group oldest first. */
-function group(meals: FreezerMeal[]): FreezerMealGroup[] {
+const collator = new Intl.Collator('sv')
+
+/**
+ * Meals grouped per recipe, like the backend: groups by recipe name A–Ö,
+ * each group oldest first (meals added the same day in the order they were
+ * added; the sort is stable and `meals` is in that order).
+ */
+function group(meals: FreezerMeal[], recipes: Recipe[]): FreezerMealGroup[] {
   const groups = new Map<string, FreezerMeal[]>()
   for (const meal of meals) {
     groups.set(meal.recipeId, [
@@ -88,12 +117,15 @@ function group(meals: FreezerMeal[]): FreezerMealGroup[] {
       meal
     ])
   }
+  const name = (id: string) => recipes.find((r) => r.id === id)?.name ?? ''
   return [
     ...groups
-  ].map(([recipeId, list]) => ({
-    recipeId,
-    meals: list.sort((a, b) => a.addedOn.localeCompare(b.addedOn))
-  }))
+  ]
+    .map(([recipeId, list]) => ({
+      recipeId,
+      meals: list.sort((a, b) => a.addedOn.localeCompare(b.addedOn))
+    }))
+    .sort((a, b) => collator.compare(name(a.recipeId), name(b.recipeId)))
 }
 
 type MealMockOptions = {
@@ -125,7 +157,6 @@ export function createFreezerMealMockHandler(
     planned = () => []
   }: MealMockOptions = {}
 ) {
-  let nextId = 1
   const withPlan = (meal: FreezerMeal): FreezerMeal => ({
     ...meal,
     plannedFor: plannedFor(meal.id)
@@ -142,7 +173,8 @@ export function createFreezerMealMockHandler(
             [
               ...meals,
               ...planned()
-            ].map(withPlan)
+            ].map(withPlan),
+            recipes()
           )
         )
       }
@@ -153,7 +185,7 @@ export function createFreezerMealMockHandler(
         const meal = {
           recipeId: body.recipeId,
           servings: body.servings,
-          id: `meal-mock-${nextId++}`,
+          id: crypto.randomUUID(),
           addedOn: todayIso(),
           plannedFor: null,
           plannedFrom: null
@@ -176,7 +208,8 @@ export function createFreezerMealMockHandler(
           'A box a plan will freeze follows its dinner.'
         )
       }
-      if (index === -1) return problem(404, 'Not Found', `No meal ${id}`)
+      if (index === -1)
+        return problem(404, 'Not Found', `No freezer meal ${id}`)
       if (method === 'DELETE') {
         meals.splice(index, 1)
         onChange(id)
@@ -189,13 +222,7 @@ export function createFreezerMealMockHandler(
         // An edited meal may keep a recipe that's no longer freezable.
         const unchanged = body.recipeId === meals[index].recipeId
         const error = unchanged
-          ? Number.isInteger(body.servings) && body.servings >= 1
-            ? undefined
-            : problem(
-                422,
-                'Unprocessable Entity',
-                'servings must be at least 1'
-              )
+          ? invalidServings(body.servings)
           : invalid(body, recipes())
         if (error) return error
         // The date it was added stays as it was.

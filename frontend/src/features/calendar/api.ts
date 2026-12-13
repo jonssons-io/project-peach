@@ -15,8 +15,10 @@
 // in the household settings as `dinnerCalendar`, whose types do come from the
 // contract (#42).
 import { queryOptions } from '@tanstack/react-query'
+import type { ParseKeys } from 'i18next'
 import { client } from '@/api/generated/client.gen'
 import type { EventColorId } from '@/api/generated/types.gen'
+import { t } from '@/lib/i18n'
 
 export type {
   DinnerCalendar,
@@ -46,69 +48,75 @@ export type GoogleCalendar = {
 
 /**
  * Google's event colours. Events can only use these eleven, by id. The names
- * are the ones Google Calendar shows in Swedish.
+ * (`eventColorName`) are the ones Google Calendar shows.
  */
 export const EVENT_COLORS = [
   {
     id: '1',
-    name: 'Lavendel',
+    nameKey: 'calendar.eventColors.lavender',
     hex: '#7986cb'
   },
   {
     id: '2',
-    name: 'Salvia',
+    nameKey: 'calendar.eventColors.sage',
     hex: '#33b679'
   },
   {
     id: '3',
-    name: 'Druva',
+    nameKey: 'calendar.eventColors.grape',
     hex: '#8e24aa'
   },
   {
     id: '4',
-    name: 'Flamingo',
+    nameKey: 'calendar.eventColors.flamingo',
     hex: '#e67c73'
   },
   {
     id: '5',
-    name: 'Banan',
+    nameKey: 'calendar.eventColors.banana',
     hex: '#f6bf26'
   },
   {
     id: '6',
-    name: 'Mandarin',
+    nameKey: 'calendar.eventColors.tangerine',
     hex: '#f4511e'
   },
   {
     id: '7',
-    name: 'Påfågel',
+    nameKey: 'calendar.eventColors.peacock',
     hex: '#039be5'
   },
   {
     id: '8',
-    name: 'Grafit',
+    nameKey: 'calendar.eventColors.graphite',
     hex: '#616161'
   },
   {
     id: '9',
-    name: 'Blåbär',
+    nameKey: 'calendar.eventColors.blueberry',
     hex: '#3f51b5'
   },
   {
     id: '10',
-    name: 'Basilika',
+    nameKey: 'calendar.eventColors.basil',
     hex: '#0b8043'
   },
   {
     id: '11',
-    name: 'Tomat',
+    nameKey: 'calendar.eventColors.tomato',
     hex: '#d50000'
   }
 ] as const satisfies readonly {
   id: EventColorId
-  name: string
+  nameKey: ParseKeys
   hex: string
 }[]
+
+/** A colour's name, as Google Calendar shows it. */
+export function eventColorName(id: EventColorId): string {
+  const color = EVENT_COLORS.find((c) => c.id === id)
+  return color ? t(color.nameKey) : id
+}
 
 /** New dinner calendars get Mandarin. */
 export const DEFAULT_EVENT_COLOR: EventColorId = '6'

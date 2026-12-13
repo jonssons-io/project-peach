@@ -7,8 +7,9 @@ import {
   waitFor
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DinnerCalendar } from '@/features/calendar/api'
+import { type DinnerCalendar, eventColorName } from '@/features/calendar/api'
 import { seedCalendars } from '@/features/calendar/mock-api'
+import { tk } from '@/test/tk'
 import { type CalendarContext, SettingsForm } from './SettingsDrawer'
 import { DEFAULT_SETTINGS, type HouseholdSettings } from './settings'
 
@@ -52,7 +53,7 @@ function renderForm(
 function save() {
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Spara'
+      name: tk('common.save')
     })
   )
 }
@@ -79,7 +80,7 @@ describe('SettingsForm, Google Kalender (#83)', () => {
     expect(screen.queryByLabelText('Kalender')).toBeNull()
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Koppla Google Kalender'
+        name: tk('settings.calendar.connect')
       })
     )
     expect(calendar.access.connect).toHaveBeenCalledTimes(1)
@@ -87,7 +88,7 @@ describe('SettingsForm, Google Kalender (#83)', () => {
 
   it('saves a picked calendar, in Mandarin unless another colour is picked', async () => {
     const onSubmit = renderForm(context())
-    fireEvent.change(screen.getByLabelText('Kalender'), {
+    fireEvent.change(screen.getByLabelText(tk('settings.calendar.label')), {
       target: {
         value: 'mat@group.calendar.google.com'
       }
@@ -95,7 +96,7 @@ describe('SettingsForm, Google Kalender (#83)', () => {
     expect(
       (
         screen.getByRole('radio', {
-          name: 'Mandarin'
+          name: eventColorName('6')
         }) as HTMLInputElement
       ).checked
     ).toBe(true)
@@ -123,10 +124,16 @@ describe('SettingsForm, Google Kalender (#83)', () => {
       }),
       annasCalendar
     )
-    expect(screen.getByText('Kopplad av Anna.')).toBeTruthy()
+    expect(
+      screen.getByText(
+        tk('settings.calendar.connectedBy', {
+          name: 'Anna'
+        })
+      )
+    ).toBeTruthy()
     fireEvent.click(
       screen.getByRole('radio', {
-        name: 'Tomat'
+        name: eventColorName('11')
       })
     )
     save()
@@ -140,14 +147,14 @@ describe('SettingsForm, Google Kalender (#83)', () => {
 
   it('stops syncing with Ingen synk', async () => {
     const onSubmit = renderForm(context(), annasCalendar)
-    fireEvent.change(screen.getByLabelText('Kalender'), {
+    fireEvent.change(screen.getByLabelText(tk('settings.calendar.label')), {
       target: {
         value: ''
       }
     })
     expect(
       screen.queryByRole('radio', {
-        name: 'Tomat'
+        name: eventColorName('11')
       })
     ).toBeNull()
     save()

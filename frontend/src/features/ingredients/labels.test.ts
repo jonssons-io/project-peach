@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { tk } from '@/test/tk'
 import type { Ingredient } from './api'
 import {
   frozenLockedMessage,
@@ -7,7 +8,7 @@ import {
   sameName,
   thawPhrase,
   thawShort,
-  UNCATEGORISED,
+  uncategorised,
   unitLockedMessage
 } from './labels'
 
@@ -78,7 +79,7 @@ describe('groupIngredients', () => {
         ]
       ],
       [
-        UNCATEGORISED,
+        uncategorised(),
         [
           'Okänd'
         ]
@@ -138,11 +139,23 @@ describe('sameName', () => {
 describe('thaw labels', () => {
   it('reads naturally in Swedish', () => {
     expect(thawShort(null)).toBeUndefined()
-    expect(thawShort(0)).toBe('Samma dag')
-    expect(thawShort(1)).toBe('1 dag innan')
-    expect(thawShort(2)).toBe('2 dagar innan')
-    expect(thawPhrase(0)).toBe('tina samma dag')
-    expect(thawPhrase(3)).toBe('tina 3 dagar innan')
+    expect(thawShort(0)).toBe(tk('ingredients.thaw.short.sameDay'))
+    expect(thawShort(1)).toBe(
+      tk('ingredients.thaw.short.daysBefore', {
+        count: 1
+      })
+    )
+    expect(thawShort(2)).toBe(
+      tk('ingredients.thaw.short.daysBefore', {
+        count: 2
+      })
+    )
+    expect(thawPhrase(0)).toBe(tk('ingredients.thaw.phrase.sameDay'))
+    expect(thawPhrase(3)).toBe(
+      tk('ingredients.thaw.phrase.daysBefore', {
+        count: 3
+      })
+    )
     expect(thawPhrase(null)).toBeUndefined()
   })
 })
@@ -183,42 +196,49 @@ describe('ingredient save errors', () => {
         name: 'Tacobröd'
       })
     ).toBe(
-      'Det finns redan en ingrediens som heter Tacobröd. Välj ett annat namn.'
+      tk('ingredients.errors.duplicateIngredient', {
+        name: 'Tacobröd'
+      })
     )
     expect(
       ingredientSaveErrorMessage(conflict('frozenInUse'), tortilla, unfrozen)
     ).toBe(
-      'Det ligger förpackningar Tortillabröd i frysen. Ta ut dem ur frysen, eller bocka i Kan frysas igen.'
+      tk('ingredients.errors.frozenInUse', {
+        name: 'Tortillabröd'
+      })
     )
     expect(
       ingredientSaveErrorMessage(conflict('unitInUse'), tortilla, grams)
     ).toBe(
-      'Grundenheten kan inte ändras eftersom recept eller förpackningar i frysen använder Tortillabröd. Behåll styck, eller ta bort Tortillabröd ur dem först.'
+      tk('ingredients.errors.unitInUse', {
+        name: 'Tortillabröd',
+        unit: tk('ingredients.units.pieces.inSentence')
+      })
     )
   })
 
   it('works out the cause from the request without a code', () => {
     expect(ingredientSaveErrorMessage(conflict(), undefined, input)).toMatch(
-      /^Det finns redan en ingrediens/
+      /^ingredients\.errors\.duplicateIngredient /
     )
     expect(
       ingredientSaveErrorMessage(conflict(), tortilla, {
         ...input,
         name: 'Tacobröd'
       })
-    ).toMatch(/^Det finns redan en ingrediens/)
+    ).toMatch(/^ingredients\.errors\.duplicateIngredient /)
     expect(
       ingredientSaveErrorMessage(conflict(), tortilla, {
         ...unfrozen,
         baseUnit: 'g'
       })
-    ).toMatch(/^Det ligger förpackningar/)
+    ).toMatch(/^ingredients\.errors\.frozenInUse /)
     expect(ingredientSaveErrorMessage(conflict(), tortilla, grams)).toMatch(
-      /^Grundenheten kan inte ändras/
+      /^ingredients\.errors\.unitInUse /
     )
     expect(
       ingredientSaveErrorMessage(conflict('somethingNew'), tortilla, grams)
-    ).toMatch(/^Grundenheten kan inte ändras/)
+    ).toMatch(/^ingredients\.errors\.unitInUse /)
   })
 
   it('asks to try again for anything but a 409', () => {
@@ -228,7 +248,7 @@ describe('ingredient save errors', () => {
         tortilla,
         input
       )
-    ).toBe('Det gick inte att spara. Försök igen.')
+    ).toBe(tk('ingredients.errors.saveFailed'))
   })
 
   it('says before saving what keeps the unit and freezing', () => {
@@ -238,14 +258,33 @@ describe('ingredient save errors', () => {
         packs: 1
       })
     ).toBe(
-      'Grundenheten kan inte ändras medan 2 recept och 1 förpackning i frysen använder Tortillabröd. Behåll styck, eller ta bort Tortillabröd ur dem först.'
+      tk('ingredients.unitLocked.message', {
+        uses: tk('ingredients.unitLocked.both', {
+          recipes: tk('ingredients.unitLocked.recipes', {
+            count: 2
+          }),
+          packs: tk('ingredients.unitLocked.packs', {
+            count: 1
+          })
+        }),
+        name: 'Tortillabröd',
+        unit: tk('ingredients.units.pieces.inSentence')
+      })
     )
     expect(
       unitLockedMessage(tortilla, {
         recipes: 0,
         packs: 3
       })
-    ).toMatch(/medan 3 förpackningar i frysen använder/)
+    ).toBe(
+      tk('ingredients.unitLocked.message', {
+        uses: tk('ingredients.unitLocked.packs', {
+          count: 3
+        }),
+        name: 'Tortillabröd',
+        unit: tk('ingredients.units.pieces.inSentence')
+      })
+    )
     expect(
       unitLockedMessage(tortilla, {
         recipes: 0,
@@ -253,10 +292,16 @@ describe('ingredient save errors', () => {
       })
     ).toBeUndefined()
     expect(frozenLockedMessage(tortilla, 1)).toBe(
-      'Det ligger 1 förpackning Tortillabröd i frysen. Ta ut den ur frysen innan du bockar ur Kan frysas.'
+      tk('ingredients.frozenLocked', {
+        count: 1,
+        name: 'Tortillabröd'
+      })
     )
-    expect(frozenLockedMessage(tortilla, 2)).toMatch(
-      /2 förpackningar .* Ta ut dem/
+    expect(frozenLockedMessage(tortilla, 2)).toBe(
+      tk('ingredients.frozenLocked', {
+        count: 2,
+        name: 'Tortillabröd'
+      })
     )
     expect(frozenLockedMessage(tortilla, 0)).toBeUndefined()
   })

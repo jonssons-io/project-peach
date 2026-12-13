@@ -13,12 +13,17 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REC_FLASKFILE, REC_KOTTFARSSAS, REC_WRAPS } from '@/api/mock-ids'
 import { seedRecipes } from '@/features/recipes/mock-api'
+import { tk } from '@/test/tk'
 import type { Plan, PlanDay } from './api'
+import { formatWeekdayAndDay } from './dates'
+import { eventKindLabel, eventSummary } from './events'
+import type { PlanEvent } from './events-api'
 import { PlanWeeks } from './PlanWeeks'
 import {
   type SlotCandidate,
   slotCandidatesQueryOptions
 } from './slot-picker-api'
+import { candidateRuleLabel } from './slot-rules'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -36,6 +41,28 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
+
+/** "tis 22 dec", as the plan names a day in the middle of a text. */
+const dayText = formatWeekdayAndDay
+/** The name of a day's menu button. */
+const menuLabel = (date: string) =>
+  tk('planWeeks.menu.label', {
+    day: dayText(date)
+  })
+/** Matches a text that starts with the key, whatever its values. */
+const startsWithKey = (key: string) =>
+  new RegExp(`^${key.replaceAll('.', '\\.')}`)
+
+const brokenRules: PlanDay['brokenRules'] = [
+  {
+    rule: 'limitedTime',
+    maxMinutes: 20
+  },
+  {
+    rule: 'missingTag',
+    tag: 'Kräftor'
+  }
+]
 
 const day = (
   date: string,
@@ -68,16 +95,7 @@ const plan: Plan = {
     day('2026-12-19', REC_FLASKFILE),
     day('2026-12-20', null),
     day('2026-12-21', REC_FLASKFILE, {
-      brokenRules: [
-        {
-          rule: 'limitedTime',
-          maxMinutes: 20
-        },
-        {
-          rule: 'missingTag',
-          tag: 'Kräftor'
-        }
-      ]
+      brokenRules
     }),
     day('2026-12-22', REC_KOTTFARSSAS),
     {
@@ -159,10 +177,10 @@ function renderPlan(
   }
 }
 
-const openMenu = (name: RegExp) =>
+const openMenu = (date: string) =>
   fireEvent.keyDown(
     screen.getByRole('button', {
-      name
+      name: menuLabel(date)
     }),
     {
       key: 'Enter'
@@ -176,21 +194,25 @@ describe('PlanWeeks editing (#67)', () => {
     expect(
       screen
         .getAllByRole('button', {
-          name: /^Flytta middagen/
+          name: startsWithKey('planWeeks.drag.gripLabel')
         })
         .map((button) => button.getAttribute('aria-label'))
     ).toEqual([
-      'Flytta middagen mån 21 dec',
-      'Flytta middagen tis 22 dec'
+      tk('planWeeks.drag.gripLabel', {
+        day: dayText('2026-12-21')
+      }),
+      tk('planWeeks.drag.gripLabel', {
+        day: dayText('2026-12-22')
+      })
     ])
   })
 
   it('re-rolls a dinner from its menu', () => {
     const { onReroll } = renderPlan()
-    openMenu(/^Fler val tis 22 dec/)
+    openMenu('2026-12-22')
     fireEvent.click(
       screen.getByRole('menuitem', {
-        name: 'Nytt förslag'
+        name: tk('planWeeks.menu.reroll')
       })
     )
     expect(onReroll).toHaveBeenCalledWith('2026-12-22')
@@ -198,10 +220,10 @@ describe('PlanWeeks editing (#67)', () => {
 
   it('takes a dinner away from its menu', () => {
     const { onClear } = renderPlan()
-    openMenu(/^Fler val tis 22 dec/)
+    openMenu('2026-12-22')
     fireEvent.click(
       screen.getByRole('menuitem', {
-        name: 'Ta bort middagen'
+        name: tk('planWeeks.menu.removeDinner')
       })
     )
     expect(onClear).toHaveBeenCalledWith('2026-12-22')
@@ -217,24 +239,24 @@ describe('PlanWeeks editing (#67)', () => {
       candidate(REC_KOTTFARSSAS),
       candidate(REC_WRAPS, true)
     ])
-    openMenu(/^Fler val tis 22 dec/)
+    openMenu('2026-12-22')
     await waitFor(() =>
       expect(
         screen
           .getByRole('menuitem', {
-            name: /^Nytt förslag/
+            name: startsWithKey('planWeeks.menu.reroll')
           })
           .getAttribute('aria-disabled')
       ).toBe('true')
     )
     expect(
       screen.getByRole('menuitem', {
-        name: /^Nytt förslag/
+        name: startsWithKey('planWeeks.menu.reroll')
       }).textContent
-    ).toContain('Inget annat recept passar dagens regler.')
+    ).toContain(tk('planWeeks.menu.noOtherRecipe'))
     fireEvent.click(
       screen.getByRole('menuitem', {
-        name: /^Nytt förslag/
+        name: startsWithKey('planWeeks.menu.reroll')
       })
     )
     expect(onReroll).not.toHaveBeenCalled()
@@ -243,19 +265,20 @@ describe('PlanWeeks editing (#67)', () => {
   it('shows a confirmed plan’s conditions in the footer, edited from the menu', () => {
     const onEditEvent = vi.fn()
     const onAddEvent = vi.fn()
+    const moreServings: PlanEvent = {
+      id: 'e1',
+      date: '2026-12-22',
+      kind: 'moreServings',
+      servings: 8,
+      note: null
+    }
     render(
       <PlanWeeks
         plan={plan}
         recipes={seedRecipes()}
         today="2026-12-20"
         events={[
-          {
-            id: 'e1',
-            date: '2026-12-22',
-            kind: 'moreServings',
-            servings: 8,
-            note: null
-          },
+          moreServings,
           {
             id: 'e2',
             date: '2026-12-22',
@@ -284,21 +307,27 @@ describe('PlanWeeks editing (#67)', () => {
     )
     // Short lines of information, not chips to click. The servings are
     // already in the body.
-    expect(screen.getByText('Fler portioner')).toBeTruthy()
-    expect(screen.getByText('Max 65 min')).toBeTruthy()
+    expect(screen.getByText(eventKindLabel('moreServings'))).toBeTruthy()
+    expect(
+      screen.getByText(
+        tk('planWeeks.condition.maxMinutes', {
+          minutes: 65
+        })
+      )
+    ).toBeTruthy()
     expect(screen.getByText('Fest')).toBeTruthy()
     // A special day's comment replaces its tag, and isn't shown twice.
     expect(screen.getAllByText('Mormor fyller 80')).toHaveLength(1)
     expect(
       screen.queryByRole('button', {
-        name: /^Ändra villkor/
+        name: startsWithKey('planWeeks.condition.change')
       })
     ).toBeNull()
 
-    openMenu(/^Fler val tis 22 dec/)
+    openMenu('2026-12-22')
     fireEvent.keyDown(
       screen.getByRole('menuitem', {
-        name: 'Editera villkor'
+        name: tk('planWeeks.menu.editConditions')
       }),
       {
         key: 'ArrowRight'
@@ -306,7 +335,10 @@ describe('PlanWeeks editing (#67)', () => {
     )
     fireEvent.click(
       screen.getByRole('menuitem', {
-        name: 'Fler portioner: 8 port.'
+        name: tk('planWeeks.condition.kindWithSummary', {
+          kind: eventKindLabel('moreServings'),
+          summary: eventSummary(moreServings)
+        })
       })
     )
     expect(onEditEvent).toHaveBeenCalledWith(
@@ -327,15 +359,15 @@ describe('PlanWeeks editing (#67)', () => {
         onAddEvent={onAddEvent}
       />
     )
-    openMenu(/^Fler val tis 22 dec/)
+    openMenu('2026-12-22')
     expect(
       screen.queryByRole('menuitem', {
-        name: 'Editera villkor'
+        name: tk('planWeeks.menu.editConditions')
       })
     ).toBeNull()
     fireEvent.click(
       screen.getByRole('menuitem', {
-        name: 'Lägg till villkor'
+        name: tk('planWeeks.menu.addCondition')
       })
     )
     expect(onAddEvent).toHaveBeenCalledWith('2026-12-22')
@@ -371,39 +403,42 @@ describe('PlanWeeks editing (#67)', () => {
         onPickRecipe={onPickRecipe}
       />
     )
-    openMenu(/^Fler val tis 22 dec/)
+    openMenu('2026-12-22')
     fireEvent.click(
       screen.getByRole('menuitem', {
-        name: 'Välj maträtt'
+        name: tk('planWeeks.pickRecipe')
       })
     )
     expect(onPickRecipe).toHaveBeenCalledWith('2026-12-22')
     // Only an empty day has the button in the day itself.
     expect(
       screen.getAllByRole('button', {
-        name: /^Välj maträtt/
+        name: startsWithKey('planWeeks.pickRecipe')
       })
     ).toHaveLength(1)
   })
 
   it('moves a dinner from its menu to a cooking or empty day', () => {
     const { onSwap } = renderPlan()
-    openMenu(/^Fler val tis 22 dec/)
+    openMenu('2026-12-22')
     fireEvent.keyDown(
       screen.getByRole('menuitem', {
-        name: 'Flytta till'
+        name: tk('planWeeks.menu.moveTo')
       }),
       {
         key: 'ArrowRight'
       }
     )
+    // The targets start with their day.
     const targets = screen
       .getAllByRole('menuitem')
-      .filter((item) => /dec/.test(item.textContent ?? ''))
+      .filter((item) =>
+        plan.days.some((d) => item.textContent?.startsWith(dayText(d.date)))
+      )
     // Not the past day or the leftovers day.
     expect(targets.map((item) => item.textContent)).toEqual([
-      'sön 20 dectom dag',
-      'mån 21 decFläskfilé med gräddsås'
+      dayText('2026-12-20') + tk('planWeeks.menu.emptyDay'),
+      `${dayText('2026-12-21')}Fläskfilé med gräddsås`
     ])
     fireEvent.click(targets[0])
     expect(onSwap).toHaveBeenCalledWith('2026-12-22', '2026-12-20')
@@ -413,7 +448,9 @@ describe('PlanWeeks editing (#67)', () => {
     renderPlan()
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Bryter mot 2 regler'
+        name: tk('planWeeks.day.brokenRules', {
+          count: 2
+        })
       })
     )
     const popover = screen.getByRole('dialog')
@@ -421,9 +458,6 @@ describe('PlanWeeks editing (#67)', () => {
       within(popover)
         .getAllByRole('listitem')
         .map((item) => item.textContent)
-    ).toEqual([
-      'Tidsgräns: max 20 min',
-      'Saknar taggen Kräftor'
-    ])
+    ).toEqual(brokenRules.map((rule) => candidateRuleLabel(rule, '2026-12-21')))
   })
 })
