@@ -1,15 +1,10 @@
-// PROVISIONAL (#170): the household's store order isn't in
-// backend/openapi/peach.yaml yet (#169 publishes it). The shape assumed
-// here, posted on #169:
-//   GET /api/v1/store-categories
-//       -> StoreCategory[] in the household's store order (A–Ö until someone
-//          changes it; a category added later goes last)
-//   PUT /api/v1/store-categories/order
-//       { ids: [storeCategoryId…] } -> StoreCategory[] in the new order.
-//       Every category of the household, once each; missing or unknown
-//       ids are 422.
-// TODO(#169): once the contract is merged, regenerate the client and use the
-// generated call in sendStoreOrder.
+// The household's store order (#166), on the contract from #169:
+//   GET /api/v1/store-categories -> the categories in store order. The ones
+//       a household had before store orders existed start A–Ö; every
+//       category added since goes last.
+//   PUT /api/v1/store-categories/order { ids } -> the categories in the new
+//       order. Every category of the household, once each; a missing,
+//       unknown or repeated id is 422.
 import {
   type MutationOptions,
   type QueryClient,
@@ -17,7 +12,7 @@ import {
   useMutationState,
   useQueryClient
 } from '@tanstack/react-query'
-import { client } from '@/api/generated/client.gen'
+import { updateStoreCategoryOrder } from '@/api/generated/sdk.gen'
 import {
   type StoreCategory,
   storeCategoriesQueryOptions
@@ -34,25 +29,9 @@ const STORE_ORDER_QUEUE = {
 } as const
 
 export async function sendStoreOrder(ids: string[]): Promise<StoreCategory[]> {
-  const { data } = await client.put<
-    {
-      200: StoreCategory[]
-    },
-    unknown,
-    true
-  >({
-    security: [
-      {
-        scheme: 'bearer',
-        type: 'http'
-      }
-    ],
-    url: '/api/v1/store-categories/order',
+  const { data } = await updateStoreCategoryOrder({
     body: {
       ids
-    },
-    headers: {
-      'Content-Type': 'application/json'
     },
     throwOnError: true
   })

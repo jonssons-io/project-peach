@@ -124,7 +124,10 @@ class ProteinFamily(Base):
 
 
 class Ingredient(Base):
-    """An ingredient on a household's list (005-ingredients, 006-protein-families). Names are unique per household."""
+    """An ingredient on a household's list (005-ingredients, 006-protein-families). Names are unique per household.
+
+    fresh and can_be_frozen are never both true (018-ingredient-fresh-or-freezable).
+    """
 
     __tablename__ = "ingredients"
     __table_args__ = (
@@ -332,7 +335,8 @@ class Plan(Base):
 
 class PlanDay(Base):
     """
-    One day of a plan (014-plans). Its dinner is recipe_id, recipe_name and servings, or all null for no dinner.
+    One day of a plan (014-plans). Its dinner is recipe_id, recipe_name and servings, or all null for no dinner. A
+    leftovers day from an earlier day has servings only: its own, which the day it eats from is cooked bigger by.
     recipe_id alone is null on a past day whose recipe was deleted (ON DELETE SET NULL (recipe_id)).
     """
 
@@ -372,3 +376,45 @@ class PlanDay(Base):
     side_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     # The planner's No suitable option flag (017): the API's SlotRule objects, or null when the day isn't flagged.
     no_suitable_reasons: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+
+
+class Event(Base):
+    """An event on a household's day, which the planner follows (019-events). Only its kind's column is set."""
+
+    __tablename__ = "events"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tag: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_day: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class EventFreezerMeal(Base):
+    """A ready-made meal reserved by a needLeftovers event, in the event's order (019-events)."""
+
+    __tablename__ = "event_freezer_meals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "household_id"],
+            ["events.id", "events.household_id"],
+            name="event_freezer_meals_event_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["freezer_meal_id", "household_id"],
+            ["freezer_meals.id", "freezer_meals.household_id"],
+            name="event_freezer_meals_meal_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+
+    event_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    freezer_meal_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, unique=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)

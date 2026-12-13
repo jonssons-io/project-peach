@@ -673,6 +673,7 @@
       "proteinFamilyGap": "Samma proteinfamilj nyligen",
       "proteinFamilyGapNamed": "Samma proteinfamilj nyligen: {{names}}",
       "recipeGap": "Samma recept nyligen",
+      "noCandidates": "Inga recept att välja bland",
       "noMainRecipes": "Receptbanken har inga huvudrätter",
       "missingTag": "Saknar taggen {{tag}}",
       "specialRecipe": "Specialrecept ({{tags}})"

@@ -36,6 +36,7 @@ from app.repositories.protocols import (
 NAME_INDEX = "recipes_household_name_key"
 LINE_INGREDIENT_KEY = "recipe_lines_ingredient_fkey"
 TAG_INDEX = "recipe_special_tags_recipe_tag_key"
+TAG_COLLATION = "swedish_ci"
 SIDE_INGREDIENT_KEY = "recipe_sides_ingredient_fkey"
 SIDE_RECIPE_KEY = "recipe_sides_side_recipe_fkey"
 # The foreign keys of the household's rows that use a recipe, which break when it is deleted. The recipe's own lines
@@ -226,6 +227,15 @@ class RecipeRepository:
                 raise InUseError from exc
             raise
         return row is not None
+
+    async def has_special_tag(self, household_id: str, tag: str) -> bool:
+        # swedish_ci is nondeterministic, so it can compare but not be indexed for this; a household has few tags.
+        found = await self._session.scalar(
+            select(RecipeSpecialTag.recipe_id)
+            .where(RecipeSpecialTag.household_id == household_id, RecipeSpecialTag.tag.collate(TAG_COLLATION) == tag)
+            .limit(1)
+        )
+        return found is not None
 
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
         result = await self._session.execute(

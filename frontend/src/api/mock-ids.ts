@@ -63,6 +63,13 @@ export const ING_TOMAT = '152a6f61-3fdf-4230-9780-9ffae00194a6'
 export const ING_TORTILLA = '8186e3b1-9f72-43c9-aca3-9f793b303987'
 export const ING_VITLOK = '0bc3e063-a988-4c33-bb5e-b294ba8f1db9'
 
+// Ready-made meals (#172)
+export const MEAL_DEMO_CHILI = '51a29a30-e296-4b0a-8274-344db6e36fb3'
+export const MEAL_DEMO_SOPPA = '0af3afae-5136-467b-a26c-e600b2128346'
+export const MEAL_KOTTFARSSAS_1 = 'a8e42b23-a060-4204-9b92-1ad5847b6481'
+export const MEAL_KOTTFARSSAS_2 = '9dda26cb-7ab9-4308-9800-8e87ed0c0564'
+export const MEAL_KOTTFARSSAS_3 = 'ce313700-ffc0-4bc3-aa12-a0c0fd37640b'
+
 // Freezer packs (#141)
 export const PACK_BACON_1 = '5ead8771-4cc5-49aa-90fe-a47760f8b160'
 export const PACK_BACON_2 = '3eed7020-7d3d-466e-97ed-a7857416ef59'

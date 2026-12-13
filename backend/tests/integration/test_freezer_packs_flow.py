@@ -3,15 +3,19 @@ Freezer packs end to end, against the database of the local compose stack. Every
 openapi/peach.yaml. Every test uses its own household.
 """
 
+import asyncio
+import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import asyncpg
 import httpx
 import pytest
 
 from tests.integration.live_api_utils import base_url, request
 from tests.integration.test_ingredients_flow import _body, _category, _fetch, _household
+from tests.integration.test_store_order_flow import _call, _until_waiting_on_a_lock
 
 PACKS = "/api/v1/freezer-packs"
 
@@ -234,3 +238,107 @@ def test_packs_added_while_the_ingredient_is_deleted_never_point_at_nothing(loca
     packs = _fetch("SELECT id FROM freezer_packs WHERE household_id = $1", org_id)
     assert len(packs) == adds.count(201)
     assert (remove == 204) is (packs == [])
+
+
+# ── Perishable or freezable, never both (#211) ─────────────────
+# Making a freezable ingredient perishable turns canBeFrozen off, so it goes through the same lock as any other change
+# that stops it being freezable: the change locks the ingredient FOR UPDATE, and a pack locks it FOR SHARE.
+
+
+def _perishable(ingredient: dict) -> dict:
+    return {**_not_frozen(ingredient), "fresh": True}
+
+
+def _while_the_ingredient_is_locked(lock: str, ingredient_id: str, call: tuple, sql: str, *args) -> httpx.Response:
+    """Lock the ingredient's row (lock is FOR SHARE or FOR UPDATE), start the request and wait until it waits for the
+    lock, run sql in the same transaction, then commit. The request's response."""
+
+    async def run() -> httpx.Response:
+        connection = await asyncpg.connect(os.environ["LIVE_DATABASE_URL"])
+        try:
+            transaction = connection.transaction()
+            await transaction.start()
+            await connection.execute(f"SELECT 1 FROM ingredients WHERE id = $1::uuid {lock}", ingredient_id)
+            waiting = asyncio.create_task(asyncio.to_thread(_call, *call))
+            try:
+                await _until_waiting_on_a_lock(connection)
+                await connection.execute(sql, *args)
+            except BaseException:
+                await transaction.rollback()
+                await waiting
+                raise
+            await transaction.commit()
+            return await waiting
+        finally:
+            await connection.close()
+
+    return asyncio.run(run())
+
+
+def test_making_an_ingredient_perishable_waits_for_a_pack_being_added_and_is_then_409(client, household):
+    # Another member's pack holds the ingredient FOR SHARE and lands. The change to perishable, made before it knew of
+    # the pack, must count packs only after the lock and answer frozenInUse, not leave a pack of a perishable.
+    org_id, headers = household
+    frys = _category(client, headers, "Frys")
+    tenderloin = _ingredient(client, headers, frys["id"])
+    path = f"/api/v1/ingredients/{tenderloin['id']}"
+
+    resp = _while_the_ingredient_is_locked(
+        "FOR SHARE",
+        tenderloin["id"],
+        ("PUT", path, headers, _without_id(_perishable(tenderloin))),
+        "INSERT INTO freezer_packs (household_id, ingredient_id, size) VALUES ($1, $2::uuid, 600)",
+        org_id,
+        tenderloin["id"],
+    )
+
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "frozenInUse"
+    [row] = _fetch("SELECT fresh, can_be_frozen, freezer_mode FROM ingredients WHERE id = $1::uuid", tenderloin["id"])
+    assert (row["fresh"], row["can_be_frozen"], row["freezer_mode"]) == (False, True, "wholePack")
+
+
+def test_a_pack_waits_for_the_ingredient_becoming_perishable_and_is_then_422(client, household):
+    # The other way round: the change holds the ingredient FOR UPDATE and lands. The pack must read canBeFrozen only
+    # after the lock.
+    org_id, headers = household
+    frys = _category(client, headers, "Frys")
+    tenderloin = _ingredient(client, headers, frys["id"])
+
+    resp = _while_the_ingredient_is_locked(
+        "FOR UPDATE",
+        tenderloin["id"],
+        ("POST", PACKS, headers, {"ingredientId": tenderloin["id"], "size": 600}),
+        "UPDATE ingredients SET fresh = true, can_be_frozen = false, freezer_mode = NULL, thaw_days_ahead = NULL"
+        " WHERE id = $1::uuid",
+        tenderloin["id"],
+    )
+
+    assert resp.status_code == 422
+    assert "code" not in resp.json()
+    assert _fetch("SELECT id FROM freezer_packs WHERE household_id = $1", org_id) == []
+
+
+def test_packs_added_while_the_ingredient_becomes_perishable_never_leave_a_perishable_with_packs(local_jwt_secret):
+    # Each pack either lands first (and the change is 409 frozenInUse) or after (and the pack is 422). An update
+    # sending both flags at the same moment is always 422. Never a 500, and the row is never both.
+    org_id, headers = _household(local_jwt_secret)
+    with httpx.Client(base_url=base_url(), timeout=30.0) as setup:
+        frys = _category(setup, headers, "Frys")
+        tenderloin = _ingredient(setup, headers, frys["id"])
+    path = f"/api/v1/ingredients/{tenderloin['id']}"
+    pack = ("POST", PACKS, headers, {"ingredientId": tenderloin["id"], "size": 600})
+    both = ("PUT", path, headers, {**_without_id(tenderloin), "fresh": True})
+
+    codes = _concurrently(pack, pack, both, ("PUT", path, headers, _without_id(_perishable(tenderloin))), pack, pack)
+
+    [row] = _fetch("SELECT fresh, can_be_frozen FROM ingredients WHERE id = $1::uuid", tenderloin["id"])
+    packs = _fetch("SELECT id FROM freezer_packs WHERE household_id = $1", org_id)
+    refused, change, adds = codes[2], codes[3], codes[:2] + codes[4:]
+    assert refused == 422
+    assert change in (200, 409)
+    assert set(adds) <= {201, 422}
+    assert len(packs) == adds.count(201)
+    assert (row["fresh"], row["can_be_frozen"]) == ((True, False) if change == 200 else (False, True))
+    if change == 200:
+        assert packs == []

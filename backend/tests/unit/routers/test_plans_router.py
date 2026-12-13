@@ -126,7 +126,14 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
         {"date": "2026-12-14", "dinner": None, "noSuitableOption": {"reasons": [{"rule": "recipeGap"}]}},
         {
             "date": "2026-12-15",
-            "dinner": {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 6, "side": None},
+            "dinner": {
+                "recipeId": str(PORK_ID),
+                "recipeName": "Fläskfilé",
+                "servings": 6,
+                "side": None,
+                "leftoversOf": None,
+                "fromFreezer": [],
+            },
             "noSuitableOption": None,
         },
     ]
@@ -320,7 +327,14 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "days": [
                 {
                     "date": "2026-12-13",
-                    "dinner": {"recipeId": None, "recipeName": "Gammal gryta", "servings": 4, "side": None},
+                    "dinner": {
+                        "recipeId": None,
+                        "recipeName": "Gammal gryta",
+                        "servings": 4,
+                        "side": None,
+                        "leftoversOf": None,
+                        "fromFreezer": [],
+                    },
                     "noSuitableOption": None,
                 }
             ],
@@ -333,7 +347,14 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "days": [
                 {
                     "date": "2026-12-14",
-                    "dinner": {"recipeId": str(PORK_ID), "recipeName": "Fläskfilé", "servings": 4, "side": None},
+                    "dinner": {
+                        "recipeId": str(PORK_ID),
+                        "recipeName": "Fläskfilé",
+                        "servings": 4,
+                        "side": None,
+                        "leftoversOf": None,
+                        "fromFreezer": [],
+                    },
                     "noSuitableOption": None,
                 },
                 {"date": "2026-12-15", "dinner": None, "noSuitableOption": None},
@@ -663,3 +684,72 @@ def test_set_side_with_a_malformed_request_is_422(client, mock_plan_repository, 
 
     assert resp.status_code == 422
     mock_plan_repository.set_side.assert_not_awaited()
+
+
+# ───────── getPlanLengthSuggestion ─────────
+
+TENDERLOIN_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
+MINCE_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a2")
+
+
+def protein_recipe(protein_id: uuid.UUID, grams: int, servings: int = 4, *, is_side: bool = False) -> StoredRecipe:
+    return replace(
+        recipe(uuid.uuid4(), "Recept"),
+        servings=servings,
+        lines=(RecipeLineFields(ingredient_id=protein_id, amount=Decimal(grams)),),
+        protein_ingredient_ids=(protein_id,),
+        is_side=is_side,
+    )
+
+
+def test_get_plan_length_suggestion_with_an_empty_freezer_suggests_nothing(
+    client, mock_recipe_repository, local_auth_header
+):
+    resp = client.get("/api/v1/plans/length-suggestion", headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"days": None, "freezerDinners": 0}
+    mock_recipe_repository.list_for_household.assert_not_awaited()
+
+
+def test_get_plan_length_suggestion_counts_dinners_per_protein_at_the_default_servings(
+    client, mock_freezer_pack_repository, mock_recipe_repository, local_auth_header, local_org_id
+):
+    mock_freezer_pack_repository.protein_totals.return_value = {TENDERLOIN_ID: 2400, MINCE_ID: 1000}
+    mock_recipe_repository.list_for_household.return_value = [
+        # 150 g and 200 g a serving: the median is 175 g, so 700 g a dinner at 4 servings and 3 dinners.
+        protein_recipe(TENDERLOIN_ID, 600),
+        protein_recipe(TENDERLOIN_ID, 1200, servings=6),
+        # 125 g a serving: 500 g a dinner and 2 dinners.
+        protein_recipe(MINCE_ID, 500),
+    ]
+
+    resp = client.get("/api/v1/plans/length-suggestion", headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"days": 5, "freezerDinners": 5}
+    mock_freezer_pack_repository.protein_totals.assert_awaited_once_with(local_org_id)
+    mock_recipe_repository.list_for_household.assert_awaited_once_with(local_org_id)
+
+
+def test_get_plan_length_suggestion_uses_the_saved_default_servings(
+    client, mock_freezer_pack_repository, mock_recipe_repository, mock_settings_repository, local_auth_header
+):
+    mock_settings_repository.get.return_value = replace(DEFAULT_SETTINGS, default_servings=2)
+    mock_freezer_pack_repository.protein_totals.return_value = {MINCE_ID: 1000}
+    mock_recipe_repository.list_for_household.return_value = [protein_recipe(MINCE_ID, 500)]
+
+    resp = client.get("/api/v1/plans/length-suggestion", headers=local_auth_header)
+
+    assert resp.json() == {"days": 4, "freezerDinners": 4}
+
+
+def test_get_plan_length_suggestion_is_at_most_42_days(
+    client, mock_freezer_pack_repository, mock_recipe_repository, local_auth_header
+):
+    mock_freezer_pack_repository.protein_totals.return_value = {MINCE_ID: 50_000}
+    mock_recipe_repository.list_for_household.return_value = [protein_recipe(MINCE_ID, 500)]
+
+    resp = client.get("/api/v1/plans/length-suggestion", headers=local_auth_header)
+
+    assert resp.json() == {"days": 42, "freezerDinners": 100}

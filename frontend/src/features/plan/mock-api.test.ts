@@ -36,14 +36,18 @@ describe('generateDays', () => {
       },
       {
         recipes: seedRecipes(),
-        settings,
+        settings: {
+          ...settings,
+          recipeGapDays: 3
+        },
         earlier: [],
         random: () => 0
       }
     )
     expect(days).toHaveLength(9)
-    // Two ordinary mains (Baconwraps is tagged Fest) and a two-day gap: two
-    // days filled, then one empty, and again.
+    // Two ordinary mains (Baconwraps is tagged Fest) and a three-day gap: a
+    // recipe can come back three days later, so two days are filled, then
+    // one is empty, and again.
     expect(days.map((d) => d.dinner?.servings ?? null)).toEqual([
       3,
       3,
