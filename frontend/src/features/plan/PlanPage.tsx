@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { problemCode } from '@/api/problem'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
@@ -330,7 +331,9 @@ function PlanDays({
           role="alert"
           className="text-destructive text-sm"
         >
-          {t('planPage.errors.extra')}
+          {problemCode(setExtra.error) === 'plannedMealReserved'
+            ? t('planPage.errors.extraReserved')
+            : t('planPage.errors.extra')}
         </p>
       ) : null}
       {clear.isError ? (

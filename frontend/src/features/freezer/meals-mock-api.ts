@@ -5,6 +5,7 @@
 // lives for the page's lifetime and resets on reload. The seed meals use the
 // recipe mock's seed ids.
 // TODO: delete with the mocks once the backend serves everything.
+import { ProblemCode } from '@/api/generated/types.gen'
 import {
   MEAL_KOTTFARSSAS_1,
   MEAL_KOTTFARSSAS_2,
@@ -48,12 +49,22 @@ export function seedMeals(today = new Date()): FreezerMeal[] {
   ]
 }
 
-function problem(status: number, title: string, detail: string) {
+function problem(
+  status: number,
+  title: string,
+  detail: string,
+  code?: ProblemCode
+) {
   return Response.json(
     {
       status,
       title,
-      detail
+      detail,
+      ...(code
+        ? {
+            code
+          }
+        : {})
     },
     {
       status,
@@ -205,7 +216,8 @@ export function createFreezerMealMockHandler(
         return problem(
           409,
           'Conflict',
-          'A box a plan will freeze follows its dinner.'
+          'A box a plan will freeze follows its dinner.',
+          ProblemCode.PLANNED_MEAL
         )
       }
       if (index === -1)

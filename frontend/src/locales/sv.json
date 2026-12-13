@@ -255,7 +255,8 @@
       "descriptionMeal": "Lådan tas bort från frysen. Det går inte att ångra.",
       "removing": "Tar bort…",
       "failedPack": "Det gick inte att ta bort förpackningen. Försök igen.",
-      "failedMeal": "Det gick inte att ta bort lådan. Försök igen."
+      "failedMeal": "Det gick inte att ta bort lådan. Försök igen.",
+      "failedPlanned": "Lådan följer middagen som fryser in den, så den kan inte tas bort här. Ändra middagens Rester på planen."
     },
     "stashRow": {
       "chipLabel": "{{chip}} {{name}}",
@@ -273,11 +274,16 @@
       "boxFreezingPlanned": "Låda med {{servings}} {{name}}, fryses in {{frozenOn}}, planerad {{plannedFor}}",
       "boxFreezingTitle": "Låda som fryses in {{frozenOn}}",
       "boxFreezingPlannedTitle": "Låda som fryses in {{frozenOn}}, planerad {{plannedFor}}",
+      "boxCooked": "Låda med {{servings}} {{name}}, lagad {{frozenOn}}",
+      "boxCookedPlanned": "Låda med {{servings}} {{name}}, lagad {{frozenOn}}, planerad {{plannedFor}}",
+      "boxCookedTitle": "Låda från middagen {{frozenOn}}. Den läggs in i frysen när middagen har bokförts.",
+      "boxCookedPlannedTitle": "Låda från middagen {{frozenOn}}, planerad {{plannedFor}}. Den läggs in i frysen när middagen har bokförts.",
       "addBox": "Lägg till låda med {{name}}"
     },
     "form": {
       "wholeNumber": "Ange ett heltal mellan {{min}} och {{max}}.",
       "saveFailed": "Det gick inte att spara. Försök igen.",
+      "savePlannedBox": "Lådan följer middagen som fryser in den, så den kan inte ändras här. Ändra middagens Rester på planen.",
       "countUnit": "st"
     },
     "mealDrawer": {
@@ -940,6 +946,7 @@
       "swap": "Det gick inte att flytta middagen. Försök igen.",
       "reroll": "Det gick inte att ta fram ett nytt förslag. Försök igen.",
       "extra": "Det gick inte att ändra resterna. Försök igen.",
+      "extraReserved": "Lådan som middagen fryser in är planerad en senare dag. Ändra Rester på den dagen först.",
       "clear": "Det gick inte att ta bort middagen. Försök igen.",
       "side": "Det gick inte att byta tillbehör. Försök igen.",
       "confirm": "Det gick inte att bekräfta planen. Försök igen.",

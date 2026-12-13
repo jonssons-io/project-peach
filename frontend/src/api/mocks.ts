@@ -72,7 +72,9 @@ export async function enableApiMocks(): Promise<void> {
     // Packs are assigned to the dinners from the freezer's stock (#69).
     packs: () => packs,
     events: () => events.events(),
-    meals: () => meals.meals()
+    meals: () => meals.meals(),
+    // A dropped planned box leaves the events that reserved it (#254).
+    onBoxesDropped: (ids) => events.dropMeals(ids)
   })
   const events = createEventMockHandler({
     recipes: () => recipes,

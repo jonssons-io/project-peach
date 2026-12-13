@@ -332,7 +332,8 @@ describe('leftover days (#71)', () => {
     expect(off.some((d) => d.dinner?.leftoversOf)).toBe(false)
     expect(off[0].dinner?.extra).toEqual({
       use: 'none',
-      servings: 0
+      servings: 0,
+      date: null
     })
     // Within the fridge window: the 14th's leftovers skip the 15th, which
     // has a condition, and go to the 16th; the 15th's go to the 17th.
@@ -520,6 +521,19 @@ describe('leftover days (#71)', () => {
         read.draft && dayOf(read.draft, addDays(first, 1))?.dinner?.leftoversOf
       ).toBe(first)
 
+      // The third day cooks for the fourth, so it can't eat (422, #254).
+      expect(
+        (
+          await dayCall(first, 'extra', 'PUT', {
+            use: 'day',
+            date: addDays(first, 2)
+          })
+        ).status
+      ).toBe(422)
+      await dayCall(addDays(first, 2), 'extra', 'PUT', {
+        use: 'none'
+      })
+
       // Two days later instead: the next day cooks again.
       const later = (await (
         await dayCall(first, 'extra', 'PUT', {
@@ -539,7 +553,8 @@ describe('leftover days (#71)', () => {
         servings: 3,
         extra: {
           use: 'none',
-          servings: 0
+          servings: 0,
+          date: null
         }
       })
       expect(none.days.some((d) => d.dinner?.leftoversOf === first)).toBe(false)
