@@ -34,6 +34,7 @@ const days: PlanDay[] = [
     brokenRules: [],
     dinner: {
       recipeId: REC_FLASKFILE,
+      recipeName: 'Recept',
       servings: 3,
       leftoversOf: null,
       fromFreezer: [],

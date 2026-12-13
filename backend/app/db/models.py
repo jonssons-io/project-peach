@@ -111,6 +111,26 @@ class StoreCategory(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class UsualItem(Base):
+    """A household's usual item (026-usual-items). The id is the client's, so the key includes the household."""
+
+    __tablename__ = "usual_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["store_category_id", "household_id"],
+            ["store_categories.id", "store_categories.household_id"],
+            name="usual_items_store_category_fkey",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    store_category_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class ProteinFamily(Base):
     """A household's protein family, such as Fläsk (006-protein-families). Names are unique per household."""
 
@@ -294,6 +314,8 @@ class FreezerMeal(Base):
     servings: Mapped[int] = mapped_column(Integer, nullable=False)
     # The day in Europe/Stockholm, set by the database's default.
     added_on: Mapped[date] = mapped_column(Date, nullable=False)
+    # A planned box: the plan day that cooks and freezes it, which is also its added_on (024-leftover-days).
+    planned_from: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -332,6 +354,8 @@ class Plan(Base):
     last_day: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # A draft's choice for the active plan's days after its last day (023): kept (true) or deleted at confirm.
+    keep_later_dinners: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
 
 
 class PlanDay(Base):
@@ -379,6 +403,10 @@ class PlanDay(Base):
     no_suitable_reasons: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # Emptied by hand (021): stays empty when proposed again, until a dinner is placed there by hand.
     emptied_by_hand: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # A leftovers day the planner made eats from this earlier day, and stores only its own servings (024-leftover-days).
+    leftovers_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # A cooking day's extra servings that go to the freezer (024-leftover-days).
+    extra_freezer_servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Event(Base):
@@ -435,3 +463,24 @@ class CalendarEntry(Base):
     written_by: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ThawReminderPreference(Base):
+    """Whether a user gets thaw reminder pushes (025-thaw-reminders). No row means on."""
+
+    __tablename__ = "thaw_reminder_preferences"
+
+    user_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ThawReminder(Base):
+    """A thaw reminder moment armed for a household (025-thaw-reminders). `sent_at` is set by whoever sends it."""
+
+    __tablename__ = "thaw_reminders"
+
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    moment: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

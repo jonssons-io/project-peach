@@ -1,18 +1,27 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { sendTestPushMutation } from '@/api/generated/@tanstack/react-query.gen'
 import { createPushSubscription } from '@/api/generated/sdk.gen'
 import {
   getPushSupport,
+  hasDeviceSubscription,
   PermissionDeniedError,
   type PushSupport,
   subscribeToPush,
   VAPID_PUBLIC_KEY
 } from './push'
+import { ThawReminders } from './ThawReminders'
+
+const DEVICE_KEY = [
+  'push',
+  'device'
+] as const
 
 interface PushPanelProps {
   vapidPublicKey?: string
   support?: PushSupport
+  /** Whether notifications are on for this device. Read from the browser when left out. */
+  deviceOn?: boolean
 }
 
 /**
@@ -21,9 +30,17 @@ interface PushPanelProps {
  */
 export function PushPanel({
   vapidPublicKey = VAPID_PUBLIC_KEY,
-  support = getPushSupport()
+  support = getPushSupport(),
+  deviceOn
 }: PushPanelProps) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const device = useQuery({
+    queryKey: DEVICE_KEY,
+    queryFn: hasDeviceSubscription,
+    enabled: deviceOn === undefined && support === 'supported'
+  })
+  const showThaw = deviceOn ?? device.data === true
   const subscribe = useMutation({
     mutationFn: async () => {
       const body = await subscribeToPush(vapidPublicKey)
@@ -31,7 +48,11 @@ export function PushPanel({
         body,
         throwOnError: true
       })
-    }
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: DEVICE_KEY
+      })
   })
   const testPush = useMutation(sendTestPushMutation())
 
@@ -65,6 +86,8 @@ export function PushPanel({
           )}
         </>
       )}
+
+      {showThaw ? <ThawReminders /> : null}
 
       <p>
         <button

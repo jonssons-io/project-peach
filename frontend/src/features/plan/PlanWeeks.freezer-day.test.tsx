@@ -8,6 +8,7 @@ import { seedRecipes } from '@/features/recipes/mock-api'
 import { tk } from '@/test/tk'
 import type { Plan } from './api'
 import { formatWeekdayAndDay } from './dates'
+import type { PlanEvent } from './events-api'
 import { PlanWeeks } from './PlanWeeks'
 
 // A day the planner filled with ready-made meals (#240): no event.
@@ -28,11 +29,13 @@ const plan: Plan = {
   firstDay: '2026-12-21',
   lastDay: '2026-12-22',
   status: 'draft',
+  keepLaterDinners: null,
   days: [
     {
       date: '2026-12-21',
       dinner: {
         recipeId: REC_KOTTFARSSAS,
+        recipeName: 'Köttfärssås',
         servings: 4,
         leftoversOf: null,
         fromFreezer: [
@@ -59,7 +62,10 @@ const plan: Plan = {
   ]
 }
 
-function renderPlan() {
+function renderPlan(
+  events: PlanEvent[] = [],
+  status: Plan['status'] = 'draft'
+) {
   const onReroll = vi.fn()
   const onPickRecipe = vi.fn()
   const client = new QueryClient({
@@ -75,10 +81,13 @@ function renderPlan() {
   render(
     <QueryClientProvider client={client}>
       <PlanWeeks
-        plan={plan}
+        plan={{
+          ...plan,
+          status
+        }}
         recipes={seedRecipes()}
         today="2026-12-20"
-        events={[]}
+        events={events}
         onReroll={onReroll}
         onPickRecipe={onPickRecipe}
       />
@@ -138,5 +147,35 @@ describe('PlanWeeks: a planner-made freezer day (#240)', () => {
       })
     )
     expect(onPickRecipe).toHaveBeenCalledWith('2026-12-21')
+  })
+
+  it('keeps a limited-time chip on the day, but has no Rester line from a condition', () => {
+    renderPlan(
+      [
+        {
+          id: 'e1',
+          date: '2026-12-21',
+          kind: 'limitedTime',
+          maxMinutes: 20,
+          note: null
+        }
+      ],
+      'active'
+    )
+    // The planner used the freezer because no recipe fits the time limit.
+    expect(
+      screen.getByText(
+        tk('planWeeks.condition.maxMinutes', {
+          minutes: 20
+        })
+      )
+    ).toBeTruthy()
+    expect(screen.getByText(tk('planWeeks.day.fromFreezer'))).toBeTruthy()
+    // No Rester condition to open: nothing on the day changes it.
+    expect(
+      screen.queryByRole('button', {
+        name: new RegExp(`^${tk('planWeeks.condition.change').split(' ')[0]}`)
+      })
+    ).toBeNull()
   })
 })

@@ -61,7 +61,14 @@ def test_meals_are_added_listed_per_recipe_changed_and_removed(client, household
     assert request(client, "GET", MEALS, headers=headers).json() == []
 
     big = _meal(client, headers, soup["id"], 6)
-    assert big == {"id": big["id"], "recipeId": soup["id"], "servings": 6, "addedOn": _today(), "plannedFor": None}
+    assert big == {
+        "id": big["id"],
+        "recipeId": soup["id"],
+        "servings": 6,
+        "addedOn": _today(),
+        "plannedFor": None,
+        "plannedFrom": None,
+    }
     small = _meal(client, headers, soup["id"], 2)
     first = _meal(client, headers, lasagne["id"], 4)
     # Dates sent by the client are ignored: the backend dates the meal, and only events reserve it.

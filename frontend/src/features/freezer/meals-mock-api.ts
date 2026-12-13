@@ -5,6 +5,7 @@
 // lives for the page's lifetime and resets on reload. The seed meals use the
 // recipe mock's seed ids.
 // TODO: delete with the mocks once the backend serves everything.
+import { ProblemCode } from '@/api/generated/types.gen'
 import {
   MEAL_KOTTFARSSAS_1,
   MEAL_KOTTFARSSAS_2,
@@ -48,12 +49,22 @@ export function seedMeals(today = new Date()): FreezerMeal[] {
   ]
 }
 
-function problem(status: number, title: string, detail: string) {
+function problem(
+  status: number,
+  title: string,
+  detail: string,
+  code?: ProblemCode
+) {
   return Response.json(
     {
       status,
       title,
-      detail
+      detail,
+      ...(code
+        ? {
+            code
+          }
+        : {})
     },
     {
       status,
@@ -134,8 +145,6 @@ type MealMockOptions = {
    * none reserved.
    */
   plannedFor?: (mealId: string) => string | null
-  /** Called with a changed or removed meal's id, to re-propose its day. */
-  onChange?: (mealId: string) => void
   /**
    * The boxes the plans will freeze (#71), listed with the others. They
    * follow their dinners, so they can't be edited or removed here.
@@ -151,11 +160,7 @@ type MealMockOptions = {
 export function createFreezerMealMockHandler(
   recipes: () => Recipe[],
   meals: FreezerMeal[] = seedMeals(),
-  {
-    plannedFor = () => null,
-    onChange = () => {},
-    planned = () => []
-  }: MealMockOptions = {}
+  { plannedFor = () => null, planned = () => [] }: MealMockOptions = {}
 ) {
   const withPlan = (meal: FreezerMeal): FreezerMeal => ({
     ...meal,
@@ -205,14 +210,24 @@ export function createFreezerMealMockHandler(
         return problem(
           409,
           'Conflict',
-          'A box a plan will freeze follows its dinner.'
+          'A box a plan will freeze follows its dinner.',
+          ProblemCode.PLANNED_MEAL
         )
       }
       if (index === -1)
         return problem(404, 'Not Found', `No freezer meal ${id}`)
+      // A box a day has reserved, by an event or the planner (#240), can't
+      // be changed or removed until the day lets go of it.
+      if (plannedFor(id)) {
+        return problem(
+          409,
+          'Conflict',
+          'A day has reserved this meal. Change the day first.',
+          ProblemCode.MEAL_RESERVED
+        )
+      }
       if (method === 'DELETE') {
         meals.splice(index, 1)
-        onChange(id)
         return new Response(null, {
           status: 204
         })
@@ -232,7 +247,6 @@ export function createFreezerMealMockHandler(
           servings: body.servings
         }
         meals[index] = meal
-        onChange(id)
         return Response.json(withPlan(meal))
       }
     }

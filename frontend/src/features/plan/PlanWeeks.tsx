@@ -239,18 +239,34 @@ export function PlanWeeks({
       day
     ])
   )
-  const weeks = weeksOf(plan.firstDay, plan.lastDay)
+  // The view starts at today's week, not the plan's first day (a merged
+  // plan can be long; "today is the starting point").
+  const weeks = weeksOf(
+    plan.firstDay > today ? plan.firstDay : today,
+    plan.lastDay
+  )
   const eventsOn = (date: string) =>
     sortEvents(events.filter((e) => e.date === date))
-  // Each cooking day's leftovers days, in date order (#71).
+  // The days that eat a cooking day's leftovers (#71): the day its extra
+  // names, or the days a Rester condition takes from it (the extra is null
+  // there, as the condition decides).
   const leftoversTo = new Map<string, string[]>()
   for (const day of plan.days) {
-    const source = day.dinner?.leftoversOf
-    if (source)
+    const extra = day.dinner?.extra
+    if (extra?.use === 'day' && extra.date) {
+      leftoversTo.set(day.date, [
+        extra.date
+      ])
+    } else if (
+      day.dinner?.leftoversOf &&
+      eventsOn(day.date).some((e) => e.kind === 'needLeftovers')
+    ) {
+      const source = day.dinner.leftoversOf
       leftoversTo.set(source, [
         ...(leftoversTo.get(source) ?? []),
         day.date
       ])
+    }
   }
 
   // Editing (#67): a day from today that cooks its own recipe can be moved
@@ -278,10 +294,7 @@ export function PlanWeeks({
       })),
       freezable: !!recipes.find((r) => r.id === day.dinner?.recipeId)
         ?.freezable,
-      current:
-        extra.use === 'day'
-          ? (leftoversTo.get(date)?.[0] ?? 'none')
-          : extra.use,
+      current: extra.use === 'day' ? (extra.date ?? 'none') : extra.use,
       eatenOn: extra.use === 'freezer' ? eatenOn(date) : undefined,
       onChange: (choice) => onSetExtra(date, choice)
     }
@@ -499,6 +512,7 @@ function DayMenu({
   planId,
   date,
   current,
+  fromFreezer,
   recipes,
   move,
   onReroll,
@@ -513,6 +527,8 @@ function DayMenu({
   date: string
   /** The recipe the day cooks now. */
   current?: string
+  /** The day eats ready-made meals the planner chose (#240). */
+  fromFreezer?: boolean
   recipes: Recipe[]
   move?: DayMove
   onReroll?: () => void
@@ -545,6 +561,7 @@ function DayMenu({
             planId={planId}
             date={date}
             current={current}
+            fromFreezer={fromFreezer}
             onReroll={onReroll}
           />
         ) : null}
@@ -852,11 +869,17 @@ function RerollItem({
   planId,
   date,
   current,
+  fromFreezer,
   onReroll
 }: {
   planId: string
   date: string
   current?: string
+  /**
+   * A planner freezer day can get other ready-made meals even when no recipe
+   * passes (#240), so Nytt förslag stays usable.
+   */
+  fromFreezer?: boolean
   onReroll: () => void
 }) {
   const { t } = useTranslation()
@@ -864,6 +887,7 @@ function RerollItem({
   // Until the candidates are in, the item stays usable; a failed re-roll
   // shows an alert instead.
   const none =
+    !fromFreezer &&
     candidates.isSuccess &&
     !candidates.isFetching &&
     !candidates.data.some(
@@ -1463,7 +1487,8 @@ function DayCell({
               changeExtra={changeExtra}
               planId={planId}
               date={day.date}
-              current={day.dinner?.recipeId}
+              current={day.dinner?.recipeId ?? undefined}
+              fromFreezer={fromFreezer.length > 0}
               recipes={recipes}
               move={move}
               onReroll={onReroll}
@@ -1572,7 +1597,7 @@ function DayCell({
                 </p>
               ) : (
                 <p className="text-muted-foreground text-sm">
-                  {t('planWeeks.removedRecipe')}
+                  {day.dinner?.recipeName || t('planWeeks.removedRecipe')}
                 </p>
               )}
               {side ? (

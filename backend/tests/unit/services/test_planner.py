@@ -6,6 +6,8 @@ from dataclasses import replace
 from datetime import date, timedelta
 from random import Random
 
+import pytest
+
 from app.repositories.protocols import (
     IngredientSideFields,
     LimitedTimeReason,
@@ -25,16 +27,19 @@ from app.services.planner import (
     NONE,
     Candidate,
     DayRules,
+    Freshness,
     History,
     MissingTagReason,
     Planned,
     Rules,
+    Shopping,
     SpecialRecipeReason,
     broken_rules,
     days_of,
     event_rules,
     nearby_of,
     pick_sides,
+    prefer_fresh,
     propose,
     rank,
     weekday_rules,
@@ -442,10 +447,12 @@ def test_a_days_events_change_its_rules():
 
     assert event_rules([MONDAY, TUESDAY, WEDNESDAY, THURSDAY, THURSDAY + timedelta(days=1)], rules, events) == [
         # The event's limit replaces the weekday's, even when it is longer.
-        DayRules(day=MONDAY, max_minutes=90, limited_time=True, special_tag="Fest", kind=COOK, servings=8),
-        DayRules(day=TUESDAY, max_minutes=None, kind=NONE),
-        DayRules(day=WEDNESDAY, max_minutes=30, kind=LEFTOVERS, servings=2),
-        DayRules(day=THURSDAY, max_minutes=None, kind=NONE),
+        DayRules(
+            day=MONDAY, max_minutes=90, limited_time=True, special_tag="Fest", kind=COOK, servings=8, has_event=True
+        ),
+        DayRules(day=TUESDAY, max_minutes=None, kind=NONE, has_event=True),
+        DayRules(day=WEDNESDAY, max_minutes=30, kind=LEFTOVERS, servings=2, has_event=True, leftovers_from=MONDAY),
+        DayRules(day=THURSDAY, max_minutes=None, kind=NONE, has_event=True),
         DayRules(day=THURSDAY + timedelta(days=1), max_minutes=None),
     ]
 
@@ -628,3 +635,205 @@ def test_a_limited_time_event_and_a_special_event_decide_the_rules_one_recipe_br
 
     assert _broken(PORK, day) == (LimitedTimeReason(max_minutes=20), MissingTagReason(tag="Kräftor"))
     assert _broken(CRAYFISH, day) == (LimitedTimeReason(max_minutes=20),)
+
+
+# ───────── fresh-first ordering (#23) ─────────
+
+# The big shop is Monday 14 December and the weekly shop is Saturday 19th, so Monday is 0 days after shopping, Friday
+# 4, Saturday 0 again.
+SHOPPING = Shopping(big_day=MONDAY, weekly_weekday=5)
+FRIDAY = MONDAY + timedelta(days=4)
+SATURDAY = MONDAY + timedelta(days=5)
+EARLY_LATE = Freshness(early_max_days=2, late_min_days=4)
+FRESH_STEW = replace(_recipe(11, "Gryta"), has_fresh=True)
+DRY_PASTA = _recipe(12, "Pasta")
+FRESH_SALAD = replace(_recipe(13, "Sallad"), has_fresh=True)
+
+
+def _propose_day(day: date, candidates, *, seed=1, history=None, shopping=SHOPPING, freshness=EARLY_LATE):
+    rules = _rules()
+    return propose(
+        weekday_rules([day], rules),
+        candidates,
+        rules=rules,
+        history=history or History(),
+        servings=4,
+        random=Random(seed),
+        shopping=shopping,
+        freshness=freshness,
+    )
+
+
+def test_the_big_shop_is_the_last_big_weekday_on_or_before_the_first_day_but_not_before_today():
+    # Wednesday 16 December, with the big shop on Saturdays: the 12th, but a plan that starts today shops today.
+    wednesday = date(2026, 12, 16)
+    started = Shopping.of_plan(wednesday, date(2026, 12, 17), big_weekday=5, weekly_weekday=5)
+    starting = Shopping.of_plan(wednesday, wednesday, big_weekday=5, weekly_weekday=5)
+    later = Shopping.of_plan(date(2026, 12, 19), wednesday, big_weekday=5, weekly_weekday=5)
+
+    assert started.big_day == date(2026, 12, 12)
+    assert starting.big_day == wednesday
+    assert later.big_day == date(2026, 12, 19)
+
+
+def test_days_since_counts_from_the_latest_shopping_day_and_is_none_before_the_big_shop():
+    assert [SHOPPING.days_since(day) for day in _days(8)] == [0, 1, 2, 3, 4, 0, 1, 2]
+    assert SHOPPING.days_since(MONDAY - timedelta(days=1)) is None
+
+
+def test_the_first_weekly_shop_is_after_the_big_one_never_on_it():
+    # Big shop on a Saturday, weekly shop on Saturdays: the next one is a week later, not the same day twice.
+    shopping = Shopping(big_day=date(2026, 12, 12), weekly_weekday=5)
+
+    assert [shopping.days_since(date(2026, 12, 12) + timedelta(days=offset)) for offset in (0, 6, 7, 13, 14)] == [
+        0,
+        6,
+        0,
+        6,
+        0,
+    ]
+
+
+@pytest.mark.parametrize(("early", "late"), [(-1, 3), (3, 3), (4, 3)])
+def test_the_freshness_windows_must_leave_the_late_window_after_the_early_one(early, late):
+    with pytest.raises(ValueError, match="late_min_days"):
+        Freshness(early_max_days=early, late_min_days=late)
+
+
+def test_by_default_every_day_of_a_weekly_cycle_prefers_fresh_recipes():
+    freshness = Freshness()
+
+    assert {freshness.tier(FRESH_STEW, day, SHOPPING) for day in _days(40)} == {0}
+    assert {freshness.tier(DRY_PASTA, day, SHOPPING) for day in _days(40)} == {1}
+
+
+def test_a_day_without_shopping_days_or_before_the_big_shop_has_no_preference():
+    day = MONDAY - timedelta(days=1)
+
+    assert EARLY_LATE.tier(DRY_PASTA, MONDAY, None) == 0
+    assert EARLY_LATE.tier(DRY_PASTA, day, SHOPPING) == 0
+    assert EARLY_LATE.tier(FRESH_STEW, day, SHOPPING) == 0
+
+
+def test_just_after_shopping_a_recipe_with_fresh_ingredients_is_picked_and_late_in_the_week_one_without():
+    for seed in range(10):
+        assert _names(_propose_day(MONDAY, [DRY_PASTA, FRESH_STEW], seed=seed)) == ["Gryta"]
+        assert _names(_propose_day(SATURDAY, [DRY_PASTA, FRESH_STEW], seed=seed)) == ["Gryta"]
+        assert _names(_propose_day(FRIDAY, [DRY_PASTA, FRESH_STEW], seed=seed)) == ["Pasta"]
+
+
+def test_between_the_windows_there_is_no_preference():
+    thursday = MONDAY + timedelta(days=3)
+
+    picked = {_names(_propose_day(thursday, [DRY_PASTA, FRESH_STEW], seed=seed))[0] for seed in range(20)}
+
+    assert picked == {"Pasta", "Gryta"}
+
+
+def test_the_pick_is_still_random_among_the_recipes_the_day_prefers():
+    picked = {_names(_propose_day(MONDAY, [DRY_PASTA, FRESH_STEW, FRESH_SALAD], seed=seed))[0] for seed in range(20)}
+
+    assert picked == {"Gryta", "Sallad"}
+
+
+def test_freshness_only_ranks_so_a_day_keeps_a_dinner_when_only_the_other_kind_passes():
+    assert _names(_propose_day(MONDAY, [DRY_PASTA])) == ["Pasta"]
+    assert _names(_propose_day(FRIDAY, [FRESH_STEW])) == ["Gryta"]
+
+
+def test_a_preferred_recipe_that_breaks_a_rule_loses_to_one_that_passes():
+    # Gryta was planned yesterday, within the 14-day gap, so Pasta is the only one that passes on the early Monday.
+    history = History(recipes={FRESH_STEW.id: MONDAY - timedelta(days=1)})
+
+    assert _names(_propose_day(MONDAY, [DRY_PASTA, FRESH_STEW], history=history)) == ["Pasta"]
+
+
+def test_freshness_never_unflags_a_day_where_nothing_passes():
+    history = History(recipes={FRESH_STEW.id: MONDAY - timedelta(days=1), DRY_PASTA.id: MONDAY - timedelta(days=1)})
+
+    [day] = _propose_day(MONDAY, [DRY_PASTA, FRESH_STEW], history=history)
+
+    assert day.dinner is None and day.no_suitable_option is not None
+
+
+def test_without_shopping_days_the_planner_picks_as_before():
+    with_shopping = _propose_day(MONDAY, [DRY_PASTA, FRESH_STEW, FRESH_SALAD], shopping=None)
+    plain = _plan([MONDAY], [DRY_PASTA, FRESH_STEW, FRESH_SALAD])
+
+    assert with_shopping == plain
+
+
+def test_prefer_fresh_only_narrows_the_list_in_the_order_given():
+    assert prefer_fresh([DRY_PASTA, FRESH_STEW, FRESH_SALAD], MONDAY, shopping=SHOPPING, freshness=EARLY_LATE) == [
+        FRESH_STEW,
+        FRESH_SALAD,
+    ]
+    assert prefer_fresh([DRY_PASTA], MONDAY, shopping=SHOPPING, freshness=EARLY_LATE) == [DRY_PASTA]
+    assert prefer_fresh([], MONDAY, shopping=SHOPPING, freshness=EARLY_LATE) == []
+
+
+def test_rank_puts_broken_rules_first_then_the_freshness_the_day_prefers_then_the_given_order():
+    day = DayRules(day=MONDAY, max_minutes=30)
+    slow_fresh = replace(_recipe(14, "Bakad", minutes=90), has_fresh=True)
+    candidates = [DRY_PASTA, slow_fresh, FRESH_STEW, FRESH_SALAD]
+
+    early = rank(
+        candidates, day, rules=_rules(), nearby=nearby_of(day.day, []), shopping=SHOPPING, freshness=EARLY_LATE
+    )
+    late_day = replace(day, day=FRIDAY)
+    late = rank(
+        candidates, late_day, rules=_rules(), nearby=nearby_of(FRIDAY, []), shopping=SHOPPING, freshness=EARLY_LATE
+    )
+
+    assert [recipe.name for recipe, _ in early] == ["Gryta", "Sallad", "Pasta", "Bakad"]
+    assert [recipe.name for recipe, _ in late] == ["Pasta", "Gryta", "Sallad", "Bakad"]
+
+
+class _Stock:
+    """A stand-in for the running freezer stock: each recipe's coverage by id, and what was claimed."""
+
+    def __init__(self, coverage: dict) -> None:
+        self._coverage = coverage
+        self.claimed: list = []
+
+    def coverage(self, recipe_id, servings: int) -> str:
+        return self._coverage.get(recipe_id, "none")
+
+    def fit(self, recipe_id, servings: int) -> int | None:
+        return None
+
+    def claim(self, recipe_id, servings: int) -> None:
+        self.claimed.append(recipe_id)
+
+
+def test_freezer_coverage_ranks_above_freshness_and_freshness_decides_among_equally_covered_recipes():
+    rules = _rules()
+    for seed in range(10):
+        covered_dry = _Stock({DRY_PASTA.id: "full"})
+        equal = _Stock({})
+        # Pasta is fully covered by the freezer, so it beats the fresh recipes on an early day.
+        [with_coverage] = propose(
+            weekday_rules([MONDAY], rules),
+            [DRY_PASTA, FRESH_STEW],
+            rules=rules,
+            history=History(),
+            servings=4,
+            random=Random(seed),
+            freezer=covered_dry,
+            shopping=SHOPPING,
+            freshness=EARLY_LATE,
+        )
+        [without] = propose(
+            weekday_rules([MONDAY], rules),
+            [DRY_PASTA, FRESH_STEW],
+            rules=rules,
+            history=History(),
+            servings=4,
+            random=Random(seed),
+            freezer=equal,
+            shopping=SHOPPING,
+            freshness=EARLY_LATE,
+        )
+
+        assert _names([with_coverage]) == ["Pasta"] and covered_dry.claimed == [DRY_PASTA.id]
+        assert _names([without]) == ["Gryta"]

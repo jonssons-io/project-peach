@@ -72,7 +72,9 @@ export async function enableApiMocks(): Promise<void> {
     // Packs are assigned to the dinners from the freezer's stock (#69).
     packs: () => packs,
     events: () => events.events(),
-    meals: () => meals.meals()
+    meals: () => meals.meals(),
+    // A dropped planned box leaves the events that reserved it (#254).
+    onBoxesDropped: (ids) => events.dropMeals(ids)
   })
   const events = createEventMockHandler({
     recipes: () => recipes,
@@ -91,14 +93,7 @@ export async function enableApiMocks(): Promise<void> {
       plannedFor: (mealId) =>
         events.plannedFor(mealId) ?? planHandler.plannedBy(mealId),
       // The boxes the plans will freeze (#71).
-      planned: () => planHandler.plannedMeals(),
-      onChange: (mealId) => {
-        const date = events.plannedFor(mealId) ?? planHandler.plannedBy(mealId)
-        if (date)
-          planHandler.reproposeDays([
-            date
-          ])
-      }
+      planned: () => planHandler.plannedMeals()
     }
   )
   // The shopping lists are built from the active plan when first asked for,

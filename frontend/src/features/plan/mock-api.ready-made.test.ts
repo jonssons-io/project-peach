@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { REC_KOTTFARSSAS } from '@/api/mock-ids'
+import { REC_FLASKFILE, REC_KOTTFARSSAS } from '@/api/mock-ids'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
 import { generateDays } from './mock-api'
 
-// Ready-made meals as the planner's fallback (#240). TODO(#239): the backend
-// does this; these test the mock.
+// Ready-made meals as the planner's fallback (#240). The backend does this;
+// these test the mock.
 
 const settings = {
   ...DEFAULT_SETTINGS,
@@ -166,5 +166,42 @@ describe('generateDays: ready-made meals as a fallback (#240)', () => {
     expect(
       rerolled.find((d) => d.date === date)?.dinner?.fromFreezer ?? []
     ).toHaveLength(0)
+  })
+
+  it('lets a re-rolled day take another recipe’s boxes, never the same ones', () => {
+    const other = (id: string, addedOn: string): FreezerMeal => ({
+      ...box(id, 3, addedOn),
+      recipeId: REC_FLASKFILE
+    })
+    const meals = [
+      box('k1', 3, '2026-11-01'),
+      other('f1', '2026-11-05')
+    ]
+    const date = '2026-12-16'
+    const rerolled = generateDays(period, {
+      ...options,
+      meals,
+      exclude: new Map([
+        [
+          date,
+          REC_KOTTFARSSAS
+        ]
+      ]),
+      refreeze: new Set([
+        date
+      ]),
+      keep: new Map([
+        [
+          '2026-12-14',
+          null
+        ]
+      ])
+    })
+    const day = rerolled.find((d) => d.date === date)
+    if (day?.dinner?.fromFreezer.length) {
+      expect(day.dinner.fromFreezer.map((p) => p.mealId)).toEqual([
+        'f1'
+      ])
+    }
   })
 })

@@ -181,7 +181,13 @@
     "sendingTest": "Sending…",
     "testSent_one": "Test push sent to {{count}} device. Close the app to check it arrives.",
     "testSent_other": "Test push sent to {{count}} devices. Close the app to check it arrives.",
-    "testFailed": "Could not send the test push."
+    "testFailed": "Could not send the test push.",
+    "thaw": {
+      "label": "Push notis om att tina frysvaror",
+      "description": "Du får en notis om vad som ska tinas: kvällen före kl. 18 (eller så många dagar före som står på varan), eller samma dag kl. 09. Gäller alla dina enheter.",
+      "loadFailed": "Det gick inte att läsa inställningen för push notiser om att tina frysvaror.",
+      "saveFailed": "Det gick inte att spara. Försök igen."
+    }
   },
   "offline": {
     "connectionFailed": "Foodie kunde inte ansluta. Kontrollera uppkopplingen och försök igen."
@@ -249,7 +255,8 @@
       "descriptionMeal": "Lådan tas bort från frysen. Det går inte att ångra.",
       "removing": "Tar bort…",
       "failedPack": "Det gick inte att ta bort förpackningen. Försök igen.",
-      "failedMeal": "Det gick inte att ta bort lådan. Försök igen."
+      "failedMeal": "Det gick inte att ta bort lådan. Försök igen.",
+      "failedPlanned": "Lådan följer middagen som fryser in den, så den kan inte tas bort här. Ändra middagens Rester på planen."
     },
     "stashRow": {
       "chipLabel": "{{chip}} {{name}}",
@@ -267,11 +274,16 @@
       "boxFreezingPlanned": "Låda med {{servings}} {{name}}, fryses in {{frozenOn}}, planerad {{plannedFor}}",
       "boxFreezingTitle": "Låda som fryses in {{frozenOn}}",
       "boxFreezingPlannedTitle": "Låda som fryses in {{frozenOn}}, planerad {{plannedFor}}",
+      "boxCooked": "Låda med {{servings}} {{name}}, lagad {{frozenOn}}",
+      "boxCookedPlanned": "Låda med {{servings}} {{name}}, lagad {{frozenOn}}, planerad {{plannedFor}}",
+      "boxCookedTitle": "Låda från middagen {{frozenOn}}. Den läggs in i frysen när middagen har bokförts.",
+      "boxCookedPlannedTitle": "Låda från middagen {{frozenOn}}, planerad {{plannedFor}}. Den läggs in i frysen när middagen har bokförts.",
       "addBox": "Lägg till låda med {{name}}"
     },
     "form": {
       "wholeNumber": "Ange ett heltal mellan {{min}} och {{max}}.",
       "saveFailed": "Det gick inte att spara. Försök igen.",
+      "savePlannedBox": "Lådan följer middagen som fryser in den, så den kan inte ändras här. Ändra middagens Rester på planen.",
       "countUnit": "st"
     },
     "mealDrawer": {
@@ -933,7 +945,10 @@
       "events": "Det gick inte att hämta villkoren.",
       "swap": "Det gick inte att flytta middagen. Försök igen.",
       "reroll": "Det gick inte att ta fram ett nytt förslag. Försök igen.",
+      "rerollNoRecipe": "Inget annat recept passar dagens regler.",
+      "rerollNoFreezer": "Varken något annat recept eller andra färdiga matlådor passar dagen. Den behåller sina matlådor.",
       "extra": "Det gick inte att ändra resterna. Försök igen.",
+      "extraReserved": "Lådan som middagen fryser in är planerad en senare dag. Ändra Rester på den dagen först.",
       "clear": "Det gick inte att ta bort middagen. Försök igen.",
       "side": "Det gick inte att byta tillbehör. Försök igen.",
       "confirm": "Det gick inte att bekräfta planen. Försök igen.",

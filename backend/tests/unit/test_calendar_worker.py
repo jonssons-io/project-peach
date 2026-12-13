@@ -62,17 +62,20 @@ async def test_the_running_worker_sweeps_at_start_and_syncs_on_wake():
     assert synced == ["org_swept", "org_woken"]
 
 
-def test_the_trigger_wakes_the_worker_only_after_the_commit():
+def test_the_trigger_wakes_both_workers_only_after_the_commit():
     session = MagicMock()
     session.info = {}
     worker = MagicMock()
+    thaw = MagicMock()
 
-    CalendarSyncTrigger(session, worker).wake("org_1")
+    CalendarSyncTrigger(session, worker, thaw).wake("org_1")
 
     worker.wake.assert_not_called()
+    thaw.wake.assert_not_called()
     for callback in session.info["after_commit"]:
         callback()
     worker.wake.assert_called_once_with("org_1")
+    thaw.wake.assert_called_once_with("org_1")
 
 
 class _Session:

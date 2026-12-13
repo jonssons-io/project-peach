@@ -41,6 +41,25 @@ class PushSubscriptionRepository:
         )
         return [StoredPushSubscription(id=r.id, endpoint=r.endpoint, p256dh=r.p256dh, auth=r.auth) for r in result]
 
+    async def list_by_user(self, household_id: str) -> dict[str, list[StoredPushSubscription]]:
+        result = await self._session.execute(
+            select(
+                PushSubscription.id,
+                PushSubscription.user_id,
+                PushSubscription.endpoint,
+                PushSubscription.p256dh,
+                PushSubscription.auth,
+            )
+            .where(PushSubscription.household_id == household_id)
+            .order_by(PushSubscription.id)
+        )
+        by_user: dict[str, list[StoredPushSubscription]] = {}
+        for r in result:
+            by_user.setdefault(r.user_id, []).append(
+                StoredPushSubscription(id=r.id, endpoint=r.endpoint, p256dh=r.p256dh, auth=r.auth)
+            )
+        return by_user
+
     async def delete(self, ids: Sequence[int]) -> None:
         if ids:
             await self._session.execute(delete(PushSubscription).where(PushSubscription.id.in_(list(ids))))

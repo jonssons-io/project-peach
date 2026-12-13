@@ -31,6 +31,7 @@ def _settings(**overrides) -> Settings:
         "clerk_api_url": DEFAULT_CLERK_API_URL,
         "google_calendar_api_url": DEFAULT_GOOGLE_CALENDAR_API_URL,
         "calendar_sync_enabled": True,
+        "thaw_reminders_enabled": True,
     }
     return Settings(_env_file=None, **(REQUIRED | local_only | overrides))
 
@@ -80,6 +81,27 @@ def test_issuer_trailing_slash_is_removed():
 )
 def test_cors_origins_accept_csv_or_json(raw, expected):
     assert _settings(cors_allow_origins=raw).cors_allow_origins_list == expected
+
+
+# ── Fresh-first ranking windows ────────────────────────
+
+
+def test_the_fresh_first_windows_default_to_every_day_of_a_weekly_cycle_being_early():
+    settings = _settings()
+
+    assert (settings.fresh_early_max_days, settings.fresh_late_min_days) == (7, 8)
+
+
+def test_the_fresh_first_windows_can_be_set():
+    settings = _settings(fresh_early_max_days=2, fresh_late_min_days=4)
+
+    assert (settings.fresh_early_max_days, settings.fresh_late_min_days) == (2, 4)
+
+
+@pytest.mark.parametrize(("early", "late"), [(3, 3), (4, 3), (-1, 3), (0, 0)])
+def test_the_late_window_must_start_after_the_early_one(early, late):
+    with pytest.raises(ValidationError):
+        _settings(fresh_early_max_days=early, fresh_late_min_days=late)
 
 
 # ── Web push (VAPID) ────────────────────────────────────
@@ -208,3 +230,9 @@ def test_turning_the_calendar_sync_off_is_refused_outside_local():
     with pytest.raises(ValidationError, match="CALENDAR_SYNC_ENABLED=false is only allowed when APP_ENV=local"):
         _settings(app_env="prod", calendar_sync_enabled=False)
     assert _settings(app_env="local", calendar_sync_enabled=False).calendar_sync_enabled is False
+
+
+def test_thaw_reminders_can_only_be_turned_off_locally():
+    with pytest.raises(ValidationError, match="THAW_REMINDERS_ENABLED=false is only allowed when APP_ENV=local"):
+        _settings(app_env="prod", thaw_reminders_enabled=False)
+    assert _settings(app_env="local", thaw_reminders_enabled=False).thaw_reminders_enabled is False

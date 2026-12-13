@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     # The background sync of dinner entries to Google (app/calendar_worker.py). Only unit tests turn it off: false is
     # refused unless APP_ENV=local.
     calendar_sync_enabled: bool = True
+    # The background thaw reminders (app/calendar_worker.py, app/services/thaw_reminders.py). Only unit tests turn it
+    # off: false is refused unless APP_ENV=local.
+    thaw_reminders_enabled: bool = True
+
+    # The fresh-first ranking (app/services/planner.py, `Freshness`), in days since the latest shopping day: up to
+    # FRESH_EARLY_MAX_DAYS, recipes with a fresh ingredient rank first; from FRESH_LATE_MIN_DAYS, recipes without one
+    # do. Perishables are taken to keep from one weekly shop to the next, so by default every day is early.
+    fresh_early_max_days: int = Field(default=7, ge=0)
+    fresh_late_min_days: int = Field(default=8, ge=1)
 
     # Local auth (HS256) for local development only
     local_jwt_secret: str = ""
@@ -141,10 +150,18 @@ class Settings(BaseSettings):
             raise ValueError("GOOGLE_CALENDAR_API_URL is only allowed when APP_ENV=local")
         if not self.calendar_sync_enabled and self.app_env != "local":
             raise ValueError("CALENDAR_SYNC_ENABLED=false is only allowed when APP_ENV=local")
+        if not self.thaw_reminders_enabled and self.app_env != "local":
+            raise ValueError("THAW_REMINDERS_ENABLED=false is only allowed when APP_ENV=local")
         if not self.app_url.startswith(("https://", "http://")) or (
             self.app_url.startswith("http://") and self.app_env != "local"
         ):
             raise ValueError("APP_URL must be an https:// URL (http:// only when APP_ENV=local)")
+        return self
+
+    @model_validator(mode="after")
+    def validate_fresh_windows(self) -> "Settings":
+        if self.fresh_late_min_days <= self.fresh_early_max_days:
+            raise ValueError("FRESH_LATE_MIN_DAYS must be greater than FRESH_EARLY_MAX_DAYS")
         return self
 
     @model_validator(mode="after")

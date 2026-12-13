@@ -129,7 +129,7 @@ export function buildShoppingLists({
       if (day.dinner.leftoversOf || day.dinner.fromFreezer.length > 0) continue
       const side = day.dinner.side
       const cooked = [
-        recipeById.get(day.dinner.recipeId),
+        day.dinner.recipeId ? recipeById.get(day.dinner.recipeId) : undefined,
         side?.kind === 'recipe' ? recipeById.get(side.recipeId) : undefined
       ]
       for (const recipe of cooked) {

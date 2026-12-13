@@ -106,3 +106,19 @@ export async function subscribeToPush(
     }))
   return toApiSubscription(subscription.toJSON())
 }
+
+/**
+ * Whether notifications are on for this device: permission is granted and the
+ * browser holds a push subscription. Reads only; never asks for permission.
+ */
+export async function hasDeviceSubscription(): Promise<boolean> {
+  if (
+    !('serviceWorker' in navigator) ||
+    !('Notification' in window) ||
+    Notification.permission !== 'granted'
+  ) {
+    return false
+  }
+  const registration = await navigator.serviceWorker.ready
+  return (await registration.pushManager.getSubscription()) !== null
+}

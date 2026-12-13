@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { problemCode } from '@/api/problem'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,7 +21,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { ingredientsQueryOptions } from '@/features/ingredients/api'
 import { FrozenIcon } from '@/features/ingredients/icons'
-import { formatDay, weekdayShort } from '@/features/plan/dates'
+import { formatDay, today, weekdayShort } from '@/features/plan/dates'
 import { recipesQueryOptions } from '@/features/recipes/api'
 import {
   type FreezerPack,
@@ -269,7 +270,9 @@ export function FreezerPage() {
         error={
           remove.isError
             ? deleting?.kind === 'meal'
-              ? t('freezer.confirmRemove.failedMeal')
+              ? problemCode(remove.error) === 'plannedMeal'
+                ? t('freezer.confirmRemove.failedPlanned')
+                : t('freezer.confirmRemove.failedMeal')
               : t('freezer.confirmRemove.failedPack')
             : undefined
         }
@@ -534,31 +537,54 @@ function MealRow({
           const servings = formatServings(meal.servings)
           if (meal.plannedFrom) {
             const frozenOn = dayLabel(meal.plannedFrom)
+            // A box of a day that has passed stays listed until the
+            // dinner is booked (#20): it isn't "freezing" any more.
+            const cooked = meal.plannedFrom < today()
             const text = meal.plannedFor
-              ? t('freezer.mealRow.boxFreezingPlanned', {
-                  servings,
-                  name: lowerName,
-                  frozenOn,
-                  plannedFor: dayLabel(meal.plannedFor)
-                })
-              : t('freezer.mealRow.boxFreezing', {
-                  servings,
-                  name: lowerName,
-                  frozenOn
-                })
+              ? t(
+                  cooked
+                    ? 'freezer.mealRow.boxCookedPlanned'
+                    : 'freezer.mealRow.boxFreezingPlanned',
+                  {
+                    servings,
+                    name: lowerName,
+                    frozenOn,
+                    plannedFor: dayLabel(meal.plannedFor)
+                  }
+                )
+              : t(
+                  cooked
+                    ? 'freezer.mealRow.boxCooked'
+                    : 'freezer.mealRow.boxFreezing',
+                  {
+                    servings,
+                    name: lowerName,
+                    frozenOn
+                  }
+                )
             return (
               <span
                 key={meal.id}
                 className={`${CHIP} border-dashed`}
                 title={
                   meal.plannedFor
-                    ? t('freezer.mealRow.boxFreezingPlannedTitle', {
-                        frozenOn,
-                        plannedFor: dayLabel(meal.plannedFor)
-                      })
-                    : t('freezer.mealRow.boxFreezingTitle', {
-                        frozenOn
-                      })
+                    ? t(
+                        cooked
+                          ? 'freezer.mealRow.boxCookedPlannedTitle'
+                          : 'freezer.mealRow.boxFreezingPlannedTitle',
+                        {
+                          frozenOn,
+                          plannedFor: dayLabel(meal.plannedFor)
+                        }
+                      )
+                    : t(
+                        cooked
+                          ? 'freezer.mealRow.boxCookedTitle'
+                          : 'freezer.mealRow.boxFreezingTitle',
+                        {
+                          frozenOn
+                        }
+                      )
                 }
               >
                 <SnowflakeIcon className="text-sky-600 dark:text-sky-400" />
