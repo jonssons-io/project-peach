@@ -121,6 +121,9 @@ export const plannedDaysQueryOptions = (from: string, to: string) =>
     queryFn: () => listPlannedDays(from, to)
   })
 
+/** How far ahead the start-plan drawer looks for hand-added dinners. */
+export const HAND_ADDED_WINDOW_DAYS = 100
+
 export const dayCandidatesQueryOptions = (date: string) =>
   queryOptions({
     queryKey: [

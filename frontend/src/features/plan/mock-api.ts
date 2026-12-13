@@ -1259,11 +1259,18 @@ export function createPlanMockHandler({
     [
       previous,
       active
-    ].flatMap((other) =>
-      other && other.id !== plan.id
-        ? other.days.filter((day) => day.date < plan.firstDay)
-        : []
-    )
+    ]
+      .flatMap((other) =>
+        other && other.id !== plan.id
+          ? other.days.filter((day) => day.date < plan.firstDay)
+          : []
+      )
+      // The dinners added by hand before the period count for the gaps too.
+      .concat(
+        [
+          ...handDays.values()
+        ].filter((day) => day.date < plan.firstDay)
+      )
 
   const generate = (
     plan: PlanPeriod & {
@@ -1628,14 +1635,32 @@ export function createPlanMockHandler({
       const body = (await request.json()) as StartPlanBody
       const error = invalidPeriod(body, today())
       if (error) return problem(422, 'Unprocessable Entity', error)
+      // The dinners added by hand in the period stay, and the other days are
+      // planned around them (protein, family and recipe gaps), unless the
+      // household chose to replace them (#136).
+      const keepHand = body.keepHandAddedDinners ?? true
+      const kept = new Map<string, KeptDay>()
+      if (keepHand) {
+        for (const [date, hand] of handDays) {
+          if (
+            date >= body.firstDay &&
+            date <= body.lastDay &&
+            date >= today() &&
+            hand.dinner?.recipeId
+          ) {
+            kept.set(date, hand.dinner.recipeId)
+          }
+        }
+      }
       draft = {
         id: crypto.randomUUID(),
         firstDay: body.firstDay,
         lastDay: body.lastDay,
         status: 'draft',
-        days: generate(body),
-        keepLaterDinners: body.keepLaterDinners ?? true
-      }
+        days: generate(body, kept),
+        keepLaterDinners: body.keepLaterDinners ?? true,
+        keepHandAddedDinners: keepHand
+      } as Plan
       return Response.json(presented(draft), {
         status: 201
       })

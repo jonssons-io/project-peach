@@ -8,12 +8,13 @@ import { t } from '@/lib/i18n'
 import {
   MAX_PLAN_DAYS,
   type Plan,
+  type PlanDay,
   type PlanLengthSuggestion,
   type PlanPeriod,
   type StartPlanBody
 } from './api'
 import { addDays, formatDay, formatPeriod, isDay, periodLength } from './dates'
-import { nextFirstDay, overlapOf } from './overlap'
+import { handAddedIn, nextFirstDay, overlapOf } from './overlap'
 
 /** A new plan's length when the freezer has no suggestion to use. */
 export const DEFAULT_PLAN_DAYS = 14
@@ -132,6 +133,11 @@ export type StartPlanFormProps = {
    */
   confirmed?: Plan | null
   /**
+   * The planned days the calendar lists ahead (#136): the dinners added by
+   * hand inside the period are replaced when the plan is confirmed.
+   */
+  planned?: PlanDay[]
+  /**
    * How many dinners the freezer covers (#75). A new plan starts at its
    * length when that's a week or more, and it's shown either way.
    */
@@ -149,6 +155,7 @@ export function StartPlanForm({
   today,
   period,
   confirmed = null,
+  planned = [],
   suggestion = null,
   onSubmit,
   onCancel,
@@ -156,16 +163,32 @@ export function StartPlanForm({
 }: StartPlanFormProps) {
   const { t } = useTranslation()
   const form = useForm({
-    defaultValues:
-      period ??
-      defaultPeriod(
-        today,
-        nextFirstDay(confirmed, today),
-        prefilledDays(suggestion)
-      ),
-    onSubmit: ({ value }) => onSubmit(value)
+    defaultValues: {
+      // Dinners added by hand stay unless the household says otherwise.
+      keepHandAddedDinners: true,
+      ...(period ??
+        defaultPeriod(
+          today,
+          nextFirstDay(confirmed, today),
+          prefilledDays(suggestion)
+        ))
+    },
+    onSubmit: ({ value }) => {
+      // The choice is only asked, and sent, when dinners added by hand are
+      // inside the period (#136).
+      const { keepHandAddedDinners, ...rest } = value
+      return onSubmit(
+        handAddedNow.current.length > 0
+          ? {
+              ...rest,
+              keepHandAddedDinners: keepHandAddedDinners ?? true
+            }
+          : rest
+      )
+    }
   })
   const values = useStore(form.store, (state) => state.values)
+  const handAddedNow = useRef<PlanDay[]>([])
   // Moving the first day keeps the period's length, so the last day follows.
   const length = useRef(0)
   length.current =
@@ -178,6 +201,11 @@ export function StartPlanForm({
   const overlap = overlapText(values, confirmed)
   // The confirmed dinners after the period, which can be kept or removed.
   const later = validPeriod(values) ? overlapOf(values, confirmed).later : []
+  const handAdded = validPeriod(values)
+    ? handAddedIn(planned, values, confirmed, today)
+    : []
+  handAddedNow.current = handAdded
+  const keepHandAdded = values.keepHandAddedDinners ?? true
 
   return (
     <form
@@ -294,6 +322,29 @@ export function StartPlanForm({
             className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-900 text-sm dark:text-amber-200"
           >
             {overlap}
+          </p>
+        ) : null}
+        {handAdded.length > 0 ? (
+          <form.Field name="keepHandAddedDinners">
+            {(field) => (
+              <CheckboxField
+                field={field}
+                label={t('planForms.startPlanForm.keepHandAdded', {
+                  count: handAdded.length
+                })}
+                assistiveText={t('planForms.startPlanForm.keepHandAddedHelp')}
+              />
+            )}
+          </form.Field>
+        ) : null}
+        {handAdded.length > 0 && !keepHandAdded ? (
+          <p
+            role="status"
+            className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-900 text-sm dark:text-amber-200"
+          >
+            {t('planForms.startPlanForm.replacesHandAdded', {
+              count: handAdded.length
+            })}
           </p>
         ) : null}
       </div>

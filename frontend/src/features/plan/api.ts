@@ -89,7 +89,29 @@ export type PlanDayExtra = PlanDayExtraInput
 export type PlanPeriod = Pick<Plan, 'firstDay' | 'lastDay'>
 
 /** Starting a plan: its period, and what to do with later dinners. */
-export type StartPlanBody = Required<PlanInput>
+export type StartPlanBody = Required<PlanInput> & {
+  /**
+   * PROVISIONAL (#136, asked on #135): whether the dinners added by hand
+   * inside the period stay, and the plan is made around them, counting their
+   * protein and protein family. Default true; false replaces them.
+   * TODO(#135): use the generated field once the contract has it.
+   */
+  keepHandAddedDinners?: boolean
+}
+
+/**
+ * Whether a draft was started to keep the hand-added dinners in its period
+ * (the draft echoes the choice). PROVISIONAL, see StartPlanBody.
+ */
+export function keepsHandAdded(plan: Plan): boolean {
+  return (
+    (
+      plan as Plan & {
+        keepHandAddedDinners?: boolean | null
+      }
+    ).keepHandAddedDinners ?? true
+  )
+}
 
 /** A day's new side: one of its recipe's preferred sides, or none (#73). */
 export type PlanDaySide = PlanDaySideInput

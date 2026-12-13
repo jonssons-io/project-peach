@@ -10,6 +10,7 @@ import type { Recipe } from '@/features/recipes/api'
 import type { Plan } from './api'
 import { daysOf, formatWeekdayAndDay, today as todayOf } from './dates'
 import { plannedDaysQueryOptions, useRemoveDayDinner } from './days-api'
+import { eventsQueryOptions } from './events-api'
 import { PlanWeeks } from './PlanWeeks'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
 
@@ -41,6 +42,9 @@ export function DaysWeeks({
   // For the picker: each recipe's protein and its family.
   const ingredients = useQuery(ingredientsQueryOptions())
   const proteinFamilies = useQuery(proteinFamiliesQueryOptions())
+  // A day's conditions: a no-dinner or leftovers day takes no dinner (422), and
+  // isn't listed as planned outside a plan, so it'd look empty.
+  const events = useQuery(eventsQueryOptions(from, to))
   const remove = useRemoveDayDinner()
   // The date stays set while the drawer animates closed.
   const [picker, setPicker] = useState<{
@@ -112,6 +116,7 @@ export function DaysWeeks({
         plan={range}
         recipes={recipes}
         today={today}
+        events={events.data}
         showPast={showPast}
         busy={remove.isPending}
         ingredients={ingredients.data}

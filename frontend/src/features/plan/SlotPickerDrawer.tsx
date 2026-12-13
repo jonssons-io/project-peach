@@ -23,7 +23,7 @@ import { cn } from '@/lib/utils'
 import type { Plan, PlanDay } from './api'
 import { eventsPeriodOf, formatDay, weekdayShort } from './dates'
 import { dayCandidatesQueryOptions, usePlaceDayDinner } from './days-api'
-import { kindBlockedOn } from './events'
+import { eventKindLabel, kindBlockedOn } from './events'
 import { eventsQueryOptions, useSaveEvent } from './events-api'
 import { coverageLabel, plannedPackLines } from './freezer-packs'
 import {
@@ -359,6 +359,23 @@ function CandidateList({
       })
     : []
 
+  // A day outside a plan with a no-dinner or leftovers condition takes no
+  // dinner (422); it doesn't even show as planned, so say why (#136).
+  const blockingEvent = plan
+    ? undefined
+    : events.data?.find(
+        (e) =>
+          e.date === date &&
+          (e.kind === 'noDinner' || e.kind === 'needLeftovers')
+      )
+  const blockedReason = blockingEvent
+    ? t('planForms.slotPicker.dayBlocked', {
+        kind: eventKindLabel(blockingEvent.kind)
+      })
+    : undefined
+  // Wait for the conditions before a recipe can be picked.
+  const locked = !plan && (events.isPending || !!blockingEvent)
+
   const query = search.trim().toLocaleLowerCase('sv')
   const withBoxes = rows.filter((row) => boxes.has(row.recipe.id)).length
   const shown = rows.filter(
@@ -476,6 +493,15 @@ function CandidateList({
         </div>
       ) : null}
 
+      {blockedReason ? (
+        <p
+          role="status"
+          className="shrink-0 px-4 pt-3 text-amber-900 text-sm dark:text-amber-200"
+        >
+          {blockedReason}
+        </p>
+      ) : null}
+
       {error ? (
         <p
           role="alert"
@@ -537,7 +563,7 @@ function CandidateList({
                       .get(row.recipe.id)
                       ?.some((box) => box.id === placingId) === true
                   }
-                  disabled={placingId !== undefined}
+                  disabled={placingId !== undefined || locked}
                   onPick={() => onPick(row.recipe.id)}
                 />
               </li>

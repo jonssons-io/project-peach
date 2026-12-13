@@ -16,12 +16,12 @@ const json = (method: string, body?: unknown) => ({
   body: body === undefined ? undefined : JSON.stringify(body)
 })
 
-function setUp() {
+function setUp(recipeGapDays = 0) {
   const handle = createPlanMockHandler({
     recipes: seedRecipes,
     settings: () => ({
       ...DEFAULT_SETTINGS,
-      recipeGapDays: 0
+      recipeGapDays
     })
   })
   const send = async (path: string, method = 'GET', body?: unknown) => {
@@ -191,5 +191,45 @@ describe('day-level endpoints, assumed contract (#135, #136)', () => {
     ).map((d) => d.date)
     expect(dates).toContain(outside)
     expect(dates.filter((d) => d === inside).length).toBe(1)
+  })
+
+  it('plans around the hand-added dinners of a new period when they are kept', async () => {
+    const { send } = setUp(7)
+    const first = addDays(today(), 1)
+    const handDate = addDays(first, 2)
+    await send(`/plans/days/${handDate}/dinner`, 'PUT', {
+      recipeId: REC_KOTTFARSSAS
+    })
+    const kept = (await (
+      await send('/plans', 'POST', {
+        firstDay: first,
+        lastDay: addDays(first, 5),
+        keepLaterDinners: true,
+        keepHandAddedDinners: true
+      })
+    ).json()) as Plan & {
+      keepHandAddedDinners: boolean
+    }
+    expect(kept.keepHandAddedDinners).toBe(true)
+    expect(kept.days.find((d) => d.date === handDate)?.dinner?.recipeId).toBe(
+      REC_KOTTFARSSAS
+    )
+    // The planner doesn't put the same recipe next to it (the gap rule).
+    const around = kept.days.filter(
+      (d) => d.date !== handDate && d.dinner?.recipeId === REC_KOTTFARSSAS
+    )
+    expect(around).toEqual([])
+
+    const replaced = (await (
+      await send('/plans', 'POST', {
+        firstDay: first,
+        lastDay: addDays(first, 5),
+        keepLaterDinners: true,
+        keepHandAddedDinners: false
+      })
+    ).json()) as Plan & {
+      keepHandAddedDinners: boolean
+    }
+    expect(replaced.keepHandAddedDinners).toBe(false)
   })
 })

@@ -25,9 +25,9 @@ import {
   type Recipe,
   recipesQueryOptions
 } from '@/features/recipes/api'
-import { cn } from '@/lib/utils'
 import {
   currentPlansQueryOptions,
+  keepsHandAdded,
   type Plan,
   type StartPlanBody,
   useClearPlanDinner,
@@ -47,16 +47,19 @@ import {
   formatPeriod,
   formatWeekdayAndDay,
   fromToday,
+  periodLength,
   startOfWeek,
   today,
   weekdayShort
 } from './dates'
+import { plannedDaysQueryOptions } from './days-api'
 import { EventDrawer, type EventTarget } from './EventDrawer'
 import { eventsQueryOptions } from './events-api'
 import { mergeNote } from './merge-note'
-import { mergePlans, overlapOf } from './overlap'
+import { handAddedIn, mergePlans, overlapOf } from './overlap'
 import { PlanWeeks } from './PlanWeeks'
 import { RecipeDrawer, type RecipeDrawerTarget } from './RecipeDrawer'
+import { Segmented } from './Segmented'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
 import { StartPlanDrawer } from './StartPlanDrawer'
 import { UnusedBoughtAlert } from './UnusedBoughtAlert'
@@ -85,6 +88,8 @@ export function PlanPage() {
   // Until a choice is made, a draft opens in the list, where it's confirmed;
   // otherwise the calendar (#136).
   const [chosenView, setChosenView] = useState<PlanView>()
+  // With a draft and a confirmed plan, one is shown at a time (#136).
+  const [chosenPlan, setChosenPlan] = useState<Plan['status']>()
 
   const confirmed = plans.data?.active ?? null
   // The draft is what the household is working on, so it comes first.
@@ -103,6 +108,13 @@ export function PlanPage() {
   // A calendar link goes to the plan view, which marks the day.
   const view: PlanView =
     chosenView ?? (day || plans.data?.draft ? 'list' : 'calendar')
+  // The suggested plan first, as it is what is being worked on, unless a day
+  // link points into the confirmed one.
+  const planStatus: Plan['status'] =
+    chosenPlan && shown.some((p) => p.status === chosenPlan)
+      ? chosenPlan
+      : (dayPlan?.status ?? (plans.data?.draft ? 'draft' : 'active'))
+  const visible = shown.filter((p) => p.status === planStatus)
 
   return (
     <section className="grid gap-6">
@@ -127,40 +139,23 @@ export function PlanPage() {
             </Button>
           ) : null}
           {plans.isSuccess && recipes.isSuccess ? (
-            <fieldset className="m-0 inline-flex min-w-0 gap-0.5 rounded-lg border-0 bg-muted p-1">
-              <legend className="sr-only">{t('planCalendar.viewLabel')}</legend>
-              {(
-                [
-                  [
-                    'list',
-                    ListIcon,
-                    t('planCalendar.viewList')
-                  ],
-                  [
-                    'calendar',
-                    CalendarIcon,
-                    t('planCalendar.viewCalendar')
-                  ]
-                ] as const
-              ).map(([value, Icon, label]) => (
-                <Button
-                  key={value}
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={view === value}
-                  className={cn(
-                    'h-7 rounded-md px-3 hover:bg-transparent',
-                    view === value
-                      ? 'bg-background text-foreground shadow-sm hover:bg-background dark:bg-background dark:hover:bg-background'
-                      : 'text-muted-foreground hover:text-foreground dark:hover:bg-transparent'
-                  )}
-                  onClick={() => setChosenView(value)}
-                >
-                  <Icon />
-                  {label}
-                </Button>
-              ))}
-            </fieldset>
+            <Segmented
+              legend={t('planCalendar.viewLabel')}
+              value={view}
+              onChange={setChosenView}
+              options={[
+                {
+                  value: 'list',
+                  label: t('planCalendar.viewList'),
+                  icon: <ListIcon />
+                },
+                {
+                  value: 'calendar',
+                  label: t('planCalendar.viewCalendar'),
+                  icon: <CalendarIcon />
+                }
+              ]}
+            />
           ) : null}
         </div>
       </div>
@@ -214,31 +209,53 @@ export function PlanPage() {
           <CalendarView recipes={recipes.data} />
         </>
       ) : shown.length > 0 ? (
-        shown.map((plan) => (
-          <PlanView
-            key={plan.id}
-            plan={plan}
-            confirmed={confirmed}
-            keepLaterDinners={plan.keepLaterDinners ?? true}
-            recipes={recipes.data}
-            onChangePeriod={() =>
-              setDrawer({
-                open: true,
-                period: {
-                  firstDay: plan.firstDay,
-                  lastDay: plan.lastDay,
-                  keepLaterDinners: plan.keepLaterDinners ?? true
-                }
-              })
-            }
-          >
-            <PlanDays
+        <>
+          {shown.length > 1 ? (
+            <div>
+              <Segmented
+                legend={t('planCalendar.planLabel')}
+                value={planStatus}
+                onChange={setChosenPlan}
+                options={[
+                  {
+                    value: 'draft',
+                    label: t('planPage.plan.statusDraft')
+                  },
+                  {
+                    value: 'active',
+                    label: t('planPage.plan.statusConfirmed')
+                  }
+                ]}
+              />
+            </div>
+          ) : null}
+          {visible.map((plan) => (
+            <PlanView
+              key={plan.id}
               plan={plan}
+              confirmed={confirmed}
+              keepLaterDinners={plan.keepLaterDinners ?? true}
               recipes={recipes.data}
-              highlightDay={dayPlan?.id === plan.id ? day : undefined}
-            />
-          </PlanView>
-        ))
+              onChangePeriod={() =>
+                setDrawer({
+                  open: true,
+                  period: {
+                    firstDay: plan.firstDay,
+                    lastDay: plan.lastDay,
+                    keepLaterDinners: plan.keepLaterDinners ?? true,
+                    keepHandAddedDinners: keepsHandAdded(plan)
+                  }
+                })
+              }
+            >
+              <PlanDays
+                plan={plan}
+                recipes={recipes.data}
+                highlightDay={dayPlan?.id === plan.id ? day : undefined}
+              />
+            </PlanView>
+          ))}
+        </>
       ) : (
         // Without a plan the list shows the next two weeks, as day cards
         // like a plan's, so dinners can still be added by hand (#136).
@@ -264,6 +281,11 @@ export function PlanPage() {
         open={drawer.open}
         period={drawer.period}
         confirmed={confirmed}
+        onStarted={() => {
+          // Straight into the proposal (#136).
+          setChosenView('list')
+          setChosenPlan('draft')
+        }}
         onOpenChange={(open) =>
           setDrawer((current) => ({
             ...current,
@@ -568,6 +590,15 @@ function PlanView({
   const [discarding, setDiscarding] = useState(false)
   const [confirmingOverlap, setConfirmingOverlap] = useState(false)
   const isDraft = plan.status === 'draft'
+  // Confirming replaces the dinners added by hand inside the period (#136).
+  const planned = useQuery({
+    ...plannedDaysQueryOptions(plan.firstDay, plan.lastDay),
+    enabled: isDraft && periodLength(plan.firstDay, plan.lastDay) <= 100
+  })
+  const handAdded =
+    isDraft && !keepsHandAdded(plan)
+      ? handAddedIn(planned.data ?? [], plan, confirmed, today())
+      : []
   // Confirming a draft merges it into the confirmed plan: it replaces the
   // confirmed dinners in its period, and the later ones unless they're kept.
   // That asks first and lists those days (#85).
@@ -579,7 +610,8 @@ function PlanView({
           later: []
         }
   const removedLater = keepLaterDinners ? [] : overlap.later
-  const removedCount = overlap.overwritten.length + removedLater.length
+  const removedCount =
+    overlap.overwritten.length + removedLater.length + handAdded.length
   const merged =
     isDraft && confirmed ? mergePlans(confirmed, plan, keepLaterDinners) : null
   // Texts count from today; earlier days of a running plan don't matter.
@@ -622,6 +654,13 @@ function PlanView({
           {merged ? (
             <p className="text-amber-900 text-sm dark:text-amber-200">
               {mergeNote(merged, overlap.overwritten, removedLater, today())}
+            </p>
+          ) : null}
+          {handAdded.length > 0 ? (
+            <p className="text-amber-900 text-sm dark:text-amber-200">
+              {t('plan.mergeNote.handAdded', {
+                count: handAdded.length
+              })}
             </p>
           ) : null}
         </div>
@@ -726,6 +765,10 @@ function PlanView({
             {
               label: t('planPage.overlapDialog.removed'),
               days: removedLater
+            },
+            {
+              label: t('planPage.overlapDialog.handAdded'),
+              days: handAdded
             }
           ]
             .filter((group) => group.days.length > 0)

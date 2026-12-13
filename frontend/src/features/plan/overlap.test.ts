@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Plan, PlanStatus } from './api'
 import { daysOf } from './dates'
 import {
   daysRemovedBy,
+  handAddedIn,
   mergePlans,
   nextFirstDay,
   overlapOf,
@@ -38,6 +39,19 @@ function plan(
     }))
   }
 }
+
+// The fixtures are dates around 13 December 2026.
+beforeAll(() => {
+  vi.useFakeTimers({
+    toFake: [
+      'Date'
+    ]
+  })
+  vi.setSystemTime(new Date(2026, 11, 13, 12))
+})
+afterAll(() => {
+  vi.useRealTimers()
+})
 
 const december = plan('december', '2026-12-01', '2026-12-31')
 
@@ -211,5 +225,50 @@ describe('draft days before today (#84)', () => {
       '2026-12-14',
       '2026-12-15'
     ])
+  })
+})
+
+describe('handAddedIn (#136)', () => {
+  const today = '2026-12-13'
+  const planned = plan('hand', '2026-12-10', '2027-01-10').days
+  const confirmed = plan('confirmed', '2026-12-01', '2026-12-20')
+
+  it('keeps the days with a dinner in the period that the confirmed plan lacks', () => {
+    const days = handAddedIn(
+      planned,
+      {
+        firstDay: '2026-12-15',
+        lastDay: '2026-12-25'
+      },
+      confirmed,
+      today
+    )
+    expect(days.map((d) => d.date)).toEqual([
+      '2026-12-21',
+      '2026-12-22',
+      '2026-12-23',
+      '2026-12-24',
+      '2026-12-25'
+    ])
+  })
+
+  it('ignores days before today and days without a dinner', () => {
+    const empty = {
+      ...planned[10],
+      dinner: null
+    }
+    const days = handAddedIn(
+      [
+        ...planned.slice(0, 3),
+        empty
+      ],
+      {
+        firstDay: '2026-12-01',
+        lastDay: '2026-12-31'
+      },
+      null,
+      today
+    )
+    expect(days).toEqual([])
   })
 })
