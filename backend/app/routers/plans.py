@@ -4,13 +4,20 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Response, status
+from fastapi import APIRouter, Depends, Path, Query, Response, status
 
 from app.api_types import ApiDate
-from app.generated.models import CurrentPlans, Plan, PlanDaySideInput, PlanInput, PlanLengthSuggestion
+from app.generated.models import (
+    CurrentPlans,
+    Plan,
+    PlanDayDinnerInput,
+    PlanDaySideInput,
+    PlanInput,
+    PlanLengthSuggestion,
+    SlotCandidate,
+)
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
-from app.services.errors import not_implemented
 from app.services.plans import PlanService
 
 logger = logging.getLogger(__name__)
@@ -66,13 +73,21 @@ async def set_plan_day_side(
     return plan
 
 
-# TODO(#64): the empty-slot picker's two operations answer 501 until the implementation replaces these stubs. The
-# routes exist now so the contract's operations answer 401 without a token (scripts/check_release.sh).
-@router.get("/{planId}/days/{date}/candidates", operation_id="listSlotCandidates")
-async def list_slot_candidates() -> None:
-    raise not_implemented()
+@router.get("/{planId}/days/{date}/candidates", operation_id="listSlotCandidates", response_model=list[SlotCandidate])
+async def list_slot_candidates(
+    plan_id: PlanId,
+    day: PlanDate,
+    household: CurrentHousehold,
+    service: Service,
+    protein: Annotated[str | None, Query()] = None,
+) -> list[SlotCandidate]:
+    return await service.candidates(household, plan_id, day, protein)
 
 
-@router.put("/{planId}/days/{date}/dinner", operation_id="setPlanDayDinner")
-async def set_plan_day_dinner() -> None:
-    raise not_implemented()
+@router.put("/{planId}/days/{date}/dinner", operation_id="setPlanDayDinner", response_model=Plan)
+async def set_plan_day_dinner(
+    plan_id: PlanId, day: PlanDate, body: PlanDayDinnerInput, household: CurrentHousehold, service: Service
+) -> Plan:
+    plan = await service.set_dinner(household, plan_id, day, body)
+    logger.info("setPlanDayDinner | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
+    return plan

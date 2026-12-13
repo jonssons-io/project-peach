@@ -118,6 +118,16 @@ class _Nearby:
             self.families[family_id].append(day)
 
 
+def nearby_of(day: date, planned: Iterable[Planned]) -> _Nearby:
+    """The planned days around `day`, for checking one day: `day` itself is left out, so a day is checked as if it
+    were empty."""
+    nearby = _Nearby()
+    for other in planned:
+        if other.day != day:
+            nearby.add(other.day, other.recipe_id, other.protein_id, other.family_id)
+    return nearby
+
+
 def _too_close(planned: Mapping[UUID, Sequence[date]], key: UUID | None, day: date, gap_days: int) -> bool:
     """Whether `key` is planned less than the gap away from `day`, on either side."""
     return key is not None and any(abs((day - other).days) < gap_days for other in planned.get(key, ()))
@@ -173,11 +183,16 @@ def event_rules(days: Sequence[date], rules: Rules, events: Iterable[StoredEvent
     return [by_day[day] for day in days]
 
 
-def _candidates_of(day: DayRules, candidates: Sequence[Candidate]) -> list[Candidate]:
+def _is_candidate(recipe: Candidate, day: DayRules) -> bool:
+    """A special day's candidates have its tag (case ignored), and an ordinary day's have no special tag."""
     if day.special_tag is None:
-        return [recipe for recipe in candidates if not recipe.special_tags]
+        return not recipe.special_tags
     tag = day.special_tag.casefold()
-    return [recipe for recipe in candidates if any(own.casefold() == tag for own in recipe.special_tags)]
+    return any(own.casefold() == tag for own in recipe.special_tags)
+
+
+def _candidates_of(day: DayRules, candidates: Sequence[Candidate]) -> list[Candidate]:
+    return [recipe for recipe in candidates if _is_candidate(recipe, day)]
 
 
 @dataclass(frozen=True)
@@ -221,6 +236,66 @@ def _reasons(day: DayRules, checked: Sequence[tuple[Candidate, _Broken]]) -> tup
     if any(broken.recipe_gap for _, broken in checked):
         reasons.append(RecipeGapReason())
     return tuple(reasons)
+
+
+@dataclass(frozen=True)
+class MissingTagReason:
+    """The day is special, and the recipe doesn't have its tag."""
+
+    tag: str
+
+
+@dataclass(frozen=True)
+class SpecialRecipeReason:
+    """The day is ordinary, and the recipe has these special tags."""
+
+    tags: tuple[str, ...]
+
+
+# A rule one recipe would break on a day, the API's CandidateRule.
+CandidateReason = (
+    LimitedTimeReason
+    | WeekdayTimeReason
+    | MissingTagReason
+    | SpecialRecipeReason
+    | ProteinGapReason
+    | ProteinFamilyGapReason
+    | RecipeGapReason
+)
+
+
+def broken_rules(recipe: Candidate, day: DayRules, rules: Rules, nearby: _Nearby) -> tuple[CandidateReason, ...]:
+    """The rules a recipe would break on a day, in the API's order: the rules `propose` checks, seen from one recipe.
+
+    A recipe that isn't one of the day's candidates breaks the special rule, either way round. A gap names the
+    recipe's own main protein or family. `nearby` is what is planned around the day (`nearby_of`).
+    """
+    broken = _broken(recipe, day, rules, nearby)
+    reasons: list[CandidateReason] = []
+    if broken.too_long and day.max_minutes is not None:
+        time = LimitedTimeReason if day.limited_time else WeekdayTimeReason
+        reasons.append(time(max_minutes=day.max_minutes))
+    if not _is_candidate(recipe, day):
+        if day.special_tag is None:
+            reasons.append(SpecialRecipeReason(tags=recipe.special_tags))
+        else:
+            reasons.append(MissingTagReason(tag=day.special_tag))
+    if broken.protein_gap and recipe.protein_id is not None:
+        reasons.append(ProteinGapReason(ingredient_ids=(recipe.protein_id,)))
+    if broken.protein_family_gap and recipe.family_id is not None:
+        reasons.append(ProteinFamilyGapReason(protein_family_ids=(recipe.family_id,)))
+    if broken.recipe_gap:
+        reasons.append(RecipeGapReason())
+    return tuple(reasons)
+
+
+def rank(
+    candidates: Sequence[Candidate], day: DayRules, *, rules: Rules, nearby: _Nearby
+) -> list[tuple[Candidate, tuple[CandidateReason, ...]]]:
+    """Every candidate with the rules it would break on the day, fewest first. Candidates breaking equally many keep
+    the order they are given in."""
+    checked = [(recipe, broken_rules(recipe, day, rules, nearby)) for recipe in candidates]
+    return sorted(checked, key=lambda pair: len(pair[1]))
 
 
 def propose(
