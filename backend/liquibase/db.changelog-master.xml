@@ -23,5 +23,8 @@
     <include file="changelog/012-freezer-meals.xml" relativeToChangelogFile="true"/>
     <include file="changelog/013-join-links.xml" relativeToChangelogFile="true"/>
     <include file="changelog/014-plans.xml" relativeToChangelogFile="true"/>
-    <include file="changelog/017-events.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/015-store-category-order.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/016-plan-day-sides.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/017-plan-day-no-suitable-option.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/018-events.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

@@ -198,10 +198,24 @@ class RecipeRepository:
         children = await self._children(household_id, [row.id for row in rows])
         return [_stored(row, children[row.id]) for row in rows]
 
+    async def list_sides_for_planning(self, household_id: str) -> list[StoredRecipe]:
+        # Locked as list_for_planning locks the mains, so a side recipe the new plan picks can't be deleted before the
+        # plan is saved, which would make the plan day's foreign key fail.
+        recipes = await self._session.execute(
+            select(*_COLUMNS)
+            .where(Recipe.household_id == household_id, Recipe.is_side.is_(True))
+            .order_by(Recipe.id)
+            .with_for_update(read=True, key_share=True)
+        )
+        rows = recipes.all()
+        children = await self._children(household_id, [row.id for row in rows])
+        return [_stored(row, children[row.id]) for row in rows]
+
     async def delete(self, household_id: str, recipe_id: UUID) -> bool:
         # The recipe's lines, tags and sides go with it, and so does every main's side that is this recipe (ON DELETE
         # CASCADE). Plan days keep their dinner's name, with recipe_id set to null (ON DELETE SET NULL (recipe_id),
-        # 014-plans): RecipeService has emptied the days from today on first. The foreign keys decide whether something
+        # 014-plans): RecipeService has emptied the days from today on first. A day with this side recipe as its side
+        # loses it (ON DELETE SET NULL (side_recipe_id), 016-plan-day-sides). The foreign keys decide whether something
         # else uses it, so a ready-made meal saved at the same moment still gives InUseError rather than a 500. The
         # savepoint keeps the request's transaction usable for the 409's detail.
         stmt = delete(Recipe).where(Recipe.id == recipe_id, Recipe.household_id == household_id).returning(Recipe.id)

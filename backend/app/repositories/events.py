@@ -1,4 +1,4 @@
-"""Event repository — concrete implementation (017-events)."""
+"""Event repository — concrete implementation (018-events)."""
 
 from __future__ import annotations
 

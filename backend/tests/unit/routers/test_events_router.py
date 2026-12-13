@@ -6,12 +6,22 @@ from unittest.mock import AsyncMock, call
 
 import pytest
 
-from app.repositories.protocols import EventFields, EventMeal, PlanDayFields, PlanDinnerFields, StoredEvent, StoredPlan
+from app.repositories.protocols import (
+    EventFields,
+    EventMeal,
+    IngredientSideFields,
+    LimitedTimeReason,
+    PlanDayFields,
+    PlanDinnerFields,
+    StoredEvent,
+    StoredPlan,
+)
 
 EVENT_ID = uuid.UUID("3c9e2a7d-5b1f-4d8e-a2c6-9f0b7e1d4a58")
 MEAL_ID = uuid.UUID("7b2e4c1a-9d3f-4e8b-a6c5-2f1d0e9b8a73")
 OTHER_MEAL_ID = uuid.UUID("1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d")
 RECIPE_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
+BROCCOLI_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
 TODAY = date(2026, 12, 14)
 DAY = date(2026, 12, 16)
 
@@ -286,8 +296,19 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
     mon, tue, wed, thu, fri = (date(2026, 12, 14 + offset) for offset in range(5))
     plan = _plan(
         [
-            PlanDayFields(day=mon, dinner=PlanDinnerFields(recipe_id=RECIPE_ID, recipe_name="Gryta", servings=6)),
-            PlanDayFields(day=tue, dinner=None, leftovers_servings=2),
+            PlanDayFields(
+                day=mon,
+                dinner=PlanDinnerFields(
+                    recipe_id=RECIPE_ID,
+                    recipe_name="Gryta",
+                    servings=6,
+                    side=IngredientSideFields(ingredient_id=BROCCOLI_ID),
+                ),
+            ),
+            # A flag left on a day that no longer cooks isn't shown.
+            PlanDayFields(
+                day=tue, dinner=None, leftovers_servings=2, no_suitable_option=(LimitedTimeReason(max_minutes=5),)
+            ),
             PlanDayFields(day=wed, dinner=None, leftovers_servings=4),
             PlanDayFields(day=thu, dinner=None),
             PlanDayFields(day=fri, dinner=None),
@@ -307,16 +328,34 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
     resp = client.get("/api/v1/plans/current", headers=local_auth_header)
 
     assert resp.status_code == 200, resp.text
-    dinners = [day["dinner"] for day in resp.json()["draft"]["days"]]
-    leftovers = {"recipeId": str(RECIPE_ID), "recipeName": "Gryta", "leftoversOf": "2026-12-14", "fromFreezer": []}
+    days = resp.json()["draft"]["days"]
+    assert [day["noSuitableOption"] for day in days] == [None] * 5
+    dinners = [day["dinner"] for day in days]
+    # A leftovers day shows its cooking day's side, and a freezer day has none.
+    side = {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
+    leftovers = {
+        "recipeId": str(RECIPE_ID),
+        "recipeName": "Gryta",
+        "side": side,
+        "leftoversOf": "2026-12-14",
+        "fromFreezer": [],
+    }
     assert dinners == [
-        {"recipeId": str(RECIPE_ID), "recipeName": "Gryta", "servings": 12, "leftoversOf": None, "fromFreezer": []},
+        {
+            "recipeId": str(RECIPE_ID),
+            "recipeName": "Gryta",
+            "servings": 12,
+            "side": side,
+            "leftoversOf": None,
+            "fromFreezer": [],
+        },
         {**leftovers, "servings": 2},
         {**leftovers, "servings": 4},
         {
             "recipeId": str(RECIPE_ID),
             "recipeName": "Lasagne",
             "servings": 3,
+            "side": None,
             "leftoversOf": None,
             "fromFreezer": [
                 {"mealId": str(MEAL_ID), "recipeId": str(RECIPE_ID), "recipeName": "Lasagne", "servings": 3}
@@ -324,3 +363,25 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
         },
         None,
     ]
+
+
+@pytest.mark.parametrize("source", [{"source_day": TODAY}, {"meal_ids": (MEAL_ID,)}])
+def test_a_leftovers_or_freezer_day_has_no_side_to_change(
+    client, local_auth_header, mock_plan_repository, mock_event_repository, source
+):
+    plan = _plan(
+        [
+            PlanDayFields(day=TODAY, dinner=PlanDinnerFields(recipe_id=RECIPE_ID, recipe_name="Gryta", servings=4)),
+            PlanDayFields(day=date(2026, 12, 15), dinner=None, leftovers_servings=4),
+        ]
+    )
+    mock_plan_repository.get = AsyncMock(return_value=plan)
+    mock_event_repository.list_between = AsyncMock(
+        return_value=[stored(day=date(2026, 12, 15), kind="needLeftovers", **source)]
+    )
+
+    resp = client.put(f"/api/v1/plans/{plan.id}/days/2026-12-15/side", headers=local_auth_header, json={"side": None})
+
+    assert resp.status_code == 422
+    assert "leftovers" in resp.json()["detail"]
+    mock_plan_repository.set_side.assert_not_awaited()

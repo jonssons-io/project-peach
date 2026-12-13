@@ -323,7 +323,7 @@ def test_the_planner_follows_the_events(client, household, today):
     _add(client, headers, _event(d[4], "needLeftovers", source=_from_day(d[2])))
 
     dinners = _dinners(_plan(client, headers, d[0], d[5]))
-    fresh = {"leftoversOf": None, "fromFreezer": []}
+    fresh = {"side": None, "leftoversOf": None, "fromFreezer": []}
     assert dinners[d[0].isoformat()] == {
         "recipeId": recipes["Snabbpasta"],
         "recipeName": "Snabbpasta",
@@ -343,6 +343,7 @@ def test_the_planner_follows_the_events(client, household, today):
             "recipeId": recipes["Kräftor"],
             "recipeName": "Kräftor",
             "servings": servings,
+            "side": None,
             "leftoversOf": d[2].isoformat(),
             "fromFreezer": [],
         }
@@ -369,6 +370,7 @@ def test_a_freezer_day_eats_its_reserved_meals(client, household, today):
         "recipeId": recipes["Soppa"],
         "recipeName": "Soppa",
         "servings": 5,
+        "side": None,
         "leftoversOf": None,
         "fromFreezer": [
             {"mealId": soup, "recipeId": recipes["Soppa"], "recipeName": "Soppa", "servings": 3},
@@ -488,3 +490,85 @@ def test_events_are_scoped_to_the_household(client, household, local_jwt_secret,
         client, "POST", EVENTS, headers=headers, json=_event(today, "needLeftovers", source=_from_freezer(theirs))
     )
     assert resp.status_code == 422
+
+
+def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking_days_side(client, household, today):
+    _, headers = household
+    # Gryta has a side, so the planner picks it. It is freezable, so a box of it can be eaten from the freezer.
+    category = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": "Grönt"})
+    broccoli = request(
+        client,
+        "POST",
+        "/api/v1/ingredients",
+        headers=headers,
+        json={
+            "name": "Broccoli",
+            "storeCategoryId": category.json()["id"],
+            "baseUnit": "g",
+            "fresh": True,
+            "canBeFrozen": False,
+            "freezerMode": None,
+            "thawDaysAhead": None,
+            "isProtein": False,
+            "proteinFamilyId": None,
+        },
+    )
+    assert broccoli.status_code == 201, broccoli.text
+    side = {"kind": "ingredient", "ingredientId": broccoli.json()["id"]}
+    recipes = _recipes(client, headers, {"Gryta": {"cookingMinutes": 60, "freezable": True, "sides": [side]}})
+    _recipes(client, headers, {"Kräftor": {"specialTags": ["Kräftskiva"], "cookingMinutes": 45}})
+    meal = _meal(client, headers, recipes["Gryta"], 2)
+    d = [today + timedelta(days=offset) for offset in range(5)]
+    _add(client, headers, _event(d[1], "needLeftovers", source=_from_day(d[0])))
+    _add(client, headers, _event(d[2], "needLeftovers", source=_from_freezer(meal)))
+    _add(client, headers, _event(d[3], "limitedTime", maxMinutes=10))
+    _add(client, headers, _event(d[4], "special", tag="Kräftskiva"))
+    _add(client, headers, _event(d[4], "limitedTime", maxMinutes=30))
+
+    plan = _plan(client, headers, d[0], d[4])
+    days = {day["date"]: day for day in plan["days"]}
+    assert days[d[0].isoformat()]["dinner"]["side"] == side
+    # The leftovers day shows the cooking day's side, and the freezer day has none.
+    assert days[d[1].isoformat()]["dinner"] == {
+        "recipeId": recipes["Gryta"],
+        "recipeName": "Gryta",
+        "servings": 4,
+        "side": side,
+        "leftoversOf": d[0].isoformat(),
+        "fromFreezer": [],
+    }
+    assert days[d[2].isoformat()]["dinner"]["side"] is None
+    assert [days[day.isoformat()]["noSuitableOption"] for day in d[:3]] == [None, None, None]
+    # The event's limit is the reason, on an ordinary day and on a special day whose tagged recipe is too slow.
+    assert days[d[3].isoformat()] == {
+        "date": d[3].isoformat(),
+        "dinner": None,
+        # Gryta is too slow, and it was also planned three days before.
+        "noSuitableOption": {"reasons": [{"rule": "limitedTime", "maxMinutes": 10}, {"rule": "recipeGap"}]},
+    }
+    assert days[d[4].isoformat()]["noSuitableOption"] == {"reasons": [{"rule": "limitedTime", "maxMinutes": 30}]}
+
+    # Neither a leftovers day nor a freezer day has a side of its own to change; the cooking day has.
+    for day in (d[1], d[2]):
+        resp = request(
+            client,
+            "PUT",
+            f"/api/v1/plans/{plan['id']}/days/{day.isoformat()}/side",
+            headers=headers,
+            json={"side": None},
+        )
+        assert resp.status_code == 422, resp.text
+    resp = request(
+        client, "PUT", f"/api/v1/plans/{plan['id']}/days/{d[0].isoformat()}/side", headers=headers, json={"side": None}
+    )
+    assert resp.status_code == 200, resp.text
+    after = {day["date"]: day["dinner"] for day in resp.json()["days"]}
+    assert after[d[0].isoformat()]["side"] is None
+    assert after[d[1].isoformat()]["side"] is None
+
+    # An event on a day that was flagged clears the flag: a no-dinner day is never No suitable option.
+    limited = _list(client, headers, d[3], d[3])[0]
+    resp = request(client, "PUT", f"{EVENTS}/{limited['id']}", headers=headers, json=_event(d[3], "noDinner"))
+    assert resp.status_code == 200, resp.text
+    day = next(day for day in _draft(client, headers)["days"] if day["date"] == d[3].isoformat())
+    assert day == {"date": d[3].isoformat(), "dinner": None, "noSuitableOption": None}
