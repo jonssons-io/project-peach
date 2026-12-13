@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -58,6 +59,10 @@ def _ingredient(ingredient_id, name, *, thaw, unit=BaseUnit.G, frozen=True):
         is_protein=False,
         protein_family_id=None,
     )
+
+
+def replace_thaw(ingredient, days):
+    return dataclasses.replace(ingredient, thaw_days_ahead=days)
 
 
 def _recipe(recipe_id, name, lines, *, servings=4, side=None):
@@ -283,6 +288,42 @@ def test_the_push_says_what_to_thaw_in_swedish_and_opens_the_cooking_day():
     assert two.message().body == "Kom ihåg att tina 600 g bacon och 8 st tortillas"
     assert three.message().body == "Kom ihåg att tina 400 g lax, 600 g bacon och 250 ml BBQ-sås"
     assert three.message().url == "/?day=2026-12-20"  # the earliest cooking day
+
+
+def test_a_long_list_shows_the_first_five_and_counts_the_rest():
+    names = ["Anka", "Bacon", "Citron", "Dill", "Enbär", "Fläsk", "Gurka", "Honung"]
+    listed = ThawReminder(at(D, 9), tuple(ThawItem(D, name, "g", 100) for name in names[:6]))
+    cut = ThawReminder(at(D, 9), tuple(ThawItem(D, name, "g", 100) for name in names[:7]))
+    many = ThawReminder(at(D, 9), tuple(ThawItem(D, name, "g", 100) for name in names))
+
+    assert " till" not in listed.message().body
+    assert listed.message().body.endswith("100 g enbär och 100 g fläsk")
+    assert cut.message().body == (
+        "Kom ihåg att tina 100 g anka, 100 g bacon, 100 g citron, 100 g dill, 100 g enbär och 2 till"
+    )
+    assert many.message().body.endswith("100 g enbär och 3 till")
+    assert len(many.message().body) < 200
+
+
+async def test_items_are_ordered_by_cooking_day_then_name_with_å_ä_ö_after_z():
+    world = _world(at(D - timedelta(days=5), 12))
+    world.ingredients = [
+        _ingredient(BACON, "Ärtor", thaw=1),
+        _ingredient(MINCE, "Zucchini", thaw=1),
+        _ingredient(TORTILLA, "Lax", thaw=1),
+        _ingredient(PEAS, "Bacon", thaw=1),
+    ]
+    world.recipes = [
+        _recipe(WRAPS, "Dag ett", [(BACON, "1"), (MINCE, "1"), (TORTILLA, "1")]),
+        _recipe(TACOS, "Dag två", [(PEAS, "1"), (TORTILLA, "1")]),
+    ]
+    world.dinners = [_dinner(D, WRAPS, servings=4), _dinner(D + timedelta(days=1), TACOS, servings=4)]
+    world.ingredients = [replace_thaw(i, 1 if i.id != PEAS else 2) for i in world.ingredients]
+
+    wanted = await world.service().wanted(HOUSEHOLD, D - timedelta(days=5))
+
+    reminder = wanted[at(D - timedelta(days=1), 18)]
+    assert [item.name for item in reminder.items] == ["Lax", "Zucchini", "Ärtor", "Bacon"]
 
 
 # ── Arming, skipping, at most once ──────────────────────

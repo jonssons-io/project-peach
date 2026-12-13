@@ -221,8 +221,12 @@ def _fill(client, headers, org_id: str) -> None:
         },
     )
     assert event.status_code == 201, event.text
-    # An armed thaw reminder. The API arms one only for a moment still ahead, which a test can't rely on the clock for.
-    _query("INSERT INTO thaw_reminders (household_id, moment) VALUES ($1, now() + interval '1 day')", org_id)
+    # A sent thaw reminder: the API arms only moments the plan wants and still ahead, which a test can't rely on the
+    # clock for, and deletes an unsent row the plan doesn't want.
+    _query(
+        "INSERT INTO thaw_reminders (household_id, moment, sent_at) VALUES ($1, now() + interval '1 day', now())",
+        org_id,
+    )
 
 
 def test_every_household_table_is_deleted_with_its_household():

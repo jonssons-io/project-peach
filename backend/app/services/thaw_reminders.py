@@ -55,6 +55,9 @@ GRACE = timedelta(minutes=30)
 KEEP = timedelta(days=1)
 
 TITLE = "Ta fram från frysen"
+# Up to MAX_LISTED items are all listed; with more, the first SHOWN_WHEN_CUT are, and the rest counted ("och 3 till").
+MAX_LISTED = 6
+SHOWN_WHEN_CUT = 5
 UNITS = {BaseUnit.G: "g", BaseUnit.ML: "ml", BaseUnit.PIECES: "st"}
 
 # A word with two capitals in a row (BBQ-sås) keeps its capitals; other names are written in lower case, mid-sentence.
@@ -68,6 +71,11 @@ def moment_of(day: date, thaw_days_ahead: int) -> datetime:
     else:
         local = datetime.combine(day - timedelta(days=thaw_days_ahead), EVENING, tzinfo=STOCKHOLM)
     return local.astimezone(ZoneInfo("UTC"))
+
+
+def _alphabetical(name: str) -> str:
+    """A sort key in Swedish order A–Ö: å, ä and ö come after z, in that order."""
+    return name.casefold().translate(str.maketrans("åäö", "{|}"))
 
 
 def _spoken(name: str) -> str:
@@ -87,7 +95,7 @@ class ThawItem:
 
 @dataclass(frozen=True)
 class ThawReminder:
-    """What is to be taken out at one moment, in the order of the cooking days, then of the recipes' lines."""
+    """What is to be taken out at one moment, ordered by cooking day, then by ingredient name A–Ö."""
 
     moment: datetime
     items: tuple[ThawItem, ...]
@@ -99,6 +107,8 @@ class ThawReminder:
 
     def message(self) -> PushMessage:
         texts = [item.text() for item in self.items]
+        if len(texts) > MAX_LISTED:
+            texts = [*texts[:SHOWN_WHEN_CUT], f"{len(texts) - SHOWN_WHEN_CUT} till"]
         listed = texts[0] if len(texts) == 1 else f"{', '.join(texts[:-1])} och {texts[-1]}"
         return PushMessage(title=TITLE, body=f"Kom ihåg att tina {listed}", url=f"/?day={self.day.isoformat()}")
 
@@ -170,11 +180,14 @@ class ThawReminderService:
         for (ingredient_id, day), amount in amounts.items():
             first_day, total = merged.get(ingredient_id, (day, 0))
             merged[ingredient_id] = (min(first_day, day), total + amount)
-        items = tuple(
-            ThawItem(day=day, name=ingredients[i].name, unit=UNITS[ingredients[i].base_unit], amount=total)
-            for i, (day, total) in merged.items()
+        items = sorted(
+            (
+                ThawItem(day=day, name=ingredients[i].name, unit=UNITS[ingredients[i].base_unit], amount=total)
+                for i, (day, total) in merged.items()
+            ),
+            key=lambda item: (item.day, _alphabetical(item.name)),
         )
-        return ThawReminder(moment=moment, items=items)
+        return ThawReminder(moment=moment, items=tuple(items))
 
     async def prepare(self, household_id: str) -> list[ThawReminder]:
         """Reconcile the armed moments with the plan, and claim the ones that are due. The caller commits before it
