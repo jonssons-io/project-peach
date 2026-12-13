@@ -30,6 +30,7 @@ from app.routers import (
     recipes,
     status,
     store_categories,
+    usual_items,
     webhooks,
 )
 from app.routers import settings as settings_router
@@ -141,6 +142,7 @@ api_v1.include_router(status.router)
 api_v1.include_router(push.router)
 api_v1.include_router(settings_router.router)
 api_v1.include_router(store_categories.router)
+api_v1.include_router(usual_items.router)
 api_v1.include_router(ingredients.router)
 api_v1.include_router(protein_families.router)
 api_v1.include_router(freezer_packs.router)
