@@ -1289,7 +1289,12 @@ components:
             again once the dinner no longer breaks anything. They are the rules `listSlotCandidates` gives the
             day's recipe there, checked the same way and in the same order (see `CandidateRule`): the gaps look
             both ways, to the plan's other cooking days and the active plans' days outside this plan's period, so
-            two days too close together both list the gap.
+            two days too close together both list the gap. The day's time rule carries the day's own limit in
+            `maxMinutes`: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with its
+            weekday's limit as the settings have it now. A day with a `limitedTime` event never lists
+            `weekdayTime`, because the event's limit replaces the weekday's, longer or shorter. On a special day a
+            recipe without its tag lists `missingTag`; on an ordinary day a recipe with special tags lists
+            `specialRecipe`.
 
 
             Empty on a day that cooks no recipe of its own: a day without a dinner, a leftovers day and a freezer
@@ -1497,6 +1502,16 @@ components:
         rule it breaks. A day emptied by hand (`clearPlanDayDinner`, or the day a dinner was moved away from) stays
         empty, unflagged, until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or
         `swapPlanDays`): proposing the day again after an event change leaves it empty.
+
+        **Leftovers days the planner makes** (#70, which adds them; none exist before it): a day that eats an
+        earlier dinner's leftovers without a `needLeftovers` event. It cooks no recipe of its own, so it can't be a
+        swap's `from`, but it is no locked day: `rerollPlanDay` and `setPlanDayDinner` give it a recipe of its own,
+        a swap's `to` gives it the moved dinner, and `clearPlanDayDinner` empties it by hand. In each case it then
+        eats no leftovers any more, and its source dinner is no longer cooked bigger for it. How a dinner's choice
+        of where its extra servings go (a leftovers day or a box in the freezer) follows a swap is left to #70's
+        contract; the intent is that the choice goes with the dinner, and a leftovers day keeps its source date.
+        A day with a `needLeftovers` event is different: the event decides it, and it changes only through the
+        event.
       properties:
         id:
           type: string
@@ -3260,10 +3275,12 @@ paths:
           at that day's servings (its more-servings event's, otherwise the household's `defaultServings` now), and
           `from` is left empty, with `noSuitableOption` null. It then stays empty like a day emptied by hand (see
           `Plan`).
+        - When `to` eats leftovers the planner made (#70, see `Plan`), it is treated as an empty day: the dinner
+          replaces the leftovers there, and its source is no longer cooked bigger for it.
         - A day with a no-dinner or need-leftovers event can't be `to`.
 
         A swap is allowed whatever rules it breaks: each day's `brokenRules` shows them. Every other day keeps its
-        dinner.
+        dinner. How a dinner's extra-servings choice (#70) follows it is left to #70's contract (see `Plan`).
 
         `404` for a plan the household doesn't have. `422` for `from` and `to` on the same day, a day outside the
         plan's period or before today, a `from` that doesn't cook a recipe of its own, and a `to` with a no-dinner
@@ -3631,7 +3648,9 @@ paths:
         (`setPlanDayDinner`, `rerollPlanDay` or `swapPlanDays`): proposing it again after an event change leaves it
         empty (see `Plan`). Every other day keeps its dinner. A leftovers day that eats from this day has nothing
         to eat until it cooks again (see `PlanDay`); its event stays. Taking the dinner away from a day that is
-        already empty changes nothing but that: the day then stays empty too, and loses its `noSuitableOption`.
+        already empty changes nothing but that: the day then stays empty too, and loses its `noSuitableOption`. A
+        day that eats leftovers the planner made (#70, see `Plan`) is emptied the same way, and eats no leftovers
+        any more.
 
 
         `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
@@ -3676,12 +3695,15 @@ paths:
       description: >-
         Replaces the day's dinner with a main picked at random among the household's mains that pass every rule
         of the day, other than the recipe the day has: those that `listSlotCandidates` gives with an empty
-        `brokenRules` for the day, checked the same way. The day's own dinner doesn't count for its gaps, every
-        other day of the plan does, both ways, and so do the active plans' days outside this plan's period. The
+        `brokenRules` for the day, checked the same way, the day's events included: a `limitedTime` event's limit
+        replaces the weekday's, and on a special day only the mains with its tag pass. The day's own dinner
+        doesn't count for its gaps, every other day of the plan does, both ways, and so do the active plans' days
+        outside this plan's period. The
         dinner gets the day's servings and a new side, as `setPlanDayDinner` gives them, and the day's
         `noSuitableOption` becomes null. Every other day keeps its dinner; a leftovers day that eats from this day
-        follows it. Works on a day that cooks a recipe of its own and on an empty day (flagged, emptied by hand or
-        emptied by deleting its recipe).
+        follows it. Works on a day that cooks a recipe of its own, on an empty day (flagged, emptied by hand or
+        emptied by deleting its recipe), and on a day that eats leftovers the planner made (#70, see `Plan`),
+        which then cooks a recipe of its own.
 
 
         `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
