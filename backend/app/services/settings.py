@@ -49,6 +49,8 @@ def to_model(settings: StoredSettings) -> HouseholdSettings:
                 "calendarName": calendar.calendar_name,
                 "colorId": calendar.color_id,
                 "connectedByUserId": calendar.connected_by_user_id,
+                # TODO(#82): the sync's problem, stored once the sync is built. Until then nothing writes, so none.
+                "problem": None,
             },
         }
     )

@@ -144,6 +144,7 @@ def test_changing_only_the_colour_keeps_the_calendar_and_its_writer(client, loca
         "calendarName": "Familjen",
         "colorId": "2",
         "connectedByUserId": "user_it_writer",
+        "problem": None,
     }
     assert _row(org_id)["dinner_calendar_color_id"] == "2"
 
