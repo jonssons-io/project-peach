@@ -5,7 +5,7 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
-    <changeSet id="023-leftover-days" author="project-peach">
+    <changeSet id="024-leftover-days" author="project-peach">
         <comment>
             Issue #70: the extra servings a dinner cooks, and the freezer boxes a plan will freeze.
 
