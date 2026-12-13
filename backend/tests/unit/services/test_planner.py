@@ -447,10 +447,12 @@ def test_a_days_events_change_its_rules():
 
     assert event_rules([MONDAY, TUESDAY, WEDNESDAY, THURSDAY, THURSDAY + timedelta(days=1)], rules, events) == [
         # The event's limit replaces the weekday's, even when it is longer.
-        DayRules(day=MONDAY, max_minutes=90, limited_time=True, special_tag="Fest", kind=COOK, servings=8),
-        DayRules(day=TUESDAY, max_minutes=None, kind=NONE),
-        DayRules(day=WEDNESDAY, max_minutes=30, kind=LEFTOVERS, servings=2),
-        DayRules(day=THURSDAY, max_minutes=None, kind=NONE),
+        DayRules(
+            day=MONDAY, max_minutes=90, limited_time=True, special_tag="Fest", kind=COOK, servings=8, has_event=True
+        ),
+        DayRules(day=TUESDAY, max_minutes=None, kind=NONE, has_event=True),
+        DayRules(day=WEDNESDAY, max_minutes=30, kind=LEFTOVERS, servings=2, has_event=True, leftovers_from=MONDAY),
+        DayRules(day=THURSDAY, max_minutes=None, kind=NONE, has_event=True),
         DayRules(day=THURSDAY + timedelta(days=1), max_minutes=None),
     ]
 
@@ -796,6 +798,9 @@ class _Stock:
 
     def coverage(self, recipe_id, servings: int) -> str:
         return self._coverage.get(recipe_id, "none")
+
+    def fit(self, recipe_id, servings: int) -> int | None:
+        return None
 
     def claim(self, recipe_id, servings: int) -> None:
         self.claimed.append(recipe_id)

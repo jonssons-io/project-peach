@@ -11,6 +11,7 @@ from app.generated.models import (
     CurrentPlans,
     Plan,
     PlanDayDinnerInput,
+    PlanDayExtraInput,
     PlanDaySideInput,
     PlanInput,
     PlanLengthSuggestion,
@@ -118,4 +119,15 @@ async def set_plan_day_dinner(
 ) -> Plan:
     plan = await service.set_dinner(household, plan_id, day, body)
     logger.info("setPlanDayDinner | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
+    return plan
+
+
+@router.put("/{planId}/days/{date}/extra", operation_id="setPlanDayExtra", response_model=Plan)
+async def set_plan_day_extra(
+    plan_id: PlanId, day: PlanDate, body: PlanDayExtraInput, household: CurrentHousehold, service: Service
+) -> Plan:
+    plan = await service.set_extra(household, plan_id, day, body)
+    logger.info(
+        "setPlanDayExtra | household=%s id=%s date=%s use=%s", household.id, plan_id, day.isoformat(), body.root.use
+    )
     return plan
