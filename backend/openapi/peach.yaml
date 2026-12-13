@@ -352,11 +352,11 @@ components:
 
 
         *What it says.* The push's JSON is `{title, body, url}`, which the service worker shows as it comes. The text
-        is Swedish and decided by the backend. `title` is `Tinapåminnelse`. `body` is `Kom ihåg att tina `
+        is Swedish and decided by the backend. `title` is `Ta fram från frysen`. `body` is `Kom ihåg att tina `
         followed by each ingredient as amount, unit and name, in the order of the cooking days and then of the
         recipe's lines, joined by commas and a last ` och `: `Kom ihåg att tina 600 g bacon`, `Kom ihåg att tina
         600 g bacon och 8 st tortillas`. The unit is the ingredient's base unit, `g`, `ml` or `st` for pieces, with
-        no conversion (1500 g stays `1500 g`), and the name is written in lower case unless a word is all capitals.
+        no conversion (1500 g stays `1500 g`), and the name is written in lower case, except a word with two capitals in a row (`BBQ-sås`).
         `url` is `/?day=YYYY-MM-DD`: the cooking day, or the earliest of them when several share the moment. It opens
         the plan there.
 
@@ -382,7 +382,7 @@ components:
         swap, a re-roll, setting or clearing a dinner, an event on a day, discarding or replacing the plan, and a
         change of an ingredient's `thawDaysAhead` move, replace or cancel pending reminders, and a reminder whose
         ingredients are all gone by then is not sent. The reminders are reconciled within seconds of such a change,
-        and every five minutes regardless.
+        and every minute regardless, which is also how punctual a push is.
       properties:
         enabled:
           type: boolean
