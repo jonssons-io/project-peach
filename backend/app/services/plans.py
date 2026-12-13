@@ -275,6 +275,8 @@ def to_model(
             "firstDay": plan.first_day,
             "lastDay": plan.last_day,
             "status": plan.status,
+            # TODO(#84): the draft's stored keepLaterDinners. Until the implementation, a draft keeps them.
+            "keepLaterDinners": True if plan.status == "draft" else None,
             "days": [
                 {
                     "date": day.day,
