@@ -28,7 +28,9 @@ from app.services.deps import (
     get_clerk_client,
     get_google_calendar_client,
     get_push_sender,
+    get_recipe_import_service,
 )
+from app.services.recipe_import import RecipeImportService
 from tests.clerk_helpers import FakeClerk
 from tests.google_helpers import FakeGoogle
 
@@ -229,6 +231,14 @@ def calendar_sync() -> MagicMock:
 
 
 @pytest.fixture
+def fake_page_fetcher() -> MagicMock:
+    """The recipe import's page fetcher: no network. Tests set `fetch` to the page's HTML or an error to raise."""
+    fetcher = MagicMock()
+    fetcher.fetch = AsyncMock(return_value="<html></html>")
+    return fetcher
+
+
+@pytest.fixture
 def client(
     mock_status_repository: MagicMock,
     mock_household_repository: MagicMock,
@@ -247,6 +257,7 @@ def client(
     fake_google: FakeGoogle,
     calendar_sync: MagicMock,
     mock_event_repository: MagicMock,
+    fake_page_fetcher: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -267,6 +278,7 @@ def client(
         get_google_calendar_client: lambda: fake_google,
         get_calendar_sync_trigger: lambda: calendar_sync,
         get_event_repository: lambda: mock_event_repository,
+        get_recipe_import_service: lambda: RecipeImportService(fake_page_fetcher),
     }
     app.dependency_overrides.update(overrides)
     try:
