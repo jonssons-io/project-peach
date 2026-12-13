@@ -361,7 +361,7 @@ export const deleteUsualItemMutation = (options?: Partial<Options<DeleteUsualIte
 /**
  * Change a usual item's name and store category.
  *
- * Replaces both fields. Renaming to a name another usual item has is `409` with `code` `duplicateName`, and sending the item's own name again is fine. A `storeCategoryId` the household doesn't have is `422`. Shopping lists aren't touched.
+ * Replaces all three fields (name, store category and unit; send the unit again to keep it). Renaming to a name another usual item has is `409` with `code` `duplicateName`, and sending the item's own name again is fine. A `storeCategoryId` the household doesn't have is `422`. Shopping lists aren't touched.
  */
 export const updateUsualItemMutation = (options?: Partial<Options<UpdateUsualItemData>>): UseMutationOptions<UpdateUsualItemResponse, UpdateUsualItemError, Options<UpdateUsualItemData>> => {
     const mutationOptions: UseMutationOptions<UpdateUsualItemResponse, UpdateUsualItemError, Options<UpdateUsualItemData>> = {

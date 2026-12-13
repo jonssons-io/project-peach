@@ -1,8 +1,10 @@
 import { useForm } from '@tanstack/react-form'
 import { useTranslation } from 'react-i18next'
+import { SelectField } from '@/components/form/SelectField'
 import { TextField } from '@/components/form/TextField'
 import { Button } from '@/components/ui/button'
-import type { StoreCategory } from '@/features/ingredients/api'
+import type { BaseUnit, StoreCategory } from '@/features/ingredients/api'
+import { baseUnits } from '@/features/ingredients/labels'
 import { CategoryPickerField } from './CategoryPickerField'
 import { MAX_NAME_LENGTH } from './ExtraItemDrawer'
 import { sameUsualName, type UsualItem, type UsualItemInput } from './usual-api'
@@ -11,13 +13,16 @@ type FormValues = {
   name: string
   /** Empty for none. */
   storeCategoryId: string
+  /** Empty for none. */
+  unit: BaseUnit | ''
 }
 
 /** The form's values as the item's fields; the name is trimmed. */
 export function toUsualInput(values: FormValues): UsualItemInput {
   return {
     name: values.name.trim(),
-    storeCategoryId: values.storeCategoryId || null
+    storeCategoryId: values.storeCategoryId || null,
+    unit: values.unit || null
   }
 }
 
@@ -41,7 +46,8 @@ export function UsualItemForm({
   const form = useForm({
     defaultValues: {
       name: item?.name ?? initialName,
-      storeCategoryId: item?.storeCategoryId ?? ''
+      storeCategoryId: item?.storeCategoryId ?? '',
+      unit: item?.unit ?? ''
     } satisfies FormValues,
     onSubmit: ({ value }) => onSubmit(toUsualInput(value))
   })
@@ -99,6 +105,27 @@ export function UsualItemForm({
             <CategoryPickerField
               field={field}
               categories={categories}
+            />
+          )}
+        </form.Field>
+
+        <form.Field name="unit">
+          {(field) => (
+            <SelectField
+              field={field}
+              label={t('shopping.usual.drawer.unitLabel')}
+              assistiveText={t('shopping.usual.drawer.unitAssistive')}
+              options={[
+                {
+                  value: '',
+                  label: t('shopping.usual.drawer.unitNone')
+                },
+                ...baseUnits().map((unit) => ({
+                  value: unit.value,
+                  label: unit.short
+                }))
+              ]}
+              className="w-40"
             />
           )}
         </form.Field>

@@ -1,6 +1,6 @@
 // Usual items (#35, #243) use the client generated from
 // backend/openapi/peach.yaml (#242's contract). A usual item is a name and
-// an optional store category, no amount. Ticking one onto a list is an
+// an optional store category and unit, no amount. Ticking one onto a list is an
 // ordinary extra item (`add` in api.ts); the list's item doesn't refer back.
 //
 // Offline: the phone makes the id (a UUID), so a usual item added offline
