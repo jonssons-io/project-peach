@@ -522,8 +522,9 @@ components:
 
 
         Perishable or freezable, never both: an ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or
-        neither. A body with both true is `422` with `code` `freshAndFreezable`. This rule is checked first, from
-        the body alone, so it is the answer even when the body also breaks another rule.
+        neither. A body with both true is `422` with `code` `freshAndFreezable`. Of the rules the backend checks
+        rather than the schema, this one comes first, so it is the answer even when the body also breaks a freezer
+        or protein rule, or a `409` rule.
 
 
         Freezer rules (`422` when broken): when `canBeFrozen` is false, `freezerMode` and `thawDaysAhead` are
