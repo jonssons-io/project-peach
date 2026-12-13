@@ -303,6 +303,36 @@ def test_a_hand_added_day_inside_the_new_plans_period_doesnt_count_for_its_gaps(
     assert [d["dinner"] is not None for d in draft["days"]] == [True, False]
 
 
+def test_broken_rules_look_at_hand_added_days_both_ways(client, household, recipes, today):
+    _, headers = household
+    _put_settings(client, headers, recipeGapDays=5)
+    plan_first = today + timedelta(days=10)
+    active = _confirm(client, headers, _start(client, headers, plan_first, plan_first + timedelta(days=2)))
+    # Every active day has its own recipe; the hand-added days repeat the recipe of the plan's first and last day.
+    first_recipe = active["days"][0]["dinner"]["recipeId"]
+    last_recipe = active["days"][2]["dinner"]["recipeId"]
+    before, after = plan_first - timedelta(days=2), plan_first + timedelta(days=4)
+    assert _put(client, headers, before, first_recipe).status_code == 200
+    assert _put(client, headers, after, last_recipe).status_code == 200
+
+    shown = {d["date"]: d for d in _list(client, headers, before, after)}
+
+    rules = lambda day: [r["rule"] for r in shown[day.isoformat()]["brokenRules"]]  # noqa: E731
+    # The hand-added days break the gap towards the plan's days, and the plan's days towards them.
+    assert "recipeGap" in rules(before)
+    assert "recipeGap" in rules(after)
+    assert "recipeGap" in rules(plan_first)
+    assert "recipeGap" in rules(plan_first + timedelta(days=2))
+    # The plan-level candidates answer for a past day and for an event day as the day-level ones do, with no refusal.
+    past = today - timedelta(days=1)
+    plan_path = f"{PLANS}/{active['id']}/days/{plan_first}/candidates"
+    assert request(client, "GET", plan_path, headers=headers).status_code == 200
+    assert request(client, "GET", f"{DAYS}/{past}/candidates", headers=headers).status_code == 200
+    _add(client, headers, _event(plan_first, "noDinner"))
+    assert request(client, "GET", plan_path, headers=headers).status_code == 200
+    assert request(client, "GET", f"{DAYS}/{plan_first}/candidates", headers=headers).status_code == 200
+
+
 # ───────── A draft and the hand-added days ─────────
 
 
