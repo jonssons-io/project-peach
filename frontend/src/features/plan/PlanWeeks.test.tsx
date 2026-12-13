@@ -652,21 +652,33 @@ describe('PlanWeeks with a leftovers day the planner made (#71)', () => {
   const planned: Plan = {
     ...plan,
     days: plan.days.map((day) =>
-      day.date === '2026-12-20'
+      day.date === '2026-12-19' && day.dinner
         ? {
             ...day,
             dinner: {
-              recipeId: REC_WRAPS,
-              recipeName: 'Recept',
-              servings: 4,
-              leftoversOf: '2026-12-19',
-              fromFreezer: [],
-              packs: [],
-              side: null,
-              extra: null
+              ...day.dinner,
+              extra: {
+                use: 'day',
+                servings: 4,
+                date: '2026-12-20'
+              }
             }
           }
-        : day
+        : day.date === '2026-12-20'
+          ? {
+              ...day,
+              dinner: {
+                recipeId: REC_WRAPS,
+                recipeName: 'Recept',
+                servings: 4,
+                leftoversOf: '2026-12-19',
+                fromFreezer: [],
+                packs: [],
+                side: null,
+                extra: null
+              }
+            }
+          : day
     )
   }
 
@@ -685,7 +697,8 @@ describe('PlanWeeks with a leftovers day the planner made (#71)', () => {
                     recipeId: REC_FLASKFILE,
                     extra: {
                       use: 'day',
-                      servings: 4
+                      servings: 4,
+                      date: '2026-12-20'
                     }
                   }
                 }
@@ -817,7 +830,8 @@ describe('PlanWeeks with extra servings (#71)', () => {
         dinner: dinner(REC_FLASKFILE, 8, {
           extra: {
             use: 'day',
-            servings: 4
+            servings: 4,
+            date: '2026-12-20'
           }
         })
       },
@@ -836,7 +850,8 @@ describe('PlanWeeks with extra servings (#71)', () => {
         dinner: dinner(REC_KOTTFARSSAS, 8, {
           extra: {
             use: 'freezer',
-            servings: 4
+            servings: 4,
+            date: null
           }
         })
       },
@@ -960,7 +975,8 @@ describe('PlanWeeks with a box a later day eats (#71)', () => {
                 ...day('2026-12-19', REC_KOTTFARSSAS, 8).dinner,
                 extra: {
                   use: 'freezer',
-                  servings: 4
+                  servings: 4,
+                  date: null
                 }
               }
             },

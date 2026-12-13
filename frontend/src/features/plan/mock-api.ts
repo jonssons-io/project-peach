@@ -31,6 +31,7 @@
 // freezer for a freezable recipe, otherwise the first free day, otherwise
 // none; with it off, none. The choice is kept while the day keeps its
 // recipe. The backend's oversized-pack leftovers (#70) aren't mocked.
+import { ProblemCode } from '@/api/generated/types.gen'
 import type { FreezerPack } from '@/features/freezer/api'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Ingredient } from '@/features/ingredients/api'
@@ -78,12 +79,22 @@ import {
 } from './pack-assignment'
 import type { CandidateRule, SlotCandidate } from './slot-picker-api'
 
-function problem(status: number, title: string, detail: string) {
+function problem(
+  status: number,
+  title: string,
+  detail: string,
+  code?: ProblemCode
+) {
   return Response.json(
     {
       status,
       title,
-      detail
+      detail,
+      ...(code
+        ? {
+            code
+          }
+        : {})
     },
     {
       status,
@@ -545,8 +556,9 @@ export function generateDays(
 
   /**
    * Where a cooking day's extra servings go (#71): null unless its recipe
-   * is leftover friendly and no Rester condition takes from it. A kept
-   * choice stays while it can; one that can't becomes none.
+   * is leftover friendly (or it kept a choice, which a swap can give to a
+   * dinner that isn't) and no Rester condition takes from it. A kept choice
+   * stays while it can; one that can't becomes none.
    */
   const extraFor = (date: string, recipeId: string): PlanExtra | null => {
     const recipe = recipes.find((r) => r.id === recipeId)
@@ -556,14 +568,16 @@ export function generateDays(
         e.source.from === 'day' &&
         e.source.date === date
     )
-    if (!recipe?.leftoverFriendly || feedsCondition) return null
     const kept = extras.get(date)
+    const keptHere =
+      kept && kept.recipeId === recipeId ? kept.choice : undefined
+    if (feedsCondition || (!recipe?.leftoverFriendly && !keptHere)) return null
     let choice: PlanDayExtra
-    if (kept && kept.recipeId === recipeId) {
-      choice = kept.choice
+    if (keptHere) {
+      choice = keptHere
       if (
         (choice.use === 'day' && !free(choice.date, date)) ||
-        (choice.use === 'freezer' && !recipe.freezable)
+        (choice.use === 'freezer' && !recipe?.freezable)
       ) {
         choice = {
           use: 'none'
@@ -573,7 +587,7 @@ export function generateDays(
       choice = {
         use: 'none'
       }
-    } else if (recipe.freezable) {
+    } else if (recipe?.freezable) {
       choice = {
         use: 'freezer'
       }
@@ -596,7 +610,8 @@ export function generateDays(
     if (choice.use === 'day') pending.set(choice.date, date)
     return {
       use: choice.use,
-      servings: 0
+      servings: 0,
+      date: choice.use === 'day' ? choice.date : null
     }
   }
 
@@ -847,9 +862,7 @@ function keepExtras(plan: Plan): Map<string, KeptExtra> {
       ][] => {
         const extra = day.dinner?.extra
         if (!day.dinner || !extra) return []
-        const eater = plan.days.find(
-          (d) => d.dinner?.leftoversOf === day.date
-        )?.date
+        const eater = extra.date
         return [
           [
             day.date,
@@ -940,8 +953,17 @@ type CandidateOptions = {
   protein?: string
   /** The freezer's stock that the plans' other days haven't claimed (#69). */
   stock?: Stock
-  /** The day's servings, for how much of the stock a recipe needs (#69). */
+  /**
+   * The servings the day would cook before any extra, for how much of the
+   * stock a recipe needs (#69): its own and its leftovers days'.
+   */
   servings?: number
+  /**
+   * The day's own servings, which a leftover-friendly recipe is cooked
+   * double of when `alwaysMakeLeftovers` is on: the extra the planner would
+   * propose (#254). Defaults to `servings`.
+   */
+  ownServings?: number
 }
 
 const collator = new Intl.Collator('sv')
@@ -963,7 +985,8 @@ export function rankCandidates(
     ingredients = [],
     protein,
     stock = [],
-    servings = settings.defaultServings
+    servings = settings.defaultServings,
+    ownServings = servings
   }: CandidateOptions
 ): SlotCandidate[] {
   const planned: Planned[] = [
@@ -995,7 +1018,17 @@ export function rankCandidates(
     .map((recipe) => ({
       recipe,
       rules: rulesFor(recipe, date, checker, events),
-      ...coverageOf(recipe, servings, stock, ingredients)
+      // The coverage and packs are worked out at the servings the placed
+      // dinner would have, with the extra the planner would propose (#254).
+      ...coverageOf(
+        recipe,
+        servings +
+          (recipe.leftoverFriendly && settings.alwaysMakeLeftovers
+            ? ownServings
+            : 0),
+        stock,
+        ingredients
+      )
     }))
     .filter(({ recipe, packs }) => {
       if (protein === undefined) return true
@@ -1031,6 +1064,11 @@ type PlanMockOptions = {
   ingredients?: () => Ingredient[]
   /** The freezer's current packs, assigned to the dinners (#69). */
   packs?: () => FreezerPack[]
+  /**
+   * Called with the ids of planned boxes a plan edit dropped, so the events
+   * that reserved them lose them (#254).
+   */
+  onBoxesDropped?: (ids: string[]) => void
   /** Plans to start with, e.g. in tests. */
   plans?: CurrentPlans
   /** The plan before the current ones, which the gaps look back into. */
@@ -1048,6 +1086,7 @@ export function createPlanMockHandler({
   meals = () => [],
   ingredients = () => [],
   packs = () => [],
+  onBoxesDropped = () => {},
   plans = {
     active: null,
     draft: null
@@ -1164,6 +1203,62 @@ export function createPlanMockHandler({
     return plan
   }
 
+  /**
+   * The boxes the plans will freeze (#71): one per dinner whose extra
+   * servings go to the freezer. Where the draft overlaps the active plan,
+   * the draft's day counts, as it replaces the active one on confirming.
+   */
+  const plannedMealsOf = (): FreezerMeal[] => {
+    const byDate = new Map<string, FreezerMeal>()
+    for (const plan of [
+      active,
+      draft
+    ]) {
+      for (const day of plan?.days ?? []) {
+        if (day.dinner?.extra?.use !== 'freezer' || !day.dinner.recipeId) {
+          if (plan === draft) byDate.delete(day.date)
+          continue
+        }
+        byDate.set(day.date, {
+          id: plannedMealId(day.date),
+          recipeId: day.dinner.recipeId,
+          servings: day.dinner.extra.servings,
+          addedOn: day.date,
+          plannedFor: null,
+          plannedFrom: day.date
+        })
+      }
+    }
+    return [
+      ...byDate.values()
+    ]
+  }
+
+  /**
+   * Stores an edited plan and answers with it. Planned boxes the edit
+   * dropped (a re-roll, a swap, a new recipe, the extra going elsewhere)
+   * leave the events that reserved them, which re-plan their days (#254).
+   * A swap names the dates whose boxes are made anew, with new ids.
+   */
+  const commit = (plan: Plan, remade: string[] = []): Plan => {
+    const before = plannedMealsOf().map((m) => m.id)
+    save(plan)
+    const after = plannedMealsOf().map((m) => m.id)
+    const dropped = [
+      ...before.filter((id) => !after.includes(id)),
+      ...remade
+        .map(plannedMealId)
+        .filter((id) => before.includes(id) && after.includes(id))
+    ]
+    if (dropped.length > 0) onBoxesDropped(dropped)
+    return presented(
+      [
+        draft,
+        active
+      ].find((p) => p?.id === plan.id) ?? plan
+    )
+  }
+
   /** Why a day of the plan can't be edited, if it can't. */
   const notEditable = (plan: Plan, date: string): string | undefined => {
     if (!plan.days.some((day) => day.date === date)) {
@@ -1245,7 +1340,9 @@ export function createPlanMockHandler({
             ? undefined
             : `${from} doesn't cook a recipe of its own`) ??
           (locked(to, dayEvents) ||
-          (dayOf(to)?.dinner && !cooks(dayOf(to), dayEvents))
+          (dayOf(to)?.dinner &&
+            !cooks(dayOf(to), dayEvents) &&
+            !plannedLeftovers(dayOf(to), dayEvents))
             ? `${to} is decided by its events`
             : undefined)
         if (error) return problem(422, 'Unprocessable Entity', error)
@@ -1253,6 +1350,54 @@ export function createPlanMockHandler({
         // A dinner moved to an empty day leaves its day empty, unflagged.
         keep.set(from, dayOf(to)?.dinner?.recipeId ?? null)
         keep.set(to, dayOf(from)?.dinner?.recipeId ?? null)
+        // Where each dinner's extra servings go (#254): a `freezer` or
+        // `none` choice goes with the dinner, a `day` choice stays with its
+        // date (the dinner arriving there gets it, the one leaving gets
+        // `none`), and a leftovers day the planner made is replaced, so its
+        // source's extra becomes none.
+        const extras = keepExtras(plan)
+        const fromKept = extras.get(from)
+        const toKept = extras.get(to)
+        extras.delete(from)
+        extras.delete(to)
+        const arrive = (
+          date: string,
+          recipeId: string | null | undefined,
+          own: KeptExtra | undefined,
+          there: KeptExtra | undefined
+        ) => {
+          if (!recipeId) return
+          if (there?.choice.use === 'day') {
+            extras.set(date, {
+              recipeId,
+              choice: there.choice
+            })
+          } else if (own) {
+            extras.set(date, {
+              recipeId,
+              choice:
+                own.choice.use === 'day'
+                  ? {
+                      use: 'none'
+                    }
+                  : own.choice
+            })
+          }
+        }
+        arrive(to, dayOf(from)?.dinner?.recipeId, fromKept, toKept)
+        arrive(from, dayOf(to)?.dinner?.recipeId, toKept, fromKept)
+        const replaced = dayOf(to)?.dinner?.leftoversOf
+        if (replaced && plannedLeftovers(dayOf(to), dayEvents)) {
+          const source = dayOf(replaced)?.dinner
+          if (source?.extra) {
+            extras.set(replaced, {
+              recipeId: source.recipeId,
+              choice: {
+                use: 'none'
+              }
+            })
+          }
+        }
         // Each dinner takes its side along (#73).
         const sides = keepSides(plan)
         const fromSide = sides.get(from)
@@ -1262,11 +1407,15 @@ export function createPlanMockHandler({
         if (fromSide) sides.set(to, fromSide)
         if (toSide) sides.set(from, toSide)
         return Response.json(
-          presented(
-            save({
+          commit(
+            {
               ...plan,
-              days: generate(plan, keep, undefined, sides)
-            })
+              days: generate(plan, keep, undefined, sides, extras)
+            },
+            [
+              from,
+              to
+            ]
           )
         )
       }
@@ -1296,16 +1445,15 @@ export function createPlanMockHandler({
         return problem(
           409,
           'Conflict',
-          'No other recipe passes the rules for that day.'
+          'No other recipe passes the rules for that day.',
+          ProblemCode.NO_PASSING_RECIPE
         )
       }
       return Response.json(
-        presented(
-          save({
-            ...plan,
-            days
-          })
-        )
+        commit({
+          ...plan,
+          days
+        })
       )
     }
 
@@ -1370,18 +1518,24 @@ export function createPlanMockHandler({
           ),
           stock
         )
-        const day = plan.days.find((d) => d.date === date)
         const more = events().find(
           (e) => e.date === date && e.kind === 'moreServings'
         )
+        const own =
+          more?.kind === 'moreServings'
+            ? more.servings
+            : settings().defaultServings
         return Response.json(
           rankCandidates(plan.days, date, {
             stock,
+            // The day's own servings and its leftovers days' (#254); the
+            // extra the planner would propose is added per recipe.
+            ownServings: own,
             servings:
-              day?.dinner?.servings ??
-              (more?.kind === 'moreServings'
-                ? more.servings
-                : settings().defaultServings),
+              own +
+              plan.days
+                .filter((d) => d.dinner?.leftoversOf === date)
+                .reduce((sum, d) => sum + (d.dinner?.servings ?? 0), 0),
             recipes: recipes(),
             settings: settings(),
             earlier: earlierThan(plan),
@@ -1415,12 +1569,10 @@ export function createPlanMockHandler({
           side
         })
         return Response.json(
-          presented(
-            save({
-              ...plan,
-              days: generate(plan, keepAll(plan), undefined, sides)
-            })
-          )
+          commit({
+            ...plan,
+            days: generate(plan, keepAll(plan), undefined, sides)
+          })
         )
       }
       if (dayMatch[3] === 'extra' && method === 'PUT') {
@@ -1468,7 +1620,8 @@ export function createPlanMockHandler({
           return problem(
             409,
             'Conflict',
-            `The box this dinner freezes is planned for ${eatenOn}.`
+            `The box this dinner freezes is planned for ${eatenOn}.`,
+            ProblemCode.PLANNED_MEAL_RESERVED
           )
         }
         const extras = keepExtras(plan)
@@ -1488,12 +1641,10 @@ export function createPlanMockHandler({
         const keep = keepAll(plan)
         if (choice.use === 'day') keep.delete(choice.date)
         return Response.json(
-          presented(
-            save({
-              ...plan,
-              days: generate(plan, keep, undefined, keepSides(plan), extras)
-            })
-          )
+          commit({
+            ...plan,
+            days: generate(plan, keep, undefined, keepSides(plan), extras)
+          })
         )
       }
       if (dayMatch[3] === 'dinner' && method === 'DELETE') {
@@ -1515,12 +1666,10 @@ export function createPlanMockHandler({
         const keep = keepAll(plan)
         keep.set(date, null)
         return Response.json(
-          presented(
-            save({
-              ...plan,
-              days: generate(plan, keep, undefined, keepSides(plan))
-            })
-          )
+          commit({
+            ...plan,
+            days: generate(plan, keep, undefined, keepSides(plan))
+          })
         )
       }
       if (dayMatch[3] === 'dinner' && method === 'PUT') {
@@ -1552,17 +1701,12 @@ export function createPlanMockHandler({
         // A leftovers day the planner made becomes a cooking day (#71).
         const keep = keepAll(plan)
         keep.set(date, recipeId)
-        const placed: Plan = {
-          ...plan,
-          days: generate(plan, keep, undefined, keepSides(plan))
-        }
-        if (draft && plan === draft) {
-          draft = {
-            ...draft,
-            days: placed.days
-          }
-        } else active = placed
-        return Response.json(presented(placed))
+        return Response.json(
+          commit({
+            ...plan,
+            days: generate(plan, keep, undefined, keepSides(plan))
+          })
+        )
       }
       return undefined
     }
@@ -1607,31 +1751,7 @@ export function createPlanMockHandler({
      * servings go to the freezer. Where the draft overlaps the active plan,
      * the draft's day counts, as it replaces the active one on confirming.
      */
-    plannedMeals(): FreezerMeal[] {
-      const byDate = new Map<string, FreezerMeal>()
-      for (const plan of [
-        active,
-        draft
-      ]) {
-        for (const day of plan?.days ?? []) {
-          if (day.dinner?.extra?.use !== 'freezer' || !day.dinner.recipeId) {
-            if (plan === draft) byDate.delete(day.date)
-            continue
-          }
-          byDate.set(day.date, {
-            id: plannedMealId(day.date),
-            recipeId: day.dinner.recipeId,
-            servings: day.dinner.extra.servings,
-            addedOn: day.date,
-            plannedFor: null,
-            plannedFrom: day.date
-          })
-        }
-      }
-      return [
-        ...byDate.values()
-      ]
-    },
+    plannedMeals: plannedMealsOf,
     /** Re-proposes these dates in the draft and the active plan. */
     reproposeDays(dates: string[]) {
       const touches = (plan: Plan) =>

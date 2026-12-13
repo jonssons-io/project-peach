@@ -181,7 +181,8 @@ describe('generateDays with events', () => {
       // Leftover friendly, with "always make leftovers" off (#71).
       extra: {
         use: 'none',
-        servings: 0
+        servings: 0,
+        date: null
       }
     })
     expect(days[1].dinner).toBeNull()

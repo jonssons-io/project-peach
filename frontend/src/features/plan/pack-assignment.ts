@@ -1,7 +1,5 @@
-// PROVISIONAL (#69): a simple stand-in for the backend's freezer-aware
-// planner (#68), used only by the plan mock (mock-api.ts) when
-// VITE_MOCK_API=true. TODO(#68): delete with the mock once the backend
-// assigns packs.
+// A simple stand-in for the backend's freezer-aware planner (#68, live), used
+// only by the plan mock (mock-api.ts) when VITE_MOCK_API=true.
 //
 // It follows the product rules in AFFiNE Decisions (Freezer and planning
 // 5, 7, 8) closely enough to show the UI, with two simplifications: the

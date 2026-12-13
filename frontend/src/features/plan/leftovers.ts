@@ -15,7 +15,8 @@ export const FRIDGE_DAYS = 2
  * The days that can eat a cooking day's leftovers (#71): the next
  * FRIDGE_DAYS days that are in the plan, from today on, have no condition
  * and don't eat another day's leftovers. A day that cooks gets the
- * leftovers instead of its dinner.
+ * leftovers instead of its dinner, but not one that other days eat from:
+ * the contract refuses it (422).
  */
 export function leftoversDaysFor(
   days: PlanDay[],
@@ -35,6 +36,7 @@ export function leftoversDaysFor(
       day.date >= today &&
       !events.some((e) => e.date === day.date) &&
       (!day.dinner?.leftoversOf || day.dinner.leftoversOf === date) &&
-      !day.dinner?.fromFreezer.length
+      !day.dinner?.fromFreezer.length &&
+      !days.some((other) => other.dinner?.leftoversOf === day.date)
   )
 }
