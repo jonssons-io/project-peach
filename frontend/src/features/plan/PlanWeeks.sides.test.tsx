@@ -100,6 +100,7 @@ const plan: Plan = {
         {
           mealId: 'm1',
           recipeId: REC_FLASKFILE,
+          recipeName: 'Fläskfilé',
           servings: 4
         }
       ]

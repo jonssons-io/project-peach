@@ -16,8 +16,12 @@ import {
   kindBlockedOn,
   sourceBlockedBy
 } from './events'
-import type { PlanEvent, PlanEventDetails } from './events-api'
-import { createEventMockHandler, invalidEvent } from './events-mock-api'
+import type { PlanEvent, PlanEventDetails, PlanEventInput } from './events-api'
+import {
+  conflictOf,
+  createEventMockHandler,
+  invalidEvent
+} from './events-mock-api'
 import { createPlanMockHandler, generateDays } from './mock-api'
 
 const settings = {
@@ -76,6 +80,15 @@ const fromDay = (date: string) =>
     source: {
       from: 'day',
       date
+    }
+  }) as const
+
+const fromFreezer = (...mealIds: string[]) =>
+  ({
+    kind: 'needLeftovers',
+    source: {
+      from: 'freezer',
+      mealIds
     }
   }) as const
 
@@ -250,11 +263,13 @@ describe('generateDays with events', () => {
         {
           mealId: 'm1',
           recipeId: REC_KOTTFARSSAS,
+          recipeName: 'Köttfärssås',
           servings: 2
         },
         {
           mealId: 'm2',
           recipeId: REC_KOTTFARSSAS,
+          recipeName: 'Köttfärssås',
           servings: 3
         }
       ],
@@ -517,6 +532,124 @@ describe('leftovers rules', () => {
         events[1].id
       )
     ).toBeUndefined()
+  })
+})
+
+describe('conflictOf (#207)', () => {
+  const on = (date: string, details: PlanEventDetails) => event(date, details)
+  const input = (date: string, details: PlanEventDetails) =>
+    ({
+      date,
+      note: null,
+      ...details
+    }) as PlanEventInput
+
+  it('gives each 409 its own code', () => {
+    const rule = (i: PlanEventInput, events: PlanEvent[]) =>
+      conflictOf(i, events)?.code
+    expect(
+      rule(
+        input('2026-12-15', {
+          kind: 'noDinner'
+        }),
+        [
+          on('2026-12-15', {
+            kind: 'noDinner'
+          })
+        ]
+      )
+    ).toBe('eventKindTaken')
+    expect(
+      rule(
+        input('2026-12-15', {
+          kind: 'limitedTime',
+          maxMinutes: 20
+        }),
+        [
+          on('2026-12-15', {
+            kind: 'noDinner'
+          })
+        ]
+      )
+    ).toBe('eventKindsClash')
+    expect(
+      rule(
+        input('2026-12-15', {
+          kind: 'moreServings',
+          servings: 6
+        }),
+        [
+          on('2026-12-15', fromFreezer('m1'))
+        ]
+      )
+    ).toBe('eventKindsClash')
+    expect(
+      rule(
+        input('2026-12-15', {
+          kind: 'noDinner'
+        }),
+        [
+          on('2026-12-16', fromDay('2026-12-15'))
+        ]
+      )
+    ).toBe('leftoversSourceInUse')
+    expect(
+      rule(input('2026-12-16', fromDay('2026-12-15')), [
+        on('2026-12-15', {
+          kind: 'noDinner'
+        })
+      ])
+    ).toBe('leftoversSourceNotCooking')
+    expect(
+      rule(input('2026-12-17', fromFreezer('m1')), [
+        on('2026-12-16', fromFreezer('m1'))
+      ])
+    ).toBe('mealReserved')
+    expect(
+      rule(
+        input('2026-12-15', {
+          kind: 'moreServings',
+          servings: 6
+        }),
+        []
+      )
+    ).toBeUndefined()
+  })
+
+  it('checks the rules in the backend’s order', () => {
+    // The day already has the kind, and it clashes too: the first wins.
+    expect(
+      conflictOf(
+        input('2026-12-15', {
+          kind: 'noDinner'
+        }),
+        [
+          on('2026-12-15', {
+            kind: 'noDinner'
+          }),
+          on('2026-12-15', {
+            kind: 'special',
+            tag: 'Fest'
+          }),
+          on('2026-12-16', fromDay('2026-12-15'))
+        ]
+      )?.code
+    ).toBe('eventKindTaken')
+    // It clashes, and the day is a source: the clash comes first.
+    expect(
+      conflictOf(
+        input('2026-12-15', {
+          kind: 'noDinner'
+        }),
+        [
+          on('2026-12-15', {
+            kind: 'special',
+            tag: 'Fest'
+          }),
+          on('2026-12-16', fromDay('2026-12-15'))
+        ]
+      )?.code
+    ).toBe('eventKindsClash')
   })
 })
 

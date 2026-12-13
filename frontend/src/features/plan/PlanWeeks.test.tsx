@@ -288,11 +288,13 @@ describe('PlanWeeks with freezer leftovers', () => {
                   {
                     mealId: 'm1',
                     recipeId: REC_KOTTFARSSAS,
+                    recipeName: 'Köttfärssås',
                     servings: 2
                   },
                   {
                     mealId: 'm2',
                     recipeId: REC_KOTTFARSSAS,
+                    recipeName: 'Köttfärssås',
                     servings: 4
                   }
                 ],
@@ -949,5 +951,39 @@ describe('PlanWeeks with a box a later day eats (#71)', () => {
         })
       )
     ).toBeTruthy()
+  })
+})
+
+describe('PlanWeeks with a leftovers day whose source is outside the plan (#207)', () => {
+  it('shows an empty day with its chip, not No suitable option', () => {
+    // 2026-12-20 is empty, with no explanation, as the contract has it.
+    const leftovers: PlanEvent = {
+      id: 'e-out',
+      date: '2026-12-20',
+      kind: 'needLeftovers',
+      source: {
+        from: 'day',
+        date: '2026-12-18'
+      },
+      note: null
+    }
+    render(
+      <PlanWeeks
+        plan={plan}
+        recipes={seedRecipes()}
+        today="2026-12-19"
+        events={[
+          leftovers
+        ]}
+      />
+    )
+    expect(
+      screen.getByText(
+        tk('planWeeks.day.noLeftoversFrom', {
+          day: formatWeekdayAndDay('2026-12-18')
+        })
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText(tk('planWeeks.day.noSuitableRecipe'))).toBeNull()
   })
 })

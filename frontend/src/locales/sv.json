@@ -749,6 +749,13 @@
       "titleAdd": "Nytt villkor",
       "description": "{{day}}. Dagen föreslås om när ni sparar.",
       "saveFailed": "Det gick inte att spara villkoret. Försök igen.",
+      "conflict": {
+        "eventKindTaken": "Den dagen har redan det villkoret.",
+        "eventKindsClash": "Villkoret går inte ihop med ett annat villkor den dagen.",
+        "leftoversSourceInUse": "En annan dag äter rester härifrån, så dagen måste laga mat.",
+        "leftoversSourceNotCooking": "Dagen resterna kommer från lagar ingen mat.",
+        "mealReserved": "En av matlådorna är redan reserverad för en annan dag."
+      },
       "removeFailed": "Det gick inte att ta bort villkoret. Försök igen."
     },
     "startPlanForm": {
