@@ -192,6 +192,41 @@ export type TestPushResult = {
     failed: number;
 };
 
+/**
+ * The body of `updateThawReminders`: whether the caller gets thaw reminder pushes.
+ *
+ * **Thaw reminders.** The backend sends them from a background job, not inline like `sendTestPush`, so no request waits on a push service. They follow the household's **active plan** and need no other call.
+ *
+ * *What is due when.* Each cooking day of the active plan, from today on, has a dinner (its recipe, and its side recipe if it has one). Each of their lines whose ingredient can be frozen and has a `thawDaysAhead` gives one reminder moment, in the time zone Europe/Stockholm and fixed, never a setting: `thawDaysAhead` 1–7 is 18:00 that many days before the cooking day, 0 ("Samma dag") is 09:00 on the cooking day itself, and null gives none. Leftovers days and freezer-meal days don't cook, so they give none. A draft plan gives none. All the ingredients due at one moment, from one cooking day or several, are one reminder.
+ *
+ * *Who gets it.* At a moment, every member of the household with `enabled` true (the default) who has at least one subscribed device gets one push, to all their devices in the household: one push per user and moment, never one per ingredient or device. A device whose push service answers 404 or 410 is deleted from the subscriptions, and one slow push service never holds up another's.
+ *
+ * *What it says.* The push's JSON is `{title, body, url}`, which the service worker shows as it comes. The text is Swedish and decided by the backend. `title` is `Ta fram från frysen`. `body` is `Kom ihåg att tina ` followed by each ingredient as amount, unit and name, ordered by cooking day and then by ingredient name A–Ö, joined by commas and a last ` och `: `Kom ihåg att tina 600 g bacon`, `Kom ihåg att tina 600 g bacon och 8 st tortillas`. The unit is the ingredient's base unit, `g`, `ml` or `st` for pieces, with no conversion (1500 g stays `1500 g`), and the name is written in lower case, except a word with two capitals in a row (`BBQ-sås`). **Long lists:** up to 6 items are all listed. With 7 or more, the first 5 are listed and the rest are counted: `Kom ihåg att tina 600 g bacon, …, 250 ml bbq-sås och 3 till` (the count is at least 2), so the body stays far below a push service's payload limit (about 4 KB) and the items that come first, those of the earliest cooking day, are the ones a phone shows. `url` is `/?day=YYYY-MM-DD`: the cooking day, or the earliest of them when several share the moment. It opens the plan there.
+ *
+ * *How the amount is worked out.* From the recipe's need: each line's amount is scaled by the dinner's servings divided by the recipe's own servings, with the side recipe's lines at the same servings, and each ingredient's amounts are added and rounded up to a whole base unit. The dinner's servings are what `PlanDinner.servings` says on a cooking day: its own, plus those of the leftovers days that eat from it, and plus any extra servings a cooking day is cooked for (#70) once those exist. Amounts of one ingredient due at the same moment for different cooking days are added. **Not covered:** what the freezer holds. The amount is the recipe's need, not the size of the packs the dinner claims (`PlanDinner.packs`), so a `wholePack` ingredient can be thawed in a different amount than the reminder says, and an ingredient with no pack in the freezer still gets its reminder.
+ *
+ * *At most once, never late.* Each moment of a household is sent at most once, also if the plan changes back and forth, the backend restarts or two workers run at once. A moment that has already passed when the plan is confirmed or changed is skipped, never sent late, and days before today get nothing. A moment is also skipped when the backend was down at it and finds it more than 30 minutes past.
+ *
+ * *Changes.* What is sent is always what the active plan says when the moment comes: confirming a plan, a swap, a re-roll, setting or clearing a dinner, an event on a day, discarding or replacing the plan, and a change of an ingredient's `thawDaysAhead` move, replace or cancel pending reminders, and a reminder whose ingredients are all gone by then is not sent. The reminders are reconciled within seconds of such a change, and every minute regardless, which is also how punctual a push is: a push for 18:00 goes out between 18:00 and about 18:01, and a backend that was down still sends it up to 30 minutes late, never later.
+ *
+ * *The calendar line (#246).* The same moments and text are the thaw line of the dinner calendar entries, which #246 adds. The line is the push `body` without the title, from the same code, so its text and amounts are the same. Its day is the moment's day: the cooking day minus `thawDaysAhead`, and the cooking day itself for `thawDaysAhead` 0. It goes into the dinner entry of that day, and no line is written when that day has no entry or there is no dinner calendar. Several cooking days that share a moment give one line. A member's `enabled` does not change it: the line is for the whole household. "A moment that has passed is skipped" applies to the push only: the line is written for every entry from today on, even when its push moment has passed (it is there to be read), and it follows the plan like the entry does.
+ *
+ * *The preference and devices.* `enabled` does not depend on devices: a user with no subscribed device, or whose devices are all gone, reads and saves it like anyone else, with no error. It is also not removed with a device.
+ *
+ * *No pack, still a reminder.* The reminder follows the recipe's need, not the freezer: an ingredient the freezer holds no pack of still gets its reminder, since what the recipe needs frozen is what the household was meant to have.
+ */
+export type ThawRemindersInput = {
+    /**
+     * Whether the caller gets thaw reminder pushes on all their devices. Default true.
+     */
+    enabled: boolean;
+};
+
+/**
+ * The caller's thaw reminder preference, as saved: `enabled` true until the user saves otherwise.
+ */
+export type ThawReminders = ThawRemindersInput;
+
 export const Weekday = {
     MONDAY: 'monday',
     TUESDAY: 'tuesday',
@@ -1747,6 +1782,76 @@ export type SendTestPushResponses = {
 };
 
 export type SendTestPushResponse = SendTestPushResponses[keyof SendTestPushResponses];
+
+export type GetThawRemindersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/thaw-reminders';
+};
+
+export type GetThawRemindersErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetThawRemindersError = GetThawRemindersErrors[keyof GetThawRemindersErrors];
+
+export type GetThawRemindersResponses = {
+    /**
+     * The preference
+     */
+    200: ThawReminders;
+};
+
+export type GetThawRemindersResponse = GetThawRemindersResponses[keyof GetThawRemindersResponses];
+
+export type UpdateThawRemindersData = {
+    body: ThawRemindersInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/thaw-reminders';
+};
+
+export type UpdateThawRemindersErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateThawRemindersError = UpdateThawRemindersErrors[keyof UpdateThawRemindersErrors];
+
+export type UpdateThawRemindersResponses = {
+    /**
+     * The saved preference
+     */
+    200: ThawReminders;
+};
+
+export type UpdateThawRemindersResponse = UpdateThawRemindersResponses[keyof UpdateThawRemindersResponses];
 
 export type GetSettingsData = {
     body?: never;
