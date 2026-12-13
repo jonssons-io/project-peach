@@ -451,6 +451,33 @@ class EventFreezerMeal(Base):
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
 
 
+class PlanDayFreezerMeal(Base):
+    """A ready-made meal a plan day reserves because the planner gave it ready-made meals (027-planner-freezer-days).
+    There is no foreign key to the day: the repository keeps the rows in step with the days it writes."""
+
+    __tablename__ = "plan_day_freezer_meals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_id", "household_id"],
+            ["plans.id", "plans.household_id"],
+            name="plan_day_freezer_meals_plan_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["freezer_meal_id", "household_id"],
+            ["freezer_meals.id", "freezer_meals.household_id"],
+            name="plan_day_freezer_meals_meal_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+
+    plan_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    freezer_meal_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, unique=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+
+
 class CalendarEntry(Base):
     """An entry the backend wrote to a Google calendar (022-calendar-entries): one per household, calendar and day."""
 

@@ -26,6 +26,7 @@ from app.repositories.protocols import (
 )
 from app.services.extras import DAY, FREEZER, FRIDGE_DAYS, Settled, settle
 from app.services.packs import COVERAGE_RANK, RunningStock
+from app.services.ready_meals import ReadyStock
 from app.weekdays import WEEKDAYS
 
 # What a day does (DayRules.kind): it cooks its own dinner, eats an earlier day's leftovers, or has nothing to plan.
@@ -272,6 +273,12 @@ def _candidates_of(day: DayRules, candidates: Sequence[Candidate]) -> list[Candi
     return [recipe for recipe in candidates if _is_candidate(recipe, day)]
 
 
+def ready_recipes(day: DayRules, mains: Sequence[Candidate]) -> set[UUID]:
+    """The recipes whose ready-made meals a day may get when no recipe passes (#239): the mains it could cook, apart
+    from the rules that cooking brings (time and gaps), so a special day takes only its tag's."""
+    return {recipe.id for recipe in _candidates_of(day, mains)}
+
+
 @dataclass(frozen=True)
 class _Broken:
     """The rules a candidate breaks on a day."""
@@ -403,6 +410,7 @@ def propose(
     eaten: Mapping[date, int] | None = None,
     shopping: Shopping | None = None,
     freshness: Freshness = Freshness(),
+    ready: ReadyStock | None = None,
 ) -> list[PlanDayFields]:
     """
     A proposal for each day, in date order.
@@ -427,6 +435,11 @@ def propose(
     freezer, or one of the next days in `days` that has no event, which then becomes its leftovers day (`leftovers_of`),
     so the day after it is planned as usual. `eaten` holds the servings that leftovers days of events outside `days`
     already eat from a day.
+
+    With `ready` (the household's ready-made meals that no day reserves), a day where no recipe passes gets boxes of one
+    recipe that cover its servings instead of being flagged, if there are any (#239): a freezer day, not a cooking day,
+    so it counts for no gap, takes no packs and doesn't call `prefer_fresh`. The recipe has to be one of the day's
+    candidates (a main, and with the tag on a special day), but its cooking time and the gaps don't apply.
     """
     nearby = _Nearby()
     for planned, latest in (
@@ -485,7 +498,12 @@ def propose(
         checked = [(recipe, _broken(recipe, day, rules, nearby)) for recipe in _candidates_of(day, candidates)]
         passing = [recipe for recipe, broken in checked if not broken.any]
         if not passing:
-            proposed.append(PlanDayFields(day=day.day, dinner=None, no_suitable_option=_reasons(day, checked)))
+            meals = None if ready is None else ready.take(own_servings, ready_recipes(day, candidates))
+            proposed.append(
+                PlanDayFields(day=day.day, dinner=None, no_suitable_option=_reasons(day, checked))
+                if meals is None
+                else PlanDayFields(day=day.day, dinner=None, meals=meals)
+            )
             continue
         if freezer is not None:
             ranks = {recipe.id: COVERAGE_RANK[freezer.coverage(recipe.id, own_servings)] for recipe in passing}

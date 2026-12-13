@@ -323,7 +323,15 @@ function PlanDays({
           role="alert"
           className="text-destructive text-sm"
         >
-          {t('planPage.errors.reroll')}
+          {problemCode(reroll.error) === 'noPassingRecipe'
+            ? plan.days.some(
+                (d) =>
+                  d.date === reroll.variables?.date &&
+                  d.dinner?.fromFreezer.length
+              )
+              ? t('planPage.errors.rerollNoFreezer')
+              : t('planPage.errors.rerollNoRecipe')
+            : t('planPage.errors.reroll')}
         </p>
       ) : null}
       {setExtra.isError ? (

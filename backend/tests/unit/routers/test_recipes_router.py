@@ -807,3 +807,15 @@ def test_delete_recipe_in_use_by_something_else_is_still_409(client, mock_recipe
     assert resp.status_code == 409
     assert resp.json()["detail"] == "Recipe is still used by something in the household."
     assert resp.json()["code"] == "inUse"
+
+
+# TODO(#248): this stub goes when the line parser is built. Until then it answers 401 without a token (so the release
+# check finds it) and 501 with one.
+def test_parse_lines_stub_answers_401_without_a_token_and_501_with_one(client, local_auth_header):
+    path, body = "/api/v1/recipes/parse-lines", {"text": "salt"}
+    assert client.post(path, json=body).status_code == 401
+
+    resp = client.post(path, json=body, headers=local_auth_header)
+
+    assert resp.status_code == 501
+    assert resp.headers["content-type"].startswith("application/problem+json")

@@ -600,6 +600,17 @@ class StoredFreezerMeal(FreezerMealFields):
 
 
 @dataclass(frozen=True)
+class ReadyMeal:
+    """A box the planner may give a day (#239): in the freezer, reserved by no day, and cooked."""
+
+    id: UUID
+    recipe_id: UUID
+    recipe_name: str
+    servings: int
+    added_on: date
+
+
+@dataclass(frozen=True)
 class PlannedBoxFields:
     """A box a plan will freeze: the dinner's recipe and the extra servings."""
 
@@ -621,6 +632,34 @@ class FreezerMealRepositoryProtocol(Protocol):
     async def lock_for_reserving(self, household_id: str, meal_ids: Sequence[UUID]) -> set[UUID]:
         """Lock the household's meals among `meal_ids` FOR SHARE until the transaction ends, so they can't be deleted
         before an event reserves them, and return the ids it has."""
+        ...
+
+    async def available(
+        self,
+        household_id: str,
+        today: date,
+        released: Collection[tuple[UUID, date]] = (),
+        *,
+        replacing_draft: bool = False,
+    ) -> list[ReadyMeal]:
+        """The boxes the planner may give a day, oldest first (added_on, then when created), locked FOR SHARE until
+        the transaction ends so none can be changed or deleted before it is reserved: boxes that no event and no plan
+        day reserves, and that are in the freezer: no planned box (`planned_from`) from today on. The plan days in
+        `released` (plan id and day) count as not reserving, since the caller writes them again, and so do the days of
+        every draft when `replacing_draft`, which the caller deletes. The caller holds the
+        household's plans lock."""
+        ...
+
+    async def reserved_days(self, household_id: str, meal_ids: Sequence[UUID] | None = None) -> dict[UUID, date]:
+        """The day that reserves each of these meals, by an event or by the planner (every reserved meal when
+        `meal_ids` is None), by meal id."""
+        ...
+
+    async def planner_reserved(
+        self, household_id: str, meal_ids: Sequence[UUID], *, except_day: date | None = None
+    ) -> set[UUID]:
+        """The meals among `meal_ids` that a plan day has reserved, not an event, leaving out the ones reserved for
+        `except_day`."""
         ...
 
     async def count_for_recipe(self, household_id: str, recipe_id: UUID) -> int:
@@ -741,6 +780,9 @@ class PlanDayFields:
     emptied_by_hand: bool = False
     # A leftovers day the planner made (#70) eats from this earlier day, and `leftovers_servings` are its own.
     leftovers_of: date | None = None
+    # The ready-made meals the planner gave the day when no recipe fit it (#239), in the order they are shown: a freezer
+    # day with no event, which has no dinner of its own. Saving the day writes exactly these as its reservations.
+    meals: tuple[EventMeal, ...] = ()
 
 
 @dataclass(frozen=True)

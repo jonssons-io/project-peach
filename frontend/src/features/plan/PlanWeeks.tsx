@@ -156,6 +156,19 @@ function plannedLeftovers(day: PlanDay, events: PlanEvent[]): boolean {
   )
 }
 
+/**
+ * Whether a day eats ready-made meals the planner chose (#240), not a
+ * Rester condition. Picking or re-rolling a recipe makes it a cooking day
+ * again and frees the boxes.
+ */
+function plannedFreezer(day: PlanDay, events: PlanEvent[]): boolean {
+  return (
+    !!day.dinner &&
+    day.dinner.fromFreezer.length > 0 &&
+    !events.some((e) => e.kind === 'needLeftovers')
+  )
+}
+
 /** A day as a leftovers line names it, e.g. "tis 15" (#71). */
 const shortDay = (date: string) =>
   translate('planWeeks.shortDay', {
@@ -289,7 +302,10 @@ export function PlanWeeks({
   // A leftovers day the planner made can get a new recipe instead (#71).
   const canReroll = (day: PlanDay) =>
     canMove(day) ||
-    (!busy && day.date >= today && plannedLeftovers(day, eventsOn(day.date)))
+    (!busy &&
+      day.date >= today &&
+      (plannedLeftovers(day, eventsOn(day.date)) ||
+        plannedFreezer(day, eventsOn(day.date))))
   const canReceive = (day: PlanDay) =>
     !!onSwap &&
     day.date >= today &&
@@ -496,6 +512,7 @@ function DayMenu({
   planId,
   date,
   current,
+  fromFreezer,
   recipes,
   move,
   onReroll,
@@ -510,6 +527,8 @@ function DayMenu({
   date: string
   /** The recipe the day cooks now. */
   current?: string
+  /** The day eats ready-made meals the planner chose (#240). */
+  fromFreezer?: boolean
   recipes: Recipe[]
   move?: DayMove
   onReroll?: () => void
@@ -542,6 +561,7 @@ function DayMenu({
             planId={planId}
             date={date}
             current={current}
+            fromFreezer={fromFreezer}
             onReroll={onReroll}
           />
         ) : null}
@@ -849,11 +869,17 @@ function RerollItem({
   planId,
   date,
   current,
+  fromFreezer,
   onReroll
 }: {
   planId: string
   date: string
   current?: string
+  /**
+   * A planner freezer day can get other ready-made meals even when no recipe
+   * passes (#240), so Nytt förslag stays usable.
+   */
+  fromFreezer?: boolean
   onReroll: () => void
 }) {
   const { t } = useTranslation()
@@ -861,6 +887,7 @@ function RerollItem({
   // Until the candidates are in, the item stays usable; a failed re-roll
   // shows an alert instead.
   const none =
+    !fromFreezer &&
     candidates.isSuccess &&
     !candidates.isFetching &&
     !candidates.data.some(
@@ -1221,7 +1248,10 @@ function DayCell({
   const emptyDay = day.dinner === null && !noDinner && !leftovers
   const pick =
     onPickRecipe &&
-    (emptyDay || cooksOwn(day, events) || plannedLeftovers(day, events))
+    (emptyDay ||
+      cooksOwn(day, events) ||
+      plannedLeftovers(day, events) ||
+      plannedFreezer(day, events))
       ? onPickRecipe
       : undefined
   const addEvent = noDinner ? undefined : onAddEvent
@@ -1338,6 +1368,16 @@ function DayCell({
           </p>
         )
       })()
+    ) : plannedFreezer(day, events) ? (
+      // The planner found no recipe that fits, so it uses ready-made meals
+      // (#240). No condition, so nothing to open.
+      <p
+        key="from-freezer"
+        className={cn(leftoversLine, leftoversText)}
+      >
+        <RepeatIcon aria-hidden="true" />
+        {t('planWeeks.day.fromFreezer')}
+      </p>
     ) : leftoversOf ? (
       <ExtraLine
         key="leftovers"
@@ -1448,6 +1488,7 @@ function DayCell({
               planId={planId}
               date={day.date}
               current={day.dinner?.recipeId ?? undefined}
+              fromFreezer={fromFreezer.length > 0}
               recipes={recipes}
               move={move}
               onReroll={onReroll}
