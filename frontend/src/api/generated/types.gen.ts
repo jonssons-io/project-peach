@@ -29,9 +29,18 @@ export type ProblemDetails = {
  * - `inUse`: something in the household still uses what is being removed.
  * - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
  * - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+ * - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
  * - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
  * started or confirmed.
  * - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
+ * - `eventKindTaken`: the day already has an event of this kind.
+ * - `eventKindsClash`: the event can't share its day with an event the day has (see `PlanEventInput`), or its
+ * leftovers from the freezer can't share a day with more servings.
+ * - `leftoversSourceInUse`: another day eats this day's leftovers, so the day must cook: it can't get a
+ * `noDinner` or `needLeftovers` event.
+ * - `leftoversSourceNotCooking`: the leftovers' source day doesn't cook, because it has a `noDinner` or
+ * `needLeftovers` event.
+ * - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -40,8 +49,14 @@ export const ProblemCode = {
     IN_USE: 'inUse',
     FROZEN_IN_USE: 'frozenInUse',
     UNIT_IN_USE: 'unitInUse',
+    FRESH_AND_FREEZABLE: 'freshAndFreezable',
     PLAN_ACTIVE: 'planActive',
-    PLAN_NOT_DRAFT: 'planNotDraft'
+    PLAN_NOT_DRAFT: 'planNotDraft',
+    EVENT_KIND_TAKEN: 'eventKindTaken',
+    EVENT_KINDS_CLASH: 'eventKindsClash',
+    LEFTOVERS_SOURCE_IN_USE: 'leftoversSourceInUse',
+    LEFTOVERS_SOURCE_NOT_COOKING: 'leftoversSourceNotCooking',
+    MEAL_RESERVED: 'mealReserved'
 } as const;
 
 /**
@@ -50,9 +65,18 @@ export const ProblemCode = {
  * - `inUse`: something in the household still uses what is being removed.
  * - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
  * - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+ * - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
  * - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
  * started or confirmed.
  * - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
+ * - `eventKindTaken`: the day already has an event of this kind.
+ * - `eventKindsClash`: the event can't share its day with an event the day has (see `PlanEventInput`), or its
+ * leftovers from the freezer can't share a day with more servings.
+ * - `leftoversSourceInUse`: another day eats this day's leftovers, so the day must cook: it can't get a
+ * `noDinner` or `needLeftovers` event.
+ * - `leftoversSourceNotCooking`: the leftovers' source day doesn't cook, because it has a `noDinner` or
+ * `needLeftovers` event.
+ * - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -338,6 +362,8 @@ export type FreezerMode = typeof FreezerMode[keyof typeof FreezerMode];
 /**
  * The body of create and update: every field of the ingredient except `id`. Update replaces the whole ingredient, so every field is sent each time.
  *
+ * Perishable or freezable, never both: an ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither. A body with both true is `422` with `code` `freshAndFreezable`. Of the rules the backend checks rather than the schema, this one comes first, so it is the answer even when the body also breaks a freezer or protein rule, or a `409` rule.
+ *
  * Freezer rules (`422` when broken): when `canBeFrozen` is false, `freezerMode` and `thawDaysAhead` are both null. When it is true, `freezerMode` is set, and `thawDaysAhead` is 0–7 or null. The schema keeps the fields flat, so the backend checks these rules rather than the schema.
  *
  * Protein rules (`422` when broken): when `isProtein` is true, `proteinFamilyId` is one of the household's protein families. When it is false, `proteinFamilyId` is null. The backend checks these rules rather than the schema, as with the freezer rules.
@@ -350,11 +376,11 @@ export type IngredientInput = {
     storeCategoryId: string;
     baseUnit: BaseUnit;
     /**
-     * Fresh or perishable, so it is bought close to when it is cooked.
+     * Fresh or perishable, so it is bought close to when it is cooked. Never true together with `canBeFrozen`.
      */
     fresh: boolean;
     /**
-     * Whether it can be kept in the freezer stash.
+     * Whether it can be kept in the freezer stash. Never true together with `fresh`.
      */
     canBeFrozen: boolean;
     /**
@@ -611,7 +637,7 @@ export type FreezerMeal = {
      */
     addedOn: string;
     /**
-     * The day of the "need leftovers" event that reserved this meal, as `YYYY-MM-DD`, or null when the meal is free. Set by the backend; another day can't take a reserved meal. A reserved meal can still be edited and removed. Always null until events can reserve meals.
+     * The day of the `needLeftovers` event that reserved this meal (`LeftoversFromFreezer`), as `YYYY-MM-DD`, or null when the meal is free. Set by the backend; another day can't take a reserved meal. A reserved meal can still be edited and removed, and the day that reserved it then eats what is left of its meals. Deleting or changing the event frees the meal.
      */
     plannedFor: string | null;
 };
@@ -721,11 +747,39 @@ export type PlanStatus = typeof PlanStatus[keyof typeof PlanStatus];
 export type PlanServings = number;
 
 /**
- * The dinner planned for a day: a recipe at a number of servings. A dinner keeps its recipe's name, so a past day still reads correctly after the recipe is deleted: deleting a recipe empties the days from today on that have it (their `dinner` becomes null), while the days before today keep it with `recipeId` null.
+ * One ready-made meal from the freezer that a leftovers day eats.
+ */
+export type FreezerPortion = {
+    /**
+     * The ready-made meal (`FreezerMeal`), reserved by the day's `needLeftovers` event.
+     */
+    mealId: string;
+    /**
+     * The meal's recipe.
+     */
+    recipeId: string;
+    /**
+     * The meal's recipe's name.
+     */
+    recipeName: string;
+    servings: MealServings;
+};
+
+/**
+ * The dinner planned for a day. A day is one of three kinds:
+ * - **A cooking day** cooks its own recipe. `leftoversOf` is null and `fromFreezer` is empty.
+ * - **A leftovers day from a day** (a `needLeftovers` event from an earlier day) eats what that day cooks:
+ * `leftoversOf` is the cooking day, `recipeId` and `recipeName` are that day's, and `fromFreezer` is empty.
+ * - **A freezer day** (a `needLeftovers` event from the freezer) eats ready-made meals: `fromFreezer` lists them,
+ * `recipeId` and `recipeName` are the first meal's, and `leftoversOf` is null.
+ *
+ * A dinner keeps its recipe's name, so a past day still reads correctly after the recipe is deleted: deleting a
+ * recipe empties the days from today on that cook it (their `dinner` becomes null), while the days before
+ * today keep it with `recipeId` null.
  */
 export type PlanDinner = {
     /**
-     * The recipe, one of the household's main recipes. Null only on a day before today whose recipe has since been deleted.
+     * The recipe, one of the household's main recipes: the day's own, the cooking day's on a leftovers day, or the first meal's on a freezer day. Null only when the recipe has since been deleted: on a day before today, or on a leftovers day that eats from such a day.
      */
     recipeId: string | null;
     /**
@@ -733,13 +787,21 @@ export type PlanDinner = {
      */
     recipeName: string;
     /**
-     * How many servings to cook. The planner uses the household's `defaultServings` from the settings at the time the plan is made.
+     * How many servings the day's dinner is. A day's own servings are its `moreServings` event's, or else the household's `defaultServings` from the settings when the day was proposed. A cooking day adds the servings of every leftovers day that eats from it, since it is cooked bigger for them. A freezer day's servings are its meals' total.
      */
     servings: PlanServings;
     /**
-     * The side served with the dinner: one of the recipe's preferred `sides`, or null when the recipe has none, when the household removed it (`setPlanDaySide`), or when it is no longer one of the recipe's `sides`. A side stops being one when it is taken off the recipe's `sides`, when its side recipe is deleted or made a main, and when the dinner's recipe is deleted (`recipeId` null). The planner picks it (see `Plan`). A side recipe is cooked at the dinner's `servings`: its amounts scale by `servings` divided by the side recipe's own servings, and its ingredients join the plan's shopping.
+     * The side served with the dinner: one of the recipe's preferred `sides`, or null when the recipe has none, when the household removed it (`setPlanDaySide`), or when it is no longer one of the recipe's `sides`. A side stops being one when it is taken off the recipe's `sides`, when its side recipe is deleted or made a main, and when the dinner's recipe is deleted (`recipeId` null). The planner picks it (see `Plan`). A side recipe is cooked at the dinner's `servings`: its amounts scale by `servings` divided by the side recipe's own servings, and its ingredients join the plan's shopping. A leftovers day from a day shows its cooking day's side, and a freezer day has none (null); neither has a side of its own to change.
      */
     side: PreferredSide | null;
+    /**
+     * On a leftovers day from a day, the cooking day it eats from, as `YYYY-MM-DD`; null on every other day.
+     */
+    leftoversOf: string | null;
+    /**
+     * On a freezer day, the ready-made meals it eats, in the event's order; empty on every other day. A meal that is no longer in the freezer is left out, and a freezer day with none left has no dinner.
+     */
+    fromFreezer: Array<FreezerPortion>;
 };
 
 /**
@@ -751,7 +813,7 @@ export type PlanDay = {
      */
     date: string;
     /**
-     * The day's dinner, or null when the day has none: no recipe could be placed there (see `noSuitableOption`), or its recipe was deleted while the day was today or later.
+     * The day's dinner, or null when the day has none: it has a `noDinner` event, no recipe could be placed there (see `noSuitableOption`), its recipe was deleted while the day was today or later, or it is a leftovers day with nothing to eat (its cooking day has no dinner of its own or is outside the plan, or its ready-made meals are gone).
      */
     dinner: PlanDinner | null;
     /**
@@ -854,11 +916,49 @@ export type RecipeGapRule = {
 /**
  * A plan: its period, its status and every day of the period.
  *
- * **How the planner proposes the days** (`createPlan`): each day gets one main recipe (never a side) at the household's default servings, picked at random among the day's candidates that pass every rule that can leave a day empty (`SlotRule`). The candidates on an ordinary day are the mains without a special tag. Four rules come from the settings. The weekday time (`maxCookingMinutes`): a recipe's `cookingMinutes` is at most the limit for the day's weekday, and a weekday whose limit is null has none. The exact-protein gap (`proteinGapDays`): a recipe whose main protein (bacon) was planned on an earlier day doesn't come back until that many days later. The protein-family gap (`proteinFamilyGapDays`): the same for the main protein's family (pork). The recipe gap (`recipeGapDays`): the same for the recipe itself.
+ * **How the planner proposes the days** (`createPlan`): each day gets one main recipe (never a side) at the
+ * household's default servings, picked at random among the day's candidates that pass every rule that can
+ * leave a day empty (`SlotRule`). The candidates on an ordinary day are the mains without a special tag. Four
+ * rules come from the settings. The weekday time (`maxCookingMinutes`): a recipe's `cookingMinutes` is at most
+ * the limit for the day's weekday, and a weekday whose limit is null has none. The exact-protein gap
+ * (`proteinGapDays`): a recipe whose main protein (bacon) was planned on an earlier day doesn't come back until
+ * that many days later. The protein-family gap (`proteinFamilyGapDays`): the same for the main protein's
+ * family (pork). The recipe gap (`recipeGapDays`): the same for the recipe itself.
  *
- * Recipes without a main protein skip both protein gaps. A gap of N days lets the recipe, protein or family come back N days later at the earliest: with a recipe gap of 14, a recipe planned on 20 December can come back on 3 January; with a family gap of 2, pork on a Monday can come back on the Wednesday. A gap of 0 rules nothing out. Every gap looks back into the active plans' days before the period, as well as the days already proposed in the period. A recipe's main protein and its family are worked out from its ingredients as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no candidate passes gets no dinner, and `noSuitableOption` says why. Later tickets add the day's events (the `limitedTime` and `special` rules) and the freezer, and the fields that go with them.
+ * Recipes without a main protein skip both protein gaps. A gap of N days lets the recipe, protein or family
+ * come back N days later at the earliest: with a recipe gap of 14, a recipe planned on 20 December can come
+ * back on 3 January; with a family gap of 2, pork on a Monday can come back on the Wednesday. A gap of 0 rules
+ * nothing out. Every gap looks back into the active plans' days before the period, as well as the days
+ * already proposed in the period. A recipe's main protein and its family are worked out from its ingredients
+ * as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no
+ * candidate passes gets no dinner, and `noSuitableOption` says why. Later tickets add the freezer, and the
+ * fields that go with it.
  *
- * **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one on a line of any of the period's dinners, or in a side already picked for an earlier day of the period. A plain ingredient side reuses its ingredient, and a side recipe reuses one when one of its lines has it. Among the sides that reuse one, or among all of the recipe's sides when none does, it picks at random. Nothing carries over from an earlier plan. The household can change or remove a day's side with `setPlanDaySide`.
+ * **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
+ * recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one
+ * on a line of any of the period's dinners, or in a side already picked for an earlier day of the period. A
+ * plain ingredient side reuses its ingredient, and a side recipe reuses one when one of its lines has it.
+ * Among the sides that reuse one, or among all of the recipe's sides when none does, it picks at random.
+ * Nothing carries over from an earlier plan. The household can change or remove a day's side with
+ * `setPlanDaySide`.
+ *
+ * **Events** (`PlanEvent`) on the plan's days decide them:
+ * - `noDinner`: the day has no dinner.
+ * - `needLeftovers`: nothing is cooked. From a day, it eats that day's dinner, and the cooking day is cooked
+ * bigger; the cooking day must be in the same plan, otherwise the leftovers day has no dinner. From the
+ * freezer, it eats the reserved meals. A leftovers day counts for no gap, and a day with a `noDinner` or
+ * `needLeftovers` event is never flagged `noSuitableOption`.
+ * - `special`: the day's candidates are the mains with the event's tag among their special tags (compared like
+ * tags are), instead of the mains without a special tag.
+ * - `limitedTime`: only recipes that cook in at most `maxMinutes` can fill the day. It replaces the weekday
+ * time for that day, longer or shorter.
+ * - `moreServings`: the day's own servings.
+ *
+ * Events on days from today on can be added, changed and removed at any time, with or without a plan. Each
+ * change proposes the days it touches again, in the draft and in the active plan that have them: the event's
+ * date, and its earlier date when it moves. Every other day keeps its recipe and its side, and the gaps are
+ * then kept towards the days on both sides. A cooking day's servings follow its leftovers days, and a
+ * leftovers day eats whatever its cooking day cooks, as the plan is read.
  */
 export type Plan = {
     /**
@@ -903,6 +1003,161 @@ export type CurrentPlans = {
      */
     draft: Plan | null;
 };
+
+/**
+ * A plan length suggested from the protein in the freezer, looking at quantities only: the planner's rules, events and the variety of the recipe bank play no part.
+ *
+ * For each protein ingredient with packs in the freezer, one dinner needs the household's `defaultServings` times the amount per serving that the household's main recipes with it as their main protein use (the median over those recipes of each recipe's amount divided by its servings). The ingredient covers as many whole dinners as the total size of its packs holds. A protein that no main recipe has as its main protein covers none, and neither do ingredients that aren't proteins or ready-made meals. `freezerDinners` is the sum over the proteins, and `days` is that many days, at most 42 (the longest plan).
+ *
+ * Example: 2 400 g of pork tenderloin in three packs, two recipes using 150 g and 200 g per serving (median 175 g), and 4 default servings: one dinner needs 700 g, so the tenderloin covers 3 dinners.
+ *
+ * Packs a plan has claimed don't count: the dinners of the active plan from today on use them, and a new draft can overlap that plan. The household's existing draft claims none here, because starting a plan replaces it. Until plans claim packs (#68), every pack counts.
+ */
+export type PlanLengthSuggestion = {
+    /**
+     * The suggested plan length in days, both the first and the last day included: `freezerDinners`, at most 42. Null when `freezerDinners` is 0, since there is nothing to suggest from; the app then keeps its own default.
+     */
+    days: number | null;
+    /**
+     * How many dinners the protein in the freezer covers at the default servings. It can exceed 42.
+     */
+    freezerDinners: number;
+};
+
+/**
+ * A short note shown on the day, such as "Mormor kommer", or null. Leading and trailing whitespace is removed before it is checked and stored, and a note that is blank after that is stored as null.
+ */
+export type EventNote = string | null;
+
+/**
+ * The total servings for that day's dinner, not extra servings on top of the default. The same range as a ready-made meal's servings (`MealServings`).
+ */
+export type EventServings = number;
+
+/**
+ * The longest cooking time that day, in minutes. It replaces the weekday's `maxCookingMinutes` from the settings for that day, whether it is shorter or longer.
+ */
+export type EventMinutes = number;
+
+/**
+ * Where a `needLeftovers` day's dinner comes from: an earlier day that is cooked bigger, or ready-made meals from the freezer. Told apart by `from`.
+ */
+export type LeftoversSource = ({
+    from: 'day';
+} & LeftoversFromDay) | ({
+    from: 'freezer';
+} & LeftoversFromFreezer);
+
+/**
+ * The day eats the dinner cooked on an earlier day, which is cooked bigger by this day's servings. Several leftovers days can eat from the same day.
+ */
+export type LeftoversFromDay = {
+    from: 'day';
+    /**
+     * The cooking day, as `YYYY-MM-DD`. It must be today or later, before the event's date and at most 2 days before it (leftovers keep 2 days in the fridge), otherwise `422`. It must cook: a day with a `noDinner` or `needLeftovers` event is `409` with `code` `leftoversSourceNotCooking`.
+     */
+    date: string;
+};
+
+/**
+ * The day eats ready-made meals from the freezer, which the event reserves (their `plannedFor` is this day). The meals can be of different recipes, and the day's servings are their total.
+ */
+export type LeftoversFromFreezer = {
+    from: 'freezer';
+    /**
+     * The ready-made meals, in the order they are shown. Each must be one of the household's meals in the freezer, and an id twice is `422`. A meal another event has reserved is `409` with `code` `mealReserved`.
+     */
+    mealIds: Array<string>;
+};
+
+/**
+ * The day's dinner is cooked for `servings` in all, for example when guests come.
+ */
+export type MoreServingsEventInput = {
+    kind: 'moreServings';
+    date: EventDate;
+    note: EventNote;
+    servings: EventServings;
+};
+
+/**
+ * The day's cooking-time limit: only recipes that cook in at most `maxMinutes` are proposed. It replaces the weekday's limit from the settings for that day, so it can allow more time as well as less.
+ */
+export type LimitedTimeEventInput = {
+    kind: 'limitedTime';
+    date: EventDate;
+    note: EventNote;
+    maxMinutes: EventMinutes;
+};
+
+/**
+ * Nothing is cooked that day. It eats leftovers from `source`.
+ */
+export type NeedLeftoversEventInput = {
+    kind: 'needLeftovers';
+    date: EventDate;
+    note: EventNote;
+    source: LeftoversSource;
+};
+
+/**
+ * A special dinner: only recipes with `tag` among their special tags fill the day. Recipes with any special tag are never proposed on a day without a matching special event.
+ */
+export type SpecialEventInput = {
+    kind: 'special';
+    date: EventDate;
+    note: EventNote;
+    /**
+     * One of the special tags on the household's recipes, compared like tags are (`SpecialTag`), otherwise `422`. It is stored as sent, after trimming.
+     */
+    tag: SpecialTag;
+};
+
+/**
+ * Eating out or away. The day gets no dinner.
+ */
+export type NoDinnerEventInput = {
+    kind: 'noDinner';
+    date: EventDate;
+    note: EventNote;
+};
+
+/**
+ * The event's day, as `YYYY-MM-DD`. Today or later, in Swedish time (Europe/Stockholm), otherwise `422`. It doesn't have to be in a plan: an event belongs to the household and the date.
+ */
+export type EventDate = string;
+
+/**
+ * The body of create and update: the event's day, its `kind` with what that kind holds, and an optional note.
+ * Update replaces the whole event, so its kind and date can change too.
+ *
+ * A day has at most one event of each kind, and not every kind can share a day:
+ * - `noDinner` stands alone.
+ * - `needLeftovers` shares a day only with `moreServings`, and not even that when its leftovers come from the
+ * freezer, because the meals' servings are the day's.
+ * - `moreServings`, `limitedTime` and `special` combine freely with each other.
+ */
+export type PlanEventInput = ({
+    kind: 'moreServings';
+} & MoreServingsEventInput) | ({
+    kind: 'limitedTime';
+} & LimitedTimeEventInput) | ({
+    kind: 'needLeftovers';
+} & NeedLeftoversEventInput) | ({
+    kind: 'special';
+} & SpecialEventInput) | ({
+    kind: 'noDinner';
+} & NoDinnerEventInput);
+
+/**
+ * One of the household's events: something about a day's dinner that the planner follows, such as guests, little time or eating out. An event belongs to the household and its date, not to a plan, so it stays when a draft is discarded or a new plan is started, and every plan that has its date follows it.
+ */
+export type PlanEvent = {
+    /**
+     * Assigned by the backend.
+     */
+    id: string;
+} & PlanEventInput;
 
 export type GetHealthData = {
     body?: never;
@@ -2404,6 +2659,39 @@ export type GetCurrentPlansResponses = {
 
 export type GetCurrentPlansResponse = GetCurrentPlansResponses[keyof GetCurrentPlansResponses];
 
+export type GetPlanLengthSuggestionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/plans/length-suggestion';
+};
+
+export type GetPlanLengthSuggestionErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetPlanLengthSuggestionError = GetPlanLengthSuggestionErrors[keyof GetPlanLengthSuggestionErrors];
+
+export type GetPlanLengthSuggestionResponses = {
+    /**
+     * The suggestion.
+     */
+    200: PlanLengthSuggestion;
+};
+
+export type GetPlanLengthSuggestionResponse = GetPlanLengthSuggestionResponses[keyof GetPlanLengthSuggestionResponses];
+
 export type DeletePlanData = {
     body?: never;
     path: {
@@ -2544,3 +2832,180 @@ export type SetPlanDaySideResponses = {
 };
 
 export type SetPlanDaySideResponse = SetPlanDaySideResponses[keyof SetPlanDaySideResponses];
+
+export type ListEventsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The first day, as `YYYY-MM-DD`.
+         */
+        from: string;
+        /**
+         * The last day, as `YYYY-MM-DD`, included.
+         */
+        to: string;
+    };
+    url: '/api/v1/events';
+};
+
+export type ListEventsErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListEventsError = ListEventsErrors[keyof ListEventsErrors];
+
+export type ListEventsResponses = {
+    /**
+     * The events in the period. Empty when there are none.
+     */
+    200: Array<PlanEvent>;
+};
+
+export type ListEventsResponse = ListEventsResponses[keyof ListEventsResponses];
+
+export type CreateEventData = {
+    body: PlanEventInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/events';
+};
+
+export type CreateEventErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Conflicts with what the household already has. `code` says which rule it broke.
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type CreateEventError = CreateEventErrors[keyof CreateEventErrors];
+
+export type CreateEventResponses = {
+    /**
+     * Created
+     */
+    201: PlanEvent;
+};
+
+export type CreateEventResponse = CreateEventResponses[keyof CreateEventResponses];
+
+export type DeleteEventData = {
+    body?: never;
+    path: {
+        eventId: string;
+    };
+    query?: never;
+    url: '/api/v1/events/{eventId}';
+};
+
+export type DeleteEventErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type DeleteEventError = DeleteEventErrors[keyof DeleteEventErrors];
+
+export type DeleteEventResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteEventResponse = DeleteEventResponses[keyof DeleteEventResponses];
+
+export type UpdateEventData = {
+    body: PlanEventInput;
+    path: {
+        eventId: string;
+    };
+    query?: never;
+    url: '/api/v1/events/{eventId}';
+};
+
+export type UpdateEventErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has. `code` says which rule it broke.
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateEventError = UpdateEventErrors[keyof UpdateEventErrors];
+
+export type UpdateEventResponses = {
+    /**
+     * Updated
+     */
+    200: PlanEvent;
+};
+
+export type UpdateEventResponse = UpdateEventResponses[keyof UpdateEventResponses];

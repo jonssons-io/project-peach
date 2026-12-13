@@ -63,7 +63,12 @@ import {
   useQueryClient
 } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
-import type { NoSuitableOption, SlotRule } from '@/api/generated/types.gen'
+import { getPlanLengthSuggestion } from '@/api/generated/sdk.gen'
+import type {
+  NoSuitableOption,
+  PlanLengthSuggestion,
+  SlotRule
+} from '@/api/generated/types.gen'
 import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import type { PreferredSide } from '@/features/recipes/api'
@@ -74,8 +79,9 @@ import {
 import type { CandidateRule } from './slot-picker-api'
 import { reportUnusedBought, type WithUnusedBought } from './unused-bought'
 
-// The slot-emptying rules' types come from the contract (#62, #206).
-export type { NoSuitableOption, SlotRule }
+// The slot-emptying rules' types come from the contract (#62, #206), and
+// so does the plan length suggestion (#74).
+export type { NoSuitableOption, PlanLengthSuggestion, SlotRule }
 
 /** The longest plan, in days. */
 export const MAX_PLAN_DAYS = 42
@@ -472,6 +478,31 @@ export const currentPlansQueryOptions = () =>
       'current'
     ],
     queryFn: getCurrentPlans
+  })
+
+/**
+ * How many dinners the freezer covers, and a plan length from it (#74). The
+ * freezer changes often, so it's asked for again every time the start-plan
+ * drawer opens and never kept. It isn't retried: the suggestion is advice,
+ * and the drawer works without it.
+ */
+export const planLengthSuggestionQueryOptions = () =>
+  queryOptions({
+    queryKey: [
+      'plans',
+      'length-suggestion'
+    ],
+    queryFn: async () => {
+      const { data } = await getPlanLengthSuggestion({
+        throwOnError: true
+      })
+      return data
+    },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false
   })
 
 /**

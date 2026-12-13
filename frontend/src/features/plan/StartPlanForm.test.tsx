@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tk } from '@/test/tk'
-import type { Plan, StartPlanBody } from './api'
+import type { Plan, PlanLengthSuggestion, StartPlanBody } from './api'
 import { daysOf, formatDay, formatPeriod } from './dates'
 import {
   defaultPeriod,
@@ -21,7 +21,11 @@ const TODAY = '2026-12-08'
 
 afterEach(cleanup)
 
-function renderForm(period?: StartPlanBody, confirmed?: Plan | null) {
+function renderForm(
+  period?: StartPlanBody,
+  confirmed?: Plan | null,
+  suggestion?: PlanLengthSuggestion | null
+) {
   const onSubmit = vi
     .fn<(value: StartPlanBody) => Promise<void>>()
     .mockResolvedValue()
@@ -30,6 +34,7 @@ function renderForm(period?: StartPlanBody, confirmed?: Plan | null) {
       today={TODAY}
       period={period}
       confirmed={confirmed}
+      suggestion={suggestion}
       onSubmit={onSubmit}
       onCancel={() => {}}
     />
@@ -163,6 +168,118 @@ describe('StartPlanForm', () => {
       await screen.findByText(tk('planForms.startPlanForm.lastDayBeforeFirst'))
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  describe('with a plan length suggestion (#75)', () => {
+    const lastDay = () =>
+      (
+        screen.getByLabelText(tk('planForms.startPlanForm.lastDayLabel'), {
+          exact: false
+        }) as HTMLInputElement
+      ).value
+    const suggestionButton = (count: number) =>
+      screen.queryByRole('button', {
+        name: tk('planForms.startPlanForm.useSuggestion', {
+          count
+        })
+      })
+
+    it('prefills a new plan with a suggestion of a week or more', async () => {
+      const onSubmit = renderForm(undefined, null, {
+        freezerDinners: 10,
+        days: 10
+      })
+      expect(
+        screen.getByText(
+          tk('planForms.startPlanForm.freezerCovers', {
+            count: 10
+          })
+        )
+      ).toBeTruthy()
+      expect(lastDay()).toBe('2026-12-18')
+      // Nothing to accept: the period already is the suggestion.
+      expect(suggestionButton(10)).toBeNull()
+
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: tk('planForms.startPlanForm.submit')
+        })
+      )
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith({
+          firstDay: '2026-12-09',
+          lastDay: '2026-12-18',
+          keepLaterDinners: true
+        })
+      )
+    })
+
+    it('goes back to the suggestion after choosing another period', () => {
+      renderForm(undefined, null, {
+        freezerDinners: 50,
+        days: 42
+      })
+      expect(lastDay()).toBe('2027-01-19')
+      fireEvent.change(
+        screen.getByLabelText(tk('planForms.startPlanForm.lastDayLabel'), {
+          exact: false
+        }),
+        {
+          target: {
+            value: '2026-12-15'
+          }
+        }
+      )
+      fireEvent.click(suggestionButton(42) as HTMLElement)
+      expect(lastDay()).toBe('2027-01-19')
+    })
+
+    it('keeps two weeks for a shorter suggestion, and offers it', () => {
+      renderForm(undefined, null, {
+        freezerDinners: 6,
+        days: 6
+      })
+      expect(
+        screen.getByText(
+          tk('planForms.startPlanForm.freezerCovers', {
+            count: 6
+          })
+        )
+      ).toBeTruthy()
+      expect(lastDay()).toBe('2026-12-22')
+
+      fireEvent.click(suggestionButton(6) as HTMLElement)
+      expect(lastDay()).toBe('2026-12-14')
+      expect(suggestionButton(6)).toBeNull()
+    })
+
+    it('says nothing when the freezer covers no dinner', () => {
+      renderForm(undefined, null, {
+        freezerDinners: 0,
+        days: null
+      })
+      expect(lastDay()).toBe('2026-12-22')
+      expect(
+        screen.queryByText(tk('planForms.startPlanForm.freezerCoversHelp'))
+      ).toBeNull()
+    })
+
+    it("leaves a draft's period alone, and offers the suggestion", () => {
+      renderForm(
+        {
+          firstDay: '2026-12-09',
+          lastDay: '2026-12-10',
+          keepLaterDinners: true
+        },
+        null,
+        {
+          freezerDinners: 10,
+          days: 10
+        }
+      )
+      expect(lastDay()).toBe('2026-12-10')
+      expect(suggestionButton(10)).toBeTruthy()
+    })
   })
 
   describe('with a confirmed plan (#85)', () => {
