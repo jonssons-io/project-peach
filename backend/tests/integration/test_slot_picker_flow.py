@@ -260,6 +260,8 @@ def test_a_rule_breaking_recipe_is_placed_on_a_flagged_day_and_clears_the_flag(c
             "fromFreezer": [],
         },
         "noSuitableOption": None,
+        # TODO(#66): the rules Kräftor breaks on the day.
+        "brokenRules": [],
     }
     assert [day for index, day in enumerate(plan["days"]) if index != 1] == [
         day for index, day in enumerate(before["days"]) if index != 1
