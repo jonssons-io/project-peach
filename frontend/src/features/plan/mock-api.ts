@@ -76,11 +76,7 @@ import {
   type Stock,
   stockOf
 } from './pack-assignment'
-import type {
-  CandidateRule,
-  PlaceDinner,
-  SlotCandidate
-} from './slot-picker-api'
+import type { CandidateRule, SlotCandidate } from './slot-picker-api'
 
 function problem(status: number, title: string, detail: string) {
   return Response.json(
@@ -1529,7 +1525,9 @@ export function createPlanMockHandler({
         )
       }
       if (dayMatch[3] === 'dinner' && method === 'PUT') {
-        const { recipeId } = (await request.json()) as PlaceDinner
+        const { recipeId } = (await request.json()) as {
+          recipeId: string
+        }
         const recipe = recipes().find((r) => r.id === recipeId)
         const blocked = events().some(
           (e) =>
@@ -1545,6 +1543,12 @@ export function createPlanMockHandler({
                 ? 'recipeId must be a main recipe.'
                 : undefined
         if (error) return problem(422, 'Unprocessable Entity', error)
+        // Placing the recipe the day already cooks changes nothing: its
+        // servings and side stay (#220).
+        const current = plan.days.find((d) => d.date === date)?.dinner
+        if (current?.recipeId === recipeId && !current.leftoversOf) {
+          return Response.json(presented(plan))
+        }
         // Every other day keeps its dinner; leftovers of this day follow.
         // A leftovers day the planner made becomes a cooking day (#71).
         const keep = keepAll(plan)
