@@ -41,6 +41,8 @@ export type ProblemDetails = {
  * - `leftoversSourceNotCooking`: the leftovers' source day doesn't cook, because it has a `noDinner` or
  * `needLeftovers` event.
  * - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
+ * - `noPassingRecipe`: a re-roll found no other main recipe that passes every rule of the day
+ * (`rerollPlanDay`).
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -56,7 +58,8 @@ export const ProblemCode = {
     EVENT_KINDS_CLASH: 'eventKindsClash',
     LEFTOVERS_SOURCE_IN_USE: 'leftoversSourceInUse',
     LEFTOVERS_SOURCE_NOT_COOKING: 'leftoversSourceNotCooking',
-    MEAL_RESERVED: 'mealReserved'
+    MEAL_RESERVED: 'mealReserved',
+    NO_PASSING_RECIPE: 'noPassingRecipe'
 } as const;
 
 /**
@@ -77,6 +80,8 @@ export const ProblemCode = {
  * - `leftoversSourceNotCooking`: the leftovers' source day doesn't cook, because it has a `noDinner` or
  * `needLeftovers` event.
  * - `mealReserved`: another day's event has already reserved a ready-made meal from the freezer.
+ * - `noPassingRecipe`: a re-roll found no other main recipe that passes every rule of the day
+ * (`rerollPlanDay`).
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -813,13 +818,19 @@ export type PlanDay = {
      */
     date: string;
     /**
-     * The day's dinner, or null when the day has none: it has a `noDinner` event, no recipe could be placed there (see `noSuitableOption`), its recipe was deleted while the day was today or later, or it is a leftovers day with nothing to eat (its cooking day has no dinner of its own or is outside the plan, or its ready-made meals are gone).
+     * The day's dinner, or null when the day has none: it has a `noDinner` event, no recipe could be placed there (see `noSuitableOption`), its recipe was deleted while the day was today or later, the household took its dinner away (`clearPlanDayDinner`) or moved it to another day (`swapPlanDays`), or it is a leftovers day with nothing to eat (its cooking day has no dinner of its own or is outside the plan, or its ready-made meals are gone).
      */
     dinner: PlanDinner | null;
     /**
-     * The No suitable option flag: set when the planner tried to fill the day and no recipe passed its rules, so the day has no dinner. Null on every other day, including a day with a dinner and a day emptied another way, such as by deleting its recipe. Only the planner sets it, and placing a dinner on the day (`setPlanDayDinner`) clears it.
+     * The No suitable option flag: set when the planner tried to fill the day and no recipe passed its rules, so the day has no dinner. Null on every other day, including a day with a dinner and a day emptied another way, such as by deleting its recipe or by hand. Only the planner sets it. Placing a dinner on the day (`setPlanDayDinner`, `rerollPlanDay`, or a dinner moved there by `swapPlanDays`) clears it, and so does taking the day's dinner away (`clearPlanDayDinner`).
      */
     noSuitableOption: NoSuitableOption | null;
+    /**
+     * The rules the day's own dinner breaks, worked out every time the plan is read, from the plan as it stands: the household's settings, the day's events, each recipe's main protein and family now, and the other days' dinners. So it follows changes to other days, to recipes and to the settings, and is empty again once the dinner no longer breaks anything. They are the rules `listSlotCandidates` gives the day's recipe there, checked the same way and in the same order (see `CandidateRule`): the gaps look both ways, to the plan's other cooking days and the active plans' days outside this plan's period, so two days too close together both list the gap. The day's time rule carries the day's own limit in `maxMinutes`: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with its weekday's limit as the settings have it now. A day with a `limitedTime` event never lists `weekdayTime`, because the event's limit replaces the weekday's, longer or shorter. On a special day a recipe without its tag lists `missingTag`; on an ordinary day a recipe with special tags lists `specialRecipe`.
+     *
+     * Empty on a day that cooks no recipe of its own: a day without a dinner, a leftovers day and a freezer day. The planner's own proposals break nothing, so a dinner breaks a rule only after a change by hand (`swapPlanDays`, `setPlanDayDinner`, a dinner kept while other days were proposed again) or a change to a recipe or the settings. A dinner whose recipe has been deleted (`recipeId` null) breaks nothing.
+     */
+    brokenRules: Array<CandidateRule>;
 };
 
 /**
@@ -959,6 +970,24 @@ export type RecipeGapRule = {
  * date, and its earlier date when it moves. Every other day keeps its recipe and its side, and the gaps are
  * then kept towards the days on both sides. A cooking day's servings follow its leftovers days, and a
  * leftovers day eats whatever its cooking day cooks, as the plan is read.
+ *
+ * **Editing by hand**, on the draft and the active plan, from today on: `swapPlanDays` swaps two days'
+ * dinners or moves one to an empty day, `rerollPlanDay` gives a day another recipe that passes its rules,
+ * `setPlanDayDinner` places any main, `clearPlanDayDinner` takes a dinner away, and `setPlanDaySide` changes
+ * a side. A dinner placed by hand is kept when other days are proposed again, and `brokenRules` shows any
+ * rule it breaks. A day emptied by hand (`clearPlanDayDinner`, or the day a dinner was moved away from) stays
+ * empty, unflagged, until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or
+ * `swapPlanDays`): proposing the day again after an event change leaves it empty.
+ *
+ * **Leftovers days the planner makes** (#70, which adds them; none exist before it): a day that eats an
+ * earlier dinner's leftovers without a `needLeftovers` event. It cooks no recipe of its own, so it can't be a
+ * swap's `from`, but it is no locked day: `rerollPlanDay` and `setPlanDayDinner` give it a recipe of its own,
+ * a swap's `to` gives it the moved dinner, and `clearPlanDayDinner` empties it by hand. In each case it then
+ * eats no leftovers any more, and its source dinner is no longer cooked bigger for it. How a dinner's choice
+ * of where its extra servings go (a leftovers day or a box in the freezer) follows a swap is left to #70's
+ * contract; the intent is that the choice goes with the dinner, and a leftovers day keeps its source date.
+ * A day with a `needLeftovers` event is different: the event decides it, and it changes only through the
+ * event.
  */
 export type Plan = {
     /**
@@ -1053,6 +1082,20 @@ export type SpecialRecipeRule = {
      * The recipe's special tags, as the recipe has them.
      */
     tags: Array<SpecialTag>;
+};
+
+/**
+ * The body of `swapPlanDays`: two different days of the plan, both today or later, as `YYYY-MM-DD`. `from` cooks a recipe of its own; `to` cooks one too, or is empty.
+ */
+export type PlanSwap = {
+    /**
+     * The day whose dinner moves. It must cook a recipe of its own.
+     */
+    from: string;
+    /**
+     * The day it moves to: a day that cooks a recipe of its own, whose dinner moves to `from`, or an empty day, which leaves `from` empty.
+     */
+    to: string;
 };
 
 /**
@@ -2851,6 +2894,49 @@ export type ConfirmPlanResponses = {
 
 export type ConfirmPlanResponse = ConfirmPlanResponses[keyof ConfirmPlanResponses];
 
+export type SwapPlanDaysData = {
+    body: PlanSwap;
+    path: {
+        planId: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/{planId}/swap';
+};
+
+export type SwapPlanDaysErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type SwapPlanDaysError = SwapPlanDaysErrors[keyof SwapPlanDaysErrors];
+
+export type SwapPlanDaysResponses = {
+    /**
+     * The whole plan, with the two days changed.
+     */
+    200: Plan;
+};
+
+export type SwapPlanDaysResponse = SwapPlanDaysResponses[keyof SwapPlanDaysResponses];
+
 export type SetPlanDaySideData = {
     body: PlanDaySideInput;
     path: {
@@ -3127,6 +3213,53 @@ export type ListSlotCandidatesResponses = {
 
 export type ListSlotCandidatesResponse = ListSlotCandidatesResponses[keyof ListSlotCandidatesResponses];
 
+export type ClearPlanDayDinnerData = {
+    body?: never;
+    path: {
+        planId: string;
+        /**
+         * The day, as `YYYY-MM-DD`.
+         */
+        date: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/{planId}/days/{date}/dinner';
+};
+
+export type ClearPlanDayDinnerErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ClearPlanDayDinnerError = ClearPlanDayDinnerErrors[keyof ClearPlanDayDinnerErrors];
+
+export type ClearPlanDayDinnerResponses = {
+    /**
+     * The whole plan, with the day empty.
+     */
+    200: Plan;
+};
+
+export type ClearPlanDayDinnerResponse = ClearPlanDayDinnerResponses[keyof ClearPlanDayDinnerResponses];
+
 export type SetPlanDayDinnerData = {
     body: PlanDayDinnerInput;
     path: {
@@ -3173,3 +3306,54 @@ export type SetPlanDayDinnerResponses = {
 };
 
 export type SetPlanDayDinnerResponse = SetPlanDayDinnerResponses[keyof SetPlanDayDinnerResponses];
+
+export type RerollPlanDayData = {
+    body?: never;
+    path: {
+        planId: string;
+        /**
+         * The day, as `YYYY-MM-DD`.
+         */
+        date: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/{planId}/days/{date}/reroll';
+};
+
+export type RerollPlanDayErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has. `code` says which rule it broke.
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type RerollPlanDayError = RerollPlanDayErrors[keyof RerollPlanDayErrors];
+
+export type RerollPlanDayResponses = {
+    /**
+     * The whole plan, with the day's new dinner.
+     */
+    200: Plan;
+};
+
+export type RerollPlanDayResponse = RerollPlanDayResponses[keyof RerollPlanDayResponses];
