@@ -101,6 +101,8 @@ class StoredDinnerCalendar:
     calendar_name: str
     color_id: str
     connected_by_user_id: str
+    # Why the sync can't write now (the API's DinnerCalendarProblem values), or None when it works.
+    problem: str | None = None
 
 
 @dataclass(frozen=True)
@@ -747,4 +749,66 @@ class EventRepositoryProtocol(Protocol):
 
     async def delete(self, household_id: str, event_id: UUID) -> bool:
         """Delete an event, which frees its meals. False if the household has none with this id."""
+        ...
+
+
+# ── Calendar entries ─────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class StoredCalendarEntry:
+    """An entry the backend wrote to a Google calendar."""
+
+    calendar_id: str
+    day: date
+    event_id: str
+    written_by: str
+    content_hash: str
+
+
+@dataclass(frozen=True)
+class PlannedDinner:
+    """A dinner of the active plan, for its calendar entry, with its side's name (None for no side)."""
+
+    day: date
+    recipe_id: UUID | None
+    recipe_name: str
+    side_name: str | None = None
+
+
+class CalendarRepositoryProtocol(Protocol):
+    """Protocol for the calendar sync's data access — implement or mock in tests. Scoped to one household per call,
+    except `households_to_sync`."""
+
+    async def today(self) -> date:
+        """Today in Sweden."""
+        ...
+
+    async def households_to_sync(self, today: date) -> list[str]:
+        """Households with a working dinner calendar, or with entries from today on that may need deleting."""
+        ...
+
+    async def planned_dinners(self, household_id: str, since: date) -> list[PlannedDinner]:
+        """The active plan's days from `since` on that have a dinner, one per day, in date order."""
+        ...
+
+    async def entries(self, household_id: str, since: date) -> list[StoredCalendarEntry]:
+        """The entries written for days from `since` on, in every calendar."""
+        ...
+
+    async def forget_before(self, household_id: str, day: date) -> None:
+        """Forget the entries of days before `day`. They stay in Google, and are never changed again."""
+        ...
+
+    async def save_entry(self, household_id: str, entry: StoredCalendarEntry) -> None:
+        """Store an entry as written, replacing the row for its calendar and day."""
+        ...
+
+    async def forget_entry(self, household_id: str, calendar_id: str, day: date) -> None:
+        """Forget an entry: it was deleted from Google, or can't be."""
+        ...
+
+    async def set_problem(self, household_id: str, calendar: StoredDinnerCalendar, problem: str) -> None:
+        """Mark the household's dinner calendar with a problem, but only while it is still this calendar with this
+        writer and no problem: a calendar saved meanwhile is left alone."""
         ...

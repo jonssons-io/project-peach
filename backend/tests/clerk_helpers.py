@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from app.clerk import ClerkError, ClerkOrganization
+from app.clerk import ClerkError, ClerkOrganization, GoogleToken
+
+CALENDAR_SCOPES = frozenset(
+    {
+        "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    }
+)
 
 
 @dataclass
@@ -15,6 +22,13 @@ class FakeClerk:
     refuse_add: bool = False  # add_admin raises ClerkError, like a 4xx
     add_then_fail: bool = False  # add_admin adds the member, then raises, like an answer lost on the way back
     added: list[tuple[str, str]] = field(default_factory=list)
+    # user id → their Google token's scopes. A user not here has no Google account in Clerk.
+    google_scopes: dict[str, frozenset[str]] = field(default_factory=dict)
+
+    def connect_google(self, user_id: str, scopes: frozenset[str] = CALENDAR_SCOPES) -> str:
+        """Give the user a Google account with these scopes; returns their token, `gtoken:<user id>`."""
+        self.google_scopes[user_id] = scopes
+        return f"gtoken:{user_id}"
 
     def _check(self) -> None:
         if self.down:
@@ -37,3 +51,8 @@ class FakeClerk:
         self.added.append((organization_id, user_id))
         if self.add_then_fail:
             raise ClerkError("timed out reading the answer")
+
+    async def google_token(self, user_id: str) -> GoogleToken | None:
+        self._check()
+        scopes = self.google_scopes.get(user_id)
+        return None if scopes is None else GoogleToken(token=f"gtoken:{user_id}", scopes=scopes)

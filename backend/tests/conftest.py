@@ -39,6 +39,9 @@ for _key, _value in {
     "VAPID_PRIVATE_KEY": "gTyp5_d2RjiUKObX8NuBMy024-JG1ZqTn2xdd0lXQdU",
     "VAPID_PUBLIC_KEY": "BJAyMKHxwEQILy_EiyERd-wxOTcThiLbAKAspOTcfEpmXol2DTXzy2_f8N3vMm-q9G4ouVJIDcppDcU-OgBeNP4",
     "VAPID_SUBJECT": "https://peach.example.com",
+    "APP_URL": "https://peach.example.com",
+    # The background calendar sync would reach for the database; unit tests call the sync service directly instead.
+    "CALENDAR_SYNC_ENABLED": "false",
 }.items():
     os.environ.setdefault(_key, _value)
 

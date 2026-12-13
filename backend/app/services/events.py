@@ -25,6 +25,7 @@ from app.repositories.protocols import (
     RecipeRepositoryProtocol,
     StoredEvent,
 )
+from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
 from app.services.plans import PlanService
@@ -97,12 +98,16 @@ class EventService:
         recipe_repo: RecipeRepositoryProtocol,
         freezer_meal_repo: FreezerMealRepositoryProtocol,
         plan_service: PlanService,
+        *,
+        calendar_sync: CalendarSyncTriggerProtocol | None = None,
     ) -> None:
         self._events = event_repo
         self._plans = plan_repo
         self._recipes = recipe_repo
         self._meals = freezer_meal_repo
         self._plan_service = plan_service
+        # An event can change its day's dinner, so every change wakes the calendar sync (#82).
+        self._calendar_sync = calendar_sync or NoCalendarSync()
 
     async def list(self, household: Household, first_day: date, last_day: date) -> list[PlanEvent]:
         if last_day < first_day:
@@ -120,6 +125,7 @@ class EventService:
         await self._check_day(household, fields, except_id=None)
         stored = await self._events.create(household.id, fields)
         await self._plan_service.repropose(household.id, {fields.day})
+        self._calendar_sync.wake(household.id)
         return to_model(stored)
 
     async def update(self, household: Household, event_id: UUID, body: PlanEventInput) -> PlanEvent:
@@ -139,6 +145,7 @@ class EventService:
             raise AssertionError("The event to update is gone, although the household's plans were locked.")
         if replace(fields, note=None) != replace(_as_fields(current), note=None):
             await self._plan_service.repropose(household.id, {current.day, fields.day})
+        self._calendar_sync.wake(household.id)
         return to_model(stored)
 
     async def delete(self, household: Household, event_id: UUID) -> None:
@@ -152,6 +159,7 @@ class EventService:
         if not await self._events.delete(household.id, event_id):
             raise AssertionError("The event to delete is gone, although the household's plans were locked.")
         await self._plan_service.repropose(household.id, {current.day})
+        self._calendar_sync.wake(household.id)
 
     async def _check_references(self, household: Household, fields: EventFields) -> None:
         """422 unless the special tag is on one of the household's recipes and the meals are in its freezer. The meals

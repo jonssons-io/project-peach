@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="022-calendar-entries" author="project-peach">
+        <comment>
+            Issue #82: the dinner entries written to the household's Google calendar.
+
+            household_settings.dinner_calendar_problem is why the sync can't write right now (the API's
+            DinnerCalendarProblem values), or null when it works. Only a set calendar can have one.
+
+            calendar_entries has one row per entry the backend has written to Google: the household's day, the
+            calendar it is in, Google's event id (ours, derived from the household and the day), the Clerk user whose
+            Google account wrote it, and a hash of what was written, so an unchanged entry isn't written again. A
+            changed calendar keeps the old calendar's rows until their entries are deleted there, so the key includes
+            calendar_id. The rows hold no Google token: tokens are fetched from Clerk for each sync and never stored.
+        </comment>
+        <sql>
+            ALTER TABLE household_settings
+                ADD COLUMN dinner_calendar_problem TEXT
+                    CHECK (dinner_calendar_problem IN ('reconnect', 'calendarUnavailable')),
+                ADD CONSTRAINT household_settings_dinner_calendar_problem_needs_calendar
+                    CHECK (dinner_calendar_problem IS NULL OR dinner_calendar_id IS NOT NULL);
+
+            CREATE TABLE calendar_entries (
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                calendar_id TEXT NOT NULL CHECK (char_length(calendar_id) BETWEEN 1 AND 1024),
+                day DATE NOT NULL,
+                event_id TEXT NOT NULL CHECK (event_id ~ '^[a-v0-9]+$' AND char_length(event_id) BETWEEN 5 AND 1024),
+                written_by TEXT NOT NULL,
+                content_hash TEXT NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY (household_id, calendar_id, day)
+            );
+        </sql>
+    </changeSet>
+</databaseChangeLog>

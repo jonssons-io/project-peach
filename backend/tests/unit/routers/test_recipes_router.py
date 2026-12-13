@@ -562,7 +562,7 @@ def test_get_recipe_works_out_the_main_protein_from_the_ingredients_now(
     assert resp.json()["mainProteinIngredientId"] == (None if answered is None else str(answered))
 
 
-def test_update_recipe_replaces_it(client, mock_recipe_repository, local_auth_header, local_org_id):
+def test_update_recipe_replaces_it(client, mock_recipe_repository, local_auth_header, local_org_id, calendar_sync):
     lines = (RecipeLineFields(ingredient_id=OTHER_ID, amount=Decimal("8")),)
     mock_recipe_repository.update.return_value = stored(proteins=(), lines=lines, main_protein_ingredient_id=None)
 
@@ -577,6 +577,7 @@ def test_update_recipe_replaces_it(client, mock_recipe_repository, local_auth_he
     mock_recipe_repository.update.assert_awaited_once_with(
         local_org_id, RECIPE_ID, replace(FIELDS, lines=lines, main_protein_ingredient_id=None)
     )
+    calendar_sync.wake.assert_called_once_with(local_org_id)  # its name and emoji are in calendar entries
 
 
 def test_update_recipe_with_tags_the_database_finds_equal_is_422(client, mock_recipe_repository, local_auth_header):
@@ -614,7 +615,7 @@ def test_update_recipe_with_a_repeated_ingredient_is_422(client, mock_recipe_rep
     mock_recipe_repository.update.assert_not_awaited()
 
 
-def test_delete_recipe_is_204(client, mock_recipe_repository, local_auth_header, local_org_id):
+def test_delete_recipe_is_204(client, mock_recipe_repository, local_auth_header, local_org_id, calendar_sync):
     mock_recipe_repository.delete.return_value = True
 
     resp = client.delete(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
@@ -622,6 +623,7 @@ def test_delete_recipe_is_204(client, mock_recipe_repository, local_auth_header,
     assert resp.status_code == 204
     assert resp.content == b""
     mock_recipe_repository.delete.assert_awaited_once_with(local_org_id, RECIPE_ID)
+    calendar_sync.wake.assert_called_once_with(local_org_id)
 
 
 def test_delete_recipe_locks_it_checks_its_meals_then_releases_its_plan_days_from_today(

@@ -39,5 +39,9 @@ if ! docker port "$api_container" | grep -Eq ":$api_port\$"; then
   exit 1
 fi
 
+# The fake Google's published port is picked by Docker. The calendar tests read what the API wrote there.
+fake_google_address="$(docker port "$(own_container fake-google)" 8080/tcp | head -n 1)"
+export LIVE_FAKE_GOOGLE_URL="http://$fake_google_address"
+
 ./scripts/generate-models.sh
 RUN_LIVE_API_TESTS=1 uv run pytest tests/integration -v "$@"

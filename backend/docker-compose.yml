@@ -75,6 +75,10 @@ services:
       # Local only (refused unless APP_ENV=local): Clerk's Backend API is the fake Clerk below, so joining a household
       # works without Clerk. Remove this line to call your Clerk development instance with CLERK_SECRET_KEY instead.
       CLERK_API_URL: http://fake-clerk:8080/v1
+      # Local only (refused unless APP_ENV=local): the Google Calendar API is the fake Google below. Calendar entries
+      # link back to the frontend's Vite dev server.
+      GOOGLE_CALENDAR_API_URL: http://fake-google:8080/calendar/v3
+      APP_URL: http://localhost:5173
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck.py"]
       interval: 10s
@@ -109,6 +113,23 @@ services:
     environment:
       CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:?}
     command: ["python", "/fake_clerk_service.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Local only: stands in for the Google Calendar API, for the dinner calendar. The fake Clerk hands out its tokens.
+  # See tests/integration/fake_google_service.py for what it answers. It's published on a free localhost port that
+  # Docker picks, so stacks of several checkouts never clash; scripts/run_integration_tests.sh looks it up.
+  fake-google:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1::8080"
+    volumes:
+      - ./tests/integration/fake_google_service.py:/fake_google_service.py:ro
+    command: ["python", "/fake_google_service.py"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
       interval: 5s

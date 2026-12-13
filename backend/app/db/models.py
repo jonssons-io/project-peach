@@ -90,6 +90,7 @@ class HouseholdSettings(Base):
     dinner_calendar_name: Mapped[str | None] = mapped_column(Text)
     dinner_calendar_color_id: Mapped[str | None] = mapped_column(Text)
     dinner_calendar_connected_by: Mapped[str | None] = mapped_column(Text)
+    dinner_calendar_problem: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -420,3 +421,17 @@ class EventFreezerMeal(Base):
     position: Mapped[int] = mapped_column(Integer, primary_key=True)
     freezer_meal_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, unique=True)
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+
+
+class CalendarEntry(Base):
+    """An entry the backend wrote to a Google calendar (022-calendar-entries): one per household, calendar and day."""
+
+    __tablename__ = "calendar_entries"
+
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    calendar_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    event_id: Mapped[str] = mapped_column(Text, nullable=False)
+    written_by: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

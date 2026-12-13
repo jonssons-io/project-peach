@@ -57,7 +57,7 @@ def saved(mock_event_repository):
     return mock_event_repository
 
 
-def test_create_saves_the_event_trimmed_and_answers_201(client, local_auth_header, local_org_id, saved):
+def test_create_saves_the_event_trimmed_and_answers_201(client, local_auth_header, local_org_id, saved, calendar_sync):
     resp = client.post(
         "/api/v1/events", headers=local_auth_header, json=body(kind="moreServings", note="  Mormor  ", servings=8)
     )
@@ -67,6 +67,7 @@ def test_create_saves_the_event_trimmed_and_answers_201(client, local_auth_heade
     assert saved.create.await_args == call(
         local_org_id, EventFields(day=DAY, kind="moreServings", note="Mormor", servings=8)
     )
+    calendar_sync.wake.assert_called_once_with(local_org_id)  # the day's dinner may change
 
 
 @pytest.mark.parametrize(
@@ -184,7 +185,7 @@ def test_a_meal_reserved_by_another_event_is_409(client, local_auth_header, save
     assert resp.json()["code"] == "mealReserved"
 
 
-def test_a_change_is_checked_without_the_event_itself(client, local_auth_header, local_org_id, saved):
+def test_a_change_is_checked_without_the_event_itself(client, local_auth_header, local_org_id, saved, calendar_sync):
     current = stored(kind="moreServings", event_id=EVENT_ID, servings=4)
     saved.get = AsyncMock(return_value=current)
     saved.list_between = AsyncMock(return_value=[current])
@@ -197,10 +198,11 @@ def test_a_change_is_checked_without_the_event_itself(client, local_auth_header,
     assert saved.update.await_args == call(
         local_org_id, EVENT_ID, EventFields(day=DAY, kind="moreServings", note=None, servings=8)
     )
+    calendar_sync.wake.assert_called_once_with(local_org_id)
 
 
 @pytest.mark.parametrize("method", ["PUT", "DELETE"])
-def test_an_event_before_today_cant_change(client, local_auth_header, saved, method):
+def test_an_event_before_today_cant_change(client, local_auth_header, saved, method, calendar_sync):
     saved.get = AsyncMock(return_value=stored(day=date(2026, 12, 13), event_id=EVENT_ID))
 
     resp = client.request(method, f"/api/v1/events/{EVENT_ID}", headers=local_auth_header, json=body())
@@ -208,6 +210,7 @@ def test_an_event_before_today_cant_change(client, local_auth_header, saved, met
     assert resp.status_code == 422
     saved.update.assert_not_awaited()
     saved.delete.assert_not_awaited()
+    calendar_sync.wake.assert_not_called()
 
 
 @pytest.mark.parametrize("method", ["PUT", "DELETE"])
@@ -217,7 +220,7 @@ def test_an_unknown_event_is_404(client, local_auth_header, method):
     assert resp.status_code == 404
 
 
-def test_delete_answers_204(client, local_auth_header, local_org_id, saved):
+def test_delete_answers_204(client, local_auth_header, local_org_id, saved, calendar_sync):
     saved.get = AsyncMock(return_value=stored(event_id=EVENT_ID))
     saved.delete = AsyncMock(return_value=True)
 
@@ -225,6 +228,7 @@ def test_delete_answers_204(client, local_auth_header, local_org_id, saved):
 
     assert resp.status_code == 204
     assert saved.delete.await_args == call(local_org_id, EVENT_ID)
+    calendar_sync.wake.assert_called_once_with(local_org_id)
 
 
 def test_list_answers_the_events_in_the_period(client, local_auth_header, local_org_id, mock_event_repository):

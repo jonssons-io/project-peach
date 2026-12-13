@@ -48,6 +48,7 @@ from app.repositories.protocols import (
     StoredSettings,
     WeekdayTimeReason,
 )
+from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
 from app.services.plan_length import MAX_PLAN_DAYS, amounts_per_serving, freezer_dinners, suggested_days
@@ -317,6 +318,8 @@ class PlanService:
         freezer_pack_repo: FreezerPackRepositoryProtocol,
         event_repo: EventRepositoryProtocol,
         random: Random | None = None,
+        *,
+        calendar_sync: CalendarSyncTriggerProtocol | None = None,
     ) -> None:
         self._plans = plan_repo
         self._recipes = recipe_repo
@@ -325,6 +328,8 @@ class PlanService:
         self._packs = freezer_pack_repo
         self._events = event_repo
         self._random = random or Random()
+        # Every change to the active plan's days wakes the calendar sync (#82), which writes their entries.
+        self._calendar_sync = calendar_sync or NoCalendarSync()
 
     async def current(self, household: Household) -> CurrentPlans:
         today = await self._plans.today()
@@ -388,7 +393,9 @@ class PlanService:
         if plan.last_day < today:
             raise unprocessable(f"The draft's last day ({plan.last_day.isoformat()}) has passed.")
         await self._refuse_while_active(household, today)
-        return await self._model(household.id, await self._plans.activate(household.id, plan_id))
+        plan = await self._plans.activate(household.id, plan_id)
+        self._calendar_sync.wake(household.id)
+        return await self._model(household.id, plan)
 
     async def delete(self, household: Household, plan_id: UUID) -> None:
         """Discard a draft. The active plan can't be discarded."""
@@ -399,6 +406,7 @@ class PlanService:
         if plan.status != DRAFT:
             raise conflict("Only a draft can be discarded, and this plan is active.", code=ProblemCode.PLAN_NOT_DRAFT)
         await self._plans.delete(household.id, plan_id)
+        self._calendar_sync.wake(household.id)
 
     async def repropose(self, household_id: str, dates: Collection[date]) -> None:
         """Propose these days again in the household's draft and active plan, where they are in the plan from today
@@ -559,6 +567,7 @@ class PlanService:
                 raise unprocessable(NOT_A_SIDE.format(recipe=dinner.recipe_name))
         if side != dinner.side:
             await self._plans.set_side(household.id, plan_id, day, side)
+            self._calendar_sync.wake(household.id)
         stored = await self._plans.get(household.id, plan_id)
         if stored is None:
             raise AssertionError("The plan is gone, although the household's plans were locked.")
@@ -661,6 +670,7 @@ class PlanService:
             await self._ingredients.protein_families(household.id),
         )
         await self._plans.save_days(household.id, plan.id, [placed])
+        self._calendar_sync.wake(household.id)
         return await self._saved(household, plan.id)
 
     async def _saved(self, household: Household, plan_id: UUID) -> Plan:
@@ -727,6 +737,7 @@ class PlanService:
         if any(event.kind in NOT_COOKING for event in events):
             raise unprocessable(NOT_COOKING_DAY.format(day=day.isoformat()))
         await self._plans.save_days(household.id, plan.id, [PlanDayFields(day=day, dinner=None, emptied_by_hand=True)])
+        self._calendar_sync.wake(household.id)
         return await self._saved(household, plan.id)
 
     async def swap(self, household: Household, plan_id: UUID, body: PlanSwap) -> Plan:
@@ -792,6 +803,7 @@ class PlanService:
                 ),
             ]
         await self._plans.save_days(household.id, plan.id, days)
+        self._calendar_sync.wake(household.id)
         return await self._saved(household, plan.id)
 
     async def _with_new_side(

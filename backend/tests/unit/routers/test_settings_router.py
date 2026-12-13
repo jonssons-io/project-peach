@@ -177,15 +177,76 @@ def test_update_settings_with_null_calendar_turns_the_sync_off(client, mock_sett
 
 
 @pytest.mark.parametrize("stored_calendar", [None, CALENDAR])
-def test_update_settings_with_a_new_calendar_is_422_until_google_calendar_is_built(
-    client, mock_settings_repository, local_auth_header, stored_calendar
+def test_update_settings_with_a_new_calendar_makes_the_caller_its_writer(
+    client,
+    mock_settings_repository,
+    local_auth_header,
+    local_user_id,
+    fake_clerk,
+    fake_google,
+    calendar_sync,
+    stored_calendar,
 ):
+    fake_clerk.connect_google(local_user_id)
+    fake_google.add_calendar("other@group.calendar.google.com", "Annan")
     mock_settings_repository.get.return_value = _stored(dinner_calendar=stored_calendar)
+    body = settings_body(dinnerCalendar={"calendarId": "other@group.calendar.google.com", "colorId": "6"})
+
+    resp = client.put("/api/v1/settings", json=body, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["dinnerCalendar"] == {
+        "calendarId": "other@group.calendar.google.com",
+        "calendarName": "Annan",
+        "colorId": "6",
+        "connectedByUserId": local_user_id,
+        "problem": None,
+    }
+    calendar_sync.wake.assert_called_once_with("org_test_123")
+
+
+@pytest.mark.parametrize(
+    ("connected", "role", "code"),
+    [(False, "writer", "calendarAccessMissing"), (True, "reader", "calendarNotWritable")],
+)
+def test_update_settings_with_a_calendar_the_caller_cant_use_is_422_with_its_code(
+    client,
+    mock_settings_repository,
+    local_auth_header,
+    local_user_id,
+    fake_clerk,
+    fake_google,
+    calendar_sync,
+    connected,
+    role,
+    code,
+):
+    if connected:
+        fake_clerk.connect_google(local_user_id)
+    fake_google.add_calendar("other@group.calendar.google.com", "Annan", role=role)
+    mock_settings_repository.get.return_value = _stored(dinner_calendar=CALENDAR)
     body = settings_body(dinnerCalendar={"calendarId": "other@group.calendar.google.com", "colorId": "6"})
 
     resp = client.put("/api/v1/settings", json=body, headers=local_auth_header)
 
     assert resp.status_code == 422
     assert resp.headers["content-type"] == "application/problem+json"
-    assert "Google Calendar" in resp.json()["detail"]
+    assert resp.json()["code"] == code
+    mock_settings_repository.save.assert_not_awaited()
+    calendar_sync.wake.assert_not_called()
+
+
+def test_update_settings_is_500_when_google_cant_be_reached(
+    client, mock_settings_repository, local_auth_header, local_user_id, fake_clerk, fake_google
+):
+    fake_clerk.connect_google(local_user_id)
+    fake_google.down = True
+    mock_settings_repository.get.return_value = _stored(dinner_calendar=None)
+    body = settings_body(dinnerCalendar={"calendarId": "other@group.calendar.google.com", "colorId": "6"})
+
+    resp = client.put("/api/v1/settings", json=body, headers=local_auth_header)
+
+    assert resp.status_code == 500
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert "code" not in resp.json()
     mock_settings_repository.save.assert_not_awaited()
