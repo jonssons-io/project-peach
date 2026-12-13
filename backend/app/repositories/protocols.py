@@ -145,6 +145,52 @@ class UnknownProteinFamilyError(Exception):
     """The ingredient names a protein family the household doesn't have (any more)."""
 
 
+class UnknownStoreCategoryError(Exception):
+    """A usual item names a store category the household doesn't have."""
+
+
+@dataclass(frozen=True)
+class StoredUsualItem:
+    id: UUID
+    name: str
+    store_category_id: UUID | None
+
+
+class UsualItemRepositoryProtocol(Protocol):
+    """Protocol for usual item data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def list_for_household(self, household_id: str) -> list[StoredUsualItem]:
+        """Every usual item in the household, sorted by name A–Ö."""
+        ...
+
+    async def get(self, household_id: str, item_id: UUID) -> StoredUsualItem | None:
+        """The household's usual item with this id, or None."""
+        ...
+
+    async def create(
+        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None
+    ) -> StoredUsualItem | None:
+        """Add the usual item, or return None, changing nothing, if the household already has one with this id.
+
+        Raises DuplicateNameError if another item has the same name, and UnknownStoreCategoryError if the household
+        has no such store category.
+        """
+        ...
+
+    async def update(
+        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None
+    ) -> StoredUsualItem | None:
+        """Replace the item's name and store category, or return None if the household has no item with this id.
+
+        Raises DuplicateNameError and UnknownStoreCategoryError as create does.
+        """
+        ...
+
+    async def delete(self, household_id: str, item_id: UUID) -> bool:
+        """Remove the item. False if the household has none with this id."""
+        ...
+
+
 @dataclass(frozen=True)
 class StoredStoreCategory:
     id: UUID

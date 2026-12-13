@@ -25,6 +25,7 @@ from app.repositories.deps import (
     get_settings_repository,
     get_status_repository,
     get_store_category_repository,
+    get_usual_item_repository,
 )
 from app.repositories.protocols import (
     EventRepositoryProtocol,
@@ -40,6 +41,7 @@ from app.repositories.protocols import (
     SettingsRepositoryProtocol,
     StatusRepositoryProtocol,
     StoreCategoryRepositoryProtocol,
+    UsualItemRepositoryProtocol,
 )
 from app.services.calendar import CalendarService
 from app.services.calendar_trigger import CalendarSyncTriggerProtocol
@@ -58,6 +60,7 @@ from app.services.recipes import RecipeService
 from app.services.settings import SettingsService
 from app.services.status import StatusService
 from app.services.store_categories import StoreCategoryService
+from app.services.usual_items import UsualItemService
 from app.services.web_push import PushSenderProtocol, WebPushSender
 
 
@@ -137,6 +140,14 @@ def get_store_category_service(
 ) -> StoreCategoryService:
     """Return StoreCategoryService with its repository bound to the request session."""
     return StoreCategoryService(store_category_repo)
+
+
+def get_usual_item_service(
+    usual_item_repo: Annotated[UsualItemRepositoryProtocol, Depends(get_usual_item_repository)],
+    store_category_repo: Annotated[StoreCategoryRepositoryProtocol, Depends(get_store_category_repository)],
+) -> UsualItemService:
+    """Return UsualItemService with its repositories bound to the request session."""
+    return UsualItemService(usual_item_repo, store_category_repo)
 
 
 def get_ingredient_service(

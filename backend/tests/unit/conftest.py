@@ -22,6 +22,7 @@ from app.repositories.deps import (
     get_settings_repository,
     get_status_repository,
     get_store_category_repository,
+    get_usual_item_repository,
 )
 from app.services.deps import (
     get_calendar_sync_trigger,
@@ -57,6 +58,18 @@ def mock_push_subscription_repository() -> MagicMock:
     repo.upsert = AsyncMock(return_value=None)
     repo.list_for_household = AsyncMock(return_value=[])
     repo.delete = AsyncMock(return_value=None)
+    return repo
+
+
+@pytest.fixture
+def mock_usual_item_repository() -> MagicMock:
+    """A mock that implements UsualItemRepositoryProtocol, with no usual items stored."""
+    repo = MagicMock()
+    repo.list_for_household = AsyncMock(return_value=[])
+    repo.get = AsyncMock(return_value=None)
+    repo.create = AsyncMock()
+    repo.update = AsyncMock(return_value=None)
+    repo.delete = AsyncMock(return_value=False)
     return repo
 
 
@@ -236,6 +249,7 @@ def client(
     mock_settings_repository: MagicMock,
     mock_push_sender: MagicMock,
     mock_store_category_repository: MagicMock,
+    mock_usual_item_repository: MagicMock,
     mock_ingredient_repository: MagicMock,
     mock_protein_family_repository: MagicMock,
     mock_freezer_pack_repository: MagicMock,
@@ -256,6 +270,7 @@ def client(
         get_settings_repository: lambda: mock_settings_repository,
         get_push_sender: lambda: mock_push_sender,
         get_store_category_repository: lambda: mock_store_category_repository,
+        get_usual_item_repository: lambda: mock_usual_item_repository,
         get_ingredient_repository: lambda: mock_ingredient_repository,
         get_protein_family_repository: lambda: mock_protein_family_repository,
         get_freezer_pack_repository: lambda: mock_freezer_pack_repository,

@@ -104,6 +104,14 @@ def _fill(client, headers) -> None:
 
     category = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": "Chark"})
     assert category.status_code == 201, category.text
+    usual = request(
+        client,
+        "POST",
+        "/api/v1/usual-items",
+        headers=headers,
+        json={"id": str(uuid.uuid4()), "name": "Toalettpapper", "storeCategoryId": category.json()["id"]},
+    )
+    assert usual.status_code == 201, usual.text
     family = request(client, "POST", "/api/v1/protein-families", headers=headers, json={"name": "Fläsk", "emoji": "🐷"})
     assert family.status_code == 201, family.text
     ingredient = request(
