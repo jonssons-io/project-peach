@@ -71,7 +71,7 @@ def _body(category_id: str, **changes) -> dict:
     return body
 
 
-def test_store_categories_are_created_renamed_and_listed_a_to_o(client, household):
+def test_store_categories_are_created_renamed_and_listed_in_store_order(client, household):
     org_id, headers = household
     assert request(client, "GET", "/api/v1/store-categories", headers=headers).json() == []
 
@@ -87,7 +87,8 @@ def test_store_categories_are_created_renamed_and_listed_a_to_o(client, househol
     assert resp.json() == {"id": ost["id"], "name": "Åtta-hyllan"}
 
     listed = request(client, "GET", "/api/v1/store-categories", headers=headers).json()
-    assert [c["name"] for c in listed] == ["Chark", "Åtta-hyllan", "Ägg"]
+    # The store order (#169): a new category goes last, and a rename keeps its place.
+    assert [c["name"] for c in listed] == ["Åtta-hyllan", "Chark", "Ägg"]
     rows = _fetch("SELECT name FROM store_categories WHERE household_id = $1 ORDER BY name", org_id)
     assert sorted(r["name"] for r in rows) == ["Chark", "Ägg", "Åtta-hyllan"]
 

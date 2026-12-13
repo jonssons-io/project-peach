@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="015-store-category-order" author="project-peach">
+        <comment>
+            Issue #169: the household's store order, the order its store categories are walked through in the store.
+
+            position is the category's place in its household's order, from 1. The categories every household already
+            has start in name order A–Ö (sv-x-icu, as lists are sorted), with the id breaking ties. The API puts a new
+            category last and replaces the whole order at once (updateStoreCategoryOrder), each while holding the
+            household's row FOR NO KEY UPDATE, so positions stay 1..n.
+
+            UNIQUE (household_id, position) is DEFERRABLE INITIALLY IMMEDIATE so that it is checked at the end of the
+            statement, not row by row: one UPDATE can then swap positions.
+        </comment>
+        <sql>
+            ALTER TABLE store_categories ADD COLUMN position INTEGER;
+
+            UPDATE store_categories AS s
+            SET position = o.position
+            FROM (
+                SELECT id, ROW_NUMBER() OVER (PARTITION BY household_id ORDER BY name COLLATE "sv-x-icu", id) AS position
+                FROM store_categories
+            ) AS o
+            WHERE s.id = o.id;
+
+            ALTER TABLE store_categories ALTER COLUMN position SET NOT NULL;
+            ALTER TABLE store_categories
+                ADD CONSTRAINT store_categories_position_positive CHECK (position > 0);
+            ALTER TABLE store_categories
+                ADD CONSTRAINT store_categories_household_position_key UNIQUE (household_id, position)
+                DEFERRABLE INITIALLY IMMEDIATE;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

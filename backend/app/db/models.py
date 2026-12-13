@@ -21,6 +21,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -94,13 +95,17 @@ class HouseholdSettings(Base):
 
 
 class StoreCategory(Base):
-    """A household's store category, such as Chark (005-ingredients). Names are unique per household (swedish_ci)."""
+    """A household's store category, such as Chark (005-ingredients). Names are unique per household (swedish_ci).
+
+    position is its place in the household's store order, 1..n (015-store-category-order).
+    """
 
     __tablename__ = "store_categories"
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -344,6 +349,16 @@ class PlanDay(Base):
             ["recipes.id", "recipes.household_id"],
             name="plan_days_recipe_fkey",
         ),
+        ForeignKeyConstraint(
+            ["side_ingredient_id", "household_id"],
+            ["ingredients.id", "ingredients.household_id"],
+            name="plan_days_side_ingredient_fkey",
+        ),
+        ForeignKeyConstraint(
+            ["side_recipe_id", "household_id"],
+            ["recipes.id", "recipes.household_id"],
+            name="plan_days_side_recipe_fkey",
+        ),
     )
 
     plan_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -352,3 +367,8 @@ class PlanDay(Base):
     recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     recipe_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The side (016-plan-day-sides): at most one of these, shown only while it is one of the recipe's sides.
+    side_ingredient_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    side_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    # The planner's No suitable option flag (017): the API's SlotRule objects, or null when the day isn't flagged.
+    no_suitable_reasons: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
