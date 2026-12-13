@@ -80,6 +80,8 @@ def to_model(plan: StoredPlan) -> Plan:
                         "servings": day.dinner.servings,
                         "side": _side_json(day.dinner.side),
                     },
+                    # TODO(#62): the planner's No suitable option flag, with its reasons.
+                    "noSuitableOption": None,
                 }
                 for day in plan.days
             ],
