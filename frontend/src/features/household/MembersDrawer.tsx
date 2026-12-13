@@ -2,10 +2,12 @@ import { useOrganization, useUser } from '@clerk/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, CopyIcon, Share2Icon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { t } from '@/lib/i18n'
 import {
   createJoinLink,
   deleteJoinLink,
@@ -25,12 +27,13 @@ type MembersDrawerProps = {
  * profile menu.
  */
 export function MembersDrawer({ open, onOpenChange }: MembersDrawerProps) {
+  const { t } = useTranslation()
   return (
     <DrawerShell
       open={open}
       onOpenChange={onOpenChange}
-      title="Medlemmar"
-      description="Alla i hushållet ser samma planering och har samma behörighet."
+      title={t('household.members.title')}
+      description={t('household.members.description')}
     >
       {open ? <MembersPanel /> : null}
     </DrawerShell>
@@ -38,6 +41,7 @@ export function MembersDrawer({ open, onOpenChange }: MembersDrawerProps) {
 }
 
 export function MembersPanel() {
+  const { t } = useTranslation()
   const { user } = useUser()
   const { isLoaded, organization, memberships } = useOrganization({
     memberships: {
@@ -46,14 +50,16 @@ export function MembersPanel() {
   })
 
   if (!isLoaded || !organization) {
-    return <p className="p-4 text-muted-foreground text-sm">Laddar…</p>
+    return (
+      <p className="p-4 text-muted-foreground text-sm">{t('common.loading')}</p>
+    )
   }
 
   return (
     <>
       <ul
         className="grid flex-1 content-start gap-3 overflow-y-auto p-4"
-        aria-label="Medlemmar"
+        aria-label={t('household.members.title')}
       >
         {memberships?.data?.map((membership) => {
           const person = membership.publicUserData
@@ -65,12 +71,18 @@ export function MembersPanel() {
               .filter(Boolean)
               .join(' ') ||
             person?.identifier ||
-            'Okänd'
+            t('household.members.unknownName')
           const isYou = person?.userId === user?.id
           return (
             <MemberRow
               key={membership.id}
-              name={isYou ? `${name} (du)` : name}
+              name={
+                isYou
+                  ? t('household.members.you', {
+                      name
+                    })
+                  : name
+              }
               detail={person?.identifier}
               imageUrl={person?.imageUrl}
             />
@@ -118,7 +130,9 @@ function expiresDate(expiresAt: string): string {
 
 /** "Gäller till 19 december. Kan användas en gång." */
 export function expiresText(expiresAt: string): string {
-  return `Gäller till ${expiresDate(expiresAt)}. Kan användas en gång.`
+  return t('household.joinLink.expires', {
+    date: expiresDate(expiresAt)
+  })
 }
 
 /**
@@ -126,6 +140,7 @@ export function expiresText(expiresAt: string): string {
  * like. Works for 7 days and once; a new link replaces the old one.
  */
 export function JoinLinkPanel() {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const link = useQuery(joinLinkQueryOptions())
   // The server sends the token only when the link is made, so the panel
@@ -189,15 +204,14 @@ export function JoinLinkPanel() {
           id="join-link-heading"
           className="font-medium text-sm"
         >
-          Bjud in med en länk
+          {t('household.joinLink.heading')}
         </h3>
         <p className="text-muted-foreground text-xs">
-          Skicka länken till den du vill bjuda in. Hen loggar in med Google och
-          går med i hushållet.
+          {t('household.joinLink.description')}
         </p>
       </div>
       {link.isPending ? (
-        <p className="text-muted-foreground text-sm">Laddar…</p>
+        <p className="text-muted-foreground text-sm">{t('common.loading')}</p>
       ) : url && shown ? (
         <>
           {/*
@@ -208,7 +222,7 @@ export function JoinLinkPanel() {
             <Input
               readOnly
               value={url}
-              aria-label="Inbjudningslänk"
+              aria-label={t('household.joinLink.urlLabel')}
               className="sm:col-start-1 sm:row-start-1"
               onFocus={(event) => event.currentTarget.select()}
             />
@@ -222,7 +236,9 @@ export function JoinLinkPanel() {
                 disabled={busy}
                 onClick={() => create.mutate()}
               >
-                {create.isPending ? 'Skapar…' : 'Skapa ny länk'}
+                {create.isPending
+                  ? t('common.creating')
+                  : t('household.joinLink.createNew')}
               </Button>
               <div className="flex items-center gap-1 sm:col-start-2 sm:row-start-1">
                 {canShare ? (
@@ -230,12 +246,12 @@ export function JoinLinkPanel() {
                     variant="ghost"
                     size="icon"
                     className="sm:hidden"
-                    aria-label="Dela länken"
-                    title="Dela länken"
+                    aria-label={t('household.joinLink.share')}
+                    title={t('household.joinLink.share')}
                     onClick={() =>
                       navigator
                         .share({
-                          title: 'Gå med i vårt hushåll i Foodie',
+                          title: t('household.joinLink.shareTitle'),
                           url
                         })
                         .catch(() => {
@@ -249,8 +265,8 @@ export function JoinLinkPanel() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label="Kopiera länken"
-                  title="Kopiera länken"
+                  aria-label={t('household.joinLink.copy')}
+                  title={t('household.joinLink.copy')}
                   onClick={() =>
                     navigator.clipboard
                       .writeText(url)
@@ -263,8 +279,8 @@ export function JoinLinkPanel() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label="Ta bort länken"
-                  title="Ta bort länken"
+                  aria-label={t('household.joinLink.remove')}
+                  title={t('household.joinLink.remove')}
                   disabled={busy}
                   onClick={() => remove.mutate()}
                 >
@@ -278,19 +294,19 @@ export function JoinLinkPanel() {
             role="status"
             className="sr-only"
           >
-            {copied ? 'Länken är kopierad.' : ''}
+            {copied ? t('household.joinLink.copied') : ''}
           </span>
         </>
       ) : link.data ? (
         <div className="grid gap-3">
           <div className="grid gap-1">
             <p className="text-sm">
-              Det finns en länk som gäller till{' '}
-              {expiresDate(link.data.expiresAt)}.
+              {t('household.joinLink.exists', {
+                date: expiresDate(link.data.expiresAt)
+              })}
             </p>
             <p className="text-muted-foreground text-xs">
-              Länken visas bara när den skapas. Skapa en ny om du behöver dela
-              den igen.
+              {t('household.joinLink.shownOnce')}
             </p>
           </div>
           <div className="flex justify-end gap-2">
@@ -299,13 +315,17 @@ export function JoinLinkPanel() {
               disabled={busy}
               onClick={() => remove.mutate()}
             >
-              {remove.isPending ? 'Tar bort…' : 'Ta bort länken'}
+              {remove.isPending
+                ? t('household.joinLink.removing')
+                : t('household.joinLink.remove')}
             </Button>
             <Button
               disabled={busy}
               onClick={() => create.mutate()}
             >
-              {create.isPending ? 'Skapar…' : 'Skapa ny länk'}
+              {create.isPending
+                ? t('common.creating')
+                : t('household.joinLink.createNew')}
             </Button>
           </div>
         </div>
@@ -315,7 +335,9 @@ export function JoinLinkPanel() {
             disabled={busy}
             onClick={() => create.mutate()}
           >
-            {create.isPending ? 'Skapar…' : 'Skapa länk'}
+            {create.isPending
+              ? t('common.creating')
+              : t('household.joinLink.create')}
           </Button>
         </div>
       )}
@@ -324,7 +346,7 @@ export function JoinLinkPanel() {
           role="alert"
           className="text-destructive text-sm"
         >
-          Något gick fel. Försök igen.
+          {t('app.somethingWentWrong')}
         </p>
       ) : null}
     </section>

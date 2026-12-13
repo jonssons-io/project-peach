@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Response, status
 
 from app.api_types import ApiDate
-from app.generated.models import CurrentPlans, Plan, PlanDaySideInput, PlanInput
+from app.generated.models import CurrentPlans, Plan, PlanDaySideInput, PlanInput, PlanLengthSuggestion
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
 from app.services.plans import PlanService
@@ -30,6 +30,11 @@ async def create_plan(body: PlanInput, household: CurrentHousehold, service: Ser
 @router.get("/current", operation_id="getCurrentPlans", response_model=CurrentPlans)
 async def get_current_plans(household: CurrentHousehold, service: Service) -> CurrentPlans:
     return await service.current(household)
+
+
+@router.get("/length-suggestion", operation_id="getPlanLengthSuggestion", response_model=PlanLengthSuggestion)
+async def get_plan_length_suggestion(household: CurrentHousehold, service: Service) -> PlanLengthSuggestion:
+    return await service.suggest_length(household)
 
 
 @router.delete(

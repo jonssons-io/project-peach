@@ -17,7 +17,9 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
 import { REC_FLASKFILE, REC_ROSTAD_BROCCOLI, REC_WRAPS } from '@/api/mock-ids'
+import { unitShort } from '@/features/ingredients/labels'
 import { createMockHandler } from '@/features/ingredients/mock-api'
+import { tk } from '@/test/tk'
 import { createRecipeMockHandler } from './mock-api'
 import { RecipePane } from './RecipePane'
 
@@ -88,27 +90,29 @@ describe('RecipePane', () => {
     renderPage(REC_FLASKFILE)
 
     const servings = (await screen.findByLabelText(
-      'portioner'
+      tk('recipes.view.servingsLabel')
     )) as HTMLSelectElement
     expect(servings.value).toBe('4')
-    expect(await screen.findByText('600 g')).toBeTruthy()
-    expect(screen.getByText('300 ml')).toBeTruthy()
+    expect(await screen.findByText(`600 ${unitShort('g')}`)).toBeTruthy()
+    expect(screen.getByText(`300 ${unitShort('ml')}`)).toBeTruthy()
 
     fireEvent.change(servings, {
       target: {
         value: '3'
       }
     })
-    expect(screen.getByText('450 g')).toBeTruthy()
-    expect(screen.getByText('225 ml')).toBeTruthy()
-    expect(screen.getByText('300 g')).toBeTruthy()
+    expect(screen.getByText(`450 ${unitShort('g')}`)).toBeTruthy()
+    expect(screen.getByText(`225 ${unitShort('ml')}`)).toBeTruthy()
+    expect(screen.getByText(`300 ${unitShort('g')}`)).toBeTruthy()
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Tillbaka till 4'
+        name: tk('recipes.view.backToServings', {
+          servings: 4
+        })
       })
     )
-    expect(screen.getByText('600 g')).toBeTruthy()
+    expect(screen.getByText(`600 ${unitShort('g')}`)).toBeTruthy()
   })
 
   it('lists the sides, linking a side recipe to its recipe', async () => {
@@ -123,11 +127,11 @@ describe('RecipePane', () => {
   it('shows the side tag on a side recipe', async () => {
     mockBackend()
     renderPage(REC_ROSTAD_BROCCOLI)
-    expect(await screen.findByTitle('Tillbehör')).toBeTruthy()
+    expect(await screen.findByTitle(tk('recipes.tags.side'))).toBeTruthy()
     // It has no sides of its own.
     expect(
       screen.queryByRole('heading', {
-        name: 'Tillbehör'
+        name: tk('recipes.view.sides')
       })
     ).toBeNull()
   })
@@ -137,7 +141,7 @@ describe('RecipePane', () => {
     renderPage(REC_ROSTAD_BROCCOLI)
     expect(
       await screen.findByRole('heading', {
-        name: 'Tillbehör till'
+        name: tk('recipes.view.sideFor')
       })
     ).toBeTruthy()
     const main = screen.getByRole('link', {
@@ -149,21 +153,23 @@ describe('RecipePane', () => {
   it('rounds pieces to halves', async () => {
     mockBackend()
     renderPage(REC_WRAPS)
-    const servings = await screen.findByLabelText('portioner')
-    expect(await screen.findByText('4 st')).toBeTruthy()
+    const servings = await screen.findByLabelText(
+      tk('recipes.view.servingsLabel')
+    )
+    expect(await screen.findByText(`4 ${unitShort('pieces')}`)).toBeTruthy()
     fireEvent.change(servings, {
       target: {
         value: '3'
       }
     })
-    expect(screen.getByText('6 st')).toBeTruthy()
+    expect(screen.getByText(`6 ${unitShort('pieces')}`)).toBeTruthy()
     fireEvent.change(servings, {
       target: {
         value: '1'
       }
     })
-    expect(screen.getByText('2 st')).toBeTruthy()
-    expect(screen.getByText('70 g')).toBeTruthy()
+    expect(screen.getByText(`2 ${unitShort('pieces')}`)).toBeTruthy()
+    expect(screen.getByText(`70 ${unitShort('g')}`)).toBeTruthy()
   })
 
   it('asks for edit mode from the pen button', async () => {
@@ -171,7 +177,7 @@ describe('RecipePane', () => {
     const { onEdit } = renderPage(REC_WRAPS)
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Redigera receptet'
+        name: tk('recipes.pane.editRecipe')
       })
     )
     expect(onEdit).toHaveBeenCalled()
@@ -182,12 +188,12 @@ describe('RecipePane', () => {
     const { onClose } = renderPage(REC_WRAPS)
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Ta bort receptet'
+        name: tk('recipes.pane.removeRecipe')
       })
     )
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Ta bort'
+        name: tk('common.remove')
       })
     )
     await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -197,17 +203,19 @@ describe('RecipePane', () => {
     const { onClose } = renderPage(REC_WRAPS)
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Ta bort receptet'
+        name: tk('recipes.pane.removeRecipe')
       })
     )
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Ta bort'
+        name: tk('common.remove')
       })
     )
     expect(
       await screen.findByText(
-        'Det går inte att ta bort Baconwraps eftersom det finns färdiga portioner av receptet i frysen. Ta ut dem ur frysen först.'
+        tk('recipes.errors.deleteInUse', {
+          name: 'Baconwraps'
+        })
       )
     ).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()

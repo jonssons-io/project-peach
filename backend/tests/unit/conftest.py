@@ -96,6 +96,7 @@ def mock_freezer_pack_repository() -> MagicMock:
     repo = MagicMock()
     repo.list_for_household = AsyncMock(return_value=[])
     repo.count_for_ingredient = AsyncMock(return_value=0)
+    repo.protein_totals = AsyncMock(return_value={})
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)

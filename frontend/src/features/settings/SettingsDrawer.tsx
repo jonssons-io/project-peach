@@ -3,6 +3,7 @@ import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlusIcon } from 'lucide-react'
 import { type ReactNode, useId } from 'react'
+import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { CheckboxField } from '@/components/form/CheckboxField'
 import { NumberField } from '@/components/form/NumberField'
@@ -18,30 +19,34 @@ import {
   DEFAULT_EVENT_COLOR,
   type DinnerCalendar,
   EVENT_COLORS,
+  eventColorName,
   type GoogleCalendar,
   isEventColorId
 } from '@/features/calendar/api'
+import { t } from '@/lib/i18n'
 import {
   type HouseholdSettings,
   LIMITS,
   saveSettings,
   settingsQueryKey,
   settingsQueryOptions,
-  WEEKDAY_LABELS,
   WEEKDAYS,
-  type Weekday
+  type Weekday,
+  weekdayLabel
 } from './settings'
 
-const COLOR_OPTIONS = EVENT_COLORS.map((color) => ({
-  value: color.id,
-  label: color.name,
-  color: color.hex
-}))
+const colorOptions = () =>
+  EVENT_COLORS.map((color) => ({
+    value: color.id,
+    label: eventColorName(color.id),
+    color: color.hex
+  }))
 
-const WEEKDAY_OPTIONS = WEEKDAYS.map((day) => ({
-  value: day,
-  label: WEEKDAY_LABELS[day]
-}))
+const weekdayOptions = () =>
+  WEEKDAYS.map((day) => ({
+    value: day,
+    label: weekdayLabel(day)
+  }))
 
 type SettingsDrawerProps = {
   open: boolean
@@ -50,12 +55,13 @@ type SettingsDrawerProps = {
 
 /** The household's planner settings, opened from the profile menu. */
 export function SettingsDrawer({ open, onOpenChange }: SettingsDrawerProps) {
+  const { t } = useTranslation()
   return (
     <DrawerShell
       open={open}
       onOpenChange={onOpenChange}
-      title="Inställningar"
-      description="Gäller hela hushållet och styr hur planeringen görs."
+      title={t('settings.title')}
+      description={t('settings.description')}
     >
       {open ? <SettingsPanel onDone={() => onOpenChange(false)} /> : null}
     </DrawerShell>
@@ -77,7 +83,10 @@ function SettingsPanel({ onDone }: { onDone: () => void }) {
 }
 
 function Loading() {
-  return <p className="p-4 text-muted-foreground text-sm">Laddar…</p>
+  const { t } = useTranslation()
+  return (
+    <p className="p-4 text-muted-foreground text-sm">{t('common.loading')}</p>
+  )
 }
 
 function LoadedSettings({
@@ -87,6 +96,7 @@ function LoadedSettings({
   householdId: string
   onDone: () => void
 }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const settings = useQuery(settingsQueryOptions(householdId))
   const calendar = useCalendarContext()
@@ -106,12 +116,12 @@ function LoadedSettings({
         role="alert"
         className="grid justify-items-start gap-3 p-4 text-sm"
       >
-        <p>Det gick inte att hämta inställningarna.</p>
+        <p>{t('settings.loadFailed')}</p>
         <Button
           variant="outline"
           onClick={() => settings.refetch()}
         >
-          Försök igen
+          {t('common.retry')}
         </Button>
       </div>
     )
@@ -291,10 +301,14 @@ export function wholeNumberError(
   optional = false
 ): string | undefined {
   const trimmed = text.trim()
-  if (trimmed === '') return optional ? undefined : 'Fyll i ett värde.'
+  if (trimmed === '')
+    return optional ? undefined : t('settings.validation.required')
   const value = Number(trimmed)
   if (!Number.isInteger(value) || value < range.min || value > range.max) {
-    return `Ange ett heltal mellan ${range.min} och ${range.max}.`
+    return t('settings.validation.wholeNumber', {
+      min: range.min,
+      max: range.max
+    })
   }
   return undefined
 }
@@ -315,6 +329,7 @@ export function SettingsForm({
   saveFailed = false,
   calendar
 }: SettingsFormProps) {
+  const { t } = useTranslation()
   const form = useForm({
     defaultValues: toFormValues(initial),
     onSubmit: async ({ value }) => {
@@ -341,13 +356,13 @@ export function SettingsForm({
       <div className="grid flex-1 content-start gap-8 overflow-y-auto p-4">
         {calendar ? (
           <Section
-            title="Google Kalender"
-            hint="Bekräftade middagar läggs in som heldagshändelser med emoji, recept och tillbehör. Foodie skriver bara till kalendern och läser aldrig från den."
+            title={t('settings.calendar.title')}
+            hint={t('settings.calendar.hint')}
           >
             {!calendar.access.granted && !initial.dinnerCalendar ? (
               <ConnectCalendar
                 access={calendar.access}
-                text="Koppla ditt Google-konto för att välja kalender. Google frågar om lov att se dina kalendrar och lägga in händelser."
+                text={t('settings.calendar.connectToChoose')}
               />
             ) : (
               <>
@@ -355,12 +370,12 @@ export function SettingsForm({
                   {(field) => (
                     <SelectField
                       field={field}
-                      label="Kalender"
+                      label={t('settings.calendar.label')}
                       options={calendarOptions(
                         calendar,
                         initial.dinnerCalendar
                       )}
-                      info="Middagarna skrivs med Google-kontot hos den som valde kalendern."
+                      info={t('settings.calendar.info')}
                       assistiveText={calendarAssistiveText(
                         calendar,
                         initial.dinnerCalendar
@@ -371,7 +386,7 @@ export function SettingsForm({
                 {!calendar.access.granted ? (
                   <ConnectCalendar
                     access={calendar.access}
-                    text="Vill du byta kalender? Koppla ditt eget Google-konto först."
+                    text={t('settings.calendar.connectToSwitch')}
                   />
                 ) : null}
                 <form.Subscribe selector={(state) => state.values.calendarId}>
@@ -381,9 +396,11 @@ export function SettingsForm({
                         {(field) => (
                           <SwatchField
                             field={field}
-                            label="Färg"
-                            options={COLOR_OPTIONS}
-                            assistiveText="För middagarna i kalendern"
+                            label={t('settings.calendar.colorLabel')}
+                            options={colorOptions()}
+                            assistiveText={t(
+                              'settings.calendar.colorAssistive'
+                            )}
                           />
                         )}
                       </form.Field>
@@ -396,8 +413,8 @@ export function SettingsForm({
         ) : null}
 
         <Section
-          title="Matlagningstid"
-          hint="Längsta tid att laga mat per veckodag. Lämna tomt för ingen gräns."
+          title={t('settings.cookingTime.title')}
+          hint={t('settings.cookingTime.hint')}
         >
           <div className="grid grid-cols-2 gap-x-4 gap-y-3">
             {WEEKDAYS.map((day) => (
@@ -412,9 +429,9 @@ export function SettingsForm({
                 {(field) => (
                   <NumberField
                     field={field}
-                    label={WEEKDAY_LABELS[day]}
-                    unit="min"
-                    placeholder="Ingen gräns"
+                    label={weekdayLabel(day)}
+                    unit={t('settings.units.minutes')}
+                    placeholder={t('settings.cookingTime.noLimit')}
                   />
                 )}
               </form.Field>
@@ -423,8 +440,8 @@ export function SettingsForm({
         </Section>
 
         <Section
-          title="Variation"
-          hint="Hur många dagar som måste gå innan något får komma tillbaka. Restdagar räknas inte."
+          title={t('settings.variety.title')}
+          hint={t('settings.variety.hint')}
         >
           <form.Field
             name="proteinGapDays"
@@ -435,11 +452,11 @@ export function SettingsForm({
             {(field) => (
               <NumberField
                 field={field}
-                label="Samma protein"
+                label={t('settings.variety.proteinLabel')}
                 required
-                unit="dagar"
-                info="Gäller receptets huvudprotein, om det har flera."
-                assistiveText="T.ex. bacon"
+                unit={t('settings.units.days')}
+                info={t('settings.variety.proteinInfo')}
+                assistiveText={t('settings.variety.proteinAssistive')}
               />
             )}
           </form.Field>
@@ -452,11 +469,11 @@ export function SettingsForm({
             {(field) => (
               <NumberField
                 field={field}
-                label="Samma proteinfamilj"
+                label={t('settings.variety.proteinFamilyLabel')}
                 required
-                unit="dagar"
-                info="Bacon och fläskfilé hör båda till fläsk och räknas som samma familj."
-                assistiveText="T.ex. fläsk"
+                unit={t('settings.units.days')}
+                info={t('settings.variety.proteinFamilyInfo')}
+                assistiveText={t('settings.variety.proteinFamilyAssistive')}
               />
             )}
           </form.Field>
@@ -469,24 +486,24 @@ export function SettingsForm({
             {(field) => (
               <NumberField
                 field={field}
-                label="Samma recept"
+                label={t('settings.variety.recipeLabel')}
                 required
-                unit="dagar"
+                unit={t('settings.units.days')}
               />
             )}
           </form.Field>
         </Section>
 
-        <Section title="Handling">
+        <Section title={t('settings.shopping.title')}>
           <form.Field name="bigShoppingDay">
             {(field) => (
               <SelectField
                 field={field}
-                label="Storhandling"
+                label={t('settings.shopping.bigLabel')}
                 required
-                options={WEEKDAY_OPTIONS}
-                info="Allt till en ny plan handlas den här veckodagen, senast dagen innan planen börjar."
-                assistiveText="Inför varje ny plan"
+                options={weekdayOptions()}
+                info={t('settings.shopping.bigInfo')}
+                assistiveText={t('settings.shopping.bigAssistive')}
               />
             )}
           </form.Field>
@@ -494,17 +511,17 @@ export function SettingsForm({
             {(field) => (
               <SelectField
                 field={field}
-                label="Veckohandling"
+                label={t('settings.shopping.weeklyLabel')}
                 required
-                options={WEEKDAY_OPTIONS}
-                info="Färskvaror för planens kommande vecka handlas den här veckodagen."
-                assistiveText="Färskvaror varje vecka"
+                options={weekdayOptions()}
+                info={t('settings.shopping.weeklyInfo')}
+                assistiveText={t('settings.shopping.weeklyAssistive')}
               />
             )}
           </form.Field>
         </Section>
 
-        <Section title="Portioner och rester">
+        <Section title={t('settings.servings.title')}>
           <form.Field
             name="defaultServings"
             validators={{
@@ -515,10 +532,10 @@ export function SettingsForm({
             {(field) => (
               <NumberField
                 field={field}
-                label="Portioner"
+                label={t('settings.servings.defaultLabel')}
                 required
-                unit="st"
-                assistiveText="Till en vanlig middag"
+                unit={t('settings.units.pieces')}
+                assistiveText={t('settings.servings.defaultAssistive')}
               />
             )}
           </form.Field>
@@ -532,11 +549,11 @@ export function SettingsForm({
             {(field) => (
               <NumberField
                 field={field}
-                label="Packtolerans"
+                label={t('settings.servings.toleranceLabel')}
                 required
                 unit="%"
-                info="Inom toleransen blir portionerna lite större eller mindre. Utanför den ändras antalet portioner efter paketet."
-                assistiveText="Hur mycket ett helt paket får skilja från receptet"
+                info={t('settings.servings.toleranceInfo')}
+                assistiveText={t('settings.servings.toleranceAssistive')}
               />
             )}
           </form.Field>
@@ -544,8 +561,8 @@ export function SettingsForm({
             {(field) => (
               <CheckboxField
                 field={field}
-                label="Laga dubbelt av restvänliga recept"
-                assistiveText="Det extra fryses in, eller äts inom 2 dagar. Välj per middag under Rester i planen."
+                label={t('settings.servings.leftoversLabel')}
+                assistiveText={t('settings.servings.leftoversAssistive')}
               />
             )}
           </form.Field>
@@ -558,7 +575,7 @@ export function SettingsForm({
             role="alert"
             className="text-destructive text-sm"
           >
-            Det gick inte att spara. Försök igen.
+            {t('settings.saveFailed')}
           </p>
         ) : null}
         <form.Subscribe
@@ -573,13 +590,13 @@ export function SettingsForm({
                 variant="outline"
                 onClick={onCancel}
               >
-                Avbryt
+                {t('common.cancel')}
               </Button>
               <Button
                 type="submit"
                 disabled={!canSubmit || isSubmitting}
               >
-                {isSubmitting ? 'Sparar…' : 'Spara'}
+                {isSubmitting ? t('common.saving') : t('common.save')}
               </Button>
             </div>
           )}
@@ -596,7 +613,7 @@ function calendarOptions(
   const options = [
     {
       value: '',
-      label: 'Ingen synk'
+      label: t('settings.calendar.noSync')
     }
   ]
   const listed = calendar.access.granted ? (calendar.calendars ?? []) : []
@@ -609,7 +626,11 @@ function calendarOptions(
   for (const option of listed) {
     options.push({
       value: option.id,
-      label: option.primary ? `${option.name} (din huvudkalender)` : option.name
+      label: option.primary
+        ? t('settings.calendar.primary', {
+            name: option.name
+          })
+        : option.name
     })
   }
   return options
@@ -620,19 +641,24 @@ function calendarAssistiveText(
   current: DinnerCalendar | null
 ): string {
   if (calendar.access.granted && calendar.calendarsFailed) {
-    return 'Det gick inte att hämta dina kalendrar. Stäng och öppna inställningarna igen.'
+    return t('settings.calendar.loadFailed')
   }
   if (calendar.access.granted && !calendar.calendars) {
-    return 'Hämtar dina kalendrar…'
+    return t('settings.calendar.loading')
   }
   if (current && current.connectedByUserId !== calendar.currentUserId) {
     const name =
-      calendar.memberName(current.connectedByUserId) ?? 'en annan medlem'
+      calendar.memberName(current.connectedByUserId) ??
+      t('settings.calendar.otherMember')
     return calendar.access.granted
-      ? `Kopplad av ${name}. Byter du kalender skrivs middagarna med ditt konto.`
-      : `Kopplad av ${name}.`
+      ? t('settings.calendar.connectedBySwitching', {
+          name
+        })
+      : t('settings.calendar.connectedBy', {
+          name
+        })
   }
-  return 'En befintlig kalender, t.ex. familjens'
+  return t('settings.calendar.assistive')
 }
 
 function ConnectCalendar({
@@ -642,6 +668,7 @@ function ConnectCalendar({
   access: CalendarAccess
   text: string
 }) {
+  const { t } = useTranslation()
   return (
     <div className="grid justify-items-start gap-2">
       <p className="text-muted-foreground text-sm">{text}</p>
@@ -652,14 +679,16 @@ function ConnectCalendar({
         onClick={() => void access.connect()}
       >
         <CalendarPlusIcon />
-        {access.connecting ? 'Öppnar Google…' : 'Koppla Google Kalender'}
+        {access.connecting
+          ? t('settings.calendar.connecting')
+          : t('settings.calendar.connect')}
       </Button>
       {access.failed ? (
         <p
           role="alert"
           className="text-destructive text-sm"
         >
-          Det gick inte att öppna Google. Försök igen.
+          {t('settings.calendar.connectFailed')}
         </p>
       ) : null}
     </div>

@@ -1,5 +1,6 @@
 import { PlusIcon, XIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ControlProps } from '@/components/form/Field'
 import { Input } from '@/components/ui/input'
 import type { Ingredient } from '@/features/ingredients/api'
@@ -67,6 +68,7 @@ export function SidePicker({
   onBlur,
   onAddNew
 }: SidePickerProps) {
+  const { t } = useTranslation()
   const listId = useId()
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
@@ -156,8 +158,10 @@ export function SidePicker({
           autoComplete="off"
           placeholder={
             full
-              ? `Högst ${RECIPE_LIMITS.sides} tillbehör`
-              : 'Sök ingrediens eller recept'
+              ? t('recipes.sidePicker.placeholderFull', {
+                  max: RECIPE_LIMITS.sides
+                })
+              : t('recipes.sidePicker.placeholder')
           }
           value={query}
           onFocus={() => setOpen(true)}
@@ -204,7 +208,7 @@ export function SidePicker({
           <div
             id={listId}
             role="listbox"
-            aria-label="Tillbehör"
+            aria-label={t('recipes.sidePicker.listLabel')}
             className="absolute top-full right-0 left-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
           >
             {options.map((option, index) => (
@@ -228,7 +232,9 @@ export function SidePicker({
                   <>
                     <span className="flex-1 truncate">{option.name}</span>
                     <span className="text-muted-foreground text-xs">
-                      {option.side.kind === 'recipe' ? 'Recept' : 'Ingrediens'}
+                      {option.side.kind === 'recipe'
+                        ? t('recipes.sidePicker.kindRecipe')
+                        : t('recipes.sidePicker.kindIngredient')}
                     </span>
                   </>
                 ) : (
@@ -236,8 +242,10 @@ export function SidePicker({
                     <PlusIcon className="size-4 text-muted-foreground" />
                     <span className="truncate">
                       {option.name
-                        ? `Lägg till ”${option.name}” som ny ingrediens`
-                        : 'Ny ingrediens'}
+                        ? t('recipes.newIngredientOption.named', {
+                            name: option.name
+                          })
+                        : t('recipes.newIngredientOption.unnamed')}
                     </span>
                   </>
                 )}
@@ -249,7 +257,7 @@ export function SidePicker({
 
       {value.length > 0 ? (
         <ul
-          aria-label="Valda tillbehör"
+          aria-label={t('recipes.sidePicker.pickedLabel')}
           className="flex flex-wrap gap-1.5"
         >
           {value.map((side) => {
@@ -265,15 +273,21 @@ export function SidePicker({
                 <span className={name ? undefined : 'italic'}>
                   {name ??
                     (side.kind === 'recipe'
-                      ? 'Okänt recept'
-                      : 'Okänd ingrediens')}
+                      ? t('recipes.unknownRecipe')
+                      : t('recipes.unknownIngredient'))}
                 </span>
                 {side.kind === 'recipe' ? (
-                  <span className="sr-only"> (recept)</span>
+                  <span className="sr-only">{t('recipes.recipeSuffix')}</span>
                 ) : null}
                 <button
                   type="button"
-                  aria-label={`Ta bort ${name ?? 'tillbehöret'}`}
+                  aria-label={
+                    name
+                      ? t('recipes.sidePicker.remove', {
+                          name
+                        })
+                      : t('recipes.sidePicker.removeUnnamed')
+                  }
                   className="flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   onClick={() => remove(side)}
                 >

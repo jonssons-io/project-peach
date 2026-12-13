@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptJoinLinkData, AcceptJoinLinkErrors, AcceptJoinLinkResponses, CreateFreezerMealData, CreateFreezerMealErrors, CreateFreezerMealResponses, CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateJoinLinkData, CreateJoinLinkErrors, CreateJoinLinkResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteFreezerMealData, DeleteFreezerMealErrors, DeleteFreezerMealResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteJoinLinkData, DeleteJoinLinkErrors, DeleteJoinLinkResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, GetHealthData, GetHealthResponses, GetJoinLinkData, GetJoinLinkErrors, GetJoinLinkResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListFreezerMealsData, ListFreezerMealsErrors, ListFreezerMealsResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, PreviewJoinLinkData, PreviewJoinLinkErrors, PreviewJoinLinkResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UpdateFreezerMealData, UpdateFreezerMealErrors, UpdateFreezerMealResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryResponses } from './types.gen';
+import type { AcceptJoinLinkData, AcceptJoinLinkErrors, AcceptJoinLinkResponses, ConfirmPlanData, ConfirmPlanErrors, ConfirmPlanResponses, CreateFreezerMealData, CreateFreezerMealErrors, CreateFreezerMealResponses, CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateJoinLinkData, CreateJoinLinkErrors, CreateJoinLinkResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, DeleteFreezerMealData, DeleteFreezerMealErrors, DeleteFreezerMealResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteJoinLinkData, DeleteJoinLinkErrors, DeleteJoinLinkResponses, DeletePlanData, DeletePlanErrors, DeletePlanResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, GetCurrentPlansData, GetCurrentPlansErrors, GetCurrentPlansResponses, GetHealthData, GetHealthResponses, GetJoinLinkData, GetJoinLinkErrors, GetJoinLinkResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, ListFreezerMealsData, ListFreezerMealsErrors, ListFreezerMealsResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, PreviewJoinLinkData, PreviewJoinLinkErrors, PreviewJoinLinkResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, SetPlanDaySideData, SetPlanDaySideErrors, SetPlanDaySideResponses, UpdateFreezerMealData, UpdateFreezerMealErrors, UpdateFreezerMealResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryOrderData, UpdateStoreCategoryOrderErrors, UpdateStoreCategoryOrderResponses, UpdateStoreCategoryResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -112,7 +112,9 @@ export const updateSettings = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * List the household's store categories, sorted by name A–Ö.
+ * List the household's store categories in its store order.
+ *
+ * The categories come in the household's store order, which `updateStoreCategoryOrder` sets. Categories the household had before store orders existed start sorted by name A–Ö, and every category added since goes last, so a household that never changes the order sees its categories in the order they were added after those.
  */
 export const listStoreCategories = <ThrowOnError extends boolean = false>(options?: Options<ListStoreCategoriesData, ThrowOnError>): RequestResult<ListStoreCategoriesResponses, ListStoreCategoriesErrors, ThrowOnError> => (options?.client ?? client).get<ListStoreCategoriesResponses, ListStoreCategoriesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -121,7 +123,7 @@ export const listStoreCategories = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * Add a store category to the household.
+ * Add a store category to the household. It goes last in the store order.
  */
 export const createStoreCategory = <ThrowOnError extends boolean = false>(options: Options<CreateStoreCategoryData, ThrowOnError>): RequestResult<CreateStoreCategoryResponses, CreateStoreCategoryErrors, ThrowOnError> => (options.client ?? client).post<CreateStoreCategoryResponses, CreateStoreCategoryErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -134,7 +136,24 @@ export const createStoreCategory = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * Rename a store category. Its ingredients stay in it.
+ * Set the household's store order.
+ *
+ * Replaces the whole order: `ids` lists every store category of the household once, in the new order. Sending the same order again changes nothing, so a client that kept an order while offline can send it later. If a member added a category in the meantime, the list misses it and the answer is `422`; the client then shows the order from `listStoreCategories` again. The categories' names and ingredients don't change.
+ *
+ * This path is literal and sits next to `/api/v1/store-categories/{storeCategoryId}`; `order` is never taken as a category id.
+ */
+export const updateStoreCategoryOrder = <ThrowOnError extends boolean = false>(options: Options<UpdateStoreCategoryOrderData, ThrowOnError>): RequestResult<UpdateStoreCategoryOrderResponses, UpdateStoreCategoryOrderErrors, ThrowOnError> => (options.client ?? client).put<UpdateStoreCategoryOrderResponses, UpdateStoreCategoryOrderErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/store-categories/order',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Rename a store category. Its ingredients stay in it, and it keeps its place in the store order.
  */
 export const updateStoreCategory = <ThrowOnError extends boolean = false>(options: Options<UpdateStoreCategoryData, ThrowOnError>): RequestResult<UpdateStoreCategoryResponses, UpdateStoreCategoryErrors, ThrowOnError> => (options.client ?? client).put<UpdateStoreCategoryResponses, UpdateStoreCategoryErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -323,7 +342,7 @@ export const createRecipe = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Remove a recipe from the household.
  *
- * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a ready-made meal of the recipe in the freezer: remove those meals first. A side recipe is taken off every main's `sides` when it is removed, with no `409`. Planned dinners never block it: a recipe can always be removed even when plan days have it.
+ * A recipe that something in the household still uses can't be removed, and gives `409` with `code` `inUse`. For now that means a ready-made meal of the recipe in the freezer: remove those meals first. A side recipe is taken off every main's `sides` when it is removed, with no `409`. Planned dinners never block it: a recipe can always be removed even when plan days have it. Days from today on (the household's date in Swedish time) that have it lose their dinner, in drafts and active plans alike. Days before today keep the dinner, with the recipe's name and `recipeId` null. A refused delete (`409`) changes no plan day.
  */
 export const deleteRecipe = <ThrowOnError extends boolean = false>(options: Options<DeleteRecipeData, ThrowOnError>): RequestResult<DeleteRecipeResponses, DeleteRecipeErrors, ThrowOnError> => (options.client ?? client).delete<DeleteRecipeResponses, DeleteRecipeErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -479,6 +498,71 @@ export const previewJoinLink = <ThrowOnError extends boolean = false>(options: O
 export const acceptJoinLink = <ThrowOnError extends boolean = false>(options: Options<AcceptJoinLinkData, ThrowOnError>): RequestResult<AcceptJoinLinkResponses, AcceptJoinLinkErrors, ThrowOnError> => (options.client ?? client).post<AcceptJoinLinkResponses, AcceptJoinLinkErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/join-links/accept',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Start a plan for a period. The app proposes a dinner for each day, as a draft.
+ *
+ * Makes a draft for the period, with the planner's proposal for every day (see `Plan`). The draft replaces the household's existing draft, if it has one. Nothing else changes until the draft is confirmed.
+ *
+ * `409` with `code` `planActive` while the household has an active plan whose last day hasn't passed. `422` for an invalid period (see `PlanInput`).
+ */
+export const createPlan = <ThrowOnError extends boolean = false>(options: Options<CreatePlanData, ThrowOnError>): RequestResult<CreatePlanResponses, CreatePlanErrors, ThrowOnError> => (options.client ?? client).post<CreatePlanResponses, CreatePlanErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/plans',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get the household's active plan and its draft.
+ */
+export const getCurrentPlans = <ThrowOnError extends boolean = false>(options?: Options<GetCurrentPlansData, ThrowOnError>): RequestResult<GetCurrentPlansResponses, GetCurrentPlansErrors, ThrowOnError> => (options?.client ?? client).get<GetCurrentPlansResponses, GetCurrentPlansErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/plans/current',
+    ...options
+});
+
+/**
+ * Discard a draft.
+ *
+ * Only a draft can be discarded. An active plan gives `409` with `code` `planNotDraft`.
+ */
+export const deletePlan = <ThrowOnError extends boolean = false>(options: Options<DeletePlanData, ThrowOnError>): RequestResult<DeletePlanResponses, DeletePlanErrors, ThrowOnError> => (options.client ?? client).delete<DeletePlanResponses, DeletePlanErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/plans/{planId}',
+    ...options
+});
+
+/**
+ * Confirm a draft, which makes it the active plan.
+ *
+ * The draft becomes the household's active plan, with its days as they are. `409` with `code` `planNotDraft` when the plan isn't a draft, and with `code` `planActive` while the household has another active plan whose last day hasn't passed. `422` when the draft's last day has passed.
+ */
+export const confirmPlan = <ThrowOnError extends boolean = false>(options: Options<ConfirmPlanData, ThrowOnError>): RequestResult<ConfirmPlanResponses, ConfirmPlanErrors, ThrowOnError> => (options.client ?? client).post<ConfirmPlanResponses, ConfirmPlanErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/plans/{planId}/confirm',
+    ...options
+});
+
+/**
+ * Change or remove the side of a planned dinner.
+ *
+ * Sets the day's side to another of its recipe's preferred `sides`, or removes it with `side: null`. The rest of the plan stays as it is. It works on the draft and on the active plan, on a day from today on that has a dinner. Sending the side the day already has changes nothing.
+ *
+ * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, a day with no dinner, or a side that isn't one of the recipe's `sides`.
+ */
+export const setPlanDaySide = <ThrowOnError extends boolean = false>(options: Options<SetPlanDaySideData, ThrowOnError>): RequestResult<SetPlanDaySideResponses, SetPlanDaySideErrors, ThrowOnError> => (options.client ?? client).put<SetPlanDaySideResponses, SetPlanDaySideErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/plans/{planId}/days/{date}/side',
     ...options,
     headers: {
         'Content-Type': 'application/json',

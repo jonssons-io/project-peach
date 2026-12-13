@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ING_PASTA, ING_SALT } from '@/api/mock-ids'
+import { uncategorised, unitShort } from '@/features/ingredients/labels'
+import { formatDay, weekdayShort } from '@/features/plan/dates'
+import { tk } from '@/test/tk'
 import type { ShoppingItem, ShoppingList } from './api'
 import {
   defaultList,
@@ -11,7 +14,8 @@ import {
   listState,
   listTitle,
   othersShopping,
-  shareAtHome
+  shareAtHome,
+  shortListTitle
 } from './labels'
 
 describe('formatNames', () => {
@@ -31,14 +35,24 @@ describe('formatNames', () => {
         shopper('Anna'),
         shopper('Erik')
       ])
-    ).toBe('Anna och Erik')
+    ).toBe(
+      tk('shopping.namesJoined', {
+        first: 'Anna',
+        last: 'Erik'
+      })
+    )
     expect(
       formatNames([
         shopper('Anna'),
         shopper('Erik'),
         shopper('Bo')
       ])
-    ).toBe('Anna, Erik och Bo')
+    ).toBe(
+      tk('shopping.namesJoined', {
+        first: 'Anna, Erik',
+        last: 'Bo'
+      })
+    )
   })
 })
 
@@ -95,8 +109,8 @@ describe('formatAmount', () => {
   })
 
   it('rounds pieces up to whole ones', () => {
-    expect(formatAmount(2.5, 'pieces')).toBe('3 st')
-    expect(formatAmount(8, 'pieces')).toBe('8 st')
+    expect(formatAmount(2.5, 'pieces')).toBe(`3 ${unitShort('pieces')}`)
+    expect(formatAmount(8, 'pieces')).toBe(`8 ${unitShort('pieces')}`)
   })
 
   it('shows nothing for a missing amount', () => {
@@ -186,7 +200,7 @@ describe('groupItems', () => {
         ]
       ],
       [
-        'Utan kategori',
+        uncategorised(),
         [
           'Toapapper'
         ]
@@ -200,7 +214,8 @@ describe('groupItems', () => {
 
 describe('lists', () => {
   it('names the big list and the weekly ones by week', () => {
-    expect(listTitle(list({}))).toBe('Storhandling')
+    expect(listTitle(list({}))).toBe(tk('shopping.listTitle.big'))
+    expect(shortListTitle(list({}))).toBe(tk('shopping.listTitle.big'))
     expect(
       listTitle(
         list({
@@ -208,8 +223,26 @@ describe('lists', () => {
           shoppingDay: '2026-12-26'
         })
       )
-    ).toBe('Färskvaror v. 52')
-    expect(formatShoppingDay('2026-12-19')).toBe('lör 19 dec')
+    ).toBe(
+      tk('shopping.listTitle.perishables', {
+        week: 52
+      })
+    )
+    expect(
+      shortListTitle(
+        list({
+          kind: 'perishables',
+          shoppingDay: '2026-12-26'
+        })
+      )
+    ).toBe(
+      tk('shopping.listTitle.perishablesShort', {
+        week: 52
+      })
+    )
+    expect(formatShoppingDay('2026-12-19')).toBe(
+      `${weekdayShort('2026-12-19').toLocaleLowerCase('sv')} ${formatDay('2026-12-19')}`
+    )
   })
 
   it('opens the next list with something to buy', () => {
@@ -343,14 +376,18 @@ describe('inventory', () => {
   })
 
   it('says why a day has nothing to buy', () => {
-    expect(listState(list({}))).toBe('Inget att handla')
+    expect(listState(list({}))).toBe(tk('shopping.listState.empty'))
     expect(
       listState(
         list({
           finished: true
         })
       )
-    ).toBe('Klart')
-    expect(listState(lists[0])).toBe('1 kvar')
+    ).toBe(tk('shopping.listState.finished'))
+    expect(listState(lists[0])).toBe(
+      tk('shopping.listState.left', {
+        items: 1
+      })
+    )
   })
 })

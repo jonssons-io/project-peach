@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Button } from '@/components/ui/button'
 import { freezerPacksQueryOptions } from '@/features/freezer/api'
@@ -34,15 +35,20 @@ export function IngredientDrawer({
   initialName,
   onSaved
 }: IngredientDrawerProps) {
+  const { t } = useTranslation()
   return (
     <DrawerShell
       open={open}
       onOpenChange={onOpenChange}
-      title={ingredient ? 'Redigera ingrediens' : 'Ny ingrediens'}
+      title={
+        ingredient
+          ? t('ingredients.drawer.titleEdit')
+          : t('ingredients.drawer.titleAdd')
+      }
       description={
         ingredient
-          ? 'Ändringen gäller i alla recept som använder den.'
-          : 'Ingredienslistan delas av hela hushållet.'
+          ? t('ingredients.drawer.descriptionEdit')
+          : t('ingredients.drawer.descriptionAdd')
       }
     >
       {open ? (
@@ -68,6 +74,7 @@ function IngredientPanel({
   onClose: () => void
   onSaved?: (ingredient: Ingredient) => void
 }) {
+  const { t } = useTranslation()
   const categories = useQuery(storeCategoriesQueryOptions())
   const ingredients = useQuery(ingredientsQueryOptions())
   const save = useSaveIngredient()
@@ -97,7 +104,9 @@ function IngredientPanel({
       : undefined
 
   if (categories.isPending || ingredients.isPending || families.isPending) {
-    return <p className="p-4 text-muted-foreground text-sm">Laddar…</p>
+    return (
+      <p className="p-4 text-muted-foreground text-sm">{t('common.loading')}</p>
+    )
   }
 
   if (categories.isError || ingredients.isError || families.isError) {
@@ -106,7 +115,7 @@ function IngredientPanel({
         role="alert"
         className="grid justify-items-start gap-3 p-4 text-sm"
       >
-        <p>Det gick inte att hämta kategorierna och proteinfamiljerna.</p>
+        <p>{t('ingredients.drawer.loadFailed')}</p>
         <Button
           variant="outline"
           onClick={() => {
@@ -115,7 +124,7 @@ function IngredientPanel({
             void families.refetch()
           }}
         >
-          Försök igen
+          {t('common.retry')}
         </Button>
       </div>
     )

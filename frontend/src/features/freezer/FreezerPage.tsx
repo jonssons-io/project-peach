@@ -9,6 +9,7 @@ import {
   Trash2Icon
 } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -64,12 +65,14 @@ type Deleting =
   | {
       kind: 'pack'
       pack: FreezerPack
-      label: string
+      /** The confirm dialog's title. */
+      title: string
     }
   | {
       kind: 'meal'
       meal: FreezerMeal
-      label: string
+      /** The confirm dialog's title. */
+      title: string
     }
 
 /**
@@ -77,6 +80,7 @@ type Deleting =
  * pack grouped per ingredient.
  */
 export function FreezerPage() {
+  const { t } = useTranslation()
   const stash = useQuery(freezerPacksQueryOptions())
   const ingredients = useQuery(ingredientsQueryOptions())
   const meals = useQuery(freezerMealsQueryOptions())
@@ -108,12 +112,12 @@ export function FreezerPage() {
       open: true,
       pack
     })
-  const askDelete = (pack: FreezerPack, label: string) => {
+  const askDelete = (pack: FreezerPack, title: string) => {
     removePack.reset()
     setDeleting({
       kind: 'pack',
       pack,
-      label
+      title
     })
   }
   const openNewMeal = (recipeId?: string) =>
@@ -126,12 +130,12 @@ export function FreezerPage() {
       open: true,
       meal
     })
-  const askDeleteMeal = (meal: FreezerMeal, label: string) => {
+  const askDeleteMeal = (meal: FreezerMeal, title: string) => {
     removeMeal.reset()
     setDeleting({
       kind: 'meal',
       meal,
-      label
+      title
     })
   }
 
@@ -147,7 +151,7 @@ export function FreezerPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 font-semibold text-2xl">
           <FrozenIcon className="size-6" />
-          Frysen
+          {t('freezer.page.title')}
         </h1>
         <AddMenu
           onMeal={() => openNewMeal()}
@@ -156,13 +160,13 @@ export function FreezerPage() {
       </div>
 
       {queries.some((q) => q.isPending) ? (
-        <p className="text-muted-foreground">Laddar frysen…</p>
+        <p className="text-muted-foreground">{t('freezer.page.loading')}</p>
       ) : queries.some((q) => q.isError) ? (
         <div
           role="alert"
           className="grid justify-items-start gap-3"
         >
-          <p>Det gick inte att hämta frysen.</p>
+          <p>{t('freezer.page.loadFailed')}</p>
           <Button
             variant="outline"
             onClick={() => {
@@ -171,16 +175,14 @@ export function FreezerPage() {
               }
             }}
           >
-            Försök igen
+            {t('common.retry')}
           </Button>
         </div>
       ) : groups.length === 0 && mealGroups.length === 0 ? (
         <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
-          <p className="font-medium">Frysen är tom</p>
+          <p className="font-medium">{t('freezer.page.emptyTitle')}</p>
           <p className="text-muted-foreground text-sm">
-            Lägg in färdiga rätter och det ni har av ingredienser, en i taget
-            eller flera lika stora på en gång. Planeringen använder det som
-            finns här.
+            {t('freezer.page.emptyDescription')}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -188,14 +190,14 @@ export function FreezerPage() {
               onClick={() => openNewMeal()}
             >
               <ReadyMealIcon />
-              Färdig rätt
+              {t('freezer.page.readyMeal')}
             </Button>
             <Button
               variant="outline"
               onClick={() => openNew()}
             >
               <FrozenIcon />
-              Ingrediens
+              {t('freezer.page.ingredient')}
             </Button>
           </div>
         </div>
@@ -208,14 +210,14 @@ export function FreezerPage() {
             onDelete={askDeleteMeal}
           />
           <StashSection
-            title="Hela förpackningar"
+            title={t('freezer.page.wholePacksTitle')}
             groups={groups.filter((g) => !isLoose(g))}
             onAdd={openNew}
             onEdit={openEdit}
             onDelete={askDelete}
           />
           <StashSection
-            title="Lösvikt"
+            title={t('freezer.page.looseTitle')}
             loose
             groups={groups.filter(isLoose)}
             onAdd={openNew}
@@ -254,19 +256,21 @@ export function FreezerPage() {
         onOpenChange={(open) => {
           if (!open) setDeleting(undefined)
         }}
-        title={`Ta bort ${deleting?.label ?? 'förpackningen'}?`}
+        title={deleting?.title ?? t('freezer.confirmRemove.titleFallback')}
         description={
           deleting?.kind === 'meal'
-            ? 'Lådan tas bort från frysen. Det går inte att ångra.'
-            : 'Förpackningen tas bort från frysen. Det går inte att ångra.'
+            ? t('freezer.confirmRemove.descriptionMeal')
+            : t('freezer.confirmRemove.descriptionPack')
         }
-        confirmLabel="Ta bort"
-        pendingLabel="Tar bort…"
+        confirmLabel={t('common.remove')}
+        pendingLabel={t('freezer.confirmRemove.removing')}
         destructive
         pending={remove.isPending}
         error={
           remove.isError
-            ? `Det gick inte att ta bort ${deleting?.kind === 'meal' ? 'lådan' : 'förpackningen'}. Försök igen.`
+            ? deleting?.kind === 'meal'
+              ? t('freezer.confirmRemove.failedMeal')
+              : t('freezer.confirmRemove.failedPack')
             : undefined
         }
         onConfirm={() => {
@@ -285,7 +289,8 @@ export function FreezerPage() {
 type RowActions = {
   onAdd: (ingredientId: string) => void
   onEdit: (pack: FreezerPack) => void
-  onDelete: (pack: FreezerPack, label: string) => void
+  /** `title` is the confirm dialog's title. */
+  onDelete: (pack: FreezerPack, title: string) => void
 }
 
 /** Whole packs or loose items: one row per ingredient. Hidden when empty. */
@@ -341,6 +346,7 @@ function StashRow({
   group: StashGroup
   loose: boolean
 }) {
+  const { t } = useTranslation()
   const { ingredient, name } = group
   const lowerName = name.toLocaleLowerCase('sv')
   return (
@@ -351,12 +357,18 @@ function StashRow({
           const pack = chip.packs[0]
           const several = chip.packs.length > 1
           const size = formatSize(chip.size, ingredient)
-          const label = `${size} ${lowerName}`
+          const removeTitle = t('freezer.confirmRemove.titlePack', {
+            size,
+            name: lowerName
+          })
           return (
             <DropdownMenu key={chip.size}>
               <DropdownMenuTrigger
                 className={CHIP}
-                aria-label={`${chipLabel(chip, ingredient)} ${lowerName}`}
+                aria-label={t('freezer.stashRow.chipLabel', {
+                  chip: chipLabel(chip, ingredient),
+                  name: lowerName
+                })}
               >
                 <span className="tabular-nums">
                   {chipLabel(chip, ingredient)}
@@ -365,14 +377,16 @@ function StashRow({
               <DropdownMenuContent align="start">
                 <DropdownMenuItem onSelect={() => onEdit(pack)}>
                   <PencilIcon />
-                  {several ? 'Redigera en' : 'Redigera'}
+                  {several ? t('freezer.stashRow.editOne') : t('common.edit')}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onSelect={() => onDelete(pack, label)}
+                  onSelect={() => onDelete(pack, removeTitle)}
                   className="text-destructive focus:text-destructive [&_svg]:text-destructive"
                 >
                   <Trash2Icon />
-                  {several ? 'Ta bort en' : 'Ta bort'}
+                  {several
+                    ? t('freezer.stashRow.removeOne')
+                    : t('common.remove')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -381,14 +395,24 @@ function StashRow({
         <button
           type="button"
           className={`${CHIP} border-dashed text-muted-foreground hover:text-foreground`}
-          aria-label={`Lägg till ${loose ? 'påse' : 'förpackning'} av ${lowerName}`}
+          aria-label={
+            loose
+              ? t('freezer.stashRow.addBag', {
+                  name: lowerName
+                })
+              : t('freezer.stashRow.addPack', {
+                  name: lowerName
+                })
+          }
           onClick={() => onAdd(group.ingredientId)}
         >
           <PlusIcon />
         </button>
         {loose ? (
           <span className="ml-1 text-muted-foreground text-sm">
-            · {formatSize(group.total, ingredient)} totalt
+            {t('freezer.stashRow.total', {
+              size: formatSize(group.total, ingredient)
+            })}
           </span>
         ) : null}
       </div>
@@ -404,23 +428,24 @@ function AddMenu({
   onMeal: () => void
   onPack: () => void
 }) {
+  const { t } = useTranslation()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button>
           <PlusIcon />
-          Lägg i frysen
+          {t('freezer.page.addToFreezer')}
           <ChevronDownIcon />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={onMeal}>
           <ReadyMealIcon />
-          Färdig rätt
+          {t('freezer.page.readyMeal')}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onPack}>
           <FrozenIcon />
-          Ingrediens
+          {t('freezer.page.ingredient')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -430,10 +455,9 @@ function AddMenu({
 type MealActions = {
   onAdd: (recipeId: string) => void
   onEdit: (meal: FreezerMeal) => void
-  onDelete: (meal: FreezerMeal, label: string) => void
+  /** `title` is the confirm dialog's title. */
+  onDelete: (meal: FreezerMeal, title: string) => void
 }
-
-const MEALS_TITLE = 'Färdiga rätter'
 
 /** Ready-made meals, one row per recipe, above the ingredients. */
 function MealSection({
@@ -442,14 +466,15 @@ function MealSection({
 }: MealActions & {
   groups: MealGroup[]
 }) {
+  const { t } = useTranslation()
   if (groups.length === 0) return null
   return (
     <section
-      aria-label={MEALS_TITLE}
+      aria-label={t('freezer.page.mealsTitle')}
       className="grid gap-2"
     >
       <h2 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">
-        {MEALS_TITLE}
+        {t('freezer.page.mealsTitle')}
       </h2>
       <ul className="divide-y rounded-lg border">
         {groups.map((group) => (
@@ -462,6 +487,11 @@ function MealSection({
       </ul>
     </section>
   )
+}
+
+/** A plan day as "tor 3 dec". */
+function dayLabel(day: string): string {
+  return `${weekdayShort(day).toLowerCase()} ${formatDay(day)}`
 }
 
 /**
@@ -477,6 +507,7 @@ function MealRow({
 }: MealActions & {
   group: MealGroup
 }) {
+  const { t } = useTranslation()
   const lowerName = group.name.toLocaleLowerCase('sv')
   return (
     <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
@@ -490,7 +521,9 @@ function MealRow({
             <span className="font-semibold text-lg tabular-nums">
               {group.total}
             </span>
-            <span className="ml-1 text-muted-foreground text-sm">port.</span>
+            <span className="ml-1 text-muted-foreground text-sm">
+              {t('freezer.servingsShort')}
+            </span>
           </span>
         </span>
       </div>
@@ -498,17 +531,35 @@ function MealRow({
         {group.meals.map((meal) => {
           // A box a dinner in the plan will freeze (#71): it follows its
           // dinner, so it can't be edited or removed here.
+          const servings = formatServings(meal.servings)
           if (meal.plannedFrom) {
-            const frozen = `fryses in ${weekdayShort(meal.plannedFrom).toLowerCase()} ${formatDay(meal.plannedFrom)}`
-            const eaten = meal.plannedFor
-              ? `, planerad ${weekdayShort(meal.plannedFor).toLowerCase()} ${formatDay(meal.plannedFor)}`
-              : ''
-            const text = `Låda med ${formatServings(meal.servings)} ${lowerName}, ${frozen}${eaten}`
+            const frozenOn = dayLabel(meal.plannedFrom)
+            const text = meal.plannedFor
+              ? t('freezer.mealRow.boxFreezingPlanned', {
+                  servings,
+                  name: lowerName,
+                  frozenOn,
+                  plannedFor: dayLabel(meal.plannedFor)
+                })
+              : t('freezer.mealRow.boxFreezing', {
+                  servings,
+                  name: lowerName,
+                  frozenOn
+                })
             return (
               <span
                 key={meal.id}
                 className={`${CHIP} border-dashed`}
-                title={`Låda som ${frozen}${eaten}`}
+                title={
+                  meal.plannedFor
+                    ? t('freezer.mealRow.boxFreezingPlannedTitle', {
+                        frozenOn,
+                        plannedFor: dayLabel(meal.plannedFor)
+                      })
+                    : t('freezer.mealRow.boxFreezingTitle', {
+                        frozenOn
+                      })
+                }
               >
                 <SnowflakeIcon className="text-sky-600 dark:text-sky-400" />
                 <span className="tabular-nums">{meal.servings}</span>
@@ -517,18 +568,33 @@ function MealRow({
             )
           }
           // A box a leftovers day reserved (#61) stays here until eaten.
-          const planned = meal.plannedFor
-            ? `planerad ${weekdayShort(meal.plannedFor).toLowerCase()} ${formatDay(meal.plannedFor)}`
+          const plannedFor = meal.plannedFor
+            ? dayLabel(meal.plannedFor)
             : undefined
-          const label = `Låda med ${formatServings(meal.servings)} ${lowerName}${planned ? `, ${planned}` : ''}`
+          const label = plannedFor
+            ? t('freezer.mealRow.boxPlanned', {
+                servings,
+                name: lowerName,
+                plannedFor
+              })
+            : t('freezer.mealRow.box', {
+                servings,
+                name: lowerName
+              })
           return (
             <DropdownMenu key={meal.id}>
               <DropdownMenuTrigger
                 className={CHIP}
                 aria-label={label}
-                title={planned ? `Låda ${planned}` : undefined}
+                title={
+                  plannedFor
+                    ? t('freezer.mealRow.boxPlannedTitle', {
+                        plannedFor
+                      })
+                    : undefined
+                }
               >
-                {planned ? (
+                {plannedFor ? (
                   <CalendarCheckIcon className="text-primary" />
                 ) : (
                   <BoxIcon className="text-muted-foreground" />
@@ -538,19 +604,22 @@ function MealRow({
               <DropdownMenuContent align="start">
                 <DropdownMenuItem onSelect={() => onEdit(meal)}>
                   <PencilIcon />
-                  Redigera
+                  {t('common.edit')}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onSelect={() =>
                     onDelete(
                       meal,
-                      `lådan med ${formatServings(meal.servings)} ${lowerName}`
+                      t('freezer.confirmRemove.titleMeal', {
+                        servings,
+                        name: lowerName
+                      })
                     )
                   }
                   className="text-destructive focus:text-destructive [&_svg]:text-destructive"
                 >
                   <Trash2Icon />
-                  Ta bort
+                  {t('common.remove')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -559,7 +628,9 @@ function MealRow({
         <button
           type="button"
           className={`${CHIP} border-dashed text-muted-foreground hover:text-foreground`}
-          aria-label={`Lägg till låda med ${lowerName}`}
+          aria-label={t('freezer.mealRow.addBox', {
+            name: lowerName
+          })}
           onClick={() => onAdd(group.recipeId)}
         >
           <PlusIcon />

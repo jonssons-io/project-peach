@@ -7,12 +7,19 @@ import {
   waitFor
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { tk } from '@/test/tk'
 import { EventForm } from './EventForm'
+import { eventKindLabel } from './events'
 import type { PlanEvent, PlanEventInput } from './events-api'
+import { weekdayPlural } from './slot-rules'
 
 afterEach(cleanup)
 
 const DATE = '2026-12-18'
+
+/** Matches an accessible name that contains or starts with the text. */
+const containing = (text: string) => (name: string) => name.includes(text)
+const startingWith = (text: string) => (name: string) => name.startsWith(text)
 
 function renderForm(
   props: {
@@ -85,28 +92,35 @@ describe('EventForm', () => {
     })
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /Tidsgräns/
+        name: containing(eventKindLabel('limitedTime'))
       })
     )
     expect(
       (
         screen.getByRole('textbox', {
-          name: 'Längsta tillagningstid'
+          name: tk('planForms.eventForm.maxMinutesLabel')
         }) as HTMLInputElement
       ).value
     ).toBe('45')
-    expect(screen.getByText(/^Vanligtvis 45 min på /)).toBeTruthy()
+    expect(
+      screen.getByText(
+        tk('planForms.eventForm.maxMinutesHelpNormal', {
+          minutes: 45,
+          weekdays: weekdayPlural(DATE)
+        })
+      )
+    ).toBeTruthy()
   })
 
   it('adds more servings, starting from two above the default', async () => {
     const onSubmit = renderForm()
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /Fler portioner/
+        name: containing(eventKindLabel('moreServings'))
       })
     )
     const servings = screen.getByRole('textbox', {
-      name: 'Antal portioner'
+      name: tk('planForms.eventForm.servingsLabel')
     }) as HTMLInputElement
     expect(servings.value).toBe('6')
     fireEvent.change(servings, {
@@ -116,7 +130,7 @@ describe('EventForm', () => {
     })
     fireEvent.change(
       screen.getByRole('textbox', {
-        name: 'Anteckning'
+        name: tk('planForms.eventForm.noteLabel')
       }),
       {
         target: {
@@ -126,7 +140,7 @@ describe('EventForm', () => {
     )
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till'
+        name: tk('common.add')
       })
     )
     await waitFor(() =>
@@ -143,21 +157,21 @@ describe('EventForm', () => {
     const onSubmit = renderForm()
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till'
+        name: tk('common.add')
       })
     )
     expect(
-      await screen.findByText('Välj vad som händer den här dagen.')
+      await screen.findByText(tk('planForms.eventForm.kindMissing'))
     ).toBeTruthy()
 
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /Tidsgräns/
+        name: containing(eventKindLabel('limitedTime'))
       })
     )
     fireEvent.change(
       screen.getByRole('textbox', {
-        name: 'Längsta tillagningstid'
+        name: tk('planForms.eventForm.maxMinutesLabel')
       }),
       {
         target: {
@@ -166,18 +180,23 @@ describe('EventForm', () => {
       }
     )
     expect(
-      await screen.findByText('Skriv ett heltal från 1 till 600.')
+      await screen.findByText(
+        tk('planForms.eventForm.wholeNumber', {
+          min: 1,
+          max: 600
+        })
+      )
     ).toBeTruthy()
 
     // Another kind isn't blocked by the hidden field's error.
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /Ingen middag/
+        name: containing(eventKindLabel('noDinner'))
       })
     )
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till'
+        name: tk('common.add')
       })
     )
     await waitFor(() =>
@@ -205,27 +224,27 @@ describe('EventForm', () => {
       ],
       tags: []
     })
-    const radio = (name: RegExp) =>
+    const radio = (name: (name: string) => boolean) =>
       (
         screen.getByRole('radio', {
           name
         }) as HTMLInputElement
       ).disabled
-    expect(radio(/Fler portioner/)).toBe(false)
-    expect(radio(/^Rester/)).toBe(true)
-    expect(radio(/Specialmiddag/)).toBe(true)
-    expect(radio(/Ingen middag/)).toBe(true)
+    expect(radio(containing(eventKindLabel('moreServings')))).toBe(false)
+    expect(radio(startingWith(eventKindLabel('needLeftovers')))).toBe(true)
+    expect(radio(containing(eventKindLabel('special')))).toBe(true)
+    expect(radio(containing(eventKindLabel('noDinner')))).toBe(true)
   })
 
   it('takes leftovers from the day before, or another day', async () => {
     const onSubmit = renderForm()
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /^Rester/
+        name: startingWith(eventKindLabel('needLeftovers'))
       })
     )
     const day = screen.getByRole('combobox', {
-      name: 'Dag'
+      name: tk('planForms.eventForm.sourceDateLabel')
     }) as HTMLSelectElement
     expect(day.value).toBe('2026-12-17')
     fireEvent.change(day, {
@@ -235,7 +254,7 @@ describe('EventForm', () => {
     })
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Lägg till'
+        name: tk('common.add')
       })
     )
     await waitFor(() =>
@@ -255,19 +274,21 @@ describe('EventForm', () => {
     const onSubmit = renderForm()
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /^Rester/
+        name: startingWith(eventKindLabel('needLeftovers'))
       })
     )
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /^Frysen/
+        name: startingWith(tk('planForms.eventForm.sourceFreezer'))
       })
     )
     const save = screen.getByRole('button', {
-      name: 'Lägg till'
+      name: tk('common.add')
     })
     fireEvent.click(save)
-    expect(await screen.findByText('Välj minst en matlåda.')).toBeTruthy()
+    expect(
+      await screen.findByText(tk('planForms.eventForm.mealsMissing'))
+    ).toBeTruthy()
     fireEvent.click(
       screen.getByRole('checkbox', {
         name: /2 port/
@@ -309,13 +330,13 @@ describe('EventForm', () => {
     })
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /^Rester/
+        name: startingWith(eventKindLabel('needLeftovers'))
       })
     )
     expect(
       (
         screen.getByRole('radio', {
-          name: /^Frysen/
+          name: startingWith(tk('planForms.eventForm.sourceFreezer'))
         }) as HTMLInputElement
       ).disabled
     ).toBe(true)
@@ -336,19 +357,19 @@ describe('EventForm', () => {
     expect(
       (
         screen.getByRole('combobox', {
-          name: 'Specialtagg'
+          name: tk('planForms.eventForm.tagLabel')
         }) as HTMLSelectElement
       ).value
     ).toBe('Fest')
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Ta bort'
+        name: tk('common.remove')
       })
     )
     expect(onDelete).toHaveBeenCalled()
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Spara'
+        name: tk('common.save')
       })
     )
     await waitFor(() =>

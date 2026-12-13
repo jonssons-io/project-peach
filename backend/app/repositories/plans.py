@@ -1,4 +1,4 @@
-"""Plan repository — concrete implementation (014-plans, 016-plan-day-sides, 017, 018-events)."""
+"""Plan repository — concrete implementation (014-plans, 016-plan-day-sides, 017, 019-events)."""
 
 from __future__ import annotations
 
@@ -284,7 +284,7 @@ class PlanRepository:
                     day=row.day,
                     dinner=dinner,
                     no_suitable_option=reasons,
-                    # A leftovers day from an earlier day stores only its own servings (018-events).
+                    # A leftovers day from an earlier day stores only its own servings (019-events).
                     leftovers_servings=row.servings if dinner is None else None,
                 )
             )

@@ -22,9 +22,12 @@ import {
 } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
+import { tk } from '@/test/tk'
 import type { Plan } from './api'
+import { coverageLabel, plannedPackLines } from './freezer-packs'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
 import type { SlotCandidate } from './slot-picker-api'
+import { candidateRuleLabel, noSuitableOptionLines } from './slot-rules'
 
 const mutate = vi.fn()
 
@@ -104,6 +107,8 @@ afterEach(() => {
   mutate.mockReset()
 })
 
+const DATE = '2026-12-15'
+
 const plan: Plan = {
   id: 'plan-1',
   firstDay: '2026-12-15',
@@ -152,7 +157,7 @@ function renderDrawer(drawerPlan: Plan = plan) {
 const recipeNames = () =>
   within(
     screen.getByRole('list', {
-      name: 'Recept'
+      name: tk('planForms.slotPicker.listLabel')
     })
   )
     .getAllByRole('button')
@@ -162,18 +167,34 @@ describe('SlotPickerDrawer (#65)', () => {
   it('says why the planner left the day empty', async () => {
     renderDrawer()
     const box = screen.getByRole('region', {
-      name: 'Därför blev dagen tom'
+      name: tk('planForms.slotPicker.reasonsTitle')
     })
     expect(
       within(box)
         .getAllByRole('listitem')
         .map((item) => item.textContent)
-    ).toEqual([
-      'Max 30 min på tisdagar',
-      'Samma protein nyligen: bacon'
-    ])
+    ).toEqual(
+      noSuitableOptionLines(
+        {
+          reasons: [
+            {
+              rule: 'weekdayTime',
+              maxMinutes: 30
+            },
+            {
+              rule: 'proteinGap',
+              ingredientIds: [
+                ING_BACON
+              ]
+            }
+          ]
+        },
+        DATE,
+        seedData()
+      )
+    )
     await screen.findByRole('list', {
-      name: 'Recept'
+      name: tk('planForms.slotPicker.listLabel')
     })
   })
 
@@ -188,48 +209,107 @@ describe('SlotPickerDrawer (#65)', () => {
       ]
     })
     await screen.findByRole('list', {
-      name: 'Recept'
+      name: tk('planForms.slotPicker.listLabel')
     })
-    expect(screen.queryByText('Därför blev dagen tom')).toBeNull()
+    expect(
+      screen.queryByText(tk('planForms.slotPicker.reasonsTitle'))
+    ).toBeNull()
   })
 
   it('lists the recipes in order with the rules each would break', async () => {
     renderDrawer()
     await screen.findByRole('list', {
-      name: 'Recept'
+      name: tk('planForms.slotPicker.listLabel')
     })
     const [kottfarssas, flaskfile, wraps] = recipeNames()
     expect(kottfarssas).toContain('Köttfärssås')
-    expect(kottfarssas).toContain('Bryter inga regler')
+    expect(kottfarssas).toContain(tk('planForms.slotPicker.breaksNone'))
     expect(flaskfile).toContain('Fläskfilé med gräddsås')
-    expect(flaskfile).toContain('Max 30 min på tisdagar')
-    expect(flaskfile).toContain('Samma recept nyligen')
-    expect(wraps).toContain('Specialrecept (Fest)')
+    expect(flaskfile).toContain(
+      candidateRuleLabel(
+        {
+          rule: 'weekdayTime',
+          maxMinutes: 30
+        },
+        DATE,
+        seedData()
+      )
+    )
+    expect(flaskfile).toContain(
+      candidateRuleLabel(
+        {
+          rule: 'recipeGap'
+        },
+        DATE,
+        seedData()
+      )
+    )
+    expect(wraps).toContain(
+      candidateRuleLabel(
+        {
+          rule: 'specialRecipe',
+          tags: [
+            'Fest'
+          ]
+        },
+        DATE,
+        seedData()
+      )
+    )
   })
 
   it('shows each recipe’s freezer coverage and packs (#69)', async () => {
     renderDrawer()
     await screen.findByRole('list', {
-      name: 'Recept'
+      name: tk('planForms.slotPicker.listLabel')
     })
     const [kottfarssas, flaskfile, wraps] = recipeNames()
-    expect(kottfarssas).toContain('Allt i frysen')
-    expect(kottfarssas).toContain('2 × Nötfärs 500 g')
-    expect(flaskfile).not.toContain('i frysen')
-    expect(wraps).toContain('Delvis i frysen')
-    expect(wraps).toContain('Tortillabröd 4 av 8 st')
+    expect(kottfarssas).toContain(coverageLabel('full'))
+    expect(kottfarssas).toContain(
+      plannedPackLines(
+        [
+          PACK_NOTFARS_1,
+          PACK_NOTFARS_2
+        ].map((packId) => ({
+          packId,
+          ingredientId: ING_NOTFARS,
+          size: 500,
+          amount: 500
+        })),
+        seedData().ingredients
+      )[0]
+    )
+    expect(flaskfile).not.toContain(coverageLabel('full'))
+    expect(flaskfile).not.toContain(coverageLabel('partial'))
+    expect(wraps).toContain(coverageLabel('partial'))
+    expect(wraps).toContain(
+      plannedPackLines(
+        [
+          {
+            packId: PACK_TORTILLA_1,
+            ingredientId: ING_TORTILLA,
+            size: 8,
+            amount: 4
+          }
+        ],
+        seedData().ingredients
+      )[0]
+    )
   })
 
   it('keeps only proteins with an unclaimed pack under I frysen (#69)', async () => {
     renderDrawer()
     await screen.findByRole('list', {
-      name: 'Recept'
+      name: tk('planForms.slotPicker.listLabel')
     })
-    fireEvent.change(screen.getByLabelText('Protein'), {
-      target: {
-        value: 'unclaimed'
+    fireEvent.change(
+      screen.getByLabelText(tk('planForms.slotPicker.proteinLabel')),
+      {
+        target: {
+          value: 'unclaimed'
+        }
       }
-    })
+    )
     // Baconwraps uses a tortilla pack, but its protein isn't in the freezer.
     expect(recipeNames()).toEqual([
       expect.stringContaining('Köttfärssås')
@@ -239,24 +319,33 @@ describe('SlotPickerDrawer (#65)', () => {
   it('filters by name and by protein, and places the picked recipe', async () => {
     renderDrawer()
     await screen.findByRole('list', {
-      name: 'Recept'
+      name: tk('planForms.slotPicker.listLabel')
     })
-    fireEvent.change(screen.getByLabelText('Protein'), {
-      target: {
-        value: ING_FLASKFILE
+    fireEvent.change(
+      screen.getByLabelText(tk('planForms.slotPicker.proteinLabel')),
+      {
+        target: {
+          value: ING_FLASKFILE
+        }
       }
-    })
+    )
     expect(recipeNames()).toHaveLength(1)
-    fireEvent.change(screen.getByLabelText('Protein'), {
-      target: {
-        value: ''
+    fireEvent.change(
+      screen.getByLabelText(tk('planForms.slotPicker.proteinLabel')),
+      {
+        target: {
+          value: ''
+        }
       }
-    })
-    fireEvent.change(screen.getByLabelText('Sök'), {
-      target: {
-        value: 'wrap'
+    )
+    fireEvent.change(
+      screen.getByLabelText(tk('planForms.slotPicker.searchLabel')),
+      {
+        target: {
+          value: 'wrap'
+        }
       }
-    })
+    )
     expect(recipeNames()).toHaveLength(1)
     fireEvent.click(
       screen.getByRole('button', {

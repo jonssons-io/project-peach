@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { tk } from '@/test/tk'
+import { formatWeekdayAndDay } from './dates'
 import {
   dismissUnusedBought,
   mayGoStaleLead,
@@ -34,12 +36,21 @@ const names: Record<string, string> = {
   r2: 'Tacos'
 }
 
+const dinnerOnDay = (recipe: string, date: string) =>
+  tk('plan.unusedBought.dinnerOnDay', {
+    recipe,
+    day: formatWeekdayAndDay(date)
+  })
+
 afterEach(() => dismissUnusedBought())
 
 describe('unused bought texts', () => {
   it('names the dropped dinner with its day', () => {
     expect(unusedBoughtLead(warning, (id) => names[id])).toBe(
-      'Kycklinggryta (tis 15 dec) är inte längre planerad, men det som köptes till den behövs inte nu:'
+      tk('plan.unusedBought.lead', {
+        count: 1,
+        dinners: dinnerOnDay('Kycklinggryta', '2026-12-15')
+      })
     )
   })
 
@@ -59,7 +70,11 @@ describe('unused bought texts', () => {
         (id) => names[id]
       )
     ).toBe(
-      'Kycklinggryta (tis 15 dec) och Tacos (ons 16 dec) är inte längre planerade, men det som köptes till dem behövs inte nu:'
+      tk('plan.unusedBought.lead', {
+        count: 2,
+        // Joined the Swedish way, like names in a list.
+        dinners: `${dinnerOnDay('Kycklinggryta', '2026-12-15')} och ${dinnerOnDay('Tacos', '2026-12-16')}`
+      })
     )
   })
 
@@ -72,7 +87,7 @@ describe('unused bought texts', () => {
         },
         (id) => names[id]
       )
-    ).toBe('Efter ändringen behövs inte allt som redan är köpt:')
+    ).toBe(tk('plan.unusedBought.leadNoDinner'))
   })
 
   it('rounds amounts up like the shopping list', () => {
@@ -97,8 +112,54 @@ describe('may go stale texts', () => {
         (id) => names[id]
       )
     ).toBe(
-      'Kycklinggryta flyttades från tor 17 dec till tor 24 dec. Färskvarorna till den är redan köpta och kan hinna bli dåliga:'
+      tk('plan.unusedBought.staleLeadOneDinner', {
+        recipe: 'Kycklinggryta',
+        from: formatWeekdayAndDay('2026-12-17'),
+        to: formatWeekdayAndDay('2026-12-24')
+      })
     )
+  })
+
+  it('joins several moved dinners', () => {
+    const dinnerMoved = (recipe: string, from: string, to: string) =>
+      tk('plan.unusedBought.dinnerMoved', {
+        recipe,
+        from: formatWeekdayAndDay(from),
+        to: formatWeekdayAndDay(to)
+      })
+    expect(
+      mayGoStaleLead(
+        {
+          ...warning,
+          movedDinners: [
+            {
+              recipeId: 'r1',
+              from: '2026-12-17',
+              to: '2026-12-24'
+            },
+            {
+              recipeId: 'r2',
+              from: '2026-12-18',
+              to: '2026-12-25'
+            }
+          ]
+        },
+        (id) => names[id]
+      )
+    ).toBe(
+      tk('plan.unusedBought.staleLeadManyDinners', {
+        dinners: `${dinnerMoved('Kycklinggryta', '2026-12-17', '2026-12-24')} och ${dinnerMoved('Tacos', '2026-12-18', '2026-12-25')}`
+      })
+    )
+    expect(
+      mayGoStaleLead(
+        {
+          ...warning,
+          movedDinners: []
+        },
+        (id) => names[id]
+      )
+    ).toBe(tk('plan.unusedBought.staleLeadNoDinner'))
   })
 })
 

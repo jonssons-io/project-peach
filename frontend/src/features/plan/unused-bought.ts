@@ -8,7 +8,8 @@
 import { useSyncExternalStore } from 'react'
 import type { BaseUnit } from '@/features/ingredients/api'
 import { formatAmount } from '@/features/shopping/labels'
-import { formatDay, weekdayShort } from './dates'
+import { t } from '@/lib/i18n'
+import { formatWeekdayAndDay } from './dates'
 
 /** An ingredient that was bought and that no planned dinner needs now. */
 export type UnusedBoughtItem = {
@@ -89,13 +90,9 @@ export function useUnusedBought(): UnusedBought | null {
 
 /** "Kycklinggryta (tis 15 dec)", "A (…) och B (…)", "A, B och C". */
 function joinSwedish(parts: string[]): string {
-  if (parts.length <= 1) return parts.join('')
-  return `${parts.slice(0, -1).join(', ')} och ${parts.at(-1)}`
-}
-
-/** "tis 15 dec" */
-function day(date: string): string {
-  return `${weekdayShort(date).toLowerCase()} ${formatDay(date)}`
+  return new Intl.ListFormat('sv', {
+    type: 'conjunction'
+  }).format(parts)
 }
 
 /** The warning's lead text, naming the dinners that were dropped. */
@@ -103,15 +100,19 @@ export function unusedBoughtLead(
   warning: UnusedBought,
   recipeName: (recipeId: string) => string
 ): string {
-  const dinners = warning.droppedDinners.map(
-    (dinner) => `${recipeName(dinner.recipeId)} (${day(dinner.date)})`
+  const dinners = warning.droppedDinners.map((dinner) =>
+    t('plan.unusedBought.dinnerOnDay', {
+      recipe: recipeName(dinner.recipeId),
+      day: formatWeekdayAndDay(dinner.date)
+    })
   )
   if (dinners.length === 0) {
-    return 'Efter ändringen behövs inte allt som redan är köpt:'
+    return t('plan.unusedBought.leadNoDinner')
   }
-  return dinners.length === 1
-    ? `${dinners[0]} är inte längre planerad, men det som köptes till den behövs inte nu:`
-    : `${joinSwedish(dinners)} är inte längre planerade, men det som köptes till dem behövs inte nu:`
+  return t('plan.unusedBought.lead', {
+    count: dinners.length,
+    dinners: joinSwedish(dinners)
+  })
 }
 
 /** "Kycklingfilé 500 g", amounts rounded up like on the shopping list. */
@@ -127,16 +128,25 @@ export function mayGoStaleLead(
 ): string {
   const moved = warning.movedDinners ?? []
   if (moved.length === 0) {
-    return 'Det här är redan köpt men behövs först senare, och kan hinna bli dåligt:'
+    return t('plan.unusedBought.staleLeadNoDinner')
   }
   if (moved.length === 1) {
     const [dinner] = moved
-    return `${recipeName(dinner.recipeId)} flyttades från ${day(dinner.from)} till ${day(dinner.to)}. Färskvarorna till den är redan köpta och kan hinna bli dåliga:`
+    return t('plan.unusedBought.staleLeadOneDinner', {
+      recipe: recipeName(dinner.recipeId),
+      from: formatWeekdayAndDay(dinner.from),
+      to: formatWeekdayAndDay(dinner.to)
+    })
   }
-  return `${joinSwedish(
-    moved.map(
-      (dinner) =>
-        `${recipeName(dinner.recipeId)} (${day(dinner.from)} → ${day(dinner.to)})`
+  return t('plan.unusedBought.staleLeadManyDinners', {
+    dinners: joinSwedish(
+      moved.map((dinner) =>
+        t('plan.unusedBought.dinnerMoved', {
+          recipe: recipeName(dinner.recipeId),
+          from: formatWeekdayAndDay(dinner.from),
+          to: formatWeekdayAndDay(dinner.to)
+        })
+      )
     )
-  )} flyttades. Färskvarorna till dem är redan köpta och kan hinna bli dåliga:`
+  })
 }

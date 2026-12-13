@@ -51,6 +51,18 @@ class FreezerPackRepository:
             .where(FreezerPack.household_id == household_id, FreezerPack.ingredient_id == ingredient_id)
         )
 
+    async def protein_totals(self, household_id: str) -> dict[UUID, int]:
+        result = await self._session.execute(
+            select(FreezerPack.ingredient_id, func.sum(FreezerPack.size))
+            .join(
+                Ingredient,
+                and_(Ingredient.id == FreezerPack.ingredient_id, Ingredient.household_id == FreezerPack.household_id),
+            )
+            .where(FreezerPack.household_id == household_id, Ingredient.is_protein)
+            .group_by(FreezerPack.ingredient_id)
+        )
+        return {ingredient_id: int(total) for ingredient_id, total in result}
+
     async def create(self, household_id: str, fields: FreezerPackFields) -> StoredFreezerPack:
         stmt = insert(FreezerPack).values(household_id=household_id, **asdict(fields)).returning(*_COLUMNS)
         return _stored((await self._session.execute(stmt)).one())

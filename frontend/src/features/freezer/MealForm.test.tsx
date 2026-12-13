@@ -11,6 +11,7 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REC_KOTTFARSSAS, REC_SOPPA, REC_WRAPS } from '@/api/mock-ids'
 import type { Recipe } from '@/features/recipes/api'
+import { tk } from '@/test/tk'
 import { MealForm, type MealFormProps, type MealFormValues } from './MealForm'
 import type { FreezerMeal } from './meals-api'
 
@@ -73,6 +74,15 @@ function renderForm(props: Partial<MealFormProps> = {}) {
   }
 }
 
+/** Matches a field's label, which may be followed by a required mark. */
+function startsWith(text: string) {
+  return new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
+}
+
+const RECIPE = startsWith(tk('freezer.mealForm.recipeLabel'))
+const SERVINGS = startsWith(tk('freezer.mealForm.servingsLabel'))
+const COUNT = startsWith(tk('freezer.mealForm.countLabel'))
+
 function change(label: RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), {
     target: {
@@ -84,7 +94,7 @@ function change(label: RegExp, value: string) {
 function save() {
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Spara'
+      name: tk('common.save')
     })
   )
 }
@@ -95,10 +105,10 @@ describe('MealForm', () => {
   it('offers only freezable recipes, A–Ö', () => {
     renderForm()
     const options = Array.from(
-      screen.getByLabelText(/^Recept/).querySelectorAll('option')
+      screen.getByLabelText(RECIPE).querySelectorAll('option')
     ).map((o) => o.textContent)
     expect(options).toEqual([
-      'Välj recept',
+      tk('freezer.mealForm.recipePlaceholder'),
       'Köttfärssås',
       'Soppa'
     ])
@@ -108,18 +118,18 @@ describe('MealForm', () => {
     renderForm({
       initialRecipeId: REC_KOTTFARSSAS
     })
-    expect(
-      (screen.getByLabelText(/^Portioner/) as HTMLInputElement).value
-    ).toBe('6')
+    expect((screen.getByLabelText(SERVINGS) as HTMLInputElement).value).toBe(
+      '6'
+    )
   })
 
   it("follows the chosen recipe's servings until they're typed", async () => {
     renderForm()
-    change(/^Recept/, REC_SOPPA)
-    const servings = screen.getByLabelText(/^Portioner/) as HTMLInputElement
+    change(RECIPE, REC_SOPPA)
+    const servings = screen.getByLabelText(SERVINGS) as HTMLInputElement
     await waitFor(() => expect(servings.value).toBe('2'))
-    change(/^Portioner/, '3')
-    change(/^Recept/, REC_KOTTFARSSAS)
+    change(SERVINGS, '3')
+    change(RECIPE, REC_KOTTFARSSAS)
     expect(servings.value).toBe('3')
   })
 
@@ -127,8 +137,8 @@ describe('MealForm', () => {
     const { onSubmit } = renderForm({
       initialRecipeId: REC_KOTTFARSSAS
     })
-    change(/^Portioner/, '2')
-    change(/^Antal lådor/, '3')
+    change(SERVINGS, '2')
+    change(COUNT, '3')
     save()
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
@@ -145,7 +155,7 @@ describe('MealForm', () => {
     const { onSubmit } = renderForm()
     save()
     expect(
-      await screen.findByText('Välj vilken rätt som ska i frysen.')
+      await screen.findByText(tk('freezer.mealForm.recipeRequired'))
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
   })
@@ -162,8 +172,8 @@ describe('MealForm', () => {
     const { onSubmit } = renderForm({
       meal
     })
-    expect(screen.queryByLabelText(/^Antal lådor/)).toBeNull()
-    change(/^Portioner/, '1')
+    expect(screen.queryByLabelText(COUNT)).toBeNull()
+    change(SERVINGS, '1')
     save()
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
@@ -187,7 +197,7 @@ describe('MealForm', () => {
         plannedFrom: null
       }
     })
-    expect((screen.getByLabelText(/^Recept/) as HTMLSelectElement).value).toBe(
+    expect((screen.getByLabelText(RECIPE) as HTMLSelectElement).value).toBe(
       REC_WRAPS
     )
   })
@@ -200,7 +210,7 @@ describe('MealForm', () => {
     })
     expect(
       screen.getByRole('link', {
-        name: 'Till recepten'
+        name: tk('freezer.mealForm.toRecipes')
       })
     ).toBeTruthy()
   })

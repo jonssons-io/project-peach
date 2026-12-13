@@ -113,7 +113,7 @@ def _fill(client, headers) -> None:
             "name": "Bacon",
             "storeCategoryId": category.json()["id"],
             "baseUnit": "g",
-            "fresh": True,
+            "fresh": False,
             "canBeFrozen": True,
             "freezerMode": "wholePack",
             "thawDaysAhead": 1,

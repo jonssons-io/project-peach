@@ -13,7 +13,9 @@ import {
 import { seedData } from '@/features/ingredients/mock-api'
 import type { PreferredSide } from '@/features/recipes/api'
 import { seedRecipes } from '@/features/recipes/mock-api'
+import { tk } from '@/test/tk'
 import type { Plan, PlanDay } from './api'
+import { formatDay, formatWeekdayAndDay, weekdayShort } from './dates'
 import { PlanWeeks } from './PlanWeeks'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -29,6 +31,25 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 afterEach(cleanup)
+
+/** The name of a day's menu button. */
+const menuLabel = (date: string) =>
+  tk('planWeeks.menu.label', {
+    day: formatWeekdayAndDay(date)
+  })
+/** "Tis 22 dec", a day's heading. */
+const dayLabel = (date: string) =>
+  tk('planWeeks.dayLabel', {
+    weekday: weekdayShort(date),
+    day: formatDay(date)
+  })
+/** A side under its dinner: the screen reader prefix, then the name. */
+const sideText = (name: string) => `${tk('planWeeks.side.srPrefix')} ${name}`
+/** The same as a link's or button's name, where the space may be trimmed. */
+const sideName = (name: string) =>
+  new RegExp(
+    `^${tk('planWeeks.side.srPrefix').replaceAll('.', '\\.')} ?${name}$`
+  )
 
 const broccoli: PreferredSide = {
   kind: 'ingredient',
@@ -110,15 +131,15 @@ function renderPlan(props: Partial<Parameters<typeof PlanWeeks>[0]> = {}) {
   )
 }
 
-const cell = (date: RegExp) =>
+const cell = (date: string) =>
   screen
     .getAllByRole('listitem')
-    .find((item) => date.test(item.textContent ?? '')) as HTMLElement
+    .find((item) => item.textContent?.startsWith(dayLabel(date))) as HTMLElement
 
-const openMenu = (name: RegExp) =>
+const openMenu = (date: string) =>
   fireEvent.keyDown(
     screen.getByRole('button', {
-      name
+      name: menuLabel(date)
     }),
     {
       key: 'Enter'
@@ -128,13 +149,17 @@ const openMenu = (name: RegExp) =>
 describe('PlanWeeks sides (#73)', () => {
   it('shows each dinner’s side, a leftovers day’s too, but no freezer day’s', () => {
     renderPlan()
-    expect(cell(/^Mån 21/).textContent).toContain(
-      'Tillbehör: Ugnsrostad broccoli'
+    expect(cell('2026-12-21').textContent).toContain(
+      sideText('Ugnsrostad broccoli')
     )
-    expect(cell(/^Tis 22/).textContent).toContain('Tillbehör: Broccoli')
-    expect(cell(/^Ons 23/).textContent).toContain('Tillbehör: Broccoli')
-    expect(cell(/^Tor 24/).textContent).not.toContain('Tillbehör')
-    expect(cell(/^Fre 25/).textContent).not.toContain('Tillbehör')
+    expect(cell('2026-12-22').textContent).toContain(sideText('Broccoli'))
+    expect(cell('2026-12-23').textContent).toContain(sideText('Broccoli'))
+    expect(cell('2026-12-24').textContent).not.toContain(
+      tk('planWeeks.side.srPrefix')
+    )
+    expect(cell('2026-12-25').textContent).not.toContain(
+      tk('planWeeks.side.srPrefix')
+    )
   })
 
   it('opens a side recipe like the dinner, and links to it without a drawer', () => {
@@ -144,7 +169,7 @@ describe('PlanWeeks sides (#73)', () => {
     })
     fireEvent.click(
       screen.getByRole('button', {
-        name: /^Tillbehör: ?Ugnsrostad broccoli$/
+        name: sideName('Ugnsrostad broccoli')
       })
     )
     expect(onOpenRecipe).toHaveBeenCalledWith(
@@ -155,7 +180,7 @@ describe('PlanWeeks sides (#73)', () => {
     // An ingredient side is plain text.
     expect(
       screen.queryByRole('button', {
-        name: /^Tillbehör: ?Broccoli$/
+        name: sideName('Broccoli')
       })
     ).toBeNull()
 
@@ -164,7 +189,7 @@ describe('PlanWeeks sides (#73)', () => {
     expect(
       screen
         .getByRole('link', {
-          name: /^Tillbehör: ?Ugnsrostad broccoli$/
+          name: sideName('Ugnsrostad broccoli')
         })
         .getAttribute('href')
     ).toBe(`/recipes/${REC_ROSTAD_BROCCOLI}`)
@@ -175,10 +200,10 @@ describe('PlanWeeks sides (#73)', () => {
     renderPlan({
       onSetSide
     })
-    openMenu(/^Fler val tis 22 dec/)
+    openMenu('2026-12-22')
     fireEvent.keyDown(
       screen.getByRole('menuitem', {
-        name: 'Byt tillbehör'
+        name: tk('planWeeks.menu.changeSide')
       }),
       {
         key: 'ArrowRight'
@@ -187,7 +212,7 @@ describe('PlanWeeks sides (#73)', () => {
     const options = screen.getAllByRole('menuitemradio')
     expect(options.map((o) => o.textContent)).toEqual([
       'Broccoli',
-      'Inget tillbehör'
+      tk('planWeeks.menu.noSide')
     ])
     expect(options[0].getAttribute('aria-checked')).toBe('true')
     fireEvent.click(options[1])
@@ -199,18 +224,18 @@ describe('PlanWeeks sides (#73)', () => {
       onSetSide: vi.fn(),
       onReroll: vi.fn()
     })
-    for (const name of [
-      /^Fler val ons 23 dec/,
-      /^Fler val tor 24 dec/
+    for (const date of [
+      '2026-12-23',
+      '2026-12-24'
     ]) {
       const button = screen.queryByRole('button', {
-        name
+        name: menuLabel(date)
       })
       if (!button) continue
-      openMenu(name)
+      openMenu(date)
       expect(
         screen.queryByRole('menuitem', {
-          name: 'Byt tillbehör'
+          name: tk('planWeeks.menu.changeSide')
         })
       ).toBeNull()
       fireEvent.keyDown(document.activeElement ?? document.body, {

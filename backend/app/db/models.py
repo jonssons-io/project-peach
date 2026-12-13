@@ -124,7 +124,10 @@ class ProteinFamily(Base):
 
 
 class Ingredient(Base):
-    """An ingredient on a household's list (005-ingredients, 006-protein-families). Names are unique per household."""
+    """An ingredient on a household's list (005-ingredients, 006-protein-families). Names are unique per household.
+
+    fresh and can_be_frozen are never both true (018-ingredient-fresh-or-freezable).
+    """
 
     __tablename__ = "ingredients"
     __table_args__ = (
@@ -376,7 +379,7 @@ class PlanDay(Base):
 
 
 class Event(Base):
-    """An event on a household's day, which the planner follows (018-events). Only its kind's column is set."""
+    """An event on a household's day, which the planner follows (019-events). Only its kind's column is set."""
 
     __tablename__ = "events"
 
@@ -393,7 +396,7 @@ class Event(Base):
 
 
 class EventFreezerMeal(Base):
-    """A ready-made meal reserved by a needLeftovers event, in the event's order (018-events)."""
+    """A ready-made meal reserved by a needLeftovers event, in the event's order (019-events)."""
 
     __tablename__ = "event_freezer_meals"
     __table_args__ = (

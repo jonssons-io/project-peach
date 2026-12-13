@@ -7,6 +7,7 @@ import { client } from '@/api/generated/client.gen'
 import { REC_FLASKFILE } from '@/api/mock-ids'
 import { createMockHandler } from '@/features/ingredients/mock-api'
 import { createRecipeMockHandler } from '@/features/recipes/mock-api'
+import { tk } from '@/test/tk'
 import { RecipeDrawer } from './RecipeDrawer'
 
 afterEach(cleanup)
@@ -65,7 +66,7 @@ describe('RecipeDrawer (#67)', () => {
     expect(
       (
         screen.getByRole('combobox', {
-          name: 'portioner'
+          name: tk('recipes.view.servingsLabel')
         }) as HTMLSelectElement
       ).value
     ).toBe('6')
@@ -81,7 +82,7 @@ describe('RecipeDrawer (#67)', () => {
         name: 'Ugnsrostad broccoli'
       })
     ).toBeTruthy()
-    expect(screen.getByText('Tillbehör')).toBeTruthy()
+    expect(screen.getByText(tk('planForms.recipeDrawer.side'))).toBeTruthy()
 
     // The side lists its mains, which open in place too (#73).
     fireEvent.click(
@@ -95,8 +96,11 @@ describe('RecipeDrawer (#67)', () => {
       })
     ).toBeTruthy()
     // Only the main's sides heading says Tillbehör, not the drawer's title.
+    expect(screen.queryByText(tk('planForms.recipeDrawer.side'))).toBeNull()
     expect(
-      screen.getAllByText('Tillbehör').map((element) => element.tagName)
+      screen
+        .getAllByText(tk('recipes.view.sides'))
+        .map((element) => element.tagName)
     ).toEqual([
       'H3'
     ])

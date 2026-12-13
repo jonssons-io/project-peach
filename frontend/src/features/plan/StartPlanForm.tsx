@@ -1,8 +1,10 @@
 import { useForm, useStore } from '@tanstack/react-form'
 import { useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { CheckboxField } from '@/components/form/CheckboxField'
 import { DateField } from '@/components/form/DateField'
 import { Button } from '@/components/ui/button'
+import { t } from '@/lib/i18n'
 import {
   MAX_PLAN_DAYS,
   type Plan,
@@ -25,29 +27,35 @@ export function defaultPeriod(
 }
 
 export function firstDayError(value: string, todayDay: string) {
-  if (!isDay(value)) return 'Välj första dagen.'
+  if (!isDay(value)) return t('planForms.startPlanForm.firstDayMissing')
   if (value < todayDay) {
-    return `Välj idag (${formatDay(todayDay)}) eller en senare dag.`
+    return t('planForms.startPlanForm.firstDayTooEarly', {
+      today: formatDay(todayDay)
+    })
   }
   return undefined
 }
 
 export function lastDayError(value: string, firstDay: string) {
-  if (!isDay(value)) return 'Välj sista dagen.'
+  if (!isDay(value)) return t('planForms.startPlanForm.lastDayMissing')
   if (!isDay(firstDay)) return undefined
-  if (value < firstDay) return 'Välj samma dag som första dagen eller senare.'
+  if (value < firstDay) return t('planForms.startPlanForm.lastDayBeforeFirst')
   if (periodLength(firstDay, value) > MAX_PLAN_DAYS) {
-    return `En plan kan vara högst ${MAX_PLAN_DAYS} dagar. Välj senast ${formatDay(addDays(firstDay, MAX_PLAN_DAYS - 1))}.`
+    return t('planForms.startPlanForm.lastDayTooLate', {
+      max: MAX_PLAN_DAYS,
+      day: formatDay(addDays(firstDay, MAX_PLAN_DAYS - 1))
+    })
   }
   return undefined
 }
 
 function lengthText(firstDay: string, lastDay: string) {
   if (!isDay(firstDay) || !isDay(lastDay) || lastDay < firstDay) {
-    return 'Planen slutar efter middagen den dagen'
+    return t('planForms.startPlanForm.lengthUnknown')
   }
-  const days = periodLength(firstDay, lastDay)
-  return `Planen blir ${days} ${days === 1 ? 'dag' : 'dagar'}`
+  return t('planForms.startPlanForm.length', {
+    count: periodLength(firstDay, lastDay)
+  })
 }
 
 /** Whether a period's two days are set and in order. */
@@ -72,14 +80,22 @@ export function overlapText(
   const removesLater = !period.keepLaterDinners && later.length > 0
   if (overwritten.length === 0) {
     return removesLater
-      ? `Om ni bekräftar denna plan så kommer planering efter ${formatDay(period.lastDay)} att tas bort.`
+      ? t('planForms.startPlanForm.removesLater', {
+          lastDay: formatDay(period.lastDay)
+        })
       : undefined
   }
-  const prefix =
-    'Perioden överlappar med en bekräftad plan. Om ni bekräftar denna plan så kommer all tidigare planering'
   return removesLater
-    ? `${prefix} från ${formatDay(period.firstDay)} att skrivas över, och planering efter ${formatDay(period.lastDay)} kommer att tas bort.`
-    : `${prefix} ${formatPeriod(overwritten[0].date, overwritten[overwritten.length - 1].date)} att skrivas över.`
+    ? t('planForms.startPlanForm.overwritesAndRemovesLater', {
+        firstDay: formatDay(period.firstDay),
+        lastDay: formatDay(period.lastDay)
+      })
+    : t('planForms.startPlanForm.overwrites', {
+        period: formatPeriod(
+          overwritten[0].date,
+          overwritten[overwritten.length - 1].date
+        )
+      })
 }
 
 export type StartPlanFormProps = {
@@ -109,6 +125,7 @@ export function StartPlanForm({
   onCancel,
   saveFailed = false
 }: StartPlanFormProps) {
+  const { t } = useTranslation()
   const form = useForm({
     defaultValues:
       period ?? defaultPeriod(today, nextFirstDay(confirmed, today)),
@@ -156,10 +173,10 @@ export function StartPlanForm({
           {(field) => (
             <DateField
               field={field}
-              label="Första dagen"
+              label={t('planForms.startPlanForm.firstDayLabel')}
               required
               min={today}
-              assistiveText="Dagen för planens första middag"
+              assistiveText={t('planForms.startPlanForm.firstDayHelp')}
               className="max-w-56"
             />
           )}
@@ -178,7 +195,7 @@ export function StartPlanForm({
           {(field) => (
             <DateField
               field={field}
-              label="Sista dagen"
+              label={t('planForms.startPlanForm.lastDayLabel')}
               required
               min={isDay(values.firstDay) ? values.firstDay : today}
               assistiveText={lengthText(values.firstDay, values.lastDay)}
@@ -192,8 +209,13 @@ export function StartPlanForm({
             {(field) => (
               <CheckboxField
                 field={field}
-                label={`Behåll planerade middagar ${formatPeriod(later[0].date, later[later.length - 1].date)}`}
-                assistiveText="Avmarkera för att ta bort dem när ni bekräftar"
+                label={t('planForms.startPlanForm.keepLater', {
+                  period: formatPeriod(
+                    later[0].date,
+                    later[later.length - 1].date
+                  )
+                })}
+                assistiveText={t('planForms.startPlanForm.keepLaterHelp')}
               />
             )}
           </form.Field>
@@ -215,7 +237,7 @@ export function StartPlanForm({
             role="alert"
             className="text-destructive text-sm"
           >
-            Det gick inte att ta fram ett förslag. Försök igen.
+            {t('planForms.startPlanForm.saveFailed')}
           </p>
         ) : null}
         <form.Subscribe
@@ -230,13 +252,15 @@ export function StartPlanForm({
                 variant="outline"
                 onClick={onCancel}
               >
-                Avbryt
+                {t('common.cancel')}
               </Button>
               <Button
                 type="submit"
                 disabled={!canSubmit || isSubmitting}
               >
-                {isSubmitting ? 'Föreslår…' : 'Föreslå plan'}
+                {isSubmitting
+                  ? t('planForms.startPlanForm.submitting')
+                  : t('planForms.startPlanForm.submit')}
               </Button>
             </div>
           )}

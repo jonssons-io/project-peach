@@ -1,10 +1,12 @@
 import { useForm, useStore } from '@tanstack/react-form'
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { NumberField } from '@/components/form/NumberField'
 import { SelectField } from '@/components/form/SelectField'
 import { Button } from '@/components/ui/button'
 import type { Ingredient } from '@/features/ingredients/api'
 import { unitShort } from '@/features/ingredients/labels'
+import { t as translate } from '@/lib/i18n'
 import type { FreezerPack, FreezerPackInput } from './api'
 import { freezableIngredients } from './labels'
 
@@ -48,7 +50,10 @@ export function toInput(values: FormValues): PackFormValues {
 function wholeNumberError(value: string, min: number, max: number) {
   const n = Number(value.trim())
   if (value.trim() === '' || !Number.isInteger(n) || n < min || n > max) {
-    return `Ange ett heltal mellan ${min} och ${max.toLocaleString('sv')}.`
+    return translate('freezer.form.wholeNumber', {
+      min,
+      max: max.toLocaleString('sv')
+    })
   }
   return undefined
 }
@@ -78,6 +83,7 @@ export function PackForm({
   onCancel,
   saveFailed = false
 }: PackFormProps) {
+  const { t } = useTranslation()
   const freezable = freezableIngredients(ingredients)
   // An edited pack keeps its ingredient listed, even if it can no longer
   // be frozen.
@@ -105,16 +111,15 @@ export function PackForm({
   if (options.length === 0) {
     return (
       <div className="grid justify-items-start gap-3 p-4 text-sm">
-        <p>Inga ingredienser är markerade att de kan frysas.</p>
+        <p>{t('freezer.packForm.noneFreezable')}</p>
         <p className="text-muted-foreground">
-          Bocka i ”Kan frysas” på en ingrediens för att kunna lägga den i
-          frysen.
+          {t('freezer.packForm.noneFreezableHint')}
         </p>
         <Link
           to="/ingredients"
           className="font-medium underline underline-offset-4"
         >
-          Till ingredienserna
+          {t('freezer.packForm.toIngredients')}
         </Link>
       </div>
     )
@@ -134,19 +139,19 @@ export function PackForm({
           name="ingredientId"
           validators={{
             onChange: ({ value }) =>
-              value ? undefined : 'Välj vad som ska i frysen.'
+              value ? undefined : t('freezer.packForm.ingredientRequired')
           }}
         >
           {(field) => (
             <SelectField
               field={field}
-              label="Ingrediens"
+              label={t('freezer.packForm.ingredientLabel')}
               required
-              assistiveText="Bara ingredienser som kan frysas visas"
+              assistiveText={t('freezer.packForm.ingredientHint')}
               options={[
                 {
                   value: '',
-                  label: 'Välj ingrediens'
+                  label: t('freezer.packForm.ingredientPlaceholder')
                 },
                 ...options.map((i) => ({
                   value: i.id,
@@ -166,16 +171,18 @@ export function PackForm({
           {(field) => (
             <NumberField
               field={field}
-              label="Storlek"
+              label={t('freezer.packForm.sizeLabel')}
               required
               unit={ingredient ? unitShort(ingredient.baseUnit) : undefined}
               placeholder={
-                ingredient?.baseUnit === 'pieces' ? 't.ex. 8' : 't.ex. 500'
+                ingredient?.baseUnit === 'pieces'
+                  ? t('freezer.packForm.sizePlaceholderPieces')
+                  : t('freezer.packForm.sizePlaceholder')
               }
               assistiveText={
                 ingredient?.freezerMode === 'loose'
-                  ? 'Hur mycket som finns i påsen'
-                  : 'Hur mycket förpackningen innehåller'
+                  ? t('freezer.packForm.sizeHintLoose')
+                  : t('freezer.packForm.sizeHintPack')
               }
               className="max-w-48"
             />
@@ -193,10 +200,10 @@ export function PackForm({
             {(field) => (
               <NumberField
                 field={field}
-                label="Antal förpackningar"
+                label={t('freezer.packForm.countLabel')}
                 required
-                unit="st"
-                assistiveText="Lika stora förpackningar läggs till en och en"
+                unit={t('freezer.form.countUnit')}
+                assistiveText={t('freezer.packForm.countHint')}
                 className="max-w-48"
               />
             )}
@@ -210,7 +217,7 @@ export function PackForm({
             role="alert"
             className="text-destructive text-sm"
           >
-            Det gick inte att spara. Försök igen.
+            {t('freezer.form.saveFailed')}
           </p>
         ) : null}
         <form.Subscribe
@@ -225,13 +232,13 @@ export function PackForm({
                 variant="outline"
                 onClick={onCancel}
               >
-                Avbryt
+                {t('common.cancel')}
               </Button>
               <Button
                 type="submit"
                 disabled={!canSubmit || isSubmitting}
               >
-                {isSubmitting ? 'Sparar…' : 'Spara'}
+                {isSubmitting ? t('common.saving') : t('common.save')}
               </Button>
             </div>
           )}
