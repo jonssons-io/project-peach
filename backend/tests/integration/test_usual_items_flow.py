@@ -80,7 +80,11 @@ def test_add_list_change_and_remove(client, household):
     assert request(client, "GET", ITEMS, headers=headers).json() == [created.json()]
 
     changed = request(
-        client, "PUT", f"{ITEMS}/{item_id}", headers=headers, json={"name": "Kaffe", "storeCategoryId": None, "unit": None}
+        client,
+        "PUT",
+        f"{ITEMS}/{item_id}",
+        headers=headers,
+        json={"name": "Kaffe", "storeCategoryId": None, "unit": None},
     )
     assert changed.status_code == 200, changed.text
     assert changed.json() == {"id": item_id, "name": "Kaffe", "storeCategoryId": None, "unit": None}
@@ -91,7 +95,11 @@ def test_add_list_change_and_remove(client, household):
     assert request(client, "DELETE", f"{ITEMS}/{item_id}", headers=headers).status_code == 404
     assert (
         request(
-            client, "PUT", f"{ITEMS}/{item_id}", headers=headers, json={"name": "Kaffe", "storeCategoryId": None, "unit": None}
+            client,
+            "PUT",
+            f"{ITEMS}/{item_id}",
+            headers=headers,
+            json={"name": "Kaffe", "storeCategoryId": None, "unit": None},
         ).status_code
         == 404
     )
@@ -133,7 +141,11 @@ def test_a_replay_does_not_undo_a_rename(client, household):
     assert _add(client, headers, "Kaffe", item_id=item_id).status_code == 201
     assert (
         request(
-            client, "PUT", f"{ITEMS}/{item_id}", headers=headers, json={"name": "Bryggkaffe", "storeCategoryId": None, "unit": None}
+            client,
+            "PUT",
+            f"{ITEMS}/{item_id}",
+            headers=headers,
+            json={"name": "Bryggkaffe", "storeCategoryId": None, "unit": None},
         ).status_code
         == 200
     )
@@ -166,10 +178,18 @@ def test_renaming_to_a_name_that_exists_is_409_and_to_its_own_name_is_fine(clien
     assert _add(client, headers, "Kaffe", item_id=kaffe).status_code == 201
     assert _add(client, headers, "Te", item_id=te).status_code == 201
 
-    clash = request(client, "PUT", f"{ITEMS}/{te}", headers=headers, json={"name": "kaffe", "storeCategoryId": None, "unit": None})
+    clash = request(
+        client, "PUT", f"{ITEMS}/{te}", headers=headers, json={"name": "kaffe", "storeCategoryId": None, "unit": None}
+    )
     assert clash.status_code == 409
     assert clash.json()["code"] == "duplicateName"
-    own = request(client, "PUT", f"{ITEMS}/{kaffe}", headers=headers, json={"name": "KAFFE", "storeCategoryId": None, "unit": None})
+    own = request(
+        client,
+        "PUT",
+        f"{ITEMS}/{kaffe}",
+        headers=headers,
+        json={"name": "KAFFE", "storeCategoryId": None, "unit": None},
+    )
     assert own.status_code == 200
     assert own.json()["name"] == "KAFFE"
     assert _names(client, headers) == ["KAFFE", "Te"]
@@ -183,7 +203,9 @@ def test_a_blank_or_long_name_is_422(client, household, name):
     assert _add(client, headers, name, item_id=item_id).status_code == 422
     assert _names(client, headers) == []
     assert _add(client, headers, "Kaffe", item_id=item_id).status_code == 201
-    resp = request(client, "PUT", f"{ITEMS}/{item_id}", headers=headers, json={"name": name, "storeCategoryId": None, "unit": None})
+    resp = request(
+        client, "PUT", f"{ITEMS}/{item_id}", headers=headers, json={"name": name, "storeCategoryId": None, "unit": None}
+    )
     assert resp.status_code == 422
 
 
@@ -212,7 +234,11 @@ def test_a_category_of_another_household_or_an_unknown_one_is_422(client, househ
     assert _add(client, headers, "Kaffe", item_id=item_id, category=own).status_code == 201
     for category in (foreign, str(uuid.uuid4())):
         resp = request(
-            client, "PUT", f"{ITEMS}/{item_id}", headers=headers, json={"name": "Kaffe", "storeCategoryId": category, "unit": None}
+            client,
+            "PUT",
+            f"{ITEMS}/{item_id}",
+            headers=headers,
+            json={"name": "Kaffe", "storeCategoryId": category, "unit": None},
         )
         assert resp.status_code == 422, category
     assert request(client, "GET", ITEMS, headers=headers).json()[0]["storeCategoryId"] == own
