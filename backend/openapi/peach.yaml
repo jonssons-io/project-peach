@@ -1716,7 +1716,8 @@ components:
           which is the servings times the pack's size over the need, rounded. The servings beyond what the dinner
           had go to the extra. A dinner with a `day` or `freezer` extra gets them added to it. Otherwise, a
           `leftoverFriendly` recipe gets a leftovers day (the first free day within 2 days, with the surplus as its
-          servings), and failing that a `freezable` recipe gets the freezer. When they have nowhere to go, they are the
+          servings), and failing that, when it is also `freezable`, the freezer. A recipe that isn't
+          `leftoverFriendly` sends nothing to the freezer either. When the servings have nowhere to go, they are the
           dinner's own servings. The planner and `rerollPlanDay` rank a recipe whose pack surplus has nowhere to go
           lower, right after freezer coverage, and `listSlotCandidates` sorts it the same way. Days with more servings
           get the oversized packs first, as they get their pick of the packs first.
