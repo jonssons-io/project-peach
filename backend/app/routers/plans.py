@@ -14,11 +14,11 @@ from app.generated.models import (
     PlanDaySideInput,
     PlanInput,
     PlanLengthSuggestion,
+    PlanSwap,
     SlotCandidate,
 )
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
-from app.services.errors import not_implemented
 from app.services.plans import PlanService
 
 logger = logging.getLogger(__name__)
@@ -74,21 +74,31 @@ async def set_plan_day_side(
     return plan
 
 
-# TODO(#66): plan editing's operations answer 501 until the implementation replaces these stubs. The routes exist now
-# so the contract's operations answer 401 without a token (scripts/check_release.sh).
-@router.post("/{planId}/swap", operation_id="swapPlanDays")
-async def swap_plan_days() -> None:
-    raise not_implemented()
+@router.post("/{planId}/swap", operation_id="swapPlanDays", response_model=Plan)
+async def swap_plan_days(plan_id: PlanId, body: PlanSwap, household: CurrentHousehold, service: Service) -> Plan:
+    plan = await service.swap(household, plan_id, body)
+    logger.info(
+        "swapPlanDays | household=%s id=%s from=%s to=%s",
+        household.id,
+        plan_id,
+        body.from_.isoformat(),
+        body.to.isoformat(),
+    )
+    return plan
 
 
-@router.post("/{planId}/days/{date}/reroll", operation_id="rerollPlanDay")
-async def reroll_plan_day() -> None:
-    raise not_implemented()
+@router.post("/{planId}/days/{date}/reroll", operation_id="rerollPlanDay", response_model=Plan)
+async def reroll_plan_day(plan_id: PlanId, day: PlanDate, household: CurrentHousehold, service: Service) -> Plan:
+    plan = await service.reroll(household, plan_id, day)
+    logger.info("rerollPlanDay | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
+    return plan
 
 
-@router.delete("/{planId}/days/{date}/dinner", operation_id="clearPlanDayDinner")
-async def clear_plan_day_dinner() -> None:
-    raise not_implemented()
+@router.delete("/{planId}/days/{date}/dinner", operation_id="clearPlanDayDinner", response_model=Plan)
+async def clear_plan_day_dinner(plan_id: PlanId, day: PlanDate, household: CurrentHousehold, service: Service) -> Plan:
+    plan = await service.clear_dinner(household, plan_id, day)
+    logger.info("clearPlanDayDinner | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
+    return plan
 
 
 @router.get("/{planId}/days/{date}/candidates", operation_id="listSlotCandidates", response_model=list[SlotCandidate])

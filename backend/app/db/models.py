@@ -376,6 +376,8 @@ class PlanDay(Base):
     side_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     # The planner's No suitable option flag (017): the API's SlotRule objects, or null when the day isn't flagged.
     no_suitable_reasons: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    # Emptied by hand (021): stays empty when proposed again, until a dinner is placed there by hand.
+    emptied_by_hand: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
 
 class Event(Base):
