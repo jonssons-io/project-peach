@@ -1271,7 +1271,7 @@ components:
             The No suitable option flag: set when the planner tried to fill the day and no recipe passed its rules,
             so the day has no dinner. Null on every other day, including a day with a dinner and a day emptied
             another way, such as by deleting its recipe. Only the planner sets it, and placing a dinner on the day
-            clears it.
+            (`setPlanDayDinner`) clears it.
           oneOf:
             - $ref: '#/components/schemas/NoSuitableOption'
             - type: 'null'
@@ -1504,6 +1504,92 @@ components:
             - $ref: '#/components/schemas/PreferredSide'
             - type: 'null'
       required: [side]
+
+    PlanDayDinnerInput:
+      type: object
+      description: The body of `setPlanDayDinner`.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: >-
+            The recipe to place on the day: one of the household's main recipes. A side recipe, or an id the
+            household doesn't have, is `422`.
+          examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
+      required: [recipeId]
+
+    SlotCandidate:
+      type: object
+      description: A main recipe that could be placed on a day, with the rules it would break there.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: The recipe, one of the household's main recipes.
+          examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
+        brokenRules:
+          type: array
+          description: >-
+            The rules the recipe would break on the day, each at most once, in the order `limitedTime`,
+            `weekdayTime`, `missingTag`, `specialRecipe`, `proteinGap`, `proteinFamilyGap`, `recipeGap`. Empty when
+            the recipe passes every rule.
+          items:
+            $ref: '#/components/schemas/CandidateRule'
+      required: [recipeId, brokenRules]
+
+    CandidateRule:
+      description: >-
+        A rule one recipe would break on a day, told apart by `rule`. These are the rules that can leave a day empty
+        (`SlotRule`), seen from one recipe. A day has one time rule: `limitedTime` with its limited-time event's
+        limit, and otherwise `weekdayTime` with the weekday's limit as the settings have it now. A gap names the
+        recipe's own main protein or its family, so `ingredientIds` and `proteinFamilyIds` hold exactly one id. The
+        special rule is split in two, because a recipe can break it either way: `missingTag` on a special day and
+        `specialRecipe` on an ordinary one.
+      oneOf:
+        - $ref: '#/components/schemas/LimitedTimeRule'
+        - $ref: '#/components/schemas/WeekdayTimeRule'
+        - $ref: '#/components/schemas/MissingTagRule'
+        - $ref: '#/components/schemas/SpecialRecipeRule'
+        - $ref: '#/components/schemas/ProteinGapRule'
+        - $ref: '#/components/schemas/ProteinFamilyGapRule'
+        - $ref: '#/components/schemas/RecipeGapRule'
+      discriminator:
+        propertyName: rule
+        mapping:
+          limitedTime: '#/components/schemas/LimitedTimeRule'
+          weekdayTime: '#/components/schemas/WeekdayTimeRule'
+          missingTag: '#/components/schemas/MissingTagRule'
+          specialRecipe: '#/components/schemas/SpecialRecipeRule'
+          proteinGap: '#/components/schemas/ProteinGapRule'
+          proteinFamilyGap: '#/components/schemas/ProteinFamilyGapRule'
+          recipeGap: '#/components/schemas/RecipeGapRule'
+
+    MissingTagRule:
+      type: object
+      description: The day is a special dinner, and the recipe doesn't have its tag (compared ignoring case).
+      properties:
+        rule:
+          type: string
+          enum: [missingTag]
+        tag:
+          $ref: '#/components/schemas/SpecialTag'
+          description: The special day's tag, as the event has it.
+      required: [rule, tag]
+
+    SpecialRecipeRule:
+      type: object
+      description: The day is an ordinary day, and the recipe has special tags, so the planner never proposes it there.
+      properties:
+        rule:
+          type: string
+          enum: [specialRecipe]
+        tags:
+          type: array
+          minItems: 1
+          description: The recipe's special tags, as the recipe has them.
+          items:
+            $ref: '#/components/schemas/SpecialTag'
+      required: [rule, tags]
 
     CurrentPlans:
       type: object
@@ -3286,6 +3372,139 @@ paths:
       responses:
         '204':
           description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/days/{date}/candidates:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    get:
+      operationId: listSlotCandidates
+      summary: List every main recipe for a day, fewest broken rules first.
+      description: >-
+        The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would
+        break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special
+        tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then
+        the recipe's name A–Ö (Swedish order).
+
+
+        **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings,
+        the day's events and each recipe's main protein and family. The day is ranked as if it were empty: the
+        dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a
+        recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of
+        N days when it, its main protein or that protein's family is planned fewer than N days before or after the
+        day. Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a
+        main protein skip both protein gaps.
+
+
+        **`protein`** keeps only the recipes with that main protein. It works on any day of the plan, including a
+        day before today, and changes nothing.
+
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a `protein`
+        that is neither an id nor `none`.
+      tags: [Plans]
+      parameters:
+        - name: protein
+          in: query
+          required: false
+          description: >-
+            Keep only the recipes whose main protein is this ingredient (its id), or `none` for the recipes without
+            a main protein. An id that is no recipe's main protein gives an empty list.
+          schema:
+            type: string
+            pattern: '^(none|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$'
+          examples:
+            ingredient:
+              value: 9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d
+            withoutProtein:
+              value: none
+      responses:
+        '200':
+          description: The day's candidates, fewest broken rules first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SlotCandidate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/days/{date}/dinner:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    put:
+      operationId: setPlanDayDinner
+      summary: Place a recipe on a day.
+      description: >-
+        Puts a main recipe on a day of the draft or the active plan, from today on, replacing the dinner the day
+        had. Any main can be placed, whatever rules it breaks (`listSlotCandidates` names them). The dinner gets the
+        day's servings: its more-servings event's, and otherwise the household's `defaultServings` as the settings
+        have it now. It gets a new side, picked as the planner picks one (see `Plan`), with the plan's other days as
+        what the plan already needs. The day's `noSuitableOption` becomes null. Every other day keeps its dinner; a
+        leftovers day that eats this day's dinner follows it, and the day is cooked bigger by its servings, as for
+        any cooking day (see `PlanDinner`). Placing the recipe the day already has changes
+        nothing: the dinner keeps its servings and its side.
+
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
+        today, a day with a no-dinner or need-leftovers event (those change only through their event), and a
+        `recipeId` that is a side recipe or that the household doesn't have.
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDayDinnerInput'
+      responses:
+        '200':
+          description: The whole plan, with the day's new dinner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
