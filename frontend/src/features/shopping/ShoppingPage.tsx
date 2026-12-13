@@ -10,6 +10,7 @@ import {
   CloudOffIcon,
   HistoryIcon,
   HouseIcon,
+  ListChecksIcon,
   PackageOpenIcon,
   PlusIcon,
   ReceiptTextIcon,
@@ -130,6 +131,7 @@ export function ShoppingPage({
   const me = useMemberId()
   // The page opens in Lista (#168).
   const [mode, setMode] = useState<Mode>('list')
+  const [managingUsual, setManagingUsual] = useState(false)
 
   const shown = lists.data ? withPendingOps(lists.data, pending) : []
   // Any day can be opened, empty ones too, to add extra items to it.
@@ -143,13 +145,30 @@ export function ShoppingPage({
           <ShoppingCartIcon className="size-6" />
           {t('shopping.page.title')}
         </h1>
-        {shown.length > 0 ? (
-          <ModeSwitch
-            mode={mode}
-            onChange={setMode}
-          />
-        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Usual items need no list, so this works before there is a plan
+              (#243). */}
+          <Button
+            variant="outline"
+            onClick={() => setManagingUsual(true)}
+          >
+            <ListChecksIcon />
+            {t('shopping.list.usualItems')}
+          </Button>
+          {shown.length > 0 ? (
+            <ModeSwitch
+              mode={mode}
+              onChange={setMode}
+            />
+          ) : null}
+        </div>
       </div>
+
+      <ExtraItemDrawer
+        open={managingUsual}
+        onOpenChange={setManagingUsual}
+        categories={order.categories}
+      />
 
       {!online ? (
         <p
