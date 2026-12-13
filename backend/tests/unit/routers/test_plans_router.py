@@ -139,6 +139,7 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
                 "side": None,
                 "leftoversOf": None,
                 "fromFreezer": [],
+                "packs": [],
             },
             "noSuitableOption": None,
             "brokenRules": [],
@@ -341,6 +342,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                         "side": None,
                         "leftoversOf": None,
                         "fromFreezer": [],
+                        "packs": [],
                     },
                     "noSuitableOption": None,
                     "brokenRules": [],
@@ -362,6 +364,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                         "side": None,
                         "leftoversOf": None,
                         "fromFreezer": [],
+                        "packs": [],
                     },
                     "noSuitableOption": None,
                     "brokenRules": [],
@@ -830,12 +833,24 @@ def test_candidates_lists_every_main_with_its_broken_rules_fewest_first_then_by_
     bacon = {"rule": "proteinGap", "ingredientIds": [str(BACON_ID)]}
     family = {"rule": "proteinFamilyGap", "proteinFamilyIds": [str(PORK_FAMILY_ID)]}
     assert resp.json() == [
-        {"recipeId": str(SOUP_ID), "brokenRules": []},
-        {"recipeId": str(CRAYFISH_ID), "brokenRules": [{"rule": "specialRecipe", "tags": ["Kräftor"]}]},
-        {"recipeId": str(TACOS_ID), "brokenRules": [bacon, family, {"rule": "recipeGap"}]},
+        {"recipeId": str(SOUP_ID), "brokenRules": [], "coverage": "none", "packs": []},
+        {
+            "recipeId": str(CRAYFISH_ID),
+            "brokenRules": [{"rule": "specialRecipe", "tags": ["Kräftor"]}],
+            "coverage": "none",
+            "packs": [],
+        },
+        {
+            "recipeId": str(TACOS_ID),
+            "brokenRules": [bacon, family, {"rule": "recipeGap"}],
+            "coverage": "none",
+            "packs": [],
+        },
         {
             "recipeId": str(PORK_ID),
             "brokenRules": [{"rule": "weekdayTime", "maxMinutes": 60}, bacon, family, {"rule": "recipeGap"}],
+            "coverage": "none",
+            "packs": [],
         },
     ]
     mock_plan_repository.cooking_days_around.assert_awaited_once_with(
@@ -867,7 +882,7 @@ def test_candidates_filtered_by_main_protein(
     assert [candidate["recipeId"] for candidate in resp.json()] == [str(recipe_id) for recipe_id in expected]
 
 
-@pytest.mark.parametrize("protein", ["unclaimed", "", "NONE", "123"])
+@pytest.mark.parametrize("protein", ["", "NONE", "123"])
 def test_candidates_with_a_protein_that_is_no_id_and_not_none_is_422(
     client, mock_plan_repository, local_auth_header, protein
 ):
@@ -899,7 +914,12 @@ def test_candidates_count_a_recipe_that_became_a_side_with_its_protein(
     resp = client.get(CANDIDATES_PATH, headers=local_auth_header)
 
     assert resp.json() == [
-        {"recipeId": str(TACOS_ID), "brokenRules": [{"rule": "proteinGap", "ingredientIds": [str(BACON_ID)]}]}
+        {
+            "recipeId": str(TACOS_ID),
+            "brokenRules": [{"rule": "proteinGap", "ingredientIds": [str(BACON_ID)]}],
+            "coverage": "none",
+            "packs": [],
+        }
     ]
 
 
@@ -933,10 +953,10 @@ def test_candidates_follow_the_days_limited_time_and_special_events(
     too_long = {"rule": "limitedTime", "maxMinutes": 20}
     missing = {"rule": "missingTag", "tag": "kräftor"}
     assert resp.json() == [
-        {"recipeId": str(CRAYFISH_ID), "brokenRules": [too_long]},
-        {"recipeId": str(PORK_ID), "brokenRules": [too_long, missing]},
-        {"recipeId": str(SOUP_ID), "brokenRules": [too_long, missing]},
-        {"recipeId": str(TACOS_ID), "brokenRules": [too_long, missing]},
+        {"recipeId": str(CRAYFISH_ID), "brokenRules": [too_long], "coverage": "none", "packs": []},
+        {"recipeId": str(PORK_ID), "brokenRules": [too_long, missing], "coverage": "none", "packs": []},
+        {"recipeId": str(SOUP_ID), "brokenRules": [too_long, missing], "coverage": "none", "packs": []},
+        {"recipeId": str(TACOS_ID), "brokenRules": [too_long, missing], "coverage": "none", "packs": []},
     ]
     mock_event_repository.list_between.assert_awaited_with(ANY, date(2026, 12, 15), date(2026, 12, 15))
 

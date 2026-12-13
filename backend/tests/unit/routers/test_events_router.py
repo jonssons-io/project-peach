@@ -343,6 +343,7 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
         "side": side,
         "leftoversOf": "2026-12-14",
         "fromFreezer": [],
+        "packs": [],
     }
     assert dinners == [
         {
@@ -352,6 +353,7 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             "side": side,
             "leftoversOf": None,
             "fromFreezer": [],
+            "packs": [],
         },
         {**leftovers, "servings": 2},
         {**leftovers, "servings": 4},
@@ -364,6 +366,7 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             "fromFreezer": [
                 {"mealId": str(MEAL_ID), "recipeId": str(RECIPE_ID), "recipeName": "Lasagne", "servings": 3}
             ],
+            "packs": [],
         },
         None,
     ]
