@@ -3,7 +3,10 @@
 // when VITE_MOCK_API=true (see src/api/mocks.ts). Data lives for the page's
 // lifetime and resets on reload.
 
-import type { ProblemCode } from '@/api/generated/types.gen'
+import type {
+  ProblemCode,
+  StoreCategoryOrderInput
+} from '@/api/generated/types.gen'
 import {
   CAT_CHARK,
   CAT_FRUKT,
@@ -292,13 +295,11 @@ export function createMockHandler(
       }
     }
 
-    // PROVISIONAL (#170, until #169 publishes it): the household's store
-    // order. Every category once, or 422.
+    // The household's store order (updateStoreCategoryOrder). Every
+    // category once, or 422.
     if (pathname === '/api/v1/store-categories/order' && method === 'PUT') {
-      const body = (await request.json()) as {
-        ids?: unknown
-      }
-      const ids = Array.isArray(body.ids) ? body.ids : []
+      const body = (await request.json()) as Partial<StoreCategoryOrderInput>
+      const ids: unknown[] = Array.isArray(body.ids) ? body.ids : []
       const byId = new Map(
         data.storeCategories.map((c) => [
           c.id,
@@ -320,7 +321,7 @@ export function createMockHandler(
       data.storeCategories.splice(
         0,
         data.storeCategories.length,
-        ...ids.map((id) => byId.get(id) as StoreCategory)
+        ...ids.map((id) => byId.get(id as string) as StoreCategory)
       )
       return Response.json(data.storeCategories)
     }
