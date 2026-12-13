@@ -124,7 +124,10 @@ describe('IngredientsPage', () => {
     renderPage()
 
     const bacon = await row('Chark', 'Bacon')
-    expect(bacon.textContent).toContain(tk('ingredients.details.fresh'))
+    expect(bacon.textContent).not.toContain(tk('ingredients.details.fresh'))
+    expect((await row('Mejeri', 'Grädde')).textContent).toContain(
+      tk('ingredients.details.fresh')
+    )
     expect(bacon.textContent).toContain(
       tk('ingredients.thaw.title.daysBefore', {
         count: 1
@@ -548,6 +551,37 @@ describe('IngredientsPage', () => {
     expect(data.storeCategories.find((c) => c.id === CAT_CHARK)?.name).toBe(
       'Chark'
     )
+  })
+})
+
+describe('the mock API', () => {
+  it('has no ingredient that is both perishable and freezable, and refuses one', async () => {
+    const data = seedData()
+    expect(data.ingredients.filter((i) => i.fresh && i.canBeFrozen)).toEqual([])
+    const handle = createMockHandler(data)
+    const { id, ...bacon } = data.ingredients[0]
+    const both = JSON.stringify({
+      ...bacon,
+      name: 'Kyckling',
+      fresh: true,
+      canBeFrozen: true
+    })
+
+    for (const request of [
+      new Request('https://api.test/api/v1/ingredients', {
+        method: 'POST',
+        body: both
+      }),
+      new Request(`https://api.test/api/v1/ingredients/${id}`, {
+        method: 'PUT',
+        body: both
+      })
+    ]) {
+      const response = (await handle(request)) as Response
+      expect(response.status).toBe(422)
+      expect((await response.json()).code).toBe('freshAndFreezable')
+    }
+    expect(data.ingredients).toHaveLength(seedData().ingredients.length)
   })
 })
 

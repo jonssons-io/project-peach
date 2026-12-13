@@ -1,6 +1,6 @@
 import { type AnyFieldApi, useForm, useStore } from '@tanstack/react-form'
 import { PlusIcon } from 'lucide-react'
-import { useId, useState } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isConflict } from '@/api/problem'
 import { CheckboxField } from '@/components/form/CheckboxField'
@@ -50,12 +50,26 @@ function thawMode(days: number | null | undefined): ThawMode {
   return 'daysAhead'
 }
 
+/**
+ * Perishable, freezable or neither, never both (decided 13 December 2026).
+ * The API keeps two flags, `fresh` and `canBeFrozen`; the form has one choice.
+ */
+type ShelfLife = 'neither' | 'fresh' | 'frozen'
+
+/**
+ * An ingredient saved with both flags, before the backend's migration, opens
+ * as freezable: that is the flag such ingredients keep.
+ */
+function shelfLife(ingredient: Ingredient | undefined): ShelfLife {
+  if (ingredient?.canBeFrozen) return 'frozen'
+  return ingredient?.fresh ? 'fresh' : 'neither'
+}
+
 type FormValues = {
   name: string
   storeCategoryId: string
   baseUnit: BaseUnit
-  fresh: boolean
-  canBeFrozen: boolean
+  shelfLife: ShelfLife
   freezerMode: FreezerMode
   thawMode: ThawMode
   /** Days ahead when `thawMode` is daysAhead, kept as text while editing. */
@@ -73,8 +87,7 @@ function toFormValues(
     name: ingredient?.name ?? initialName,
     storeCategoryId: ingredient?.storeCategoryId ?? '',
     baseUnit: ingredient?.baseUnit ?? 'g',
-    fresh: ingredient?.fresh ?? false,
-    canBeFrozen: ingredient?.canBeFrozen ?? false,
+    shelfLife: shelfLife(ingredient),
     freezerMode: ingredient?.freezerMode ?? 'wholePack',
     // A new freezable ingredient defaults to thawing 1 day ahead.
     thawMode: thawMode(ingredient?.canBeFrozen ? ingredient.thawDaysAhead : 1),
@@ -97,14 +110,15 @@ export function toInput(values: FormValues): IngredientInput {
     sameDay: 0,
     daysAhead: Number(values.thawDays.trim())
   }[values.thawMode]
+  const canBeFrozen = values.shelfLife === 'frozen'
   return {
     name: values.name.trim(),
     storeCategoryId: values.storeCategoryId,
     baseUnit: values.baseUnit,
-    fresh: values.fresh,
-    canBeFrozen: values.canBeFrozen,
-    freezerMode: values.canBeFrozen ? values.freezerMode : null,
-    thawDaysAhead: values.canBeFrozen ? thawDaysAhead : null,
+    fresh: values.shelfLife === 'fresh',
+    canBeFrozen,
+    freezerMode: canBeFrozen ? values.freezerMode : null,
+    thawDaysAhead: canBeFrozen ? thawDaysAhead : null,
     isProtein: values.isProtein,
     proteinFamilyId: values.isProtein ? values.proteinFamilyId : null
   }
@@ -161,7 +175,10 @@ export function IngredientForm({
     defaultValues: toFormValues(ingredient, initialName),
     onSubmit: ({ value }) => onSubmit(toInput(value))
   })
-  const canBeFrozen = useStore(form.store, (state) => state.values.canBeFrozen)
+  const canBeFrozen = useStore(
+    form.store,
+    (state) => state.values.shelfLife === 'frozen'
+  )
   const thawModeValue = useStore(form.store, (state) => state.values.thawMode)
   const isProtein = useStore(form.store, (state) => state.values.isProtein)
   const unitOptions = baseUnits().map((unit) => ({
@@ -173,6 +190,30 @@ export function IngredientForm({
     label: t(`ingredients.form.thawMode.options.${value}.label`),
     description: t(`ingredients.form.thawMode.options.${value}.description`)
   }))
+  const shelfLifeOptions: {
+    value: ShelfLife
+    label: string
+    icon?: ReactNode
+    description?: string
+  }[] = [
+    {
+      value: 'neither',
+      label: t('ingredients.form.shelfLife.options.neither.label'),
+      description: t('ingredients.form.shelfLife.options.neither.description')
+    },
+    {
+      value: 'fresh',
+      label: t('ingredients.form.shelfLife.options.fresh.label'),
+      icon: <FreshIcon />,
+      description: t('ingredients.form.shelfLife.options.fresh.description')
+    },
+    {
+      value: 'frozen',
+      label: t('ingredients.form.shelfLife.options.frozen.label'),
+      icon: <FrozenIcon />,
+      description: t('ingredients.form.shelfLife.options.frozen.description')
+    }
+  ]
 
   return (
     <form
@@ -295,30 +336,18 @@ export function IngredientForm({
           </div>
         ) : null}
 
-        <form.Field name="fresh">
-          {(field) => (
-            <CheckboxField
-              field={field}
-              label={t('ingredients.form.fresh.label')}
-              icon={<FreshIcon />}
-              assistiveText={t('ingredients.form.fresh.assistiveText')}
-              info={t('ingredients.form.fresh.info')}
-            />
-          )}
-        </form.Field>
-
         <form.Field
-          name="canBeFrozen"
+          name="shelfLife"
           validators={{
             onChange: ({ value }) =>
-              ingredient?.canBeFrozen && usage && !value
+              ingredient?.canBeFrozen && usage && value !== 'frozen'
                 ? frozenLockedMessage(ingredient, usage.packs)
                 : undefined
           }}
           listeners={{
             onChange: ({ value }) => {
-              // Unticking clears the freezer details.
-              if (!value) {
+              // Moving away from freezable clears the freezer details.
+              if (value !== 'frozen') {
                 form.setFieldValue('freezerMode', 'wholePack')
                 form.setFieldValue('thawMode', 'daysAhead')
                 form.setFieldValue('thawDays', '1')
@@ -327,11 +356,12 @@ export function IngredientForm({
           }}
         >
           {(field) => (
-            <CheckboxField
+            <RadioGroupField
               field={field}
-              label={t('ingredients.form.canBeFrozen.label')}
-              icon={<FrozenIcon />}
-              assistiveText={t('ingredients.form.canBeFrozen.assistiveText')}
+              label={t('ingredients.form.shelfLife.label')}
+              required
+              options={shelfLifeOptions}
+              info={t('ingredients.form.shelfLife.info')}
             />
           )}
         </form.Field>

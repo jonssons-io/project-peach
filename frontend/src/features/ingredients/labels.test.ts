@@ -241,7 +241,37 @@ describe('ingredient save errors', () => {
     ).toMatch(/^ingredients\.errors\.unitInUse /)
   })
 
-  it('asks to try again for anything but a 409', () => {
+  it('says an ingredient is perishable or freezable, not both', () => {
+    expect(
+      ingredientSaveErrorMessage(
+        {
+          status: 422,
+          title: 'Unprocessable Entity',
+          code: 'freshAndFreezable'
+        },
+        tortilla,
+        {
+          ...input,
+          fresh: true
+        }
+      )
+    ).toBe(tk('ingredients.errors.freshAndFreezable'))
+  })
+
+  it('asks to try again for anything else', () => {
+    expect(
+      ingredientSaveErrorMessage(
+        {
+          status: 422,
+          title: 'Unprocessable Entity'
+        },
+        tortilla,
+        input
+      )
+    ).toBe(tk('ingredients.errors.saveFailed'))
+  })
+
+  it('asks to try again when the request never arrives', () => {
     expect(
       ingredientSaveErrorMessage(
         new TypeError('Failed to fetch'),

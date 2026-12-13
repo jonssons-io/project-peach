@@ -241,6 +241,11 @@ export function ingredientSaveErrorMessage(
   ingredient: Ingredient | undefined,
   input: IngredientInput
 ): string {
+  // A 422 the form can't cause itself: it sends one choice. An older tab or
+  // another client could.
+  if (problemCode(error) === 'freshAndFreezable') {
+    return t('ingredients.errors.freshAndFreezable')
+  }
   if (!isConflict(error)) return t('ingredients.errors.saveFailed')
   const code =
     problemCode(error) ??

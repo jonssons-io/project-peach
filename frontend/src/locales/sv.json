@@ -361,7 +361,8 @@
     "errors": {
       "saveFailed": "Det gick inte att spara. Försök igen.",
       "duplicateIngredient": "Det finns redan en ingrediens som heter {{name}}. Välj ett annat namn.",
-      "frozenInUse": "Det ligger förpackningar {{name}} i frysen. Ta ut dem ur frysen, eller bocka i Kan frysas igen.",
+      "frozenInUse": "Det ligger förpackningar {{name}} i frysen. Ta ut dem ur frysen, eller välj Kan frysas igen.",
+      "freshAndFreezable": "En ingrediens kan inte vara både färskvara och kunna frysas. Välj ett av dem under Hållbarhet.",
       "unitInUse": "Grundenheten kan inte ändras eftersom recept eller förpackningar i frysen använder {{name}}. Behåll {{unit}}, eller ta bort {{name}} ur dem först.",
       "ingredientInUse": "Det går inte att ta bort {{name}} eftersom den används, till exempel i ett recept eller i frysen.",
       "duplicateCategory": "Det finns redan en kategori som heter {{name}}. Välj den i listan.",
@@ -377,8 +378,8 @@
       "both": "{{recipes}} och {{packs}}",
       "message": "Grundenheten kan inte ändras medan {{uses}} använder {{name}}. Behåll {{unit}}, eller ta bort {{name}} ur dem först."
     },
-    "frozenLocked_one": "Det ligger {{count}} förpackning {{name}} i frysen. Ta ut den ur frysen innan du bockar ur Kan frysas.",
-    "frozenLocked_other": "Det ligger {{count}} förpackningar {{name}} i frysen. Ta ut dem ur frysen innan du bockar ur Kan frysas.",
+    "frozenLocked_one": "Det ligger {{count}} förpackning {{name}} i frysen. Ta ut den ur frysen innan du väljer något annat än Kan frysas.",
+    "frozenLocked_other": "Det ligger {{count}} förpackningar {{name}} i frysen. Ta ut dem ur frysen innan du väljer något annat än Kan frysas.",
     "details": {
       "protein": "Protein",
       "proteinTitle": "Protein: {{family}}",
@@ -433,14 +434,23 @@
         "info": "Planeringen undviker samma protein, och samma proteinfamilj, för tätt inpå varandra. Hur tätt ställer ni in under Inställningar.",
         "familyRequired": "Välj en familj, eller lägg till en ny."
       },
-      "fresh": {
-        "label": "Färskvara",
-        "assistiveText": "Kort hållbarhet, handlas nära dagen den lagas",
-        "info": "Planeringen lägger rätter med färskvaror tidigt efter en handling."
-      },
-      "canBeFrozen": {
-        "label": "Kan frysas",
-        "assistiveText": "Kan ligga i frysen och planeras därifrån"
+      "shelfLife": {
+        "label": "Hållbarhet",
+        "info": "Planeringen lägger rätter med färskvaror tidigt efter en handling.",
+        "options": {
+          "neither": {
+            "label": "Varken eller",
+            "description": "Skafferivara som håller länge, och som inte behöver frysas"
+          },
+          "fresh": {
+            "label": "Färskvara",
+            "description": "Kort hållbarhet, handlas nära dagen den lagas"
+          },
+          "frozen": {
+            "label": "Kan frysas",
+            "description": "Kan ligga i frysen och planeras därifrån"
+          }
+        }
       },
       "freezerMode": {
         "label": "Frysläge"

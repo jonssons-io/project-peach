@@ -79,7 +79,7 @@ export function seedData(): MockData {
       name: 'Bacon',
       storeCategoryId: CAT_CHARK,
       baseUnit: 'g',
-      fresh: true,
+      fresh: false,
       canBeFrozen: true,
       freezerMode: 'wholePack',
       thawDaysAhead: 1,
@@ -91,7 +91,7 @@ export function seedData(): MockData {
       name: 'Fläskfilé',
       storeCategoryId: CAT_CHARK,
       baseUnit: 'g',
-      fresh: true,
+      fresh: false,
       canBeFrozen: true,
       freezerMode: 'wholePack',
       thawDaysAhead: 1,
@@ -103,7 +103,7 @@ export function seedData(): MockData {
       name: 'Nötfärs',
       storeCategoryId: CAT_CHARK,
       baseUnit: 'g',
-      fresh: true,
+      fresh: false,
       canBeFrozen: true,
       freezerMode: 'wholePack',
       thawDaysAhead: 1,
@@ -182,6 +182,21 @@ function sameName(a: string, b: string) {
       sensitivity: 'accent'
     }) === 0
   )
+}
+
+/**
+ * A 422 when both flags are set: an ingredient is perishable, freezable or
+ * neither (#211). The backend checks it before every other rule.
+ */
+function freshAndFreezable(body: IngredientInput): Response | undefined {
+  return body.fresh && body.canBeFrozen
+    ? problem(
+        422,
+        'Unprocessable Entity',
+        "An ingredient can't be both fresh and canBeFrozen",
+        'freshAndFreezable'
+      )
+    : undefined
 }
 
 /** A 422 when a protein has no known family, the way the backend checks it. */
@@ -399,7 +414,8 @@ export function createMockHandler(
       if (method === 'GET') return Response.json(data.ingredients)
       if (method === 'POST') {
         const body = (await request.json()) as IngredientInput
-        const invalid = invalidProtein(body, data.proteinFamilies)
+        const invalid =
+          freshAndFreezable(body) ?? invalidProtein(body, data.proteinFamilies)
         if (invalid) return invalid
         if (data.ingredients.some((i) => sameName(i.name, body.name))) {
           return problem(
@@ -447,7 +463,8 @@ export function createMockHandler(
         return problem(404, 'Not Found', `No ingredient ${id}`)
       }
       const body = (await request.json()) as IngredientInput
-      const invalid = invalidProtein(body, data.proteinFamilies)
+      const invalid =
+        freshAndFreezable(body) ?? invalidProtein(body, data.proteinFamilies)
       if (invalid) return invalid
       // The backend's order: freezing, then the unit, then the name.
       const current = data.ingredients[index]
