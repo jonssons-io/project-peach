@@ -332,6 +332,8 @@ class Plan(Base):
     last_day: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # A draft's choice for the active plan's days after its last day (023): kept (true) or deleted at confirm.
+    keep_later_dinners: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
 
 
 class PlanDay(Base):

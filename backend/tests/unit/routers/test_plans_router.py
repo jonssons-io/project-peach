@@ -66,8 +66,15 @@ def plan(
 def save_draft(mock_plan_repository):
     """replace_draft returns what it was given, as the real one does."""
 
-    async def _replace(household_id, first_day, last_day, days):
-        return StoredPlan(id=PLAN_ID, status="draft", first_day=first_day, last_day=last_day, days=tuple(days))
+    async def _replace(household_id, first_day, last_day, days, keep_later_dinners=True):
+        return StoredPlan(
+            id=PLAN_ID,
+            status="draft",
+            first_day=first_day,
+            last_day=last_day,
+            days=tuple(days),
+            keep_later_dinners=keep_later_dinners,
+        )
 
     mock_plan_repository.replace_draft.side_effect = _replace
 
@@ -142,6 +149,7 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
                 "leftoversOf": None,
                 "fromFreezer": [],
                 "packs": [],
+                "extra": None,
             },
             "noSuitableOption": None,
             "brokenRules": [],
@@ -167,17 +175,18 @@ def test_create_plan_locks_the_plans_before_checking_and_replacing_the_draft(
     )
 
     assert resp.status_code == 201, resp.text
-    assert calls.mock_calls[:2] == [
-        call.lock_plans(local_org_id),
-        call.find_current(local_org_id, "active", date(2026, 12, 14)),
-    ]
-    # The active plan's dinners are read again for the packs they claim, before the draft is replaced.
-    assert calls.mock_calls[2] == call.find_current(local_org_id, "active", date(2026, 12, 14))
-    assert calls.mock_calls[3] == call.replace_draft(
+    # Everything is read after the lock, and the draft is replaced last.
+    assert calls.mock_calls[0] == call.lock_plans(local_org_id)
+    replaced = next(index for index, mock in enumerate(calls.mock_calls) if mock[0] == "replace_draft")
+    assert all(
+        mock == call.find_current(local_org_id, "active", date(2026, 12, 14)) for mock in calls.mock_calls[1:replaced]
+    )
+    assert calls.mock_calls[replaced] == call.replace_draft(
         local_org_id,
         date(2026, 12, 14),
         date(2026, 12, 14),
         [PlanDayFields(day=date(2026, 12, 14), dinner=None, no_suitable_option=())],
+        True,
     )
 
 
@@ -287,18 +296,44 @@ def test_create_plan_with_a_missing_or_malformed_date_is_422(client, mock_plan_r
     mock_plan_repository.replace_draft.assert_not_awaited()
 
 
-def test_create_plan_while_a_plan_is_active_is_409(client, mock_plan_repository, local_auth_header):
+@pytest.mark.usefixtures("save_draft")
+@pytest.mark.parametrize("keep", [True, False])
+def test_create_plan_while_a_plan_is_active_makes_a_draft_that_remembers_keep_later_dinners(
+    client, mock_plan_repository, local_auth_header, keep
+):
     mock_plan_repository.find_current.side_effect = find_current(
         active=plan(status="active", last_day=date(2026, 12, 20))
     )
 
     resp = client.post(
-        "/api/v1/plans", json={"firstDay": "2026-12-21", "lastDay": "2026-12-27"}, headers=local_auth_header
+        "/api/v1/plans",
+        json={"firstDay": "2026-12-21", "lastDay": "2026-12-27", "keepLaterDinners": keep},
+        headers=local_auth_header,
     )
 
-    assert resp.status_code == 409
-    assert resp.json()["detail"] == "The household already has an active plan, until 2026-12-20."
-    assert resp.json()["code"] == "planActive"
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["keepLaterDinners"] is keep
+    assert mock_plan_repository.replace_draft.await_args.args[-1] is keep
+
+
+@pytest.mark.usefixtures("save_draft")
+def test_create_plan_keeps_later_dinners_unless_told_otherwise(client, mock_plan_repository, local_auth_header):
+    resp = client.post(
+        "/api/v1/plans", json={"firstDay": "2026-12-14", "lastDay": "2026-12-14"}, headers=local_auth_header
+    )
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["keepLaterDinners"] is True
+
+
+def test_create_plan_with_keep_later_dinners_of_the_wrong_type_is_422(client, mock_plan_repository, local_auth_header):
+    resp = client.post(
+        "/api/v1/plans",
+        json={"firstDay": "2026-12-14", "lastDay": "2026-12-14", "keepLaterDinners": "yes"},
+        headers=local_auth_header,
+    )
+
+    assert resp.status_code == 422
     mock_plan_repository.replace_draft.assert_not_awaited()
 
 
@@ -348,6 +383,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                         "leftoversOf": None,
                         "fromFreezer": [],
                         "packs": [],
+                        "extra": None,
                     },
                     "noSuitableOption": None,
                     "brokenRules": [],
@@ -371,6 +407,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                         "leftoversOf": None,
                         "fromFreezer": [],
                         "packs": [],
+                        "extra": None,
                     },
                     "noSuitableOption": None,
                     "brokenRules": [],
@@ -437,18 +474,43 @@ def test_confirm_a_draft_whose_last_day_has_passed_is_422(client, mock_plan_repo
     mock_plan_repository.activate.assert_not_awaited()
 
 
-def test_confirm_while_another_plan_is_active_is_409(client, mock_plan_repository, local_auth_header):
-    mock_plan_repository.get.return_value = plan()
-    mock_plan_repository.find_current.side_effect = find_current(
-        active=plan(plan_id=OTHER_PLAN_ID, status="active", last_day=date(2026, 12, 14))
+def test_confirm_while_another_plan_is_active_merges_the_draft_into_it(
+    client, mock_plan_repository, local_auth_header, local_org_id, calendar_sync
+):
+    def days(first, last):
+        return [PlanDayFields(day=date(2026, 12, n), dinner=None) for n in range(first, last + 1)]
+
+    draft = plan(first_day=date(2026, 12, 21), last_day=date(2026, 12, 22), days=days(21, 22))
+    active = plan(
+        plan_id=OTHER_PLAN_ID,
+        status="active",
+        first_day=date(2026, 12, 14),
+        last_day=date(2026, 12, 18),
+        days=days(14, 18),
+    )
+    mock_plan_repository.get.return_value = draft
+    mock_plan_repository.find_current.side_effect = find_current(active=active)
+    mock_plan_repository.merge_draft.return_value = StoredPlan(
+        id=OTHER_PLAN_ID,
+        status="active",
+        first_day=date(2026, 12, 14),
+        last_day=date(2026, 12, 22),
+        days=(PlanDayFields(day=date(2026, 12, 14), dinner=None),),
     )
 
     resp = client.post(f"/api/v1/plans/{PLAN_ID}/confirm", headers=local_auth_header)
 
-    assert resp.status_code == 409
-    assert resp.json()["detail"] == "The household already has an active plan, until 2026-12-14."
-    assert resp.json()["code"] == "planActive"
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["id"] == str(OTHER_PLAN_ID)
+    assert resp.json()["keepLaterDinners"] is None
+    (household_id, active_id, draft_id), merged = mock_plan_repository.merge_draft.await_args
+    assert (household_id, active_id, draft_id) == (local_org_id, OTHER_PLAN_ID, PLAN_ID)
+    assert merged["start"] == date(2026, 12, 21)
+    assert merged["drop_through"] == date(2026, 12, 22)
+    assert [gap.day for gap in merged["gaps"]] == [date(2026, 12, 19), date(2026, 12, 20)]
+    assert (merged["first_day"], merged["last_day"]) == (date(2026, 12, 14), date(2026, 12, 22))
     mock_plan_repository.activate.assert_not_awaited()
+    calendar_sync.wake.assert_called_once_with(local_org_id)
 
 
 # ───────── deletePlan ─────────
@@ -1421,3 +1483,15 @@ def test_a_cooking_day_claims_for_the_leftovers_days_eating_from_it(
     # 8 servings need 1 200 g: the large pack, not the small one.
     assert _packs_of(body, "draft", "2026-12-14") == [(str(PEAS_PACK_ID), 1200)]
     assert body["draft"]["days"][1]["dinner"]["packs"] == []
+
+
+# ───────── setPlanDayExtra (stub until #70's implementation) ─────────
+
+
+def test_set_plan_day_extra_answers_501_with_a_token_and_401_without(client, local_auth_header):
+    url = f"/api/v1/plans/{PLAN_ID}/days/2026-12-14/extra"
+
+    assert client.put(url, json={"use": "none"}).status_code == 401
+    # TODO(#70): the implementation PR replaces this with the real operation's tests.
+    resp = client.put(url, json={"use": "none"}, headers=local_auth_header)
+    assert resp.status_code == 501
