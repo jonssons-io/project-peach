@@ -1,5 +1,5 @@
 """The planner on its own: one dinner per day, the rules that can leave a day empty, the No suitable option flag, and
-each dinner's side."""
+each dinner's side, and the days' events."""
 
 import uuid
 from dataclasses import replace
@@ -16,9 +16,24 @@ from app.repositories.protocols import (
     RecipeGapReason,
     RecipeSideFields,
     SpecialReason,
+    StoredEvent,
     WeekdayTimeReason,
 )
-from app.services.planner import Candidate, DayRules, History, Rules, days_of, pick_sides, propose, weekday_rules
+from app.services.planner import (
+    COOK,
+    LEFTOVERS,
+    NONE,
+    Candidate,
+    DayRules,
+    History,
+    Planned,
+    Rules,
+    days_of,
+    event_rules,
+    pick_sides,
+    propose,
+    weekday_rules,
+)
 from app.weekdays import WEEKDAYS
 
 BACON = uuid.UUID("00000000-0000-4000-8000-0000000000b1")
@@ -56,7 +71,7 @@ def _rules(*, recipe_gap=14, protein_gap=0, family_gap=0, limits=None) -> Rules:
     )
 
 
-def _plan(days, candidates, *, history=None, servings=4, seed=1, **rules):
+def _plan(days, candidates, *, history=None, servings=4, seed=1, kept=(), **rules):
     """`days` are dates, made ordinary days with their weekday's limit, or DayRules as they are."""
     rules = _rules(**rules)
     if days and isinstance(days[0], date):
@@ -68,6 +83,7 @@ def _plan(days, candidates, *, history=None, servings=4, seed=1, **rules):
         history=history or History(),
         servings=servings,
         random=Random(seed),
+        kept=kept,
     )
 
 
@@ -392,3 +408,107 @@ def test_the_same_seed_gives_the_same_sides():
     pork = replace(PORK, sides=(IngredientSideFields(BROCCOLI), IngredientSideFields(RICE), RecipeSideFields(COLESLAW)))
 
     assert _with_sides([pork], seed=7) == _with_sides([pork], seed=7)
+
+
+# ───────── Events (#60) ─────────
+
+TUESDAY, WEDNESDAY, THURSDAY = (MONDAY + timedelta(days=offset) for offset in (1, 2, 3))
+QUICK = _recipe(4, "Snabbpasta", minutes=15)
+CRAYFISH = _recipe(5, "Kräftor", tags=("Kräftskiva", "Fest"))
+
+
+def _event(day, kind, **fields):
+    return StoredEvent(id=uuid.uuid4(), day=day, kind=kind, note=None, **fields)
+
+
+def test_a_days_events_change_its_rules():
+    rules = _rules(limits={"monday": 45, "wednesday": 30})
+    events = [
+        _event(MONDAY, "moreServings", servings=8),
+        _event(MONDAY, "limitedTime", max_minutes=90),
+        _event(MONDAY, "special", tag="Fest"),
+        _event(TUESDAY, "noDinner"),
+        _event(WEDNESDAY, "needLeftovers", source_day=MONDAY),
+        _event(WEDNESDAY, "moreServings", servings=2),
+        _event(THURSDAY, "needLeftovers"),
+        # An event outside the days asked for is left out.
+        _event(MONDAY - timedelta(days=1), "noDinner"),
+    ]
+
+    assert event_rules([MONDAY, TUESDAY, WEDNESDAY, THURSDAY, THURSDAY + timedelta(days=1)], rules, events) == [
+        # The event's limit replaces the weekday's, even when it is longer.
+        DayRules(day=MONDAY, max_minutes=90, limited_time=True, special_tag="Fest", kind=COOK, servings=8),
+        DayRules(day=TUESDAY, max_minutes=None, kind=NONE),
+        DayRules(day=WEDNESDAY, max_minutes=30, kind=LEFTOVERS, servings=2),
+        DayRules(day=THURSDAY, max_minutes=None, kind=NONE),
+        DayRules(day=THURSDAY + timedelta(days=1), max_minutes=None),
+    ]
+
+
+def test_each_day_follows_its_events():
+    days = [
+        DayRules(day=MONDAY, max_minutes=20, limited_time=True, servings=8),
+        DayRules(day=TUESDAY, max_minutes=None, kind=NONE),
+        DayRules(day=WEDNESDAY, max_minutes=None, kind=LEFTOVERS, servings=2),
+        DayRules(day=THURSDAY, max_minutes=None, special_tag="fest"),
+    ]
+
+    assert _plan(days, [PORK, QUICK, CRAYFISH]) == [
+        PlanDayFields(day=MONDAY, dinner=PlanDinnerFields(recipe_id=QUICK.id, recipe_name="Snabbpasta", servings=8)),
+        PlanDayFields(day=TUESDAY, dinner=None),
+        PlanDayFields(day=WEDNESDAY, dinner=None, leftovers_servings=2),
+        PlanDayFields(day=THURSDAY, dinner=PlanDinnerFields(recipe_id=CRAYFISH.id, recipe_name="Kräftor", servings=4)),
+    ]
+
+
+def test_days_that_dont_cook_are_never_flagged_and_keep_the_default_servings():
+    days = [
+        DayRules(day=MONDAY, max_minutes=None, kind=NONE),
+        DayRules(day=TUESDAY, max_minutes=None, kind=LEFTOVERS),
+    ]
+
+    assert _plan(days, [], servings=5) == [
+        PlanDayFields(day=MONDAY, dinner=None),
+        PlanDayFields(day=TUESDAY, dinner=None, leftovers_servings=5),
+    ]
+
+
+def test_a_day_proposed_again_keeps_the_gaps_to_kept_days_on_both_sides():
+    bacon_wraps = _recipe(6, "Baconwraps", protein=BACON, family=PORK_FAMILY)
+    carbonara = _recipe(7, "Carbonara", protein=BACON, family=PORK_FAMILY)
+    # Tuesday is proposed again between a kept Monday (pork) and a kept Thursday (bacon wraps).
+    kept = [
+        Planned(day=MONDAY, recipe_id=PORK.id),
+        Planned(day=THURSDAY, recipe_id=bacon_wraps.id, protein_id=BACON, family_id=PORK_FAMILY),
+    ]
+
+    proposed = _plan([TUESDAY], [PORK, carbonara, SOUP], kept=kept, recipe_gap=3, protein_gap=3)
+    assert _names(proposed) == ["Soppa"]
+
+    # The later day's bacon rules carbonara out, and the earlier day's pork rules itself out.
+    assert _plan([TUESDAY], [PORK, carbonara], kept=kept, recipe_gap=3, protein_gap=3) == [
+        PlanDayFields(
+            day=TUESDAY,
+            dinner=None,
+            no_suitable_option=(ProteinGapReason(ingredient_ids=(BACON,)), RecipeGapReason()),
+        )
+    ]
+
+
+def test_only_the_days_proposed_again_get_a_new_side_and_kept_sides_count_as_needed():
+    broccoli, rice = (IngredientSideFields(ingredient_id=uuid.uuid4()) for _ in range(2))
+    stew = replace(_recipe(8, "Gryta"), sides=(rice, broccoli))
+    fish = replace(_recipe(9, "Fisk"), sides=(rice, broccoli))
+    days = [
+        PlanDayFields(
+            day=MONDAY, dinner=PlanDinnerFields(recipe_id=stew.id, recipe_name="Gryta", servings=4, side=broccoli)
+        ),
+        PlanDayFields(day=TUESDAY, dinner=PlanDinnerFields(recipe_id=fish.id, recipe_name="Fisk", servings=4)),
+        PlanDayFields(day=WEDNESDAY, dinner=None, leftovers_servings=4),
+    ]
+
+    for seed in range(5):
+        with_sides = pick_sides(days, [stew, fish], side_recipes={}, random=Random(seed), only=[TUESDAY, WEDNESDAY])
+        assert with_sides[0] == days[0]
+        assert with_sides[1].dinner.side == broccoli
+        assert with_sides[2] == days[2]

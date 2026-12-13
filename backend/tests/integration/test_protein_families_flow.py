@@ -68,7 +68,7 @@ def _ingredient_body(category_id: str, family_id: str | None, **changes) -> dict
         "name": "Bacon",
         "storeCategoryId": category_id,
         "baseUnit": "g",
-        "fresh": True,
+        "fresh": False,
         "canBeFrozen": True,
         "freezerMode": "wholePack",
         "thawDaysAhead": 1,

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="018-ingredient-fresh-or-freezable" author="project-peach">
+        <comment>
+            Issue #211: an ingredient is perishable (fresh), freezable (can_be_frozen) or neither, never both.
+
+            An ingredient that has both today keeps freezable (product owner, 13 December 2026): the UPDATE below is
+            that whole rule. It sets fresh to false and touches nothing else, so can_be_frozen, freezer_mode,
+            thaw_days_ahead and the ingredient's packs stay as they are. The CHECK then holds the rule for every
+            later write, next to the service's 422 freshAndFreezable.
+
+            The table is locked first, so an API still running the previous image can't save an ingredient with
+            both flags between the UPDATE and the CHECK. The lock is held only for this changeset.
+        </comment>
+        <sql>
+            LOCK TABLE ingredients IN ACCESS EXCLUSIVE MODE;
+
+            UPDATE ingredients SET fresh = false, updated_at = now() WHERE fresh AND can_be_frozen;
+
+            ALTER TABLE ingredients ADD CONSTRAINT ingredients_fresh_or_freezable_check
+                CHECK (NOT (fresh AND can_be_frozen));
+        </sql>
+    </changeSet>
+</databaseChangeLog>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict
 from uuid import UUID
 
@@ -46,6 +47,15 @@ class FreezerMealRepository:
         )
         row = result.one_or_none()
         return None if row is None else _stored(row)
+
+    async def lock_for_reserving(self, household_id: str, meal_ids: Sequence[UUID]) -> set[UUID]:
+        result = await self._session.execute(
+            select(FreezerMeal.id)
+            .where(FreezerMeal.household_id == household_id, FreezerMeal.id.in_(list(meal_ids)))
+            .order_by(FreezerMeal.id)
+            .with_for_update(read=True)
+        )
+        return set(result.scalars())
 
     async def count_for_recipe(self, household_id: str, recipe_id: UUID) -> int:
         return await self._session.scalar(

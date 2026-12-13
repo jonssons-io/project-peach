@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.repositories.deps import (
+    get_event_repository,
     get_freezer_meal_repository,
     get_freezer_pack_repository,
     get_household_repository,
@@ -95,6 +96,7 @@ def mock_freezer_pack_repository() -> MagicMock:
     repo = MagicMock()
     repo.list_for_household = AsyncMock(return_value=[])
     repo.count_for_ingredient = AsyncMock(return_value=0)
+    repo.protein_totals = AsyncMock(return_value={})
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
@@ -127,6 +129,7 @@ def mock_recipe_repository() -> MagicMock:
     repo.get_locked = AsyncMock(return_value=None)
     repo.list_for_planning = AsyncMock(return_value=[])
     repo.list_sides_for_planning = AsyncMock(return_value=[])
+    repo.has_special_tag = AsyncMock(return_value=False)
     return repo
 
 
@@ -137,6 +140,7 @@ def mock_freezer_meal_repository() -> MagicMock:
     repo.list_for_household = AsyncMock(return_value=[])
     repo.get_locked = AsyncMock(return_value=None)
     repo.count_for_recipe = AsyncMock(return_value=0)
+    repo.lock_for_reserving = AsyncMock(return_value=set())
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
@@ -157,6 +161,20 @@ def mock_plan_repository() -> MagicMock:
     repo.delete = AsyncMock(return_value=False)
     repo.release_recipe = AsyncMock(return_value=None)
     repo.set_side = AsyncMock(return_value=None)
+    repo.save_days = AsyncMock(return_value=None)
+    return repo
+
+
+@pytest.fixture
+def mock_event_repository() -> MagicMock:
+    """A mock that implements EventRepositoryProtocol, with no events stored and no meal reserved."""
+    repo = MagicMock()
+    repo.list_between = AsyncMock(return_value=[])
+    repo.get = AsyncMock(return_value=None)
+    repo.reserved = AsyncMock(return_value={})
+    repo.create = AsyncMock()
+    repo.update = AsyncMock(return_value=None)
+    repo.delete = AsyncMock(return_value=False)
     return repo
 
 
@@ -202,6 +220,7 @@ def client(
     mock_join_link_repository: MagicMock,
     fake_clerk: FakeClerk,
     mock_plan_repository: MagicMock,
+    mock_event_repository: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -219,6 +238,7 @@ def client(
         get_join_link_repository: lambda: mock_join_link_repository,
         get_clerk_client: lambda: fake_clerk,
         get_plan_repository: lambda: mock_plan_repository,
+        get_event_repository: lambda: mock_event_repository,
     }
     app.dependency_overrides.update(overrides)
     try:
