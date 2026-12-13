@@ -162,7 +162,6 @@ def test_a_plan_is_started_and_confirmed(client, household, today):
     again = request(client, "POST", f"/api/v1/plans/{plan['id']}/confirm", headers=headers)
     assert again.status_code == 409
     assert again.json()["code"] == "planNotDraft"
-    # TODO(#84): the contract no longer has `planActive`; the implementation PR tests starting a plan while one is active.
     discard = request(client, "DELETE", f"/api/v1/plans/{plan['id']}", headers=headers)
     assert discard.status_code == 409
     assert discard.json()["code"] == "planNotDraft"
