@@ -8,20 +8,43 @@ import { t } from '@/lib/i18n'
 import {
   MAX_PLAN_DAYS,
   type Plan,
+  type PlanLengthSuggestion,
   type PlanPeriod,
   type StartPlanBody
 } from './api'
 import { addDays, formatDay, formatPeriod, isDay, periodLength } from './dates'
 import { nextFirstDay, overlapOf } from './overlap'
 
-/** Two weeks from `firstDay`, by default tomorrow, keeping later dinners. */
+/** A new plan's length when the freezer has no suggestion to use. */
+export const DEFAULT_PLAN_DAYS = 14
+
+/**
+ * The shortest suggestion the period is prefilled with (#75). The freezer
+ * may cover only a few dinners, and a plan that short is rarely wanted, so
+ * a shorter suggestion is shown and offered but not filled in.
+ */
+export const MIN_PREFILLED_DAYS = 7
+
+/** How long a new plan is to begin with, given the freezer's suggestion. */
+export function prefilledDays(
+  suggestion: PlanLengthSuggestion | null | undefined
+): number {
+  const days = suggestion?.days ?? null
+  return days !== null && days >= MIN_PREFILLED_DAYS ? days : DEFAULT_PLAN_DAYS
+}
+
+/**
+ * `days` days from `firstDay`: by default two weeks from tomorrow, keeping
+ * later dinners.
+ */
 export function defaultPeriod(
   todayDay: string,
-  firstDay = addDays(todayDay, 1)
+  firstDay = addDays(todayDay, 1),
+  days = DEFAULT_PLAN_DAYS
 ): StartPlanBody {
   return {
     firstDay,
-    lastDay: addDays(firstDay, 13),
+    lastDay: addDays(firstDay, days - 1),
     keepLaterDinners: true
   }
 }
@@ -108,6 +131,11 @@ export type StartPlanFormProps = {
    * overlapping period does to it (#85).
    */
   confirmed?: Plan | null
+  /**
+   * How many dinners the freezer covers (#75). A new plan starts at its
+   * length when that's a week or more, and it's shown either way.
+   */
+  suggestion?: PlanLengthSuggestion | null
   onSubmit: (period: StartPlanBody) => Promise<void>
   onCancel: () => void
   saveFailed?: boolean
@@ -121,6 +149,7 @@ export function StartPlanForm({
   today,
   period,
   confirmed = null,
+  suggestion = null,
   onSubmit,
   onCancel,
   saveFailed = false
@@ -128,7 +157,12 @@ export function StartPlanForm({
   const { t } = useTranslation()
   const form = useForm({
     defaultValues:
-      period ?? defaultPeriod(today, nextFirstDay(confirmed, today)),
+      period ??
+      defaultPeriod(
+        today,
+        nextFirstDay(confirmed, today),
+        prefilledDays(suggestion)
+      ),
     onSubmit: ({ value }) => onSubmit(value)
   })
   const values = useStore(form.store, (state) => state.values)
@@ -140,6 +174,7 @@ export function StartPlanForm({
     values.lastDay >= values.firstDay
       ? periodLength(values.firstDay, values.lastDay)
       : 0
+  const suggestedDays = suggestion?.days ?? null
   const overlap = overlapText(values, confirmed)
   // The confirmed dinners after the period, which can be kept or removed.
   const later = validPeriod(values) ? overlapOf(values, confirmed).later : []
@@ -154,6 +189,38 @@ export function StartPlanForm({
       }}
     >
       <div className="grid flex-1 content-start gap-6 overflow-y-auto p-4">
+        {suggestion && suggestion.freezerDinners > 0 ? (
+          <div className="grid gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
+            <p className="font-medium">
+              {t('planForms.startPlanForm.freezerCovers', {
+                count: suggestion.freezerDinners
+              })}
+            </p>
+            <p className="text-muted-foreground">
+              {t('planForms.startPlanForm.freezerCoversHelp')}
+            </p>
+            {suggestedDays !== null &&
+            isDay(values.firstDay) &&
+            length.current !== suggestedDays ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="justify-self-start"
+                onClick={() =>
+                  form.setFieldValue(
+                    'lastDay',
+                    addDays(values.firstDay, suggestedDays - 1)
+                  )
+                }
+              >
+                {t('planForms.startPlanForm.useSuggestion', {
+                  count: suggestedDays
+                })}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
         <form.Field
           name="firstDay"
           listeners={{

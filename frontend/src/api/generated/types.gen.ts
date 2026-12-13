@@ -29,6 +29,7 @@ export type ProblemDetails = {
  * - `inUse`: something in the household still uses what is being removed.
  * - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
  * - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+ * - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
  * - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
  * started or confirmed.
  * - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
@@ -40,6 +41,7 @@ export const ProblemCode = {
     IN_USE: 'inUse',
     FROZEN_IN_USE: 'frozenInUse',
     UNIT_IN_USE: 'unitInUse',
+    FRESH_AND_FREEZABLE: 'freshAndFreezable',
     PLAN_ACTIVE: 'planActive',
     PLAN_NOT_DRAFT: 'planNotDraft'
 } as const;
@@ -50,6 +52,7 @@ export const ProblemCode = {
  * - `inUse`: something in the household still uses what is being removed.
  * - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
  * - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+ * - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
  * - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
  * started or confirmed.
  * - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
@@ -338,6 +341,8 @@ export type FreezerMode = typeof FreezerMode[keyof typeof FreezerMode];
 /**
  * The body of create and update: every field of the ingredient except `id`. Update replaces the whole ingredient, so every field is sent each time.
  *
+ * Perishable or freezable, never both: an ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither. A body with both true is `422` with `code` `freshAndFreezable`. Of the rules the backend checks rather than the schema, this one comes first, so it is the answer even when the body also breaks a freezer or protein rule, or a `409` rule.
+ *
  * Freezer rules (`422` when broken): when `canBeFrozen` is false, `freezerMode` and `thawDaysAhead` are both null. When it is true, `freezerMode` is set, and `thawDaysAhead` is 0–7 or null. The schema keeps the fields flat, so the backend checks these rules rather than the schema.
  *
  * Protein rules (`422` when broken): when `isProtein` is true, `proteinFamilyId` is one of the household's protein families. When it is false, `proteinFamilyId` is null. The backend checks these rules rather than the schema, as with the freezer rules.
@@ -350,11 +355,11 @@ export type IngredientInput = {
     storeCategoryId: string;
     baseUnit: BaseUnit;
     /**
-     * Fresh or perishable, so it is bought close to when it is cooked.
+     * Fresh or perishable, so it is bought close to when it is cooked. Never true together with `canBeFrozen`.
      */
     fresh: boolean;
     /**
-     * Whether it can be kept in the freezer stash.
+     * Whether it can be kept in the freezer stash. Never true together with `fresh`.
      */
     canBeFrozen: boolean;
     /**
@@ -902,6 +907,26 @@ export type CurrentPlans = {
      * The household's draft, until its last day has passed.
      */
     draft: Plan | null;
+};
+
+/**
+ * A plan length suggested from the protein in the freezer, looking at quantities only: the planner's rules, events and the variety of the recipe bank play no part.
+ *
+ * For each protein ingredient with packs in the freezer, one dinner needs the household's `defaultServings` times the amount per serving that the household's main recipes with it as their main protein use (the median over those recipes of each recipe's amount divided by its servings). The ingredient covers as many whole dinners as the total size of its packs holds. A protein that no main recipe has as its main protein covers none, and neither do ingredients that aren't proteins or ready-made meals. `freezerDinners` is the sum over the proteins, and `days` is that many days, at most 42 (the longest plan).
+ *
+ * Example: 2 400 g of pork tenderloin in three packs, two recipes using 150 g and 200 g per serving (median 175 g), and 4 default servings: one dinner needs 700 g, so the tenderloin covers 3 dinners.
+ *
+ * Packs a plan has claimed don't count: the dinners of the active plan from today on use them, and a new draft can overlap that plan. The household's existing draft claims none here, because starting a plan replaces it. Until plans claim packs (#68), every pack counts.
+ */
+export type PlanLengthSuggestion = {
+    /**
+     * The suggested plan length in days, both the first and the last day included: `freezerDinners`, at most 42. Null when `freezerDinners` is 0, since there is nothing to suggest from; the app then keeps its own default.
+     */
+    days: number | null;
+    /**
+     * How many dinners the protein in the freezer covers at the default servings. It can exceed 42.
+     */
+    freezerDinners: number;
 };
 
 export type GetHealthData = {
@@ -2403,6 +2428,39 @@ export type GetCurrentPlansResponses = {
 };
 
 export type GetCurrentPlansResponse = GetCurrentPlansResponses[keyof GetCurrentPlansResponses];
+
+export type GetPlanLengthSuggestionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/plans/length-suggestion';
+};
+
+export type GetPlanLengthSuggestionErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetPlanLengthSuggestionError = GetPlanLengthSuggestionErrors[keyof GetPlanLengthSuggestionErrors];
+
+export type GetPlanLengthSuggestionResponses = {
+    /**
+     * The suggestion.
+     */
+    200: PlanLengthSuggestion;
+};
+
+export type GetPlanLengthSuggestionResponse = GetPlanLengthSuggestionResponses[keyof GetPlanLengthSuggestionResponses];
 
 export type DeletePlanData = {
     body?: never;
