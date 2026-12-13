@@ -29,6 +29,9 @@ export type ProblemDetails = {
  * - `inUse`: something in the household still uses what is being removed.
  * - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
  * - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+ * - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
+ * started or confirmed.
+ * - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -36,7 +39,9 @@ export const ProblemCode = {
     DUPLICATE_NAME: 'duplicateName',
     IN_USE: 'inUse',
     FROZEN_IN_USE: 'frozenInUse',
-    UNIT_IN_USE: 'unitInUse'
+    UNIT_IN_USE: 'unitInUse',
+    PLAN_ACTIVE: 'planActive',
+    PLAN_NOT_DRAFT: 'planNotDraft'
 } as const;
 
 /**
@@ -45,6 +50,9 @@ export const ProblemCode = {
  * - `inUse`: something in the household still uses what is being removed.
  * - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
  * - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+ * - `planActive`: the household has an active plan whose last day hasn't passed, so another plan can't be
+ * started or confirmed.
+ * - `planNotDraft`: only a draft can be confirmed or discarded, and this plan is active.
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -292,6 +300,16 @@ export type StoreCategory = {
      */
     id: string;
 } & StoreCategoryInput;
+
+/**
+ * The household's new store order.
+ */
+export type StoreCategoryOrderInput = {
+    /**
+     * The id of every store category the household has, each exactly once, in the new order: the first one is the first stop in the store. An id that is missing, unknown or listed twice is `422`, and nothing changes. Empty only when the household has no store categories.
+     */
+    ids: Array<string>;
+};
 
 /**
  * The one unit the ingredient is measured in everywhere in the app (recipes, freezer packs and shopping lists): grams, millilitres or pieces.
@@ -673,6 +691,219 @@ export type JoinedHousehold = {
     householdName: string;
 };
 
+/**
+ * The body of `createPlan`: the period to plan, from its first to its last day, both included. Dates are `YYYY-MM-DD`. "Today" is the household's local date in Swedish time (Europe/Stockholm). The period is `422` when the first day is before today, when the last day is before the first day, or when it is longer than 42 days. A period of one day has the same first and last day.
+ */
+export type PlanInput = {
+    /**
+     * The plan's first day. Today or later.
+     */
+    firstDay: string;
+    /**
+     * The plan's last day, included in the plan. At most 41 days after `firstDay`.
+     */
+    lastDay: string;
+};
+
+/**
+ * `draft` is the app's proposal, which the household looks through and then confirms or discards. A confirmed plan is `active`. The household has at most one draft, and at most one active plan whose last day hasn't passed.
+ */
+export const PlanStatus = { DRAFT: 'draft', ACTIVE: 'active' } as const;
+
+/**
+ * `draft` is the app's proposal, which the household looks through and then confirms or discards. A confirmed plan is `active`. The household has at most one draft, and at most one active plan whose last day hasn't passed.
+ */
+export type PlanStatus = typeof PlanStatus[keyof typeof PlanStatus];
+
+/**
+ * A planned dinner's servings. Only the API's answers use it, and it has no upper limit, because a day's servings can add up beyond what one request sets: a day with more servings, a cooking day that also covers the leftovers days eating from it, or a day eating several ready-made meals from the freezer. Request bodies keep their own limits, such as `Servings`.
+ */
+export type PlanServings = number;
+
+/**
+ * The dinner planned for a day: a recipe at a number of servings. A dinner keeps its recipe's name, so a past day still reads correctly after the recipe is deleted: deleting a recipe empties the days from today on that have it (their `dinner` becomes null), while the days before today keep it with `recipeId` null.
+ */
+export type PlanDinner = {
+    /**
+     * The recipe, one of the household's main recipes. Null only on a day before today whose recipe has since been deleted.
+     */
+    recipeId: string | null;
+    /**
+     * The recipe's name: its current name while the recipe exists, and its last name after it is deleted.
+     */
+    recipeName: string;
+    /**
+     * How many servings to cook. The planner uses the household's `defaultServings` from the settings at the time the plan is made.
+     */
+    servings: PlanServings;
+    /**
+     * The side served with the dinner: one of the recipe's preferred `sides`, or null when the recipe has none, when the household removed it (`setPlanDaySide`), or when it is no longer one of the recipe's `sides`. A side stops being one when it is taken off the recipe's `sides`, when its side recipe is deleted or made a main, and when the dinner's recipe is deleted (`recipeId` null). The planner picks it (see `Plan`). A side recipe is cooked at the dinner's `servings`: its amounts scale by `servings` divided by the side recipe's own servings, and its ingredients join the plan's shopping.
+     */
+    side: PreferredSide | null;
+};
+
+/**
+ * One day of a plan.
+ */
+export type PlanDay = {
+    /**
+     * The day, as `YYYY-MM-DD`.
+     */
+    date: string;
+    /**
+     * The day's dinner, or null when the day has none: no recipe could be placed there (see `noSuitableOption`), or its recipe was deleted while the day was today or later.
+     */
+    dinner: PlanDinner | null;
+    /**
+     * The No suitable option flag: set when the planner tried to fill the day and no recipe passed its rules, so the day has no dinner. Null on every other day, including a day with a dinner and a day emptied another way, such as by deleting its recipe. Only the planner sets it, and placing a dinner on the day clears it.
+     */
+    noSuitableOption: NoSuitableOption | null;
+};
+
+/**
+ * Why the planner left a day empty.
+ */
+export type NoSuitableOption = {
+    /**
+     * Every rule that ruled out at least one of the day's candidates, each rule at most once, in the order `limitedTime`, `weekdayTime`, `special`, `proteinGap`, `proteinFamilyGap`, `recipeGap`. The candidates are the household's main recipes (never a side): on an ordinary day the mains without a special tag, and on a special day the mains with its tag.
+     *
+     * Empty when the day had no candidates at all, such as when the household has no main recipes, or none without a special tag. A special day whose tag no recipe has gets only `special`, and `special` appears on no other day. A day with a `limitedTime` event never gets `weekdayTime`, because the event's limit replaces the weekday's.
+     */
+    reasons: Array<SlotRule>;
+};
+
+/**
+ * A rule that can leave a day empty, told apart by `rule`. All the other rules only rank the recipes that pass these.
+ */
+export type SlotRule = ({
+    rule: 'limitedTime';
+} & LimitedTimeRule) | ({
+    rule: 'weekdayTime';
+} & WeekdayTimeRule) | ({
+    rule: 'special';
+} & SpecialRule) | ({
+    rule: 'proteinGap';
+} & ProteinGapRule) | ({
+    rule: 'proteinFamilyGap';
+} & ProteinFamilyGapRule) | ({
+    rule: 'recipeGap';
+} & RecipeGapRule);
+
+/**
+ * The day's limited-time event: a recipe whose `cookingMinutes` is more than the event's minutes is ruled out. The event's limit replaces the weekday's for that day, even when it is longer.
+ */
+export type LimitedTimeRule = {
+    rule: 'limitedTime';
+    /**
+     * The event's longest cooking time, in minutes.
+     */
+    maxMinutes: number;
+};
+
+/**
+ * The household's longest cooking time for the day's weekday (`maxCookingMinutes` in the settings): a recipe whose `cookingMinutes` is more is ruled out. A weekday without a limit rules nothing out.
+ */
+export type WeekdayTimeRule = {
+    rule: 'weekdayTime';
+    /**
+     * The weekday's limit, in minutes, when the plan was made.
+     */
+    maxMinutes: number;
+};
+
+/**
+ * The day is a special dinner, and no main recipe has its tag.
+ */
+export type SpecialRule = {
+    rule: 'special';
+    /**
+     * The special day's tag, as the event has it.
+     */
+    tag: SpecialTag;
+};
+
+/**
+ * The exact-protein gap (`proteinGapDays` in the settings): a recipe whose main protein was planned too recently is ruled out. Recipes without a main protein skip it.
+ */
+export type ProteinGapRule = {
+    rule: 'proteinGap';
+    /**
+     * The main proteins the gap ruled out, each once, in no particular order. An ingredient the household has since deleted is left out, and the rule with it when none is left.
+     */
+    ingredientIds: Array<string>;
+};
+
+/**
+ * The protein-family gap (`proteinFamilyGapDays` in the settings): a recipe whose main protein's family was planned too recently is ruled out. Recipes without a main protein skip it.
+ */
+export type ProteinFamilyGapRule = {
+    rule: 'proteinFamilyGap';
+    /**
+     * The protein families the gap ruled out, each once, in no particular order. A family the household has since deleted is left out, and the rule with it when none is left.
+     */
+    proteinFamilyIds: Array<string>;
+};
+
+/**
+ * The recipe gap (`recipeGapDays` in the settings): a recipe planned too recently is ruled out.
+ */
+export type RecipeGapRule = {
+    rule: 'recipeGap';
+};
+
+/**
+ * A plan: its period, its status and every day of the period.
+ *
+ * **How the planner proposes the days** (`createPlan`): each day gets one main recipe (never a side) at the household's default servings, picked at random among the day's candidates that pass every rule that can leave a day empty (`SlotRule`). The candidates on an ordinary day are the mains without a special tag. Four rules come from the settings. The weekday time (`maxCookingMinutes`): a recipe's `cookingMinutes` is at most the limit for the day's weekday, and a weekday whose limit is null has none. The exact-protein gap (`proteinGapDays`): a recipe whose main protein (bacon) was planned on an earlier day doesn't come back until that many days later. The protein-family gap (`proteinFamilyGapDays`): the same for the main protein's family (pork). The recipe gap (`recipeGapDays`): the same for the recipe itself.
+ *
+ * Recipes without a main protein skip both protein gaps. A gap of N days lets the recipe, protein or family come back N days later at the earliest: with a recipe gap of 14, a recipe planned on 20 December can come back on 3 January; with a family gap of 2, pork on a Monday can come back on the Wednesday. A gap of 0 rules nothing out. Every gap looks back into the active plans' days before the period, as well as the days already proposed in the period. A recipe's main protein and its family are worked out from its ingredients as they are when the plan is made (see `mainProteinIngredientId`), for the earlier days too. A day where no candidate passes gets no dinner, and `noSuitableOption` says why. Later tickets add the day's events (the `limitedTime` and `special` rules) and the freezer, and the fields that go with them.
+ *
+ * **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one on a line of any of the period's dinners, or in a side already picked for an earlier day of the period. A plain ingredient side reuses its ingredient, and a side recipe reuses one when one of its lines has it. Among the sides that reuse one, or among all of the recipe's sides when none does, it picks at random. Nothing carries over from an earlier plan. The household can change or remove a day's side with `setPlanDaySide`.
+ */
+export type Plan = {
+    /**
+     * Assigned by the backend.
+     */
+    id: string;
+    /**
+     * The plan's first day.
+     */
+    firstDay: string;
+    /**
+     * The plan's last day, included in the plan.
+     */
+    lastDay: string;
+    status: PlanStatus;
+    /**
+     * Every day from `firstDay` to `lastDay`, in date order, one entry per day.
+     */
+    days: Array<PlanDay>;
+};
+
+/**
+ * The body of `setPlanDaySide`.
+ */
+export type PlanDaySideInput = {
+    /**
+     * The day's new side: one of its dinner's recipe's preferred `sides`, or null for no side. Anything else is `422`: a side the recipe doesn't list, including an id the household doesn't have.
+     */
+    side: PreferredSide | null;
+};
+
+/**
+ * The household's plans that still matter. Each is null when there is none.
+ */
+export type CurrentPlans = {
+    /**
+     * The active plan, until its last day has passed: a plan confirmed for 14–27 December is here until the end of 27 December, Swedish time. Days before today are still included.
+     */
+    active: Plan | null;
+    /**
+     * The household's draft, until its last day has passed.
+     */
+    draft: Plan | null;
+};
+
 export type GetHealthData = {
     body?: never;
     path?: never;
@@ -931,7 +1162,7 @@ export type ListStoreCategoriesError = ListStoreCategoriesErrors[keyof ListStore
 
 export type ListStoreCategoriesResponses = {
     /**
-     * Every store category the household has. Empty when it has none.
+     * Every store category the household has, in its store order. Empty when it has none.
      */
     200: Array<StoreCategory>;
 };
@@ -978,6 +1209,43 @@ export type CreateStoreCategoryResponses = {
 };
 
 export type CreateStoreCategoryResponse = CreateStoreCategoryResponses[keyof CreateStoreCategoryResponses];
+
+export type UpdateStoreCategoryOrderData = {
+    body: StoreCategoryOrderInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/store-categories/order';
+};
+
+export type UpdateStoreCategoryOrderErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateStoreCategoryOrderError = UpdateStoreCategoryOrderErrors[keyof UpdateStoreCategoryOrderErrors];
+
+export type UpdateStoreCategoryOrderResponses = {
+    /**
+     * Every store category the household has, in the new order (as `listStoreCategories` returns it).
+     */
+    200: Array<StoreCategory>;
+};
+
+export type UpdateStoreCategoryOrderResponse = UpdateStoreCategoryOrderResponses[keyof UpdateStoreCategoryOrderResponses];
 
 export type UpdateStoreCategoryData = {
     body: StoreCategoryInput;
@@ -2061,3 +2329,218 @@ export type AcceptJoinLinkResponses = {
 };
 
 export type AcceptJoinLinkResponse = AcceptJoinLinkResponses[keyof AcceptJoinLinkResponses];
+
+export type CreatePlanData = {
+    body: PlanInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/plans';
+};
+
+export type CreatePlanErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Conflicts with what the household already has. `code` says which rule it broke.
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type CreatePlanError = CreatePlanErrors[keyof CreatePlanErrors];
+
+export type CreatePlanResponses = {
+    /**
+     * The new draft.
+     */
+    201: Plan;
+};
+
+export type CreatePlanResponse = CreatePlanResponses[keyof CreatePlanResponses];
+
+export type GetCurrentPlansData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/plans/current';
+};
+
+export type GetCurrentPlansErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetCurrentPlansError = GetCurrentPlansErrors[keyof GetCurrentPlansErrors];
+
+export type GetCurrentPlansResponses = {
+    /**
+     * The active plan and the draft, each null when there is none.
+     */
+    200: CurrentPlans;
+};
+
+export type GetCurrentPlansResponse = GetCurrentPlansResponses[keyof GetCurrentPlansResponses];
+
+export type DeletePlanData = {
+    body?: never;
+    path: {
+        planId: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/{planId}';
+};
+
+export type DeletePlanErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has. `code` says which rule it broke.
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type DeletePlanError = DeletePlanErrors[keyof DeletePlanErrors];
+
+export type DeletePlanResponses = {
+    /**
+     * Discarded
+     */
+    204: void;
+};
+
+export type DeletePlanResponse = DeletePlanResponses[keyof DeletePlanResponses];
+
+export type ConfirmPlanData = {
+    body?: never;
+    path: {
+        planId: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/{planId}/confirm';
+};
+
+export type ConfirmPlanErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has. `code` says which rule it broke.
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ConfirmPlanError = ConfirmPlanErrors[keyof ConfirmPlanErrors];
+
+export type ConfirmPlanResponses = {
+    /**
+     * The plan, now active.
+     */
+    200: Plan;
+};
+
+export type ConfirmPlanResponse = ConfirmPlanResponses[keyof ConfirmPlanResponses];
+
+export type SetPlanDaySideData = {
+    body: PlanDaySideInput;
+    path: {
+        planId: string;
+        /**
+         * The day, as `YYYY-MM-DD`.
+         */
+        date: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/{planId}/days/{date}/side';
+};
+
+export type SetPlanDaySideErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type SetPlanDaySideError = SetPlanDaySideErrors[keyof SetPlanDaySideErrors];
+
+export type SetPlanDaySideResponses = {
+    /**
+     * The whole plan, with the day's new side.
+     */
+    200: Plan;
+};
+
+export type SetPlanDaySideResponse = SetPlanDaySideResponses[keyof SetPlanDaySideResponses];
