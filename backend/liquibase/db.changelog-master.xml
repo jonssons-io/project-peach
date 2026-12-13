@@ -36,5 +36,5 @@
     <include file="changelog/026-usual-items.xml" relativeToChangelogFile="true"/>
     <include file="changelog/027-planner-freezer-days.xml" relativeToChangelogFile="true"/>
     <include file="changelog/028-usual-item-unit.xml" relativeToChangelogFile="true"/>
-    <include file="changelog/030-stash-deduction.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/031-stash-deduction.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

@@ -197,7 +197,7 @@ class FreezerPack(Base):
 
 
 class FreezerPackDeduction(Base):
-    """What a day of the active plan took of a freezer pack (030-stash-deduction). The pack's size is what it was when
+    """What a day of the active plan took of a freezer pack (031-stash-deduction). The pack's size is what it was when
     added; what is left of it is the size minus its rows."""
 
     __tablename__ = "freezer_pack_deductions"
@@ -346,7 +346,7 @@ class FreezerMeal(Base):
     added_on: Mapped[date] = mapped_column(Date, nullable=False)
     # A planned box: the plan day that cooks and freezes it, which is also its added_on (024-leftover-days).
     planned_from: Mapped[date | None] = mapped_column(Date, nullable=True)
-    # The day the box was eaten (030-stash-deduction): the row stays so the day that ate it keeps its meals.
+    # The day the box was eaten (031-stash-deduction): the row stays so the day that ate it keeps its meals.
     eaten_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

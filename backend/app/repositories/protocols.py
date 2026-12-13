@@ -552,7 +552,7 @@ class FreezerPackFields:
 @dataclass(frozen=True)
 class StoredFreezerPack(FreezerPackFields):
     """A pack. `size` is what it held when it was added, `taken` what the active plan's days have deducted of it
-    (030-stash-deduction); what is left is `size - taken`."""
+    (031-stash-deduction); what is left is `size - taken`."""
 
     id: UUID
     added_on: date

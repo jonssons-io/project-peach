@@ -39,7 +39,7 @@ def _live():
 
 def _deducted(today=_TODAY):
     """The meal is deducted: a day of the active plan from today on has reserved it, the planner's freezer day or an
-    event's (030-stash-deduction). It is out of the freezer list until the day lets go of it."""
+    event's (031-stash-deduction). It is out of the freezer list until the day lets go of it."""
     by_day = exists().where(
         PlanDayFreezerMeal.freezer_meal_id == FreezerMeal.id,
         PlanDayFreezerMeal.day >= today,

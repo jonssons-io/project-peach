@@ -66,7 +66,7 @@ class Taken:
     ingredient_id: UUID
     size: int
     amount: int
-    # The active plan has taken it out of the freezer already (stored, 030-stash-deduction), not just claimed it.
+    # The active plan has taken it out of the freezer already (stored, 031-stash-deduction), not just claimed it.
     deducted: bool = False
 
 

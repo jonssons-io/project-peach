@@ -544,7 +544,7 @@ class _Freezer:
     modes: dict[UUID, FreezerMode]
     stock: Stock
     recipes: dict[UUID, StoredRecipe]
-    # What the active plan's days have deducted (030-stash-deduction): the dinner the rows were taken for, and the
+    # What the active plan's days have deducted (031-stash-deduction): the dinner the rows were taken for, and the
     # packs and amounts, by the day's plan and date.
     held: dict[tuple[UUID, date], tuple[str, list[tuple[UUID, int]]]] = field(default_factory=dict)
 

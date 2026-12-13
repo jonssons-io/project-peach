@@ -5,7 +5,7 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
-    <changeSet id="030-stash-deduction" author="project-peach">
+    <changeSet id="031-stash-deduction" author="project-peach">
         <comment>
             Issue #20: stash deduction. The active plan's cooking days take their packs out of the freezer, and what a
             day took is a row here: the day (plan and date), the pack and the amount. A pack's size stays what it was
