@@ -494,7 +494,7 @@ class PlanRepository:
                     last_day=day.day,
                     confirmed_at=func.now(),
                 )
-                .on_conflict_do_nothing(index_elements=[Plan.household_id], index_where=Plan.status == HAND)
+                .on_conflict_do_nothing(index_elements=[Plan.household_id], index_where=text("status = 'hand'"))
                 .returning(Plan.id)
             )
             if plan_id is None:
