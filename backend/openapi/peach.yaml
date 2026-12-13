@@ -3569,7 +3569,7 @@ paths:
                 pageNotReadable:
                   value:
                     status: 422
-                    title: Unprocessable Content
+                    title: Unprocessable Entity
                     detail: The page answered 403, so it can't be read.
                     code: pageNotReadable
         '500':
