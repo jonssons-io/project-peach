@@ -21,6 +21,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -369,3 +370,5 @@ class PlanDay(Base):
     # The side (016-plan-day-sides): at most one of these, shown only while it is one of the recipe's sides.
     side_ingredient_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     side_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    # The planner's No suitable option flag (017): the API's SlotRule objects, or null when the day isn't flagged.
+    no_suitable_reasons: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
