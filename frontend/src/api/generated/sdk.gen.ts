@@ -434,7 +434,8 @@ export const createRecipe = <ThrowOnError extends boolean = false>(options: Opti
  * What is read: servings as a number and time as total minutes (a missing one is `null`, not an error);
  * ingredient headings from the site's own groups when it gives them (Arla), otherwise lines with no quantity
  * that end in a colon or are a known heading word; the method as text, one step per line. Each line carries
- * its original text; what the line parser reads from it (`IngredientLineDraft`) arrives with #248.
+ * its original text, and the line parser reads the rest from it (`IngredientLineDraft`: quantity, unit, name and
+ * the household's matching ingredient).
  *
  * The fetch is made by the API: only `http` and `https` links, only to public addresses, with limits.
  * - The link's host must be a name or an address of the public internet. Every address it resolves to is
@@ -475,7 +476,7 @@ export const importRecipe = <ThrowOnError extends boolean = false>(options: Opti
  * like an import's lines. Headings are found by the same rule (a line with no quantity that ends in a colon or
  * is a known heading word).
  *
- * Built by #248 (the line parser); until then it answers `501`.
+ * The lines are read by the same rules as an import's.
  *
  * A `422` without a `code` is intended here too: no line at all, more than 100 lines, or text over 20 000
  * characters.

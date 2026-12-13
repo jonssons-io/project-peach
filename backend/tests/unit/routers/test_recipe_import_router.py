@@ -1,13 +1,31 @@
 """POST /api/v1/recipes/import through the router, with real auth and a fake page fetcher (no network)."""
 
+import uuid
 from pathlib import Path
 
 import pytest
 
+from app.generated.models import BaseUnit
 from app.page_fetcher import LinkNotAllowed, PageNotReadable
+from app.repositories.protocols import StoredIngredient
 
 PAGES = Path(__file__).resolve().parents[2] / "fixtures" / "recipe_pages"
 URL = "https://www.ica.se/recept/korvstroganoff-med-ris-533512/"
+
+
+def _ingredient(name: str, base_unit: BaseUnit) -> StoredIngredient:
+    return StoredIngredient(
+        id=uuid.uuid4(),
+        name=name,
+        store_category_id=uuid.uuid4(),
+        base_unit=base_unit,
+        fresh=True,
+        can_be_frozen=False,
+        freezer_mode=None,
+        thaw_days_ahead=None,
+        is_protein=False,
+        protein_family_id=None,
+    )
 
 
 def _page(name: str) -> str:
@@ -35,15 +53,44 @@ def test_import_answers_a_draft_and_fetches_the_link_as_sent(client, local_auth_
     assert draft["lines"][0] == {
         "text": "500 g falukorv",
         "heading": False,
-        "name": None,
-        "quantity": None,
-        "unit": None,
+        "name": "falukorv",
+        "quantity": 500,
+        "unit": "g",
         "approximate": False,
-        "measured": None,
-        "ingredientId": None,
+        "measured": {"amount": 500, "unit": "g"},
+        "ingredientId": None,  # the household has no ingredients here
         "amount": None,
         "flagged": True,
     }
+    assert draft["lines"][4]["measured"] == {"amount": 400, "unit": "g"}  # 1 förp krossade tomater (à 400 g)
+
+
+def test_import_lines_are_matched_to_the_households_ingredients(
+    client, local_auth_header, fake_page_fetcher, mock_ingredient_repository
+):
+    mock_ingredient_repository.list_for_household.return_value = [_ingredient("Falukorv", BaseUnit.G)]
+    fake_page_fetcher.fetch.return_value = _page("ica")
+
+    resp = client.post("/api/v1/recipes/import", json={"url": URL}, headers=local_auth_header)
+
+    line = resp.json()["lines"][0]
+    assert line["ingredientId"] is not None
+    assert line["amount"] == 500 and line["flagged"] is False
+    mock_ingredient_repository.list_for_household.assert_awaited_once()
+
+
+def test_import_heading_lines_have_only_their_text(client, local_auth_header, fake_page_fetcher):
+    fake_page_fetcher.fetch.return_value = _page("koket")
+
+    resp = client.post(
+        "/api/v1/recipes/import",
+        json={"url": "https://www.koket.se/hostens-godaste-lasagne"},
+        headers=local_auth_header,
+    )
+
+    headings = [line for line in resp.json()["lines"] if line["heading"]]
+    assert [h["text"] for h in headings] == ["Servering"]
+    assert headings[0]["name"] is None and headings[0]["flagged"] is False
 
 
 @pytest.mark.parametrize(
