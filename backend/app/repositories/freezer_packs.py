@@ -22,7 +22,13 @@ from app.db.models import (
     PlanDayFreezerMeal,
 )
 from app.repositories.names import SORT_COLLATION
-from app.repositories.protocols import FreezerPackFields, PackTooBigError, StoredDeduction, StoredFreezerPack
+from app.repositories.protocols import (
+    CONFIRMED_STATUSES,
+    FreezerPackFields,
+    PackTooBigError,
+    StoredDeduction,
+    StoredFreezerPack,
+)
 
 # The packs' foreign key to their ingredient (008-freezer-packs). Deleting an ingredient that has packs breaks it.
 PACK_INGREDIENT_KEY = "freezer_packs_ingredient_fkey"
@@ -174,7 +180,7 @@ class FreezerPackRepository:
         has_rows = select(FreezerPackDeduction.household_id)
         has_current_plan = (
             select(Plan.household_id)
-            .where(Plan.status == "active", Plan.last_day >= today)
+            .where(Plan.status.in_(CONFIRMED_STATUSES), Plan.last_day >= today)
             .where(exists().where(FreezerPack.household_id == Plan.household_id))
         )
         planned_past = select(FreezerMeal.household_id).where(FreezerMeal.planned_from < today)
@@ -199,7 +205,7 @@ class FreezerPackRepository:
                 FreezerMeal,
                 and_(FreezerMeal.id == PlanDayFreezerMeal.freezer_meal_id, FreezerMeal.eaten_on.is_(None)),
             )
-            .where(PlanDayFreezerMeal.day < today, Plan.status == "active")
+            .where(PlanDayFreezerMeal.day < today, Plan.status.in_(CONFIRMED_STATUSES))
         )
         union = has_rows.union(has_current_plan, planned_past, eaten_by_event, eaten_by_day).subquery()
         return list(await self._session.scalars(select(union.c.household_id)))

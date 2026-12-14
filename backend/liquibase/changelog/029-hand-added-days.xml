@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="029-hand-added-days" author="project-peach">
+        <comment>
+            Issue #135: dinners put on a day by hand, outside the confirmed plan (the calendar view).
+
+            A household's hand-added days are the days of one extra plan row with status 'hand', so everything that
+            reads a plan's days (claims, calendar entries, thaw reminders, gaps, events) reads them like any other
+            day. Unlike a draft or an active plan it is not contiguous: it has a row only for a day that has a dinner,
+            and first_day and last_day are the earliest and latest of those days (the service keeps them so). A hand
+            plan is confirmed from the start, so confirmed_at is set, and a household has at most one
+            (plans_one_hand_key). The service deletes the row with its last day.
+
+            plans_status_check and plans_confirmed_check are replaced to allow the new status: confirmed_at is set
+            exactly for the statuses other than draft. The constraint names are the ones PostgreSQL gave the two
+            inline checks of 014-plans.
+        </comment>
+        <sql>
+            ALTER TABLE plans DROP CONSTRAINT plans_status_check;
+            ALTER TABLE plans ADD CONSTRAINT plans_status_check CHECK (status IN ('draft', 'active', 'hand'));
+            ALTER TABLE plans DROP CONSTRAINT plans_confirmed_check;
+            ALTER TABLE plans ADD CONSTRAINT plans_confirmed_check
+                CHECK ((status IN ('active', 'hand')) = (confirmed_at IS NOT NULL));
+            CREATE UNIQUE INDEX plans_one_hand_key ON plans (household_id) WHERE status = 'hand';
+        </sql>
+    </changeSet>
+</databaseChangeLog>

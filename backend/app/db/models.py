@@ -388,6 +388,8 @@ class Plan(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # A draft's choice for the active plan's days after its last day (023): kept (true) or deleted at confirm.
     keep_later_dinners: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    # A draft's choice for the hand-added dinners in its period (030): kept (true) or replaced at confirm.
+    keep_hand_added_dinners: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
 
 
 class PlanDay(Base):
@@ -435,6 +437,9 @@ class PlanDay(Base):
     no_suitable_reasons: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # Emptied by hand (021): stays empty when proposed again, until a dinner is placed there by hand.
     emptied_by_hand: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # A draft's day copied from a hand-added day when it was started (030).
+    from_hand: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    copy_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     # A leftovers day the planner made eats from this earlier day, and stores only its own servings (024-leftover-days).
     leftovers_of: Mapped[date | None] = mapped_column(Date, nullable=True)
     # A cooking day's extra servings that go to the freezer (024-leftover-days).

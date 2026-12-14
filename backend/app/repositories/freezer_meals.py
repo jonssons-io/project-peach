@@ -12,7 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Event, EventFreezerMeal, FreezerMeal, Plan, PlanDay, PlanDayFreezerMeal, Recipe
 from app.repositories.names import SORT_COLLATION
-from app.repositories.protocols import FreezerMealFields, PlannedBoxFields, ReadyMeal, StoredFreezerMeal
+from app.repositories.protocols import (
+    CONFIRMED_STATUSES,
+    FreezerMealFields,
+    PlannedBoxFields,
+    ReadyMeal,
+    StoredFreezerMeal,
+)
 
 _COLUMNS = (
     FreezerMeal.id,
@@ -38,14 +44,14 @@ def _live():
 
 
 def _deducted(today=_TODAY):
-    """The meal is deducted: a day of the active plan from today on has reserved it, the planner's freezer day or an
-    event's (031-stash-deduction). It is out of the freezer list until the day lets go of it."""
+    """The meal is deducted: a day of the active plan or a hand-added day from today on has reserved it, the planner's
+    freezer day or an event's (031-stash-deduction). It is out of the freezer list until the day lets go of it."""
     by_day = exists().where(
         PlanDayFreezerMeal.freezer_meal_id == FreezerMeal.id,
         PlanDayFreezerMeal.day >= today,
         Plan.id == PlanDayFreezerMeal.plan_id,
         Plan.household_id == PlanDayFreezerMeal.household_id,
-        Plan.status == "active",
+        Plan.status.in_(CONFIRMED_STATUSES),
     )
     by_event = exists().where(
         EventFreezerMeal.freezer_meal_id == FreezerMeal.id,
@@ -56,7 +62,7 @@ def _deducted(today=_TODAY):
         PlanDay.day == Event.day,
         Plan.id == PlanDay.plan_id,
         Plan.household_id == PlanDay.household_id,
-        Plan.status == "active",
+        Plan.status.in_(CONFIRMED_STATUSES),
     )
     return or_(by_day, by_event)
 
@@ -299,7 +305,9 @@ class FreezerMealRepository:
                 and_(Plan.id == PlanDayFreezerMeal.plan_id, Plan.household_id == PlanDayFreezerMeal.household_id),
             )
             .where(
-                PlanDayFreezerMeal.household_id == household_id, PlanDayFreezerMeal.day < today, Plan.status == "active"
+                PlanDayFreezerMeal.household_id == household_id,
+                PlanDayFreezerMeal.day < today,
+                Plan.status.in_(CONFIRMED_STATUSES),
             )
         )
         eaten = await self._session.scalars(

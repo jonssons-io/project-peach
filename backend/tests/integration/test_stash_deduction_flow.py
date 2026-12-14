@@ -739,3 +739,97 @@ def test_the_freezer_list_says_what_the_plan_holds_of_a_pack(client, household, 
     assert resp.status_code == 200, resp.text
     [pack] = [pack for group in resp.json() for pack in group["packs"]]
     assert (pack["id"], pack["size"], pack["heldAmount"]) == (tortillas, 4, 8)
+
+
+# ───────── Hand-added days (#135) ─────────
+
+
+def _put_hand(client, headers, day: date, recipe_id: str) -> dict:
+    resp = request(
+        client, "PUT", f"/api/v1/plans/days/{day.isoformat()}/dinner", headers=headers, json={"recipeId": recipe_id}
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _hand_rows(org_id: str) -> list[tuple[str, date, str, int]]:
+    rows = _query(
+        "SELECT p.status, d.day, d.pack_id, d.amount FROM freezer_pack_deductions d"
+        " JOIN plans p ON p.id = d.plan_id WHERE d.household_id = $1 ORDER BY d.day",
+        org_id,
+    )
+    return [(row["status"], row["day"], str(row["pack_id"]), row["amount"]) for row in rows]
+
+
+def test_a_hand_added_dinner_deducts_its_pack_and_gives_it_back(client, household, freezer, today):
+    org_id, headers = household
+    pack = freezer.pack("filé", "Fläskfilé", 600)
+    spare = freezer.pack("spare", "Fläskfilé", 600)
+    day = today + timedelta(days=20)
+
+    placed = _put_hand(client, headers, day, freezer.recipes["Filégryta"])
+
+    assert [(p["packId"], p["deducted"]) for p in placed["dinner"]["packs"]] == [(pack, True)]
+    assert _listed(client, headers) == {spare: 600}
+    assert _hand_rows(org_id) == [("hand", day, pack, 600)]
+    # A pass changes nothing, and removing the day puts the pack back.
+    _settle(org_id)
+    assert _hand_rows(org_id) == [("hand", day, pack, 600)]
+    resp = request(client, "DELETE", f"/api/v1/plans/days/{day.isoformat()}/dinner", headers=headers)
+    assert resp.status_code == 204, resp.text
+    assert _listed(client, headers) == {pack: 600, spare: 600}
+    assert _hand_rows(org_id) == []
+
+
+def test_a_draft_copy_of_a_hand_added_day_claims_first_and_the_hand_day_keeps_its_hold(
+    client, household, freezer, today
+):
+    org_id, headers = household
+    pack = freezer.pack("filé", "Fläskfilé", 600)
+    day = today + timedelta(days=20)
+    _put_hand(client, headers, day, freezer.recipes["Filégryta"])
+
+    draft = _start(client, headers, day - timedelta(days=1), day + timedelta(days=1))
+
+    # The copy claims the pack (not taken: a draft deducts nothing); the hand-added row stays until the draft is
+    # confirmed, and a pass doesn't touch it.
+    copy = {d["date"]: d for d in draft["days"]}[day.isoformat()]
+    assert [(p["packId"], p["deducted"]) for p in copy["dinner"]["packs"]] == [(pack, False)]
+    _settle(org_id)
+    assert _hand_rows(org_id) == [("hand", day, pack, 600)]
+    assert request(client, "DELETE", f"/api/v1/plans/{draft['id']}", headers=headers).status_code == 204
+    assert _hand_rows(org_id) == [("hand", day, pack, 600)]
+    assert _listed(client, headers) == {}
+
+
+def test_confirming_a_draft_that_keeps_a_hand_added_day_holds_its_pack_once(client, household, freezer, today):
+    org_id, headers = household
+    pack = freezer.pack("filé", "Fläskfilé", 600)
+    day = today + timedelta(days=20)
+    _put_hand(client, headers, day, freezer.recipes["Filégryta"])
+    draft = _start(client, headers, day - timedelta(days=1), day + timedelta(days=1))
+
+    confirmed = _confirm(client, headers, draft["id"])
+
+    held = {d["date"]: d for d in confirmed["days"]}[day.isoformat()]
+    assert [(p["packId"], p["deducted"]) for p in held["dinner"]["packs"]] == [(pack, True)]
+    assert _listed(client, headers) == {}
+    assert [(status, d, p, a) for status, d, p, a in _hand_rows(org_id)] == [("active", day, pack, 600)]
+    _settle(org_id)
+    assert _hand_rows(org_id) == [("active", day, pack, 600)]
+
+
+def test_confirming_a_draft_that_replaces_a_hand_added_day_gives_its_pack_to_the_drafts_day(
+    client, household, freezer, today
+):
+    org_id, headers = household
+    pack = freezer.pack("filé", "Fläskfilé", 600)
+    day = today + timedelta(days=20)
+    _put_hand(client, headers, day, freezer.recipes["Filégryta"])
+    draft = _draft_with(client, headers, freezer, day, ["Filépanna"], keepHandAddedDinners=False)
+
+    confirmed = _confirm(client, headers, draft["id"])
+
+    assert _held({d["date"]: d for d in confirmed["days"]}, day) == [(pack, 600, True)]
+    assert _hand_rows(org_id) == [("active", day, pack, 600)]
+    assert _listed(client, headers) == {}
