@@ -407,6 +407,7 @@ class PlanDay(Base):
     emptied_by_hand: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     # A draft's day copied from a hand-added day when it was started (030).
     from_hand: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    copy_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     # A leftovers day the planner made eats from this earlier day, and stores only its own servings (024-leftover-days).
     leftovers_of: Mapped[date | None] = mapped_column(Date, nullable=True)
     # A cooking day's extra servings that go to the freezer (024-leftover-days).

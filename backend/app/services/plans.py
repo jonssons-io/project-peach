@@ -837,7 +837,7 @@ class PlanService:
                 only=touched,
             )
             rewritten = [
-                replace(day, dinner=replace(day.dinner, extra_freezer_servings=None))
+                replace(day, dinner=replace(day.dinner, extra_freezer_servings=None), from_hand=False)
                 for day in released
                 if day.dinner is not None
             ]

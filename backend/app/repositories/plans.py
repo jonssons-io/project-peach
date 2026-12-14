@@ -158,6 +158,7 @@ def _row(plan_id: UUID, household_id: str, day: PlanDayFields) -> dict:
         else [_reason_json(reason) for reason in day.no_suitable_option],
         "emptied_by_hand": day.emptied_by_hand,
         "from_hand": day.from_hand,
+        "copy_edited": day.copy_edited,
         "leftovers_of": day.leftovers_of,
         "extra_freezer_servings": day.dinner.extra_freezer_servings if day.dinner else None,
     }
@@ -413,6 +414,13 @@ class PlanRepository:
         if not draft.keep_hand_added_dinners:
             await self._session.execute(delete(PlanDay).where(*in_period))
         else:
+            # A copy the draft's operations changed keeps the draft's day: the hand-added day there is replaced.
+            decided = select(PlanDay.day).where(
+                PlanDay.household_id == household_id,
+                PlanDay.plan_id == draft_id,
+                PlanDay.copy_edited,
+            )
+            await self._session.execute(delete(PlanDay).where(*in_period, PlanDay.day.in_(decided)))
             hand_days = list(await self._session.scalars(select(PlanDay.day).where(*in_period)))
             if hand_days:
                 await self._session.execute(
@@ -452,7 +460,7 @@ class PlanRepository:
         await self._session.execute(
             update(PlanDay)
             .where(PlanDay.household_id == household_id, PlanDay.plan_id == draft_id)
-            .values(from_hand=False)
+            .values(from_hand=False, copy_edited=False)
         )
         await self._trim_hand(household_id)
 
@@ -489,12 +497,27 @@ class PlanRepository:
         await self._session.execute(
             update(PlanDay)
             .where(PlanDay.household_id == household_id, PlanDay.plan_id == plan_id, PlanDay.day == day)
-            .values(**_side_values(side))
+            .values(
+                **_side_values(side),
+                copy_edited=or_(PlanDay.copy_edited, PlanDay.from_hand),
+                from_hand=False,
+            )
         )
 
     async def save_days(self, household_id: str, plan_id: UUID, days: Sequence[PlanDayFields]) -> None:
         if not days:
             return
+        # A day written over a draft's copy of a hand-added day (#135) is an edit of the copy: the draft's day wins.
+        copies = set(
+            await self._session.scalars(
+                select(PlanDay.day).where(
+                    PlanDay.household_id == household_id,
+                    PlanDay.plan_id == plan_id,
+                    PlanDay.day.in_([day.day for day in days]),
+                    or_(PlanDay.from_hand, PlanDay.copy_edited),
+                )
+            )
+        )
         await self._session.execute(
             delete(PlanDay).where(
                 PlanDay.household_id == household_id,
@@ -502,7 +525,11 @@ class PlanRepository:
                 PlanDay.day.in_([day.day for day in days]),
             )
         )
-        await self._session.execute(insert(PlanDay), [_row(plan_id, household_id, day) for day in days])
+        rows = [_row(plan_id, household_id, day) for day in days]
+        for row in rows:
+            if row["day"] in copies and not row["from_hand"]:
+                row["copy_edited"] = True
+        await self._session.execute(insert(PlanDay), rows)
         # A day written is written with exactly the meals it keeps: any it had before are free (#239).
         await self._session.execute(
             delete(PlanDayFreezerMeal).where(
@@ -629,6 +656,7 @@ class PlanRepository:
                 PlanDay.no_suitable_reasons,
                 PlanDay.emptied_by_hand,
                 PlanDay.from_hand,
+                PlanDay.copy_edited,
                 PlanDay.leftovers_of,
                 PlanDay.extra_freezer_servings,
                 shown_side(PlanDay.side_ingredient_id, RecipeSide.ingredient_id).label("side_ingredient_id"),
@@ -662,6 +690,7 @@ class PlanRepository:
                     leftovers_servings=row.servings if dinner is None else None,
                     emptied_by_hand=row.emptied_by_hand,
                     from_hand=row.from_hand,
+                    copy_edited=row.copy_edited,
                     leftovers_of=row.leftovers_of,
                     meals=tuple(meals.get((row.plan_id, row.day), ())),
                 )

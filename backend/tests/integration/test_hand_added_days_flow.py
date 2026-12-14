@@ -29,6 +29,7 @@ from tests.integration.test_calendar_flow import (
 )
 from tests.integration.test_events_flow import _add, _event
 from tests.integration.test_freezer_planning_flow import Freezer
+from tests.integration.test_plan_sides_flow import Kitchen
 from tests.integration.test_plans_flow import _put_settings, _query, _recipes
 from tests.integration.test_slot_picker_flow import _waiting_on_a_lock
 from tests.integration.test_thaw_reminders_flow import _ahead, _armed, _wait_for
@@ -476,6 +477,61 @@ def test_keeping_is_decided_when_confirming_by_the_hand_added_days_as_they_are_t
     assert _query("SELECT count(*) FROM plans WHERE household_id = $1 AND status = 'hand'", org_id)[0][0] == 0
     # Confirmed days carry no copy mark, so nothing is emptied a second time.
     assert _query("SELECT count(*) FROM plan_days WHERE household_id = $1 AND from_hand", org_id)[0][0] == 0
+
+
+@pytest.mark.parametrize("operation", ["remove", "reroll", "other_recipe", "swap", "side", "extra"])
+def test_a_copy_the_draft_changed_keeps_the_drafts_day_at_confirm_whatever_the_hand_added_day_becomes(
+    client, household, recipes, today, operation
+):
+    org_id, headers = household
+    start = today + timedelta(days=20)
+    copy, other = start + timedelta(days=1), start + timedelta(days=3)
+    copied = recipes["Rätt 1"]
+    if operation == "extra":
+        copied = _recipes(client, headers, "Gryta", leftoverFriendly=True, freezable=True)["Gryta"]
+    if operation == "side":
+        kitchen = Kitchen(client, headers)
+        for name in ("Ris", "Broccoli"):
+            kitchen.ingredient(name)
+        copied = kitchen.recipe("Fläskfilé", ["Ris"], sides=["Ris", "Broccoli"])
+    assert _put(client, headers, copy, copied).status_code == 200
+    draft = _start(client, headers, start, start + timedelta(days=5))
+    assert _recipe_on(draft["days"], copy) == copied
+    base = f"{PLANS}/{draft['id']}"
+    day = f"{base}/days/{copy.isoformat()}"
+    if operation == "remove":
+        resp = request(client, "DELETE", f"{day}/dinner", headers=headers)
+    elif operation == "reroll":
+        resp = request(client, "POST", f"{day}/reroll", headers=headers)
+    elif operation == "other_recipe":
+        resp = request(client, "PUT", f"{day}/dinner", headers=headers, json={"recipeId": recipes["Rätt 4"]})
+    elif operation == "swap":
+        resp = request(
+            client, "POST", f"{base}/swap", headers=headers, json={"from": copy.isoformat(), "to": other.isoformat()}
+        )
+    elif operation == "side":
+        shown = next(x for x in draft["days"] if x["date"] == copy.isoformat())["dinner"]["side"]
+        other_side = kitchen.side("Broccoli" if shown == kitchen.side("Ris") else "Ris")
+        resp = request(client, "PUT", f"{day}/side", headers=headers, json={"side": other_side})
+    else:
+        later = (copy + timedelta(days=1)).isoformat()
+        resp = request(client, "PUT", f"{day}/extra", headers=headers, json={"use": "day", "date": later})
+    assert resp.status_code == 200, resp.text
+    edited = resp.json()
+    # The hand-added day changes after the edit: it must not take the copy's place at confirm.
+    assert _put(client, headers, copy, recipes["Rätt 2"]).status_code == 200
+
+    merged = _confirm(client, headers, edited)
+
+    for d in (copy, other):
+        expected = next(x for x in edited["days"] if x["date"] == d.isoformat())
+        assert next(x for x in merged["days"] if x["date"] == d.isoformat())["dinner"] == expected["dinner"]
+    assert _rows(org_id, copy) == ["active"]
+    assert _query("SELECT count(*) FROM plans WHERE household_id = $1 AND status = 'hand'", org_id)[0][0] == 0
+    assert (
+        _query("SELECT count(*) FROM plan_days WHERE household_id = $1 AND (from_hand OR copy_edited)", org_id)[0][0]
+        == 0
+    )
 
 
 def test_a_merge_keeps_the_hand_added_dinners_in_the_period_and_the_ones_outside_it(client, household, recipes, today):

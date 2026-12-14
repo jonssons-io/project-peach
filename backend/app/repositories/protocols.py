@@ -785,6 +785,8 @@ class PlanDayFields:
     meals: tuple[EventMeal, ...] = ()
     # A draft's day copied from a hand-added day when the draft was started (#135); see 030-keep-hand-added-dinners.
     from_hand: bool = False
+    # A copy that a draft operation changed since the draft started: at confirm the draft's day wins (#135).
+    copy_edited: bool = False
 
 
 # The plan statuses, as stored. The hand-added days (#135) are a plan with status `hand`; everything that reads "the
