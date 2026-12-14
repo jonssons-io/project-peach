@@ -135,6 +135,11 @@ tags:
       Events on days, which the planner follows when it proposes dinners: more servings, a cooking-time limit,
       leftovers, a special dinner and no dinner. An event belongs to the household and a date, not to a plan. In the
       app they are called villkor (conditions).
+  - name: ShoppingLists
+    description: >-
+      The shopping lists of the active plan: one list per shopping day, always, with the items to buy on it. The
+      backend builds and rebuilds the lists from the plan; the household ticks, moves and finishes them. Items added
+      by hand (#78) and live updates (#237) come later.
 
 components:
   securitySchemes:
@@ -2933,6 +2938,174 @@ components:
           required: [id]
         - $ref: '#/components/schemas/PlanEventInput'
 
+  # ───────── Shopping lists ─────────
+    ShoppingListKind:
+      type: string
+      description: >-
+        `big`: the big shop before the plan, which buys week 1 and every dry and freezable item of the whole plan.
+        `perishables`: the weekly shop after it, which buys the perishable (`fresh`) items of its own week.
+      enum: [big, perishables]
+
+    ShoppingItemStatus:
+      type: string
+      description: >-
+        Where an item is. `toBuy`: still to buy. `inBasket`: picked up in the store. `haveAtHome`: found at home in
+        the inventory (the whole amount, or `atHomeAmount` of it). `nextTime`: not bought this time.
+      enum: [toBuy, inBasket, haveAtHome, nextTime]
+
+    ShoppingItem:
+      type: object
+      description: >-
+        One row of a list: an ingredient, summed over the list's dinners, minus what the freezer covers (see
+        `ShoppingList`). A row keeps its `id` for as long as its list exists, also when the list is rebuilt, so a
+        change queued on a phone still finds it.
+      properties:
+        id:
+          type: string
+          format: uuid
+          examples: [0c6f2d8e-4b1a-4f7c-9d3e-6a8b2c5e7f19]
+        ingredientId:
+          type: [string, 'null']
+          format: uuid
+          description: The ingredient. Null for a free-text item (#78; none exist yet).
+        name:
+          type: string
+          description: The ingredient's name, as it is now, or the free text.
+          examples: [Pasta]
+        amount:
+          type: [number, 'null']
+          description: >-
+            What is left to buy, in `unit`, not rounded: the need of the list's dinners less what the freezer covers
+            (`PlanDinner.packs`), less what was bought or found at home for good. Always above 0 for an ingredient
+            item (a row with nothing left is not listed). Null only for a free-text item without an amount.
+          examples: [1000]
+        unit:
+          oneOf:
+            - $ref: '#/components/schemas/BaseUnit'
+            - type: 'null'
+          description: The ingredient's base unit, null for a free-text item without one.
+        storeCategoryId:
+          type: [string, 'null']
+          format: uuid
+          description: The ingredient's store category as it is now. Null for a free-text item without one.
+        status:
+          $ref: '#/components/schemas/ShoppingItemStatus'
+        atHomeAmount:
+          type: [number, 'null']
+          description: >-
+            The part of `amount` found at home in the inventory (800 of 1000 g), or null. Never more than `amount`.
+            It is not taken off `amount` until the inventory is confirmed (`confirmShoppingInventory`).
+          examples: [800]
+      required: [id, ingredientId, name, amount, unit, storeCategoryId, status, atHomeAmount]
+
+    ShoppingList:
+      type: object
+      description: |-
+        The shopping list of one shopping day of the active plan. **Every shopping day has a list, always**: a day
+        with nothing to buy has `items: []`, and a list is never deleted while its plan is the active one.
+
+        **Which lists there are.** The big shop is the last `bigShoppingDay` (see `HouseholdSettings`) on or before
+        the plan's first day, but not before today when the plan hasn't started. After it come the weekly shops: every
+        `weeklyShoppingDay` after the big shop, as far as the last confirmed dinner. A list is in the order of its
+        `shoppingDay`; the first is the big list.
+
+        **Which dinners a list buys for.** A dinner belongs to the latest shopping day on or before it, and the dinners
+        before the big shop to the big list. The big list buys every dinner of the plan's first week; from week 2 on
+        it buys only dry and freezable goods (an ingredient that is not `fresh`), and each weekly list buys the
+        `fresh` goods of its own dinners. An ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or
+        neither, never both.
+
+        **Which dinners count.** The confirmed ones from today on: the active plan's and the hand-added dinners
+        (see `listPlanDays`). A dinner before today stops counting at midnight. A hand-added dinner inside the
+        active plan's span counts like any plan dinner. One outside the span lands on the list of its own week,
+        dry goods too, and the backend adds that week's list when it has none. A hand-added dinner before the plan's
+        first day lands on the big list. A leftovers day, a freezer day and a day with no dinner need nothing.
+        A cooking day needs its recipe's lines and its side recipe's lines (a plain ingredient side has no amount, so
+        it has no line), scaled to `PlanDinner.servings`.
+
+        **The freezer.** What a dinner's `PlanDinner.packs` cover is taken off its need, per ingredient, and never
+        below 0. A line has no freezer fields. The lists are rebuilt whenever a day settles, also without a request
+        (a pack deleted or added, a plan changed or cleared, a recipe, ingredient or setting edited), so a client
+        re-reads them, and a rebuild keeps every item's status and at-home amount and never brings back what was
+        bought or found at home for good.
+
+        **When the shopping days change.** A changed `bigShoppingDay` moves the big list (same `id`). A changed
+        `weeklyShoppingDay` dates the weekly lists anew: they get new ids, and the state of the old ones is lost
+        (a request for an old one is `404`). When no plan is active the lists are gone.
+      properties:
+        id:
+          type: string
+          format: uuid
+          examples: [5e1c9a47-8d2b-4f60-b3a7-1c4d6e8f0a92]
+        planId:
+          type: string
+          format: uuid
+          description: The active plan the list belongs to.
+        kind:
+          $ref: '#/components/schemas/ShoppingListKind'
+        shoppingDay:
+          type: string
+          format: date
+          description: The day to shop, `YYYY-MM-DD`.
+          examples: ['2026-12-19']
+        firstDay:
+          type: string
+          format: date
+          description: >-
+            The first dinner day the list buys for: the plan's first day for the big list, the shopping day for a
+            weekly one.
+          examples: ['2026-12-19']
+        lastDay:
+          type: string
+          format: date
+          description: >-
+            The last dinner day the list buys for: the plan's last day for the big list (it buys dry goods for all of
+            them), the day before the next shopping day for a weekly one, and the last confirmed dinner's day for the
+            last list.
+          examples: ['2026-12-25']
+        items:
+          type: array
+          description: What is left to buy or to deal with, sorted by name A–Ö. Empty when there is nothing (left).
+          items:
+            $ref: '#/components/schemas/ShoppingItem'
+        finished:
+          type: boolean
+          description: >-
+            True when the list has no items and something on it was bought or found at home for good. Empty and
+            false means it never had anything. It is worked out when read: a rebuild that puts items back on a
+            finished list (a dinner moved into its week) makes it false again.
+      required: [id, planId, kind, shoppingDay, firstDay, lastDay, items, finished]
+
+    ShoppingItemStatusInput:
+      type: object
+      description: The body of `setShoppingItemStatus`.
+      properties:
+        status:
+          $ref: '#/components/schemas/ShoppingItemStatus'
+      required: [status]
+
+    ShoppingItemAtHomeInput:
+      type: object
+      description: The body of `setShoppingItemAtHome`.
+      properties:
+        amount:
+          type: [number, 'null']
+          description: >-
+            The part of the item's `amount` found at home. Null, or 0, clears it. Not below 0 and not above the
+            item's `amount` (`422`).
+          examples: [800]
+      required: [amount]
+
+    ShoppingItemMoveInput:
+      type: object
+      description: The body of `moveShoppingItem`.
+      properties:
+        toListId:
+          type: string
+          format: uuid
+          description: Another list of the same plan.
+      required: [toListId]
+
   # ───────── Reusable Responses ─────────
   responses:
     Unauthorized:
@@ -5472,6 +5645,235 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ─────────────────────────
+  # SHOPPING LISTS
+  # ─────────────────────────
+  /api/v1/shopping-lists:
+    get:
+      operationId: listShoppingLists
+      summary: The shopping lists of the active plan, one per shopping day, in date order.
+      description: >-
+        Every shopping day of the active plan has a list, also one with nothing to buy (`items: []`); see
+        `ShoppingList` for which lists there are and what they buy. Without an active plan the answer is `[]`: a draft
+        has no lists, and the hand-added dinners of a household with no active plan make none. The lists are rebuilt
+        when a day settles, also without a request (for example when a freezer pack is deleted or added), so a
+        client reads them again now and then.
+      tags: [ShoppingLists]
+      responses:
+        '200':
+          description: Every list of the active plan, or an empty array when no plan is active.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ShoppingList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/shopping-lists/confirm-inventory:
+    post:
+      operationId: confirmShoppingInventory
+      summary: Confirm the inventory on every list of the active plan.
+      description: >-
+        On every list at once: an item with status `haveAtHome` is removed for good, and an `atHomeAmount` is taken
+        off the item's `amount` for good and cleared; an item whose amount reaches 0 is removed. A list left without
+        items by it is `finished`. Nothing else changes: statuses `toBuy`, `inBasket` and `nextTime` stay. Sending it
+        again changes nothing more. Without an active plan the answer is `[]`.
+      tags: [ShoppingLists]
+      responses:
+        '200':
+          description: Every list of the active plan as it is now.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ShoppingList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/shopping-lists/{listId}/finish:
+    parameters:
+      - name: listId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: finishShoppingList
+      summary: Finish shopping a list.
+      description: >-
+        Removes the items in the basket (`inBasket`) for good and sets the `nextTime` items back to `toBuy`. It leaves
+        `haveAtHome` items alone: they wait for the inventory. A list left without items is `finished`. Sending it
+        again changes nothing more. An unknown list is `404`.
+      tags: [ShoppingLists]
+      responses:
+        '200':
+          description: The list as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShoppingList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/shopping-lists/{listId}/items/{itemId}/status:
+    parameters:
+      - name: listId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: setShoppingItemStatus
+      summary: Set an item's status.
+      description: >-
+        The status is set, not toggled, and the last write wins, so a phone can send changes late and in the order it
+        made them. It changes only the status: an `atHomeAmount` stays. An unknown list, or an item the list doesn't
+        have, is `404`, for example after the lists were rebuilt for a new shopping day; the client drops the change
+        and reads the lists again.
+      tags: [ShoppingLists]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShoppingItemStatusInput'
+      responses:
+        '200':
+          description: The item as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShoppingItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/shopping-lists/{listId}/items/{itemId}/at-home:
+    parameters:
+      - name: listId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: setShoppingItemAtHome
+      summary: Set the amount of an item found at home.
+      description: >-
+        Set, not toggled; the last write wins. The amount is the part of the item's `amount` found at home in the
+        inventory; null or 0 clears it. It changes only the amount: the status stays. An amount below 0 or above the
+        item's `amount` is `422`. An unknown list or item is `404`.
+      tags: [ShoppingLists]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShoppingItemAtHomeInput'
+      responses:
+        '200':
+          description: The item as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShoppingItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/shopping-lists/{listId}/items/{itemId}/move:
+    parameters:
+      - name: listId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: moveShoppingItem
+      summary: Move an item to another list of the same plan.
+      description: >-
+        If the other list has a row for the same ingredient and unit, the amounts, and the at-home amounts, are added
+        into that row and its status becomes `toBuy`. Otherwise the item is added to it as its own row, with status
+        `toBuy`. The item's amount leaves the list it came from, and stays away when that list is rebuilt. The
+        answer is the list the item went to. An unknown source list or item is `404`. A `toListId` that is the item's own
+        list, or isn't a list of the same plan, is `422`.
+      tags: [ShoppingLists]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShoppingItemMoveInput'
+      responses:
+        '200':
+          description: The list the item went to, as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShoppingList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '500':

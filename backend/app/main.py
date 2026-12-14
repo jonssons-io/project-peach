@@ -28,6 +28,7 @@ from app.routers import (
     protein_families,
     push,
     recipes,
+    shopping_lists,
     status,
     store_categories,
     usual_items,
@@ -153,6 +154,7 @@ api_v1.include_router(recipes.router)
 api_v1.include_router(freezer_meals.router)
 api_v1.include_router(plans.router)
 api_v1.include_router(events.router)
+api_v1.include_router(shopping_lists.router)
 api_v1.include_router(calendars.router)
 api_v1.include_router(join_links.household_router)
 
