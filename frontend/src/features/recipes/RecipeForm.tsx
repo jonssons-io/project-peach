@@ -18,14 +18,29 @@ import {
   isSingleEmoji
 } from '@/features/ingredients/ProteinFamilyField'
 import { LIMITS } from '@/features/settings/settings'
+import { cn } from '@/lib/utils'
 import {
+  type IngredientLineDraft,
   type PreferredSide,
   RECIPE_LIMITS,
   type Recipe,
+  type RecipeDraft,
   type RecipeInput
 } from './api'
 import { IngredientPicker } from './IngredientPicker'
+import {
+  amountFromMeasured,
+  draftAmountText,
+  type LineSource,
+  lineSource,
+  MAX_RECIPE_LINES,
+  measuredFromTyped,
+  mergeLines,
+  scaleFactor,
+  servingsNumber
+} from './import'
 import { duplicateRecipeMessage } from './labels'
+import { PasteIngredients } from './PasteIngredients'
 import { PLATE_EMOJI, pickMainProtein, proteinIngredients } from './protein'
 import { LeftoverIcon } from './RecipeDetails'
 import { RecipeEmojiField } from './RecipeEmojiField'
@@ -43,6 +58,8 @@ type LineValues = {
   ingredientId: string
   /** Kept as text while editing, with a decimal comma or point. */
   amount: string
+  /** Set on a line read from a page or a paste (#249): a review line. */
+  source?: LineSource
 }
 
 /** A main is planned as a dinner; a side is served with one. */
@@ -72,33 +89,58 @@ type FormValues = {
 }
 
 let lineCounter = 0
-function newLine(ingredientId = '', amount = ''): LineValues {
+function newLine(
+  ingredientId = '',
+  amount = '',
+  source?: LineSource
+): LineValues {
   lineCounter += 1
   return {
     key: `line-${lineCounter}`,
     ingredientId,
-    amount
+    amount,
+    source
   }
 }
 
+/** A line read by the parser, for review. `basis`: see LineSource. */
+function reviewLine(line: IngredientLineDraft, basis: number | null) {
+  return newLine(
+    line.ingredientId ?? '',
+    draftAmountText(line),
+    lineSource(line, basis)
+  )
+}
+
+/** A heading is shown, and removable, but never saved. */
+const isHeading = (line: LineValues) => line.source?.heading === true
+
 function toFormValues(
   recipe: Recipe | undefined,
-  defaultServings: number
+  defaultServings: number,
+  draft?: RecipeDraft
 ): FormValues {
+  // A draft's servings and time are left empty when the page gave none, for
+  // the user to fill in.
+  const servings =
+    recipe?.servings ?? (draft ? draft.servings : defaultServings)
   return {
-    name: recipe?.name ?? '',
+    name: recipe?.name ?? draft?.name ?? '',
     kind: recipe?.isSide ? 'side' : 'main',
-    servings: (recipe?.servings ?? defaultServings).toString(),
-    cookingMinutes: recipe?.cookingMinutes.toString() ?? '',
+    servings: servings?.toString() ?? '',
+    cookingMinutes:
+      (recipe?.cookingMinutes ?? draft?.cookingMinutes)?.toString() ?? '',
     lines: recipe
       ? recipe.lines.map((line) =>
           newLine(line.ingredientId, amountText(line.amount))
         )
-      : [
-          newLine()
-        ],
-    instructions: recipe?.instructions ?? '',
-    sourceUrl: recipe?.sourceUrl ?? '',
+      : draft && draft.lines.length > 0
+        ? draft.lines.map((line) => reviewLine(line, draft.pageServings))
+        : [
+            newLine()
+          ],
+    instructions: recipe?.instructions ?? draft?.instructions ?? '',
+    sourceUrl: recipe?.sourceUrl ?? draft?.sourceUrl ?? '',
     leftoverFriendly: recipe?.leftoverFriendly ?? false,
     freezable: recipe?.freezable ?? false,
     sides: recipe?.sides ?? [],
@@ -126,10 +168,15 @@ export function toInput(
     name: values.name.trim(),
     servings: Number(values.servings.trim()),
     cookingMinutes: Number(values.cookingMinutes.trim()),
-    lines: values.lines.map((line) => ({
-      ingredientId: line.ingredientId,
-      amount: parseAmount(line.amount) ?? 0
-    })),
+    // Headings are dropped, and lines of the same ingredient summed.
+    lines: mergeLines(
+      values.lines
+        .filter((line) => !isHeading(line))
+        .map((line) => ({
+          ingredientId: line.ingredientId,
+          amount: parseAmount(line.amount) ?? 0
+        }))
+    ),
     instructions: instructions || null,
     sourceUrl: sourceUrl || null,
     leftoverFriendly: values.leftoverFriendly,
@@ -178,6 +225,11 @@ function isHttpUrl(text: string): boolean {
 export type RecipeFormProps = {
   /** The recipe to edit. Leave out to add a new one. */
   recipe?: Recipe
+  /**
+   * A recipe read from a link (#249) to review in a new recipe's form. With
+   * no lines, it is the manual form after a failed import, link kept.
+   */
+  draft?: RecipeDraft
   ingredients: Ingredient[]
   /**
    * Every recipe: those usable as a side are offered as sides, and the
@@ -219,6 +271,7 @@ type QuickAdd = {
  */
 export function RecipeForm({
   recipe,
+  draft,
   ingredients,
   recipes,
   families = [],
@@ -231,7 +284,9 @@ export function RecipeForm({
   const { t } = useTranslation()
   // Made once: the form resets whenever its defaults change, and each call
   // makes new line keys.
-  const [defaultValues] = useState(() => toFormValues(recipe, defaultServings))
+  const [defaultValues] = useState(() =>
+    toFormValues(recipe, defaultServings, draft)
+  )
   const form = useForm({
     defaultValues,
     onSubmit: ({ value }) => onSubmit(toInput(value, allIngredients))
@@ -252,6 +307,52 @@ export function RecipeForm({
   ]
   const ingredientById = (id: string) =>
     allIngredients.find((ingredient) => ingredient.id === id)
+  // The servings typed so far, if they're a number a recipe can hold.
+  const typedServings = () =>
+    servingsNumber(form.getFieldValue('servings'), SERVINGS_LIMITS)
+  // A review line's amount, worked out again from what the parser measured:
+  // when its ingredient is picked, and when the servings change (#249).
+  // Empty when its unit is another kind than the ingredient's.
+  const reviewAmount = (
+    line: LineValues | undefined,
+    ingredient: Ingredient | undefined,
+    servings = typedServings()
+  ) =>
+    amountFromMeasured(
+      line?.source?.measured ?? null,
+      ingredient,
+      scaleFactor(line?.source?.basis ?? null, servings)
+    )
+  const pickedIngredient = (
+    index: number,
+    ingredientId: string,
+    ingredient = ingredientById(ingredientId)
+  ) => {
+    const line = form.getFieldValue('lines')[index]
+    // A line with nothing measured keeps what the user typed.
+    if (!line?.source?.measured) return
+    form.setFieldValue(
+      `lines[${index}].amount`,
+      reviewAmount(line, ingredient),
+      {
+        dontRunListeners: true
+      }
+    )
+  }
+  // Lines read from a paste are added to the form, replacing the one empty
+  // row a new form starts with.
+  const addPasted = (pasted: IngredientLineDraft[]) =>
+    form.setFieldValue('lines', (current) => {
+      const blank =
+        current.length === 1 &&
+        !current[0].ingredientId &&
+        !current[0].amount &&
+        !current[0].source
+      return [
+        ...(blank ? [] : current),
+        ...pasted.map((line) => reviewLine(line, null))
+      ]
+    })
   // A recipe can't be its own side.
   const sideRecipes = recipes.filter(
     (other) => other.isSide && other.id !== recipe?.id
@@ -275,6 +376,17 @@ export function RecipeForm({
         }}
       >
         <div className="grid flex-1 content-start gap-6 overflow-y-auto p-4">
+          {draft ? (
+            <p
+              role="status"
+              className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-900 text-sm dark:text-amber-200"
+            >
+              {draft.lines.length > 0
+                ? t('recipes.import.reviewNotice')
+                : t('recipes.import.manualNotice')}
+            </p>
+          ) : null}
+
           <form.Field
             name="name"
             validators={{
@@ -326,6 +438,26 @@ export function RecipeForm({
           <div className="grid grid-cols-2 gap-4">
             <form.Field
               name="servings"
+              listeners={{
+                // Every amount follows the servings (#249).
+                onChange: ({ value }) => {
+                  const servings = servingsNumber(value, SERVINGS_LIMITS)
+                  if (servings === undefined) return
+                  form.getFieldValue('lines').forEach((line, index) => {
+                    if (!line.source?.measured) return
+                    const amount = reviewAmount(
+                      line,
+                      ingredientById(line.ingredientId),
+                      servings
+                    )
+                    if (amount) {
+                      form.setFieldValue(`lines[${index}].amount`, amount, {
+                        dontRunListeners: true
+                      })
+                    }
+                  })
+                }
+              }}
               validators={{
                 onChange: ({ value }) =>
                   wholeNumberError(value, SERVINGS_LIMITS)
@@ -342,7 +474,15 @@ export function RecipeForm({
                   label={t('recipes.form.servings.label')}
                   required
                   unit={t('recipes.form.servings.unit')}
-                  assistiveText={t('recipes.form.servings.assistiveText')}
+                  assistiveText={
+                    draft && draft.lines.length > 0
+                      ? draft.pageServings !== null && draft.servings === null
+                        ? t('recipes.import.servingsFromPage', {
+                            count: draft.pageServings
+                          })
+                        : t('recipes.import.servingsScale')
+                      : t('recipes.form.servings.assistiveText')
+                  }
                 />
               )}
             </form.Field>
@@ -412,10 +552,31 @@ export function RecipeForm({
             name="lines"
             mode="array"
             validators={{
-              onChange: ({ value }) =>
-                value.length === 0
-                  ? t('recipes.form.lines.required')
-                  : undefined
+              onChange: ({ value }) => {
+                const real = value.filter((line) => !isHeading(line))
+                if (real.length === 0) return t('recipes.form.lines.required')
+                // Lines of one ingredient are summed on save, so the limits
+                // are checked on what would be saved.
+                const merged = mergeLines(
+                  real.map((line) => ({
+                    ingredientId: line.ingredientId,
+                    amount: parseAmount(line.amount) ?? 0
+                  }))
+                )
+                if (merged.length > MAX_RECIPE_LINES) {
+                  return t('recipes.form.lines.tooMany', {
+                    max: MAX_RECIPE_LINES,
+                    count: merged.length - MAX_RECIPE_LINES
+                  })
+                }
+                const tooBig = merged.find((line) => line.amount > MAX_AMOUNT)
+                if (tooBig) {
+                  return t('recipes.form.lines.sumTooLarge', {
+                    name: ingredientById(tooBig.ingredientId)?.name ?? ''
+                  })
+                }
+                return undefined
+              }
             }}
           >
             {(linesField) => (
@@ -453,7 +614,50 @@ export function RecipeForm({
                   {(mainField) => (
                     <>
                       {lines.map((line, index) => {
+                        if (isHeading(line)) {
+                          return (
+                            <div
+                              key={line.key}
+                              className="flex items-center justify-between gap-2 rounded-md border border-dashed bg-muted/40 p-3"
+                            >
+                              <div className="grid min-w-0 gap-0.5">
+                                <span className="break-words font-medium text-sm">
+                                  {line.source?.text}
+                                </span>
+                                <span className="text-muted-foreground text-xs">
+                                  {t('recipes.form.line.headingHint')}
+                                </span>
+                              </div>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={t(
+                                  'recipes.form.line.removeHeading',
+                                  {
+                                    text: line.source?.text
+                                  }
+                                )}
+                                onClick={() =>
+                                  void linesField.removeValue(index)
+                                }
+                              >
+                                <Trash2Icon />
+                              </Button>
+                            </div>
+                          )
+                        }
                         const ingredient = ingredientById(line.ingredientId)
+                        // An imported line the user must give an amount.
+                        const flagged =
+                          line.source !== undefined && line.amount.trim() === ''
+                        const duplicate =
+                          line.ingredientId !== '' &&
+                          lines.some(
+                            (other) =>
+                              other.key !== line.key &&
+                              !isHeading(other) &&
+                              other.ingredientId === line.ingredientId
+                          )
                         const unknown = line.ingredientId !== '' && !ingredient
                         const family = ingredient?.isProtein
                           ? familyById(ingredient.proteinFamilyId)
@@ -461,7 +665,10 @@ export function RecipeForm({
                         return (
                           <div
                             key={line.key}
-                            className="grid grid-cols-[1fr_7rem_auto] items-start gap-2 rounded-md border p-3"
+                            className={cn(
+                              'grid grid-cols-[1fr_7rem_auto] items-start gap-2 rounded-md border p-3',
+                              flagged && 'border-amber-500 bg-amber-500/10'
+                            )}
                           >
                             <form.Field
                               name={`lines[${index}].ingredientId`}
@@ -492,7 +699,10 @@ export function RecipeForm({
                                         )
                                         .map((other) => other.ingredientId)}
                                       value={field.state.value}
-                                      onChange={field.handleChange}
+                                      onChange={(ingredientId) => {
+                                        field.handleChange(ingredientId)
+                                        pickedIngredient(index, ingredientId)
+                                      }}
                                       onBlur={field.handleBlur}
                                       onAddNew={(name) =>
                                         setQuickAdd({
@@ -512,6 +722,42 @@ export function RecipeForm({
 
                             <form.Field
                               name={`lines[${index}].amount`}
+                              listeners={{
+                                // A typed amount replaces what was measured,
+                                // and still follows the servings.
+                                onChange: ({ value }) => {
+                                  const current =
+                                    form.getFieldValue('lines')[index]
+                                  if (!current?.source) return
+                                  const amount = parseAmount(value)
+                                  const picked = ingredientById(
+                                    current.ingredientId
+                                  )
+                                  let measured = current.source.measured
+                                  if (value.trim() === '') measured = null
+                                  else if (picked && amount && amount > 0) {
+                                    measured = measuredFromTyped(
+                                      amount,
+                                      picked.baseUnit,
+                                      scaleFactor(
+                                        current.source.basis,
+                                        typedServings()
+                                      )
+                                    )
+                                  }
+                                  form.setFieldValue(
+                                    `lines[${index}].source`,
+                                    {
+                                      ...current.source,
+                                      measured
+                                    },
+                                    {
+                                      dontRunListeners: true,
+                                      dontValidate: true
+                                    }
+                                  )
+                                }
+                              }}
                               validators={{
                                 onChange: ({ value }) => {
                                   const amount = parseAmount(value)
@@ -594,6 +840,48 @@ export function RecipeForm({
                                 ) : null}
                               </div>
                             ) : null}
+
+                            {line.source ? (
+                              <div className="col-span-3 grid gap-1.5 text-xs">
+                                <p className="break-words text-muted-foreground">
+                                  {t('recipes.form.line.fromRecipe', {
+                                    text: line.source.text
+                                  })}
+                                </p>
+                                {flagged ? (
+                                  <p className="text-amber-900 dark:text-amber-200">
+                                    {t('recipes.form.line.flagged')}
+                                  </p>
+                                ) : null}
+                                {duplicate ? (
+                                  <p className="text-muted-foreground">
+                                    {t('recipes.form.line.duplicate')}
+                                  </p>
+                                ) : null}
+                                {!line.ingredientId && line.source.name ? (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="justify-self-start"
+                                    onClick={() =>
+                                      setQuickAdd({
+                                        open: true,
+                                        target: {
+                                          kind: 'line',
+                                          lineKey: line.key
+                                        },
+                                        name: line.source?.name ?? undefined
+                                      })
+                                    }
+                                  >
+                                    <PlusIcon />
+                                    {t('recipes.newIngredientOption.named', {
+                                      name: line.source.name
+                                    })}
+                                  </Button>
+                                ) : null}
+                              </div>
+                            ) : null}
                           </div>
                         )
                       })}
@@ -623,14 +911,16 @@ export function RecipeForm({
                   </p>
                 ) : null}
 
-                <Button
-                  variant="outline"
-                  className="justify-self-start"
-                  onClick={() => linesField.pushValue(newLine())}
-                >
-                  <PlusIcon />
-                  {t('recipes.form.lines.add')}
-                </Button>
+                <div className="flex flex-wrap items-start gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => linesField.pushValue(newLine())}
+                  >
+                    <PlusIcon />
+                    {t('recipes.form.lines.add')}
+                  </Button>
+                  <PasteIngredients onLines={addPasted} />
+                </div>
               </fieldset>
             )}
           </form.Field>
@@ -801,6 +1091,7 @@ export function RecipeForm({
             .findIndex((line) => line.key === target?.lineKey)
           if (index !== -1) {
             form.setFieldValue(`lines[${index}].ingredientId`, ingredient.id)
+            pickedIngredient(index, ingredient.id, ingredient)
           }
         }}
       />

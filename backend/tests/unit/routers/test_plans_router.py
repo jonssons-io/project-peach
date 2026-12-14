@@ -372,6 +372,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "lastDay": "2026-12-13",
             "status": "active",
             "keepLaterDinners": None,
+            "keepHandAddedDinners": None,
             "days": [
                 {
                     "date": "2026-12-13",
@@ -396,6 +397,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "lastDay": "2026-12-15",
             "status": "draft",
             "keepLaterDinners": True,
+            "keepHandAddedDinners": None,
             "days": [
                 {
                     "date": "2026-12-14",

@@ -10,6 +10,7 @@ from app.api_types import ApiDate
 from app.generated.models import (
     CurrentPlans,
     Plan,
+    PlanDay,
     PlanDayDinnerInput,
     PlanDayExtraInput,
     PlanDaySideInput,
@@ -20,6 +21,7 @@ from app.generated.models import (
 )
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
+from app.services.errors import not_implemented
 from app.services.plans import PlanService
 
 logger = logging.getLogger(__name__)
@@ -131,3 +133,35 @@ async def set_plan_day_extra(
         "setPlanDayExtra | household=%s id=%s date=%s use=%s", household.id, plan_id, day.isoformat(), body.root.use
     )
     return plan
+
+
+# TODO(#135): the calendar view's day-level operations are stubs until the implementation PR.
+@router.get("/days", operation_id="listPlanDays", response_model=list[PlanDay])
+async def list_plan_days(
+    household: CurrentHousehold,
+    from_: Annotated[ApiDate, Query(alias="from")],
+    to: Annotated[ApiDate, Query()],
+) -> list[PlanDay]:
+    raise not_implemented()
+
+
+@router.get("/days/{date}/candidates", operation_id="listDayCandidates", response_model=list[SlotCandidate])
+async def list_day_candidates(
+    day: PlanDate, household: CurrentHousehold, protein: Annotated[str | None, Query()] = None
+) -> list[SlotCandidate]:
+    raise not_implemented()
+
+
+@router.put("/days/{date}/dinner", operation_id="setDayDinner", response_model=PlanDay)
+async def set_day_dinner(day: PlanDate, body: PlanDayDinnerInput, household: CurrentHousehold) -> PlanDay:
+    raise not_implemented()
+
+
+@router.delete(
+    "/days/{date}/dinner",
+    operation_id="clearDayDinner",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+async def clear_day_dinner(day: PlanDate, household: CurrentHousehold) -> Response:
+    raise not_implemented()
