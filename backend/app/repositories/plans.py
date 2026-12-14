@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -471,6 +471,36 @@ class PlanRepository:
             delete(Plan).where(Plan.id == plan_id, Plan.household_id == household_id).returning(Plan.id)
         )
         return result.one_or_none() is not None
+
+    async def clear_from(self, household_id: str, plan_id: UUID, today: date) -> bool:
+        """Remove the plan's days from `today` on, with the freezer meals they reserve. The plan keeps its id and ends
+        yesterday; with no day before today it is deleted. Returns whether the plan is kept."""
+        await self._session.execute(
+            delete(PlanDayFreezerMeal).where(
+                PlanDayFreezerMeal.household_id == household_id,
+                PlanDayFreezerMeal.plan_id == plan_id,
+                PlanDayFreezerMeal.day >= today,
+            )
+        )
+        await self._session.execute(
+            delete(PlanDay).where(
+                PlanDay.household_id == household_id, PlanDay.plan_id == plan_id, PlanDay.day >= today
+            )
+        )
+        left = await self._session.scalar(
+            select(func.count())
+            .select_from(PlanDay)
+            .where(PlanDay.household_id == household_id, PlanDay.plan_id == plan_id)
+        )
+        if not left:
+            await self.delete(household_id, plan_id)
+            return False
+        await self._session.execute(
+            update(Plan)
+            .where(Plan.id == plan_id, Plan.household_id == household_id)
+            .values(last_day=today - timedelta(days=1))
+        )
+        return True
 
     async def release_recipe(self, household_id: str, recipe_id: UUID, today: date) -> None:
         in_household = and_(PlanDay.household_id == household_id, PlanDay.recipe_id == recipe_id)

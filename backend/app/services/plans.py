@@ -833,6 +833,26 @@ class PlanService:
         await self._sync_boxes(household.id)
         self._calendar_sync.wake(household.id)
 
+    async def clear(self, household: Household) -> CurrentPlans:
+        """Clear all planned dinners from today on (#138): the draft is deleted whole, the active plan loses its days
+        from today on (it ends yesterday, or goes when it has no day before today). Days before today stay, and so
+        do the hand-added days, which are no plan's. The removed days' packs are back through the same settle as
+        every other plan write (`_sync_boxes` ends in `_hold`), all under `lock_plans`. Nothing to clear is not an
+        error."""
+        today = await self._plans.today()
+        await self._plans.lock_plans(household.id)
+        draft = await self._plans.find_current(household.id, DRAFT, today)
+        active = await self._plans.find_current(household.id, ACTIVE, today)
+        if draft is not None:
+            await self._plans.delete(household.id, draft.id)
+        if active is not None:
+            await self._plans.clear_from(household.id, active.id, today)
+        if draft is not None or active is not None:
+            # The cleared days' planned boxes go, their packs are put back, and what has passed is left as it was.
+            await self._sync_boxes(household.id)
+            self._calendar_sync.wake(household.id)
+        return CurrentPlans(active=None, draft=None)
+
     async def repropose(self, household_id: str, dates: Collection[date], *, only_plan: UUID | None = None) -> None:
         """Propose these days again in the household's draft and active plan, where they are in the plan from today
         on, after their events changed. Every other day keeps its dinner and its side. A day emptied by hand stays
