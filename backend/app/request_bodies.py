@@ -13,6 +13,7 @@ from typing import Annotated, Any
 from pydantic import ConfigDict, Field, RootModel, field_validator
 
 from app.generated.models import (
+    ExtraItemInput,
     IngredientInput,
     LimitedTimeEventInput,
     MoreServingsEventInput,
@@ -41,6 +42,10 @@ class UsualItemBody(UsualItemInput):
 
 
 class UsualItemCreateBody(UsualItemCreateInput):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class ExtraItemBody(ExtraItemInput):
     model_config = ConfigDict(str_strip_whitespace=True)
 
 
