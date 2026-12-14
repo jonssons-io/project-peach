@@ -41,6 +41,29 @@ export function overlapOf(
 }
 
 /**
+ * The dinners added by hand (#136) that confirming a plan for `period`
+ * replaces: days from today on with a dinner, inside the period, that aren't
+ * days of the confirmed plan. `planned` is what the calendar's endpoint
+ * lists; the confirmed plan's own days are dropped from it.
+ */
+export function handAddedIn(
+  planned: PlanDay[],
+  period: PlanPeriod,
+  confirmed: Plan | null,
+  todayDay: string = today()
+): PlanDay[] {
+  const firstDay = period.firstDay < todayDay ? todayDay : period.firstDay
+  const own = new Set((confirmed?.days ?? []).map((day) => day.date))
+  return planned.filter(
+    (day) =>
+      day.dinner !== null &&
+      day.date >= firstDay &&
+      day.date <= period.lastDay &&
+      !own.has(day.date)
+  )
+}
+
+/**
  * The confirmed days whose dinners confirming `period` replaces or removes,
  * in order.
  */
@@ -105,6 +128,7 @@ export function mergePlans(
     id: confirmed?.id ?? draft.id,
     status: 'active',
     keepLaterDinners: null,
+    keepHandAddedDinners: null,
     firstDay,
     lastDay,
     days: daysOf(firstDay, lastDay).map(
