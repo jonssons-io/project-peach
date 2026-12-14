@@ -12,6 +12,7 @@ import { client } from '@/api/generated/client.gen'
 import {
   dismissDroppedChanges,
   droppedChangesCount,
+  finishWasDropped,
   registerShoppingMutations,
   SHOPPING_OP_KEY,
   type ShoppingList,
@@ -302,6 +303,107 @@ describe('reading the lists again (#286)', () => {
     await vi.waitFor(() => expect(reads).toBe(1))
     expect(droppedChangesCount()).toBe(1)
     dismissDroppedChanges()
+    queryClient.unmount()
+  })
+
+  it('makes one notice of several dropped changes in one read', async () => {
+    const { queryClient, send } = setup((request) =>
+      request.method === 'GET'
+        ? Response.json([
+            list('l1')
+          ])
+        : Response.json(
+            {
+              status: 404,
+              title: 'Not Found'
+            },
+            {
+              status: 404
+            }
+          )
+    )
+    queryClient.setQueryData(shoppingListsQueryOptions().queryKey, [
+      list('l1')
+    ])
+    dismissDroppedChanges()
+    await Promise.all(
+      [
+        'a',
+        'b'
+      ].map((itemId) =>
+        send({
+          type: 'status',
+          listId: 'l1',
+          itemId,
+          status: 'inBasket'
+        }).catch(() => undefined)
+      )
+    )
+    // One notice (a flag the page shows once), and it isn't the finish one.
+    expect(droppedChangesCount()).toBeGreaterThan(0)
+    expect(finishWasDropped()).toBe(false)
+    dismissDroppedChanges()
+    expect(droppedChangesCount()).toBe(0)
+    queryClient.unmount()
+  })
+
+  it('says a Handla klart was dropped when the server answers 404, and puts the basket back to buy', async () => {
+    const calls: string[] = []
+    const inBasket = {
+      ...list('l1'),
+      items: [
+        item('a', 'inBasket'),
+        item('b', 'inBasket')
+      ]
+    }
+    const { queryClient, send } = setup((request) => {
+      const { pathname } = new URL(request.url)
+      calls.push(`${request.method} ${pathname}`)
+      if (request.method === 'GET')
+        return Response.json([
+          inBasket
+        ])
+      if (pathname.endsWith('/finish'))
+        return Response.json(
+          {
+            status: 404,
+            title: 'Not Found'
+          },
+          {
+            status: 404
+          }
+        )
+      return Response.json(item(pathname.split('/')[6], 'toBuy'))
+    })
+    queryClient.setQueryData(shoppingListsQueryOptions().queryKey, [
+      inBasket
+    ])
+    new QueryObserver(queryClient, {
+      ...shoppingListsQueryOptions(),
+      staleTime: Number.POSITIVE_INFINITY
+    }).subscribe(() => undefined)
+    dismissDroppedChanges()
+    await send({
+      type: 'finish',
+      listId: 'l1',
+      inBasket: [
+        'a',
+        'b'
+      ],
+      forEveryone: false
+    }).catch(() => undefined)
+    await vi.waitFor(() =>
+      expect(calls).toEqual([
+        'POST /api/v1/shopping-lists/l1/finish',
+        'GET /api/v1/shopping-lists',
+        'PUT /api/v1/shopping-lists/l1/items/a/status',
+        'PUT /api/v1/shopping-lists/l1/items/b/status',
+        'GET /api/v1/shopping-lists'
+      ])
+    )
+    expect(finishWasDropped()).toBe(true)
+    dismissDroppedChanges()
+    expect(finishWasDropped()).toBe(false)
     queryClient.unmount()
   })
 })

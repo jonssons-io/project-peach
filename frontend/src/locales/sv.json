@@ -1309,6 +1309,7 @@
       "offlinePending_one": "Ingen uppkoppling. En ändring sparas på telefonen och skickas när ni är online igen.",
       "offlinePending_other": "Ingen uppkoppling. {{count}} ändringar sparas på telefonen och skickas när ni är online igen.",
       "changesDropped": "Några av dina ändringar kunde inte sparas eftersom listan har ändrats. Kontrollera listan.",
+      "finishDropped": "Det gick inte att slutföra inköpet eftersom listan har ändrats. Varorna i korgen finns kvar att handla, kontrollera listan igen.",
       "orderFailed": "Det gick inte att spara ordningen på kategorierna, så den förra ordningen är tillbaka. Försök igen.",
       "ok": "OK",
       "loading": "Laddar inköpslistorna…",
