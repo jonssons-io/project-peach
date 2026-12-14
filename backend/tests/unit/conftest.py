@@ -32,6 +32,7 @@ from app.services.deps import (
     get_push_sender,
     get_recipe_import_service,
 )
+from app.services.ingredient_lines import IngredientLineService
 from app.services.recipe_import import RecipeImportService
 from tests.clerk_helpers import FakeClerk
 from tests.google_helpers import FakeGoogle
@@ -311,7 +312,9 @@ def client(
         get_google_calendar_client: lambda: fake_google,
         get_calendar_sync_trigger: lambda: calendar_sync,
         get_event_repository: lambda: mock_event_repository,
-        get_recipe_import_service: lambda: RecipeImportService(fake_page_fetcher),
+        get_recipe_import_service: lambda: RecipeImportService(
+            fake_page_fetcher, IngredientLineService(mock_ingredient_repository)
+        ),
         get_thaw_reminder_repository: lambda: mock_thaw_reminder_repository,
     }
     app.dependency_overrides.update(overrides)

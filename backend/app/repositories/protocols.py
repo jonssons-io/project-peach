@@ -200,6 +200,7 @@ class StoredUsualItem:
     id: UUID
     name: str
     store_category_id: UUID | None
+    unit: BaseUnit | None
 
 
 class UsualItemRepositoryProtocol(Protocol):
@@ -214,7 +215,7 @@ class UsualItemRepositoryProtocol(Protocol):
         ...
 
     async def create(
-        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None
+        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None, unit: BaseUnit | None
     ) -> StoredUsualItem | None:
         """Add the usual item, or return None, changing nothing, if the household already has one with this id.
 
@@ -224,9 +225,9 @@ class UsualItemRepositoryProtocol(Protocol):
         ...
 
     async def update(
-        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None
+        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None, unit: BaseUnit | None
     ) -> StoredUsualItem | None:
-        """Replace the item's name and store category, or return None if the household has no item with this id.
+        """Replace the item's name, store category and unit, or return None if the household has no item with this id.
 
         Raises DuplicateNameError and UnknownStoreCategoryError as create does.
         """

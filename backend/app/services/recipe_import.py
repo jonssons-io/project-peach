@@ -6,10 +6,11 @@ import asyncio
 import logging
 from typing import Protocol
 
-from app.generated.models import IngredientLineDraft, ProblemCode, RecipeDraft
+from app.generated.models import ProblemCode, RecipeDraft
 from app.page_fetcher import LinkNotAllowed, PageFetchError
 from app.problems import ProblemError
-from app.recipe_reader import NoRecipeFound, ReadLine, read_recipe
+from app.recipe_reader import NoRecipeFound, read_recipe
+from app.services.ingredient_lines import IngredientLineService
 
 logger = logging.getLogger(__name__)
 
@@ -25,11 +26,14 @@ def _unreadable(detail: str, code: ProblemCode) -> ProblemError:
 
 
 class RecipeImportService:
-    def __init__(self, fetcher: PageFetcherProtocol, *, read_seconds: float | None = None) -> None:
+    def __init__(
+        self, fetcher: PageFetcherProtocol, lines: IngredientLineService, *, read_seconds: float | None = None
+    ) -> None:
         self._fetcher = fetcher
+        self._lines = lines
         self._read_seconds = read_seconds or READ_SECONDS
 
-    async def import_url(self, url: str) -> RecipeDraft:
+    async def import_url(self, household_id: str, url: str) -> RecipeDraft:
         """The recipe on the page at `url`. 422 with a code when the link isn't allowed, the page can't be fetched, or
         it has no recipe. A draft's lines are never empty."""
         try:
@@ -53,22 +57,5 @@ class RecipeImportService:
             cookingMinutes=recipe.cooking_minutes,
             instructions=recipe.instructions,
             sourceUrl=url,
-            lines=[_draft_line(line) for line in recipe.lines],
+            lines=await self._lines.draft_lines(household_id, recipe.lines),
         )
-
-
-def _draft_line(line: ReadLine) -> IngredientLineDraft:
-    # TODO(#248): the line parser fills in everything but text and heading. Until then a line that isn't a heading
-    # has no amount, so it is flagged.
-    return IngredientLineDraft(
-        text=line.text,
-        heading=line.heading,
-        name=None,
-        quantity=None,
-        unit=None,
-        approximate=False,
-        measured=None,
-        ingredientId=None,
-        amount=None,
-        flagged=not line.heading,
-    )

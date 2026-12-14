@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="028-usual-item-unit" author="project-peach">
+        <comment>
+            Issue #264: a usual item can have a default unit, the one it is usually bought in (BaseUnit: g, ml or
+            pieces). It is NULL for an item with none, and for every item that existed before this changeset. There is
+            no amount: a usual item still has none.
+        </comment>
+        <sql>
+            ALTER TABLE usual_items
+                ADD COLUMN unit TEXT,
+                ADD CONSTRAINT usual_items_unit_check CHECK (unit IN ('g', 'ml', 'pieces'));
+        </sql>
+    </changeSet>
+</databaseChangeLog>

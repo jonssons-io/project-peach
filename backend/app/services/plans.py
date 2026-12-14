@@ -406,7 +406,14 @@ def _dinner(
         "fromFreezer": [],
         "extra": None,
         "packs": [
-            {"packId": pack.pack_id, "ingredientId": pack.ingredient_id, "size": pack.size, "amount": pack.amount}
+            {
+                "packId": pack.pack_id,
+                "ingredientId": pack.ingredient_id,
+                "size": pack.size,
+                # TODO(#20): true for the packs a day of the active plan holds.
+                "deducted": False,
+                "amount": pack.amount,
+            }
             for pack in packs
         ],
     }
@@ -1232,6 +1239,7 @@ class PlanService:
                             "packId": pack.pack_id,
                             "ingredientId": pack.ingredient_id,
                             "size": pack.size,
+                            "deducted": False,  # TODO(#20): a candidate's packs are never held yet.
                             "amount": pack.amount,
                         }
                         for pack in taken

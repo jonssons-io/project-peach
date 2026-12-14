@@ -24,6 +24,7 @@ def pack_body(**changes) -> dict:
 def pack_json(pack: StoredFreezerPack) -> dict:
     return {
         "id": str(pack.id),
+        "heldAmount": 0,
         "ingredientId": str(pack.ingredient_id),
         "size": pack.size,
         "addedOn": pack.added_on.isoformat(),

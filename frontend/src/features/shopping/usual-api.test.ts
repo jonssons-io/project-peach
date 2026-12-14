@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CAT_1 } from '@/api/mock-ids'
 import type { ShoppingList } from './api'
 import {
+  defaultUnit,
   groupUsualItems,
   usualOnList,
   usualToExtraItem
@@ -12,12 +13,14 @@ import { applyUsualOps, sameUsualName, type UsualItem } from './usual-api'
 const coffee: UsualItem = {
   id: 'u1',
   name: 'Kaffe',
-  storeCategoryId: CAT_1
+  storeCategoryId: CAT_1,
+  unit: 'g'
 }
 const soap: UsualItem = {
   id: 'u2',
   name: 'Tvål',
-  storeCategoryId: null
+  storeCategoryId: null,
+  unit: null
 }
 
 describe('applyUsualOps', () => {
@@ -36,7 +39,8 @@ describe('applyUsualOps', () => {
           id: 'u1',
           input: {
             name: 'Åtgärd',
-            storeCategoryId: null
+            storeCategoryId: null,
+            unit: null
           }
         }
       ]
@@ -123,19 +127,50 @@ describe('usual items on a list', () => {
       storeCategoryId: CAT_1
     })
   })
+
+  it('starts the unit at the default unit of the item, else pieces', () => {
+    expect(defaultUnit(coffee)).toBe('g')
+    expect(defaultUnit(soap)).toBe('pieces')
+    expect(defaultUnit(undefined)).toBe('pieces')
+  })
+
+  it('keeps the unit it was ticked on with, changed for this time only', () => {
+    expect(
+      usualToExtraItem(coffee, 'x2', {
+        amount: '2',
+        unit: 'ml'
+      })
+    ).toMatchObject({
+      amount: 2,
+      unit: 'ml'
+    })
+    expect(coffee.unit).toBe('g')
+  })
 })
 
 describe('toUsualInput', () => {
-  it('trims the name and turns no category into null', () => {
+  it('trims the name and turns no category or unit into null', () => {
     expect(
       toUsualInput({
         name: '  Tvål ',
-        storeCategoryId: ''
+        storeCategoryId: '',
+        unit: ''
       })
     ).toEqual({
       name: 'Tvål',
-      storeCategoryId: null
+      storeCategoryId: null,
+      unit: null
     })
+  })
+
+  it('keeps a chosen unit', () => {
+    expect(
+      toUsualInput({
+        name: 'Mjölk',
+        storeCategoryId: '',
+        unit: 'ml'
+      }).unit
+    ).toBe('ml')
   })
 })
 
@@ -148,7 +183,8 @@ describe('groupUsualItems', () => {
         {
           id: 'u3',
           name: 'Kakao',
-          storeCategoryId: CAT_1
+          storeCategoryId: CAT_1,
+          unit: null
         }
       ],
       [

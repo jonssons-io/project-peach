@@ -1025,7 +1025,8 @@
       "paneLabel": "Receptet",
       "noMatches": "Inga recept matchar sökningen.",
       "mains": "Huvudrätter",
-      "sides": "Tillbehör"
+      "sides": "Tillbehör",
+      "importFromLink": "Importera från länk"
     },
     "list": {
       "minutesLong": "{{minutes}} minuter",
@@ -1156,7 +1157,10 @@
         "legend": "Ingredienser",
         "description": "Mängden för hela receptet, i ingrediensens enhet",
         "required": "Lägg till minst en ingrediens.",
-        "add": "Lägg till ingrediens"
+        "add": "Lägg till ingrediens",
+        "tooMany_one": "Ett recept kan ha högst {{max}} rader. Ta bort {{count}} rad.",
+        "tooMany_other": "Ett recept kan ha högst {{max}} rader. Ta bort {{count}} rader.",
+        "sumTooLarge": "Raderna med {{name}} blir tillsammans för stora. Minska mängderna."
       },
       "line": {
         "ingredientLabel": "Ingrediens",
@@ -1167,7 +1171,12 @@
         "remove": "Ta bort {{name}}",
         "removeUnnamed": "Ta bort raden",
         "protein": "Protein",
-        "proteinWithFamily": "Protein · {{family}}"
+        "proteinWithFamily": "Protein · {{family}}",
+        "headingHint": "Rubrik. Tas bort när du sparar.",
+        "removeHeading": "Ta bort rubriken {{text}}",
+        "fromRecipe": "Från receptet: {{text}}",
+        "flagged": "Mängden kunde inte räknas om till ingrediensens enhet. Fyll i den.",
+        "duplicate": "Samma ingrediens finns på en annan rad. Raderna slås ihop när du sparar."
       },
       "mainProtein": {
         "label": "Huvudprotein",
@@ -1196,6 +1205,45 @@
         "tooLong": "Korta länken till högst {{max}} tecken.",
         "invalid": "Ange en hel länk som börjar med https://, eller lämna tomt."
       }
+    },
+    "import": {
+      "title": "Importera recept från länk",
+      "description": "Klistra in länken till ett recept. Ni får granska receptet innan något sparas.",
+      "url": {
+        "label": "Länk till receptet",
+        "placeholder": "https://www.ica.se/recept/…",
+        "assistiveText": "Länken till sidan med receptet, t.ex. från ICA, Köket eller Arla",
+        "required": "Klistra in länken till receptet.",
+        "invalid": "Ange en hel länk som börjar med http:// eller https://.",
+        "tooLong": "Korta länken till högst {{max}} tecken."
+      },
+      "submit": "Hämta receptet",
+      "reading": "Hämtar…",
+      "progress": "Hämtar och läser receptet. Det kan ta en liten stund.",
+      "errors": {
+        "unreadableTitle": "Det gick inte att läsa sidan",
+        "otherTitle": "Det gick inte att hämta receptet",
+        "unreadable": "Sidan går inte att läsa automatiskt, till exempel för att den kräver inloggning eller saknar receptdata. Du kan fylla i receptet själv. Länken sparas med receptet, och ingredienserna kan klistras in.",
+        "timeout": "Sidan svarade inte i tid. Försök igen, eller fyll i receptet själv. Länken sparas med receptet.",
+        "linkNotAllowed": "Kontrollera länken: den måste vara en vanlig webbadress som börjar med http:// eller https:// och gå till en offentlig webbsida.",
+        "other": "Något gick fel när receptet skulle hämtas. Försök igen, eller fyll i receptet själv. Länken sparas med receptet.",
+        "manual": "Fyll i själv"
+      },
+      "reviewNotice": "Granska receptet innan du sparar. Inget är sparat än: kontrollera ingredienserna, ta bort rader du inte vill ha och fyll i det som saknas.",
+      "manualNotice": "Sidan gick inte att läsa. Fyll i receptet själv, eller klistra in ingredienserna. Länken sparas med receptet.",
+      "servingsScale": "Mängderna räknas om när du ändrar antalet portioner.",
+      "servingsFromPage_one": "Sidan anger {{count}} portion. Fyll i portioner, så räknas mängderna om.",
+      "servingsFromPage_other": "Sidan anger {{count}} portioner. Fyll i portioner, så räknas mängderna om."
+    },
+    "paste": {
+      "open": "Klistra in ingredienser",
+      "label": "Ingredienser att klistra in",
+      "placeholder": "500 g nötfärs\n1 förp hela tomater (à 400 g)\nsalt",
+      "assistiveText": "En ingrediens per rad. Raderna tolkas och läggs till i listan.",
+      "read": "Lägg till raderna",
+      "reading": "Läser…",
+      "tooMany": "Du kan klistra in högst {{max}} rader åt gången.",
+      "failed": "Det gick inte att läsa raderna. Försök igen."
     }
   },
   "shopping": {
@@ -1332,7 +1380,7 @@
       "categoryLabel": "Butikskategori",
       "categoryAssistive": "Var i butiken, så hamnar den rätt på listan",
       "saveAsUsual": "Spara som vanlig vara",
-      "saveAsUsualAssistive": "Namn och butikskategori sparas. Mängd väljer ni varje gång.",
+      "saveAsUsualAssistive": "Namn och butikskategori sparas, och enheten om ni anger en mängd. Mängden väljer ni varje gång.",
       "usualOnList": "Redan på listan",
       "usualAdd_one": "Lägg till {{count}} vald",
       "usualAdd_other": "Lägg till {{count}} valda"
@@ -1363,6 +1411,9 @@
         "nameRequired": "Skriv vad varan heter.",
         "nameTooLong": "Högst {{max}} tecken.",
         "nameTaken": "Det finns redan en vanlig vara med det namnet.",
+        "unitLabel": "Enhet",
+        "unitNone": "Ingen",
+        "unitAssistive": "Väljs som enhet när varan läggs på en lista. Mängden väljer ni varje gång.",
         "categoryLabel": "Butikskategori",
         "categoryAssistive": "Var i butiken, så hamnar den rätt på listan"
       }
