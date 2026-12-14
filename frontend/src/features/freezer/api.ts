@@ -26,6 +26,13 @@ export type {
   PackSize
 } from '@/api/generated/types.gen'
 
+/**
+ * How often the plan, the packs and the boxes are read again while the page
+ * is open: the backend's pass changes them about once a minute with no
+ * request from us (#277). They are also read again when the window gets focus.
+ */
+export const STASH_REFETCH_MS = 60_000
+
 /** The packs grouped per ingredient, groups A–Ö, packs oldest first. */
 export async function listFreezerPacks(): Promise<FreezerPackGroup[]> {
   const { data } = await sdk.listFreezerPacks({
@@ -72,7 +79,10 @@ export const freezerPacksQueryOptions = () =>
     queryKey: [
       'freezer-packs'
     ],
-    queryFn: listFreezerPacks
+    queryFn: listFreezerPacks,
+    // What a plan holds changes in the background, with no request from us
+    // (#277). The list is also read again on focus.
+    refetchInterval: STASH_REFETCH_MS
   })
 
 /**

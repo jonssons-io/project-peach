@@ -150,6 +150,11 @@ type MealMockOptions = {
    * follow their dinners, so they can't be edited or removed here.
    */
   planned?: () => FreezerMeal[]
+  /**
+   * Whether a day of the active plan from today on holds the box (#20):
+   * it is deducted, so it isn't listed and comes back when the day lets go.
+   */
+  held?: (mealId: string) => boolean
 }
 
 /**
@@ -160,8 +165,20 @@ type MealMockOptions = {
 export function createFreezerMealMockHandler(
   recipes: () => Recipe[],
   meals: FreezerMeal[] = seedMeals(),
-  { plannedFor = () => null, planned = () => [] }: MealMockOptions = {}
+  {
+    plannedFor = () => null,
+    planned = () => [],
+    held = () => false
+  }: MealMockOptions = {}
 ) {
+  // A box reserved for a day that has passed is eaten: out of the list, and
+  // it answers 404 (#20). The past day keeps its `fromFreezer`.
+  const eaten = (meal: FreezerMeal) => {
+    const day = plannedFor(meal.id)
+    return day !== null && day < todayIso()
+  }
+  const listed = (meal: FreezerMeal) => !held(meal.id) && !eaten(meal)
+
   const withPlan = (meal: FreezerMeal): FreezerMeal => ({
     ...meal,
     plannedFor: plannedFor(meal.id)
@@ -178,7 +195,9 @@ export function createFreezerMealMockHandler(
             [
               ...meals,
               ...planned()
-            ].map(withPlan),
+            ]
+              .map(withPlan)
+              .filter(listed),
             recipes()
           )
         )
@@ -214,7 +233,7 @@ export function createFreezerMealMockHandler(
           ProblemCode.PLANNED_MEAL
         )
       }
-      if (index === -1)
+      if (index === -1 || eaten(meals[index]))
         return problem(404, 'Not Found', `No freezer meal ${id}`)
       // A box a day has reserved, by an event or the planner (#240), can't
       // be changed or removed until the day lets go of it.

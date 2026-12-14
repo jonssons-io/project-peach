@@ -171,7 +171,11 @@ export function PackForm({
           {(field) => (
             <NumberField
               field={field}
-              label={t('freezer.packForm.sizeLabel')}
+              label={
+                pack
+                  ? t('freezer.packForm.sizeLabelEdit')
+                  : t('freezer.packForm.sizeLabel')
+              }
               required
               unit={ingredient ? unitShort(ingredient.baseUnit) : undefined}
               placeholder={
@@ -181,8 +185,12 @@ export function PackForm({
               }
               assistiveText={
                 ingredient?.freezerMode === 'loose'
-                  ? t('freezer.packForm.sizeHintLoose')
-                  : t('freezer.packForm.sizeHintPack')
+                  ? pack
+                    ? t('freezer.packForm.sizeHintLooseEdit')
+                    : t('freezer.packForm.sizeHintLoose')
+                  : pack
+                    ? t('freezer.packForm.sizeHintPackEdit')
+                    : t('freezer.packForm.sizeHintPack')
               }
               className="max-w-48"
             />
