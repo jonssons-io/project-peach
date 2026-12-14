@@ -287,7 +287,8 @@ def get_thaw_preference_service(
 
 def plan_service_for(session: AsyncSession) -> PlanService:
     """A PlanService on its own session, for the workers (app/calendar_worker.py). Not a FastAPI dependency."""
-    return PlanService(        PlanRepository(session),
+    return PlanService(
+        PlanRepository(session),
         RecipeRepository(session),
         SettingsRepository(session),
         IngredientRepository(session),
