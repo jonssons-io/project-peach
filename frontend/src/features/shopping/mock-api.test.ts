@@ -389,7 +389,11 @@ describe('createShoppingMockHandler', () => {
           method: 'DELETE'
         })
       )
-    expect((await remove(big.items[0].id))?.status).toBe(409)
+    const notExtra = await remove(big.items[0].id)
+    expect(notExtra?.status).toBe(409)
+    expect(await notExtra?.json()).toMatchObject({
+      code: 'notExtraItem'
+    })
     expect((await remove('x1'))?.status).toBe(204)
     expect((await remove('x1'))?.status).toBe(404)
     const [after] = await answer(

@@ -1,8 +1,8 @@
 // An in-memory stand-in for the shopping list endpoints, loaded only when
 // VITE_MOCK_API=true (see src/api/mocks.ts). The backend serves the six
-// operations of the contract (#76); the mock follows its rules (#286) and also
-// answers what the contract lacks: extra items (#78), previously bought rows
-// (#80) and the shared basket (#167). TODO(#78, #80, #167): delete those parts
+// operations of the contract (#76) and the extra items (#78); the mock follows
+// its rules (#286, #294) and also answers what the contract lacks: previously
+// bought rows (#80) and the shared basket (#167). TODO(#80, #167): delete those parts
 // as the contract gets them. Lists live for the page's lifetime and reset on
 // reload.
 //
@@ -473,7 +473,7 @@ export function createShoppingMockHandler({
       return Response.json(updated)
     }
 
-    // Extra items (#79): add one, or remove it.
+    // Extra items (#78): add one, or remove it.
     const addTo = method === 'POST' ? pathname.match(ITEMS) : null
     const removeFrom = method === 'DELETE' ? pathname.match(ITEM) : null
     if (addTo || removeFrom) {
@@ -488,7 +488,10 @@ export function createShoppingMockHandler({
         if (!input.id || !input.name?.trim()) {
           return problem(400, 'Bad Request', 'An item needs an id and a name.')
         }
-        const existing = list.items.find((item) => item.id === input.id)
+        // A replayed id answers 200 with the stored item, wherever it is.
+        const existing = before
+          .flatMap((candidate) => candidate.items)
+          .find((item) => item.id === input.id)
         if (existing) return Response.json(existing)
         const updated = apply(before, {
           type: 'add',
@@ -508,7 +511,12 @@ export function createShoppingMockHandler({
       const item = list.items.find((candidate) => candidate.id === itemId)
       if (!item) return notFound('No shopping list item with that id.')
       if (item.ingredientId !== null) {
-        return problem(409, 'Conflict', 'Only free-text items can be removed.')
+        return problem(
+          409,
+          'Conflict',
+          'Only free-text items can be removed.',
+          'notExtraItem'
+        )
       }
       const updated = apply(before, {
         type: 'remove',
