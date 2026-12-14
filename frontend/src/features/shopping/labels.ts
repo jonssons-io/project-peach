@@ -38,13 +38,20 @@ export function formatShoppingDay(day: string): string {
   return `${weekdayShort(day).toLocaleLowerCase('sv')} ${formatDay(day)}`
 }
 
-/** "Storhandling" or "Färskvaror v. 52" (the week of the shopping day). */
+/**
+ * "Storhandling", "Veckohandling v. 52" (the week of the shopping day) or, for a
+ * list with no plan that holds dry goods too, "Inköp v. 52" (#289).
+ */
 export function listTitle(list: ShoppingList): string {
-  return list.kind === 'big'
-    ? t('shopping.listTitle.big')
-    : t('shopping.listTitle.perishables', {
-        week: isoWeek(list.shoppingDay)
-      })
+  if (list.kind === 'big') return t('shopping.listTitle.big')
+  return t(
+    list.planId === null
+      ? 'shopping.listTitle.noPlan'
+      : 'shopping.listTitle.perishables',
+    {
+      week: isoWeek(list.shoppingDay)
+    }
+  )
 }
 
 /** "Storhandling" or "v. 51", short enough for a button or a tag. */

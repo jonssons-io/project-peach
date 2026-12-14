@@ -240,6 +240,20 @@ describe('lists', () => {
         week: 52
       })
     )
+    // A list with no plan holds dry goods too, so it isn't "Färskvaror" (#289).
+    expect(
+      listTitle(
+        list({
+          planId: null,
+          kind: 'perishables',
+          shoppingDay: '2026-12-26'
+        })
+      )
+    ).toBe(
+      tk('shopping.listTitle.noPlan', {
+        week: 52
+      })
+    )
     expect(formatShoppingDay('2026-12-19')).toBe(
       `${weekdayShort('2026-12-19').toLocaleLowerCase('sv')} ${formatDay('2026-12-19')}`
     )
@@ -343,6 +357,55 @@ describe('inventory', () => {
     expect(haveAtHome.map((r) => r.name)).toEqual([
       'Salt'
     ])
+  })
+
+  it('merges rows without an amount by ingredient, and lets them be at home', () => {
+    const plain = (id: string, status: ShoppingItem['status'] = 'toBuy') =>
+      item({
+        id,
+        ingredientId: ING_SALT,
+        name: 'Broccoli',
+        amount: null,
+        unit: null,
+        storeCategoryId: 'skafferi',
+        status
+      })
+    const noAmount = [
+      list({
+        id: 'a',
+        items: [
+          plain('a1')
+        ]
+      }),
+      list({
+        id: 'b',
+        planId: null,
+        kind: 'perishables',
+        items: [
+          plain('b1')
+        ]
+      })
+    ]
+    const [row] = inventoryRows(noAmount, categories).toBuy[0].rows
+    expect(row.amount).toBeNull()
+    expect(row.unit).toBeNull()
+    expect(row.entries.map((entry) => entry.item.id)).toEqual([
+      'a1',
+      'b1'
+    ])
+    // Ticked as at home, it is a row of its own under "Har hemma".
+    const ticked = [
+      list({
+        id: 'a',
+        items: [
+          plain('a1', 'haveAtHome'),
+          plain('a2', 'haveAtHome')
+        ]
+      })
+    ]
+    expect(inventoryRows(ticked, categories).haveAtHome).toHaveLength(1)
+    // Nothing to share out: no amount is found at home.
+    expect(shareAtHome(row, 5)).toEqual([])
   })
 
   it('shares a partial amount out over the lists, earliest first', () => {

@@ -463,13 +463,16 @@ function ListView({
             })}
           </h2>
           <p className="text-muted-foreground text-sm">
-            {list.kind === 'big'
-              ? t('shopping.list.descriptionBig', {
-                  period: formatPeriod(list.firstDay, list.lastDay)
-                })
-              : t('shopping.list.descriptionPerishables', {
-                  period: formatPeriod(list.firstDay, list.lastDay)
-                })}{' '}
+            {t(
+              list.planId === null
+                ? 'shopping.list.descriptionNoPlan'
+                : list.kind === 'big'
+                  ? 'shopping.list.descriptionBig'
+                  : 'shopping.list.descriptionPerishables',
+              {
+                period: formatPeriod(list.firstDay, list.lastDay)
+              }
+            )}{' '}
             {readOnly
               ? t('shopping.list.hintList')
               : t('shopping.list.hintShop')}

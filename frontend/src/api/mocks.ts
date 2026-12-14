@@ -1,6 +1,6 @@
 import { client } from '@/api/generated/client.gen'
 import { MEMBER_YOU } from '@/api/mock-ids'
-import { today as todayDay } from '@/features/plan/dates'
+import { addDays, today as todayDay } from '@/features/plan/dates'
 import type { UnusedBought } from '@/features/plan/unused-bought'
 
 /** True when VITE_MOCK_API=true: endpoints the backend lacks are faked in memory. */
@@ -115,6 +115,16 @@ export async function enableApiMocks(): Promise<void> {
         new Request('http://mock/api/v1/plans/current')
       )
       return response ? (await response.json()).active : null
+    },
+    // The hand-added dinners have lists too, with or without a plan (#289).
+    handDays: async () => {
+      const from = todayDay()
+      const response = await planHandler(
+        new Request(
+          `http://mock/api/v1/plans/days?from=${from}&to=${addDays(from, 99)}`
+        )
+      )
+      return response ? await response.json() : []
     },
     recipes: () => recipes,
     ingredients: () => ingredientData.ingredients,
