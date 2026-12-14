@@ -631,6 +631,7 @@
       },
       "day": "{{date}} {{month}}",
       "weekdayAndDay": "{{weekday}} {{day}}",
+      "monthAndYear": "{{month}} {{year}}",
       "longDay": "{{date}} {{month}}",
       "longDayWithYear": "{{date}} {{month}} {{year}}",
       "longPeriodOneDay": "den {{day}}",
@@ -692,7 +693,9 @@
       "nothingChanged": "Inga datum i din tidigare plan skrivs över eller tas bort.",
       "overwritten": "Planeringen {{overwritten}} i din tidigare plan skrivs över.",
       "removed": "Planeringen {{removed}} i din tidigare plan tas bort.",
-      "overwrittenAndRemoved": "Planeringen {{overwritten}} i din tidigare plan skrivs över, och planeringen {{removed}} tas bort."
+      "overwrittenAndRemoved": "Planeringen {{overwritten}} i din tidigare plan skrivs över, och planeringen {{removed}} tas bort.",
+      "handAdded_one": "Middagen du lagt till själv i perioden ersätts av den nya planen.",
+      "handAdded_other": "{{count}} middagar du lagt till själv i perioden ersätts av den nya planen."
     },
     "slotRules": {
       "weekdayPlural": {
@@ -788,6 +791,11 @@
       "removeFailed": "Det gick inte att ta bort villkoret. Försök igen."
     },
     "startPlanForm": {
+      "keepHandAdded_one": "Behåll middagen jag lagt till själv i perioden",
+      "keepHandAdded_other": "Behåll de {{count}} middagarna jag lagt till själv i perioden",
+      "keepHandAddedHelp": "Planen görs runt dem, med hänsyn till deras protein och proteinfamilj. Annars ersätts de av den nya planen.",
+      "replacesHandAdded_one": "Middagen du lagt till själv i perioden ersätts av den nya planen.",
+      "replacesHandAdded_other": "{{count}} middagar du lagt till själv i perioden ersätts av den nya planen.",
       "firstDayMissing": "Välj första dagen.",
       "firstDayTooEarly": "Välj idag ({{today}}) eller en senare dag.",
       "lastDayMissing": "Välj sista dagen.",
@@ -823,6 +831,7 @@
       "title": "Välj maträtt",
       "description": "{{day}}. Maträtterna som bryter minst regler står först.",
       "placeFailed": "Det gick inte att lägga in maträtten. Försök igen.",
+      "dayBlocked": "Dagen har villkoret {{kind}}, så ingen middag kan läggas in. Ta bort villkoret först.",
       "takeFailed": "Det gick inte att ta matlådorna från frysen. Försök igen.",
       "loadingEvents": "Laddar villkoren…",
       "noProtein": "Utan protein",
@@ -935,6 +944,24 @@
       "packsTitle": "Från frysen"
     }
   },
+  "planCalendar": {
+    "viewLabel": "Visa planen som",
+    "viewList": "Lista",
+    "viewCalendar": "Kalender",
+    "previousMonth": "Föregående månad",
+    "nextMonth": "Nästa månad",
+    "today": "Idag",
+    "loading": "Laddar kalendern…",
+    "loadFailed": "Det gick inte att hämta kalendern.",
+    "emptyMonth": "Inga planerade middagar i {{month}}. Välj en dag för att lägga till en.",
+    "emptyWeeks": "Inga planerade middagar de närmaste veckorna. Välj en dag för att lägga till en.",
+    "draftNote": "Du har ett förslag på en plan. Det visas inte i kalendern förrän du har bekräftat det.",
+    "showDraft": "Visa förslaget",
+    "planLabel": "Visa",
+    "drawer": {
+      "title": "Middag {{day}}"
+    }
+  },
   "planPage": {
     "title": "Planering",
     "newPlan": "Ny plan",
@@ -943,10 +970,7 @@
     "loadFailed": "Det gick inte att hämta planen.",
     "unknownRecipe": "Okänt recept",
     "empty": {
-      "title": "Ingen plan just nu",
-      "description": "Välj vilka dagar planen ska gälla, så föreslår appen en middag per dag från receptbanken. Sedan kan ni se över förslaget och bekräfta det.",
-      "noMainCourses": "Receptbanken har inga huvudrätter, så förslaget blir tomt. Lägg till recept först.",
-      "start": "Planera middagar"
+      "noMainCourses": "Receptbanken har inga huvudrätter, så förslaget blir tomt. Lägg till recept först."
     },
     "errors": {
       "events": "Det gick inte att hämta villkoren.",
@@ -1000,7 +1024,8 @@
       "title": "Skriva över planerade middagar?",
       "description": "De här dagarna i den bekräftade planen ändras. Frysvaror som var avsatta för dem går tillbaka till frysen, och deras kalenderhändelser tas bort.",
       "overwritten": "Skrivs över av den nya planen",
-      "removed": "Tas bort"
+      "removed": "Tas bort",
+      "handAdded": "Middagar du lagt till själv, ersätts av den nya planen"
     }
   },
   "recipes": {

@@ -128,6 +128,11 @@ type PlanWeeksProps = {
   plannedMeals?: FreezerMeal[]
   /** While an edit is saved: days can't be dragged or changed meanwhile. */
   busy?: boolean
+  /**
+   * Starts at the plan's first day instead of today's week, and dims the
+   * days before today: a month of the calendar (#136).
+   */
+  showPast?: boolean
 }
 
 /** A day an event decides: no dinner, or leftovers. */
@@ -230,7 +235,8 @@ export function PlanWeeks({
   onSetSide,
   onSetExtra,
   plannedMeals = [],
-  busy = false
+  busy = false,
+  showPast = false
 }: PlanWeeksProps) {
   const { t } = useTranslation()
   const byDate = new Map(
@@ -242,7 +248,7 @@ export function PlanWeeks({
   // The view starts at today's week, not the plan's first day (a merged
   // plan can be long; "today is the starting point").
   const weeks = weeksOf(
-    plan.firstDay > today ? plan.firstDay : today,
+    showPast || plan.firstDay > today ? plan.firstDay : today,
     plan.lastDay
   )
   const eventsOn = (date: string) =>
@@ -392,6 +398,7 @@ export function PlanWeeks({
                         : undefined
                     }
                     highlighted={date === highlightDay}
+                    dimmed={showPast && date < today}
                     leftoversTo={leftoversTo.get(date) ?? []}
                     sourceExtra={
                       day.dinner?.leftoversOf
@@ -426,7 +433,7 @@ export function PlanWeeks({
                         : undefined
                     }
                     onClear={
-                      onClear && canReroll(day)
+                      onClear && (canReroll(day) || canEdit(day))
                         ? () => onClear(date)
                         : undefined
                     }
@@ -1135,6 +1142,7 @@ function DayCell({
   onPickRecipe,
   onOpenRecipe,
   highlighted = false,
+  dimmed = false,
   leftoversTo = [],
   sourceExtra,
   frozenEatenOn,
@@ -1158,6 +1166,8 @@ function DayCell({
   onPickRecipe?: () => void
   onOpenRecipe?: (recipeId: string, servings: number) => void
   highlighted?: boolean
+  /** A day before today in the calendar (#136). */
+  dimmed?: boolean
   /** The days that eat this day's leftovers (#71). */
   leftoversTo?: string[]
   /**
@@ -1453,6 +1463,7 @@ function DayCell({
       className={cn(
         'relative flex flex-col md:min-h-28 overflow-hidden rounded-lg border bg-card text-xs transition-colors',
         isToday && 'border-primary ring-1 ring-primary',
+        dimmed && 'opacity-50',
         noDinner && 'bg-muted/50',
         highlighted && 'border-primary bg-primary/10 ring-2 ring-primary',
         receive && 'border-primary/60 border-dashed',

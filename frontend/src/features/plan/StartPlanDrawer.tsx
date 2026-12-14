@@ -7,7 +7,8 @@ import {
   type StartPlanBody,
   useStartPlan
 } from './api'
-import { today } from './dates'
+import { addDays, today } from './dates'
+import { HAND_ADDED_WINDOW_DAYS, plannedDaysQueryOptions } from './days-api'
 import { StartPlanForm, type StartPlanFormProps } from './StartPlanForm'
 
 /**
@@ -16,9 +17,18 @@ import { StartPlanForm, type StartPlanFormProps } from './StartPlanForm'
  * waits for the answer; without one (the request failed) it opens as usual.
  * Changing a draft's period doesn't wait: the suggestion is only shown.
  */
-function SuggestedStartPlanForm(props: Omit<StartPlanFormProps, 'suggestion'>) {
+function SuggestedStartPlanForm(
+  props: Omit<StartPlanFormProps, 'suggestion' | 'planned'>
+) {
   const { t } = useTranslation()
   const suggestion = useQuery(planLengthSuggestionQueryOptions())
+  // The dinners added by hand ahead, which confirming replaces (#136).
+  const planned = useQuery(
+    plannedDaysQueryOptions(
+      today(),
+      addDays(today(), HAND_ADDED_WINDOW_DAYS - 1)
+    )
+  )
   if (!props.period && suggestion.isPending) {
     return (
       <p
@@ -33,6 +43,7 @@ function SuggestedStartPlanForm(props: Omit<StartPlanFormProps, 'suggestion'>) {
     <StartPlanForm
       {...props}
       suggestion={suggestion.data}
+      planned={planned.data}
     />
   )
 }
@@ -44,6 +55,8 @@ type StartPlanDrawerProps = {
   period?: StartPlanBody
   /** The confirmed plan, which a new plan is merged into (#85). */
   confirmed: Plan | null
+  /** Called when the proposal is made, to show it (#136). */
+  onStarted?: () => void
 }
 
 /** The start-plan flow: choose the period, and the app proposes a plan. */
@@ -51,7 +64,8 @@ export function StartPlanDrawer({
   open,
   onOpenChange,
   period,
-  confirmed
+  confirmed,
+  onStarted
 }: StartPlanDrawerProps) {
   const { t } = useTranslation()
   const start = useStartPlan()
@@ -87,6 +101,7 @@ export function StartPlanDrawer({
             try {
               await start.mutateAsync(value)
               setOpen(false)
+              onStarted?.()
             } catch {
               // Shown through start.isError.
             }

@@ -2,9 +2,11 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
 import {
   CalendarDaysIcon,
+  CalendarIcon,
   CalendarRangeIcon,
   CheckIcon,
   EllipsisVerticalIcon,
+  ListIcon,
   PlusIcon,
   ShoppingCartIcon,
   Trash2Icon
@@ -32,6 +34,7 @@ import {
 } from '@/features/recipes/api'
 import {
   currentPlansQueryOptions,
+  keepsHandAdded,
   type Plan,
   type StartPlanBody,
   useClearPlanDinner,
@@ -42,25 +45,35 @@ import {
   useSetPlanDaySide,
   useSwapPlanDays
 } from './api'
+import { CalendarView } from './CalendarView'
 import { clearScope, useClearPlannedDinners } from './clear-api'
+import { DaysWeeks } from './DaysWeeks'
 import {
+  addDays,
   eventsPeriodOf,
   formatDay,
   formatPeriod,
   formatWeekdayAndDay,
   fromToday,
+  periodLength,
+  startOfWeek,
   today,
   weekdayShort
 } from './dates'
+import { plannedDaysQueryOptions } from './days-api'
 import { EventDrawer, type EventTarget } from './EventDrawer'
 import { eventsQueryOptions } from './events-api'
 import { mergeNote } from './merge-note'
-import { mergePlans, overlapOf } from './overlap'
+import { handAddedIn, mergePlans, overlapOf } from './overlap'
 import { PlanWeeks } from './PlanWeeks'
 import { RecipeDrawer, type RecipeDrawerTarget } from './RecipeDrawer'
+import { Segmented } from './Segmented'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
 import { StartPlanDrawer } from './StartPlanDrawer'
 import { UnusedBoughtAlert } from './UnusedBoughtAlert'
+
+/** The plan page's two views: the plan week by week, or a month at a time. */
+type PlanView = 'list' | 'calendar'
 
 /** The period stays set while the drawer animates closed. */
 type DrawerState = {
@@ -80,6 +93,11 @@ export function PlanPage() {
   const [drawer, setDrawer] = useState<DrawerState>({
     open: false
   })
+  // Until a choice is made, a draft opens in the list, where it's confirmed;
+  // otherwise the calendar (#136).
+  const [chosenView, setChosenView] = useState<PlanView>()
+  // With a draft and a confirmed plan, one is shown at a time (#136).
+  const [chosenPlan, setChosenPlan] = useState<Plan['status']>()
 
   const confirmed = plans.data?.active ?? null
   // Clearing all planned dinners from today on (#139).
@@ -104,6 +122,16 @@ export function PlanPage() {
   const dayPlan = day
     ? shown.find((p) => p.firstDay <= day && day <= p.lastDay)
     : undefined
+  // A calendar link goes to the plan view, which marks the day.
+  const view: PlanView =
+    chosenView ?? (day || plans.data?.draft ? 'list' : 'calendar')
+  // The suggested plan first, as it is what is being worked on, unless a day
+  // link points into the confirmed one.
+  const planStatus: Plan['status'] =
+    chosenPlan && shown.some((p) => p.status === chosenPlan)
+      ? chosenPlan
+      : (dayPlan?.status ?? (plans.data?.draft ? 'draft' : 'active'))
+  const visible = shown.filter((p) => p.status === planStatus)
 
   return (
     <section className="grid gap-6">
@@ -112,10 +140,10 @@ export function PlanPage() {
           <CalendarDaysIcon className="size-6" />
           {t('planPage.title')}
         </h1>
-        {/* A new plan can be made while one is confirmed (#85). With a
+        <div className="flex flex-wrap items-center gap-3">
+          {/* A new plan can be made while one is confirmed (#85). With a
             draft, its own Ändra period button changes it instead. */}
-        <div className="flex items-center gap-2">
-          {confirmed && !plans.data?.draft && recipes.isSuccess ? (
+          {!plans.data?.draft && recipes.isSuccess ? (
             <Button
               onClick={() =>
                 setDrawer({
@@ -126,6 +154,25 @@ export function PlanPage() {
               <PlusIcon />
               {t('planPage.newPlan')}
             </Button>
+          ) : null}
+          {plans.isSuccess && recipes.isSuccess ? (
+            <Segmented
+              legend={t('planCalendar.viewLabel')}
+              value={view}
+              onChange={setChosenView}
+              options={[
+                {
+                  value: 'list',
+                  label: t('planCalendar.viewList'),
+                  icon: <ListIcon />
+                },
+                {
+                  value: 'calendar',
+                  label: t('planCalendar.viewCalendar'),
+                  icon: <CalendarIcon />
+                }
+              ]}
+            />
           ) : null}
           {plans.data && (clearing.confirmed || clearing.draft) ? (
             <DropdownMenu>
@@ -155,7 +202,7 @@ export function PlanPage() {
         </div>
       </div>
 
-      {day && plans.data && !dayPlan ? (
+      {day && plans.data && !dayPlan && view === 'list' ? (
         <p
           role="status"
           className="rounded-lg border bg-muted p-3 text-sm"
@@ -184,55 +231,89 @@ export function PlanPage() {
             {t('common.retry')}
           </Button>
         </div>
+      ) : view === 'calendar' ? (
+        <>
+          {plans.data.draft ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted p-3 text-sm"
+            >
+              <p>{t('planCalendar.draftNote')}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setChosenView('list')}
+              >
+                {t('planCalendar.showDraft')}
+              </Button>
+            </div>
+          ) : null}
+          <CalendarView recipes={recipes.data} />
+        </>
       ) : shown.length > 0 ? (
-        shown.map((plan) => (
-          <PlanView
-            key={plan.id}
-            plan={plan}
-            confirmed={confirmed}
-            keepLaterDinners={plan.keepLaterDinners ?? true}
-            recipes={recipes.data}
-            onChangePeriod={() =>
-              setDrawer({
-                open: true,
-                period: {
-                  firstDay: plan.firstDay,
-                  lastDay: plan.lastDay,
-                  keepLaterDinners: plan.keepLaterDinners ?? true,
-                  keepHandAddedDinners: plan.keepHandAddedDinners ?? true
-                }
-              })
-            }
-          >
-            <PlanDays
+        <>
+          {shown.length > 1 ? (
+            <div>
+              <Segmented
+                legend={t('planCalendar.planLabel')}
+                value={planStatus}
+                onChange={setChosenPlan}
+                options={[
+                  {
+                    value: 'draft',
+                    label: t('planPage.plan.statusDraft')
+                  },
+                  {
+                    value: 'active',
+                    label: t('planPage.plan.statusConfirmed')
+                  }
+                ]}
+              />
+            </div>
+          ) : null}
+          {visible.map((plan) => (
+            <PlanView
+              key={plan.id}
               plan={plan}
+              confirmed={confirmed}
+              keepLaterDinners={plan.keepLaterDinners ?? true}
               recipes={recipes.data}
-              highlightDay={dayPlan?.id === plan.id ? day : undefined}
-            />
-          </PlanView>
-        ))
+              onChangePeriod={() =>
+                setDrawer({
+                  open: true,
+                  period: {
+                    firstDay: plan.firstDay,
+                    lastDay: plan.lastDay,
+                    keepLaterDinners: plan.keepLaterDinners ?? true,
+                    keepHandAddedDinners: keepsHandAdded(plan)
+                  }
+                })
+              }
+            >
+              <PlanDays
+                plan={plan}
+                recipes={recipes.data}
+                highlightDay={dayPlan?.id === plan.id ? day : undefined}
+              />
+            </PlanView>
+          ))}
+        </>
       ) : (
-        <div className="grid justify-items-start gap-3 rounded-lg border border-dashed p-6">
-          <p className="font-medium">{t('planPage.empty.title')}</p>
-          <p className="text-muted-foreground text-sm">
-            {t('planPage.empty.description')}
-          </p>
+        // Without a plan the list shows the next two weeks, as day cards
+        // like a plan's, so dinners can still be added by hand (#136).
+        <>
           {recipes.data.every((recipe) => recipe.isSide) ? (
             <p className="text-muted-foreground text-sm">
               {t('planPage.empty.noMainCourses')}
             </p>
           ) : null}
-          <Button
-            onClick={() =>
-              setDrawer({
-                open: true
-              })
-            }
-          >
-            <PlusIcon />
-            {t('planPage.empty.start')}
-          </Button>
-        </div>
+          <DaysWeeks
+            from={today()}
+            to={addDays(startOfWeek(today()), 13)}
+            recipes={recipes.data}
+            emptyText={t('planCalendar.emptyWeeks')}
+          />
+        </>
       )}
 
       <ConfirmDialog
@@ -283,6 +364,11 @@ export function PlanPage() {
         open={drawer.open}
         period={drawer.period}
         confirmed={confirmed}
+        onStarted={() => {
+          // Straight into the proposal (#136).
+          setChosenView('list')
+          setChosenPlan('draft')
+        }}
         onOpenChange={(open) =>
           setDrawer((current) => ({
             ...current,
@@ -587,6 +673,15 @@ function PlanView({
   const [discarding, setDiscarding] = useState(false)
   const [confirmingOverlap, setConfirmingOverlap] = useState(false)
   const isDraft = plan.status === 'draft'
+  // Confirming replaces the dinners added by hand inside the period (#136).
+  const planned = useQuery({
+    ...plannedDaysQueryOptions(plan.firstDay, plan.lastDay),
+    enabled: isDraft && periodLength(plan.firstDay, plan.lastDay) <= 100
+  })
+  const handAdded =
+    isDraft && !keepsHandAdded(plan)
+      ? handAddedIn(planned.data ?? [], plan, confirmed, today())
+      : []
   // Confirming a draft merges it into the confirmed plan: it replaces the
   // confirmed dinners in its period, and the later ones unless they're kept.
   // That asks first and lists those days (#85).
@@ -598,7 +693,8 @@ function PlanView({
           later: []
         }
   const removedLater = keepLaterDinners ? [] : overlap.later
-  const removedCount = overlap.overwritten.length + removedLater.length
+  const removedCount =
+    overlap.overwritten.length + removedLater.length + handAdded.length
   const merged =
     isDraft && confirmed ? mergePlans(confirmed, plan, keepLaterDinners) : null
   // Texts count from today; earlier days of a running plan don't matter.
@@ -641,6 +737,13 @@ function PlanView({
           {merged ? (
             <p className="text-amber-900 text-sm dark:text-amber-200">
               {mergeNote(merged, overlap.overwritten, removedLater, today())}
+            </p>
+          ) : null}
+          {handAdded.length > 0 ? (
+            <p className="text-amber-900 text-sm dark:text-amber-200">
+              {t('plan.mergeNote.handAdded', {
+                count: handAdded.length
+              })}
             </p>
           ) : null}
         </div>
@@ -745,6 +848,10 @@ function PlanView({
             {
               label: t('planPage.overlapDialog.removed'),
               days: removedLater
+            },
+            {
+              label: t('planPage.overlapDialog.handAdded'),
+              days: handAdded
             }
           ]
             .filter((group) => group.days.length > 0)

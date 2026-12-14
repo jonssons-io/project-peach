@@ -1,0 +1,161 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/button'
+import {
+  ingredientsQueryOptions,
+  proteinFamiliesQueryOptions
+} from '@/features/ingredients/api'
+import type { Recipe } from '@/features/recipes/api'
+import type { Plan } from './api'
+import { daysOf, formatWeekdayAndDay, today as todayOf } from './dates'
+import { plannedDaysQueryOptions, useRemoveDayDinner } from './days-api'
+import { eventsQueryOptions } from './events-api'
+import { PlanWeeks } from './PlanWeeks'
+import { SlotPickerDrawer } from './SlotPickerDrawer'
+
+/**
+ * The planned days from `from` to `to`, read with the day-level endpoints,
+ * as day cards in the plan's own layout: Monday-to-Sunday rows of the same
+ * day cell (#136). It's what the calendar and a page without a plan show.
+ * A day from today on picks, changes or removes its dinner; earlier days
+ * can't be edited. With `showPast` the weeks start at `from` and the days
+ * before today are dimmed.
+ */
+export function DaysWeeks({
+  from,
+  to,
+  recipes,
+  emptyText,
+  showPast = false
+}: {
+  from: string
+  to: string
+  recipes: Recipe[]
+  /** Said above the days when none of them has a dinner. */
+  emptyText: string
+  showPast?: boolean
+}) {
+  const { t } = useTranslation()
+  const today = todayOf()
+  const planned = useQuery(plannedDaysQueryOptions(from, to))
+  // For the picker: each recipe's protein and its family.
+  const ingredients = useQuery(ingredientsQueryOptions())
+  const proteinFamilies = useQuery(proteinFamiliesQueryOptions())
+  // A day's conditions: a no-dinner or leftovers day takes no dinner (422), and
+  // isn't listed as planned outside a plan, so it'd look empty.
+  const events = useQuery(eventsQueryOptions(from, to))
+  const remove = useRemoveDayDinner()
+  // The date stays set while the drawer animates closed.
+  const [picker, setPicker] = useState<{
+    open: boolean
+    date?: string
+  }>({
+    open: false
+  })
+
+  if (planned.isPending) {
+    return <p className="text-muted-foreground">{t('planCalendar.loading')}</p>
+  }
+  if (planned.isError) {
+    return (
+      <div
+        role="alert"
+        className="grid justify-items-start gap-3"
+      >
+        <p>{t('planCalendar.loadFailed')}</p>
+        <Button
+          variant="outline"
+          onClick={() => void planned.refetch()}
+        >
+          {t('common.retry')}
+        </Button>
+      </div>
+    )
+  }
+
+  // Every day of the range is a day card; the ones nobody planned are empty.
+  const byDate = new Map(
+    planned.data.map((day) => [
+      day.date,
+      day
+    ])
+  )
+  const days = daysOf(from, to).map(
+    (date) =>
+      byDate.get(date) ?? {
+        date,
+        dinner: null,
+        noSuitableOption: null,
+        brokenRules: []
+      }
+  )
+  const range: Plan = {
+    id: 'days',
+    status: 'active',
+    firstDay: from,
+    lastDay: to,
+    keepLaterDinners: null,
+    keepHandAddedDinners: null,
+    days
+  }
+
+  return (
+    <>
+      {planned.data.every((day) => !day.dinner) ? (
+        <p className="text-muted-foreground text-sm">{emptyText}</p>
+      ) : null}
+      {remove.isError ? (
+        <p
+          role="alert"
+          className="text-destructive text-sm"
+        >
+          {t('planPage.errors.clear')}
+        </p>
+      ) : null}
+      <PlanWeeks
+        plan={range}
+        recipes={recipes}
+        today={today}
+        events={events.data}
+        showPast={showPast}
+        busy={remove.isPending}
+        ingredients={ingredients.data}
+        proteinFamilies={proteinFamilies.data}
+        onPickRecipe={(date) =>
+          setPicker({
+            open: true,
+            date
+          })
+        }
+        onClear={(date) => {
+          remove.reset()
+          remove.mutate({
+            date
+          })
+        }}
+      />
+      <SlotPickerDrawer
+        open={picker.open}
+        date={picker.date}
+        days={days}
+        title={
+          picker.date
+            ? t('planCalendar.drawer.title', {
+                day: formatWeekdayAndDay(picker.date)
+              })
+            : undefined
+        }
+        recipes={recipes}
+        ingredients={ingredients.data}
+        proteinFamilies={proteinFamilies.data}
+        onOpenChange={(open) =>
+          setPicker((current) => ({
+            ...current,
+            open
+          }))
+        }
+      />
+    </>
+  )
+}
