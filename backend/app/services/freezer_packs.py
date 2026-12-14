@@ -20,7 +20,14 @@ NOT_FOUND = "Freezer pack not found."
 
 def _model(stored: StoredFreezerPack) -> FreezerPack:
     return FreezerPack.model_validate(
-        {"id": stored.id, "ingredientId": stored.ingredient_id, "size": stored.size, "addedOn": stored.added_on}
+        {
+            "id": stored.id,
+            "ingredientId": stored.ingredient_id,
+            "size": stored.size,
+            "addedOn": stored.added_on,
+            # TODO(#20): what the active plan holds of the pack.
+            "heldAmount": 0,
+        }
     )
 
 

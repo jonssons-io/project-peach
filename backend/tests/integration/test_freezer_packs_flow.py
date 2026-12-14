@@ -70,7 +70,13 @@ def test_packs_are_added_listed_per_ingredient_changed_and_removed(client, house
     assert request(client, "GET", PACKS, headers=headers).json() == []
 
     big = _pack(client, headers, tenderloin["id"], 1200)
-    assert big == {"id": big["id"], "ingredientId": tenderloin["id"], "size": 1200, "addedOn": _today()}
+    assert big == {
+        "id": big["id"],
+        "ingredientId": tenderloin["id"],
+        "size": 1200,
+        "addedOn": _today(),
+        "heldAmount": 0,
+    }
     small = _pack(client, headers, tenderloin["id"], 800)
     eight = _pack(client, headers, tortillas["id"], 8)
     # A date sent by the client is ignored: the backend dates the pack.
