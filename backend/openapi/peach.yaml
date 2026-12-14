@@ -3025,18 +3025,20 @@ components:
         The shopping list of one shopping day.
 
         **Which lists there are.** The lists are in the order of their `shoppingDay`, and no two share one.
-        - *The plan's own lists* exist while a plan is active, always, and are never deleted while it is: the big
-          list (`kind` `big`, always the first) and a `perishables` list for every weekly shopping day of the plan.
-          A day with nothing to buy has `items: []`. The big shop is the last `bigShoppingDay` (see
+        - *The plan's own lists* exist while a plan is active, always, and are never deleted or hidden while it
+          is: the big list (`kind` `big`, always the first) and a `perishables` list for every weekly shopping day of
+          the plan. A day with nothing to buy has `items: []`, and keeps its `id` across rebuilds, so it is always
+          there to move an item onto (`moveShoppingItem`) or to add an extra item to (#78). The big shop is the last `bigShoppingDay` (see
           `HouseholdSettings`) on or before the plan's first day, but not before today when the plan hasn't started.
           The weekly shops are every `weeklyShoppingDay` after it, up to the plan's last day.
-        - *Lists that are not the plan's own* (`planId` null, `kind` `perishables`) are made for hand-added dinners
-          (see `listPlanDays`) that no list of the plan covers: one list for every shopping week that has at least one
-          dinner needing something, and none for a week without one, and no empty list in between (no filler). The
+        - *Lists outside the plan's range* (`planId` null, `kind` `perishables`) are made for hand-added dinners
+          (see `listPlanDays`) that no list of the plan covers, such as one after the plan's last day or with no plan
+          at all. Only these exist only when needed: one list for every shopping week that has at least one dinner
+          needing something, and none for a week without one. The
           list's `shoppingDay` is the weekly shopping day on or before its first dinner, also when that day has
           passed. A household with no active plan and a hand-added dinner has such a list; the big list is the plan's
           alone.
-        A client can rely on this: the lists in the answer are exactly those to show; the first list is the big one
+        A client never works out shopping days or lists itself: the lists in the answer are exactly those to show; the first list is the big one
         if there is a `big`; a list with `planId` null is `perishables` and holds all of what its dinners need.
 
         **Which dinners a list buys for.** A dinner belongs to the latest weekly shopping day on or before it that is
