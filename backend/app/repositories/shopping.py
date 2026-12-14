@@ -1,0 +1,142 @@
+"""Shopping list repository — concrete implementation (032-shopping-lists)."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Sequence
+from datetime import date
+from uuid import UUID
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.expression import collate
+
+from app.db.models import Plan, ShoppingItem, ShoppingList
+from app.repositories.names import SORT_COLLATION
+from app.repositories.protocols import ACTIVE_STATUS, StoredShoppingItem, StoredShoppingList
+
+_ITEM_COLUMNS = (
+    ShoppingItem.id,
+    ShoppingItem.list_id,
+    ShoppingItem.ingredient_id,
+    ShoppingItem.name,
+    ShoppingItem.unit,
+    ShoppingItem.store_category_id,
+    ShoppingItem.planned,
+    ShoppingItem.adjust,
+    ShoppingItem.settled,
+    ShoppingItem.status,
+    ShoppingItem.at_home_amount,
+    ShoppingItem.origin,
+)
+_UPDATABLE = {column.key for column in _ITEM_COLUMNS} - {"id", "origin"}
+
+
+class ShoppingRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def lock_lists(self, household_id: str, list_ids: Collection[UUID] | None = None) -> list[StoredShoppingList]:
+        query = select(ShoppingList.id).where(ShoppingList.household_id == household_id)
+        if list_ids is not None:
+            query = query.where(ShoppingList.id.in_(list_ids))
+        await self._session.execute(query.order_by(ShoppingList.id).with_for_update())
+        # Read after the locks, so what a writer that held them committed is seen.
+        return await self.lists(household_id, list_ids)
+
+    async def lists(self, household_id: str, list_ids: Collection[UUID] | None = None) -> list[StoredShoppingList]:
+        read = select(
+            ShoppingList.id,
+            ShoppingList.plan_id,
+            ShoppingList.kind,
+            ShoppingList.shopping_day,
+            ShoppingList.first_day,
+            ShoppingList.last_day,
+        ).where(ShoppingList.household_id == household_id)
+        if list_ids is not None:
+            read = read.where(ShoppingList.id.in_(list_ids))
+        result = await self._session.execute(read.order_by(ShoppingList.shopping_day, ShoppingList.id))
+        return [StoredShoppingList(*row) for row in result]
+
+    async def items(self, household_id: str, list_ids: Collection[UUID] | None = None) -> list[StoredShoppingItem]:
+        query = select(*_ITEM_COLUMNS).where(ShoppingItem.household_id == household_id)
+        if list_ids is not None:
+            query = query.where(ShoppingItem.list_id.in_(list_ids))
+        result = await self._session.execute(
+            query.order_by(collate(ShoppingItem.name, SORT_COLLATION), ShoppingItem.id)
+        )
+        return [StoredShoppingItem(*row) for row in result]
+
+    async def create_lists(
+        self, household_id: str, plan_id: UUID, lists: Sequence[tuple[UUID, str, date, date, date]]
+    ) -> None:
+        self._session.add_all(
+            ShoppingList(
+                id=list_id,
+                household_id=household_id,
+                plan_id=plan_id,
+                kind=kind,
+                shopping_day=day,
+                first_day=first,
+                last_day=last,
+            )
+            for list_id, kind, day, first, last in lists
+        )
+        await self._session.flush()
+
+    async def update_list(
+        self, household_id: str, list_id: UUID, shopping_day: date, first_day: date, last_day: date
+    ) -> None:
+        await self._session.execute(
+            update(ShoppingList)
+            .where(ShoppingList.household_id == household_id, ShoppingList.id == list_id)
+            .values(shopping_day=shopping_day, first_day=first_day, last_day=last_day)
+        )
+
+    async def delete_lists(self, household_id: str, list_ids: Collection[UUID]) -> None:
+        if list_ids:
+            await self._session.execute(
+                delete(ShoppingList).where(ShoppingList.household_id == household_id, ShoppingList.id.in_(list_ids))
+            )
+
+    async def insert_items(self, household_id: str, items: Sequence[StoredShoppingItem]) -> None:
+        self._session.add_all(
+            ShoppingItem(
+                id=item.id,
+                household_id=household_id,
+                list_id=item.list_id,
+                ingredient_id=item.ingredient_id,
+                name=item.name,
+                unit=item.unit,
+                store_category_id=item.store_category_id,
+                planned=item.planned,
+                adjust=item.adjust,
+                settled=item.settled,
+                status=item.status,
+                at_home_amount=item.at_home_amount,
+                origin=item.origin,
+            )
+            for item in items
+        )
+        await self._session.flush()
+
+    async def update_item(self, household_id: str, item_id: UUID, **fields: object) -> None:
+        unknown = set(fields) - _UPDATABLE
+        if unknown:
+            raise ValueError(f"Not a shopping item column to update: {sorted(unknown)}")
+        await self._session.execute(
+            update(ShoppingItem)
+            .where(ShoppingItem.household_id == household_id, ShoppingItem.id == item_id)
+            .values(**fields)
+        )
+
+    async def delete_items(self, household_id: str, item_ids: Collection[UUID]) -> None:
+        if item_ids:
+            await self._session.execute(
+                delete(ShoppingItem).where(ShoppingItem.household_id == household_id, ShoppingItem.id.in_(item_ids))
+            )
+
+    async def households_to_rebuild(self, today: date) -> list[str]:
+        active = select(Plan.household_id).where(Plan.status == ACTIVE_STATUS, Plan.last_day >= today)
+        listed = select(ShoppingList.household_id)
+        result = await self._session.execute(active.union(listed))
+        return [row[0] for row in result]

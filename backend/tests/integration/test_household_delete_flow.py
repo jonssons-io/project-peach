@@ -133,6 +133,26 @@ def _fill(client, headers, org_id: str) -> None:
     )
     assert ingredient.status_code == 201, ingredient.text
     bacon_id = ingredient.json()["id"]
+    # Not frozen, so the shopping list has a row for it once the plan is confirmed.
+    salt = request(
+        client,
+        "POST",
+        "/api/v1/ingredients",
+        headers=headers,
+        json={
+            "name": "Salt",
+            "storeCategoryId": category.json()["id"],
+            "baseUnit": "g",
+            "fresh": False,
+            "canBeFrozen": False,
+            "freezerMode": None,
+            "thawDaysAhead": None,
+            "isProtein": False,
+            "proteinFamilyId": None,
+        },
+    )
+    assert salt.status_code == 201, salt.text
+    salt_id = salt.json()["id"]
 
     pack = request(
         client, "POST", "/api/v1/freezer-packs", headers=headers, json={"ingredientId": bacon_id, "size": 140}
@@ -169,7 +189,7 @@ def _fill(client, headers, org_id: str) -> None:
             "name": "Baconwraps",
             "servings": 4,
             "cookingMinutes": 30,
-            "lines": [{"ingredientId": bacon_id, "amount": 140}],
+            "lines": [{"ingredientId": bacon_id, "amount": 140}, {"ingredientId": salt_id, "amount": 5}],
             "instructions": None,
             "sourceUrl": None,
             "leftoverFriendly": False,

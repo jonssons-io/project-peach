@@ -106,6 +106,8 @@ from app.services.planner import (
 from app.services.ready_meals import ReadyStock
 from app.services.recipes import main_protein
 from app.services.settings import DEFAULT_SETTINGS
+from app.services.shopping import ShoppingService
+from app.services.shopping_build import Wanted, shopping_days, wanted_lines
 from app.weekdays import WEEKDAYS
 
 DRAFT = "draft"
@@ -647,6 +649,7 @@ class PlanService:
         *,
         calendar_sync: CalendarSyncTriggerProtocol | None = None,
         freshness: Freshness = Freshness(),
+        shopping: ShoppingService | None = None,
     ) -> None:
         self._plans = plan_repo
         self._recipes = recipe_repo
@@ -659,6 +662,8 @@ class PlanService:
         self._freshness = freshness
         # Every change to the active plan's days wakes the calendar sync (#82), which writes their entries.
         self._calendar_sync = calendar_sync or NoCalendarSync()
+        # The shopping lists are rebuilt at the end of every settle (`_hold`, #76).
+        self._shopping_lists = shopping
 
     async def _fresh_ingredients(self, household_id: str) -> frozenset[UUID]:
         """The household's perishable ingredients, for the fresh-first ranking."""
@@ -1582,7 +1587,57 @@ class PlanService:
         await self._plans.lock_plans(household_id)
         await self._sync_boxes(household_id)
 
+    async def shopping_wanted(self, household_id: str) -> Wanted | None:
+        """The shopping lists the active plan should have and what each holds (#76), or None when no plan is active. The
+        dinners are the confirmed ones from today on (`cooking_dinners`: the active plan's and the hand-added ones), at
+        the servings they are cooked at, and the packs are the ones `PlanDinner.packs` shows."""
+        today = await self._plans.today()
+        active = await self._plans.find_current(household_id, ACTIVE, today)
+        if active is None:
+            return None
+        dinners = await self.cooking_dinners(household_id, today)
+        packs = await self._assignment(household_id, today)
+        hand = await self._plans.get_hand(household_id)
+        hand_days = [day.day for day in hand.days if day.day >= today and day.dinner is not None] if hand else []
+        plan_days = [day.day for day in active.days if day.day >= today and day.dinner is not None]
+        confirmed = [*plan_days, *hand_days] or [active.last_day]
+        settings = await self._settings.get(household_id) or DEFAULT_SETTINGS
+        specs = shopping_days(
+            active.first_day,
+            active.last_day,
+            earliest=min(confirmed),
+            latest=max(confirmed),
+            today=today,
+            big_weekday=WEEKDAYS.index(settings.big_shopping_day),
+            weekly_weekday=WEEKDAYS.index(settings.weekly_shopping_day),
+        )
+        recipes = {recipe.id: recipe for recipe in await self._recipes.list_for_household(household_id)}
+        ingredients = {
+            ingredient.id: ingredient for ingredient in await self._ingredients.list_for_household(household_id)
+        }
+        lines = wanted_lines(
+            specs,
+            dinners,
+            packs,
+            recipes,
+            ingredients,
+            first_day=active.first_day,
+            last_day=active.last_day,
+            today=today,
+        )
+        return Wanted(plan_id=active.id, lists=specs, lines=lines)
+
+    async def _rebuild_shopping(self, household_id: str) -> None:
+        if self._shopping_lists is not None:
+            await self._shopping_lists.sync(household_id, await self.shopping_wanted(household_id))
+
     async def _hold(self, household_id: str) -> None:
+        """Make the stash and the shopping lists match the active plan: `_hold_packs`, then the lists are rebuilt (#76).
+        The caller holds `lock_plans`."""
+        await self._hold_packs(household_id)
+        await self._rebuild_shopping(household_id)
+
+    async def _hold_packs(self, household_id: str) -> None:
         """Make what the active plan's days have deducted match their dinners. A day whose dinner is what its rows
         were taken for keeps them (so nothing is deducted twice); the rows of any other day, a day that went, and a
         dinner that changed, are deleted (the packs are back), and the days with no rows take their packs from what is

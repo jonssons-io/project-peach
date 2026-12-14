@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="032-shopping-lists" author="project-peach">
+        <comment>
+            Issue #76: shopping lists from the active plan. One list per shopping day (the big list, and a perishables
+            list per weekly shopping day), rebuilt from the plan by ShoppingService.sync. The household's own state has
+            to survive a rebuild, so an item row holds three numbers: planned (the plan's need less what the freezer
+            covers, rewritten by a rebuild), adjust (moves in and out, and the amount of an extra item #78) and
+            settled (bought or found at home for good). What the list shows is planned + adjust - settled, and a row
+            with nothing left is kept, not shown, so a rebuild never brings back what was bought. A list is finished
+            when it shows nothing and some row has settled above 0; that is worked out when read, not stored.
+
+            A list belongs to the active plan: its foreign key frees the lists when the plan goes. The big list keeps its
+            id when its day moves; a weekly list is keyed by its day. An ingredient that is deleted takes its rows with
+            it (it can only be deleted when no recipe uses it, so these are rows nothing needs any more). A deleted
+            store category leaves the row without one.
+        </comment>
+        <sql>
+            CREATE TABLE shopping_lists (
+                id UUID NOT NULL,
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                plan_id UUID NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ('big', 'perishables')),
+                shopping_day DATE NOT NULL,
+                first_day DATE NOT NULL,
+                last_day DATE NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY (household_id, id),
+                CONSTRAINT shopping_lists_plan_fkey
+                    FOREIGN KEY (plan_id, household_id) REFERENCES plans (id, household_id) ON DELETE CASCADE
+            );
+            CREATE UNIQUE INDEX shopping_lists_id_household_id_key ON shopping_lists (id, household_id);
+            CREATE UNIQUE INDEX shopping_lists_big_key ON shopping_lists (household_id) WHERE kind = 'big';
+            CREATE UNIQUE INDEX shopping_lists_day_key
+                ON shopping_lists (household_id, shopping_day) WHERE kind = 'perishables';
+
+            CREATE TABLE shopping_items (
+                id UUID NOT NULL,
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                list_id UUID NOT NULL,
+                ingredient_id UUID,
+                name TEXT NOT NULL,
+                unit TEXT CHECK (unit IN ('g', 'ml', 'pieces')),
+                store_category_id UUID,
+                planned NUMERIC(14, 4) NOT NULL DEFAULT 0 CHECK (planned >= 0),
+                adjust NUMERIC(14, 4) NOT NULL DEFAULT 0,
+                settled NUMERIC(14, 4) NOT NULL DEFAULT 0 CHECK (settled >= 0),
+                status TEXT NOT NULL DEFAULT 'toBuy' CHECK (status IN ('toBuy', 'inBasket', 'haveAtHome', 'nextTime')),
+                at_home_amount NUMERIC(14, 4) CHECK (at_home_amount > 0),
+                origin TEXT NOT NULL DEFAULT 'recipe' CHECK (origin IN ('recipe', 'extra')),
+                PRIMARY KEY (household_id, id),
+                CONSTRAINT shopping_items_list_fkey
+                    FOREIGN KEY (list_id, household_id) REFERENCES shopping_lists (id, household_id) ON DELETE CASCADE,
+                CONSTRAINT shopping_items_ingredient_fkey
+                    FOREIGN KEY (ingredient_id, household_id) REFERENCES ingredients (id, household_id)
+                    ON DELETE CASCADE,
+                CONSTRAINT shopping_items_store_category_fkey
+                    FOREIGN KEY (store_category_id, household_id) REFERENCES store_categories (id, household_id)
+                    ON DELETE SET NULL (store_category_id)
+            );
+            CREATE UNIQUE INDEX shopping_items_ingredient_key
+                ON shopping_items (list_id, ingredient_id) WHERE ingredient_id IS NOT NULL;
+            CREATE INDEX shopping_items_list_id_idx ON shopping_items (list_id);
+            CREATE INDEX shopping_items_ingredient_id_idx ON shopping_items (ingredient_id);
+            CREATE INDEX shopping_lists_plan_id_idx ON shopping_lists (plan_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

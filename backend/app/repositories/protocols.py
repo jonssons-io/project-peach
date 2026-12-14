@@ -1114,3 +1114,92 @@ class CalendarRepositoryProtocol(Protocol):
         """Mark the household's dinner calendar with a problem, but only while it is still this calendar with this
         writer and no problem: a calendar saved meanwhile is left alone."""
         ...
+
+
+@dataclass(frozen=True)
+class StoredShoppingList:
+    """A shopping day's list of the active plan, as stored (032-shopping-lists). `kind` is `big` or `perishables`."""
+
+    id: UUID
+    plan_id: UUID
+    kind: str
+    shopping_day: date
+    first_day: date
+    last_day: date
+
+
+@dataclass(frozen=True)
+class StoredShoppingItem:
+    """A row of a shopping list. What it shows is `amount` (planned + adjust - settled) when that is above 0; a row
+    with nothing left is kept, so a rebuild never brings back what was bought. `status` is the API's value."""
+
+    id: UUID
+    list_id: UUID
+    ingredient_id: UUID | None
+    name: str
+    unit: str | None
+    store_category_id: UUID | None
+    planned: Decimal
+    adjust: Decimal
+    settled: Decimal
+    status: str
+    at_home_amount: Decimal | None
+    origin: str
+
+    @property
+    def amount(self) -> Decimal:
+        return self.planned + self.adjust - self.settled
+
+
+class ShoppingRepositoryProtocol(Protocol):
+    """Protocol for shopping list data access — implement or mock in tests. Every call is scoped to one household.
+
+    Lock order: `lock_lists` takes the list rows FOR UPDATE in id order, so a rebuild (which holds the plans lock first)
+    and an item write (which takes only list locks) never wait for each other in a circle. Rows are read after the
+    locks are taken."""
+
+    async def lock_lists(self, household_id: str, list_ids: Collection[UUID] | None = None) -> list[StoredShoppingList]:
+        """The household's lists (all, or the ones in `list_ids` that exist) locked FOR UPDATE, in id order, then
+        returned in shopping-day order."""
+        ...
+
+    async def lists(self, household_id: str, list_ids: Collection[UUID] | None = None) -> list[StoredShoppingList]:
+        """The household's lists (or the ones in `list_ids` that exist) in shopping-day order, without locking."""
+        ...
+
+    async def items(self, household_id: str, list_ids: Collection[UUID] | None = None) -> list[StoredShoppingItem]:
+        """The rows of the household's lists (or of `list_ids`), shown or not, by name A-Z."""
+        ...
+
+    async def create_lists(
+        self, household_id: str, plan_id: UUID, lists: Sequence[tuple[UUID, str, date, date, date]]
+    ) -> None:
+        """Add lists, each (id, kind, shopping_day, first_day, last_day)."""
+        ...
+
+    async def update_list(
+        self, household_id: str, list_id: UUID, shopping_day: date, first_day: date, last_day: date
+    ) -> None:
+        """Give a list its days (the big list's day moves, its id stays)."""
+        ...
+
+    async def delete_lists(self, household_id: str, list_ids: Collection[UUID]) -> None:
+        """Delete lists, their rows with them."""
+        ...
+
+    async def insert_items(self, household_id: str, items: Sequence[StoredShoppingItem]) -> None:
+        """Add rows."""
+        ...
+
+    async def update_item(self, household_id: str, item_id: UUID, **fields: object) -> None:
+        """Set the given columns of a row (planned, adjust, settled, status, at_home_amount, list_id, name, unit,
+        store_category_id)."""
+        ...
+
+    async def delete_items(self, household_id: str, item_ids: Collection[UUID]) -> None:
+        """Delete rows."""
+        ...
+
+    async def households_to_rebuild(self, today: date) -> list[str]:
+        """Households whose lists may need a rebuild: those with an active plan from today on, or lists."""
+        ...

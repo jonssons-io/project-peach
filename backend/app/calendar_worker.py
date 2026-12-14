@@ -167,13 +167,19 @@ async def _settle_household(household_id: str) -> None:
 async def _households_to_settle() -> list[str]:
     from app.repositories.freezer_packs import FreezerPackRepository
     from app.repositories.plans import PlanRepository
+    from app.repositories.shopping import ShoppingRepository
 
     async with async_session_factory() as session:
-        return await FreezerPackRepository(session).households_to_settle(await PlanRepository(session).today())
+        today = await PlanRepository(session).today()
+        # The stash's households, and every household with an active plan or shopping lists: the lists are rebuilt at
+        # the end of a settle (#76), also for a new day, which no request wakes.
+        stash = await FreezerPackRepository(session).households_to_settle(today)
+        return sorted({*stash, *await ShoppingRepository(session).households_to_rebuild(today)})
 
 
-# The stash pass (#20): every household that may have something to settle, once a minute. Changes from requests settle
-# in the request itself, so there is no wake.
+# The stash pass (#20) and the shopping lists' rebuild (#76): every household that may have something to settle, once a
+# minute. Changes to plans settle in the request itself; recipe, ingredient and setting changes wake it through
+# CalendarSyncTrigger.
 stash_worker = CalendarWorker(
     _settle_household, _households_to_settle, sweep_seconds=STASH_SWEEP_SECONDS, name="stash-settle"
 )
@@ -184,11 +190,16 @@ class CalendarSyncTrigger:
     which also follow the active plan's dinners. Nothing happens if the session rolls back."""
 
     def __init__(
-        self, session: AsyncSession, worker: CalendarWorker = calendar_worker, thaw: CalendarWorker = thaw_worker
+        self,
+        session: AsyncSession,
+        worker: CalendarWorker = calendar_worker,
+        thaw: CalendarWorker = thaw_worker,
+        stash: CalendarWorker = stash_worker,
     ) -> None:
         self._session = session
         self._worker = worker
         self._thaw = thaw
+        self._stash = stash
 
     def wake(self, household_id: str) -> None:
         after_commit(self._session, lambda: self._wake_workers(household_id))
@@ -196,3 +207,5 @@ class CalendarSyncTrigger:
     def _wake_workers(self, household_id: str) -> None:
         self._worker.wake(household_id)
         self._thaw.wake(household_id)
+        # The stash pass also rebuilds the shopping lists (#76), which follow recipes, ingredients and settings.
+        self._stash.wake(household_id)

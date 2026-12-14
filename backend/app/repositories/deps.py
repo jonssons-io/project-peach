@@ -18,6 +18,7 @@ from app.repositories.protein_families import ProteinFamilyRepository
 from app.repositories.push_subscriptions import PushSubscriptionRepository
 from app.repositories.recipes import RecipeRepository
 from app.repositories.settings import SettingsRepository
+from app.repositories.shopping import ShoppingRepository
 from app.repositories.status import StatusRepository
 from app.repositories.store_categories import StoreCategoryRepository
 from app.repositories.thaw_reminders import ThawReminderRepository
@@ -64,6 +65,13 @@ def get_usual_item_repository(
 ) -> UsualItemRepository:
     """Return a UsualItemRepository using the request's database session."""
     return UsualItemRepository(session)
+
+
+def get_shopping_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> ShoppingRepository:
+    """Return a ShoppingRepository using the request's database session."""
+    return ShoppingRepository(session)
 
 
 def get_ingredient_repository(
