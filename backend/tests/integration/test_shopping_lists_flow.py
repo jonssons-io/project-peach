@@ -243,6 +243,27 @@ def test_every_shopping_day_has_a_list_also_one_with_nothing_to_buy(client, hous
     # The second list has nothing to buy: it is there, empty and not finished.
     assert lists[1]["items"] == [] and lists[1]["finished"] is False
 
+    # It keeps its id across rebuilds, also when a dinner on another list goes, and a row can be moved onto it.
+    empty_id = lists[1]["id"]
+    _settle(org_id)
+    again = _lists(client, headers)
+    assert [item["id"] for item in again] == [item["id"] for item in lists]
+    big = again[0]
+    moved = request(
+        client,
+        "POST",
+        _item_path(big, "Lök", "move"),
+        headers=headers,
+        json={"toListId": empty_id},
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["id"] == empty_id and [item["name"] for item in moved.json()["items"]] == ["Lök"]
+    # Once the row is on it the list isn't empty, and an empty one next to it is still there.
+    _settle(org_id)
+    last = _lists(client, headers)
+    assert [item["id"] for item in last][:2] == [big["id"], empty_id]
+    assert len(last) == 3
+
 
 def test_perishables_go_on_each_weeks_list_and_freezable_and_dry_goods_on_the_big_list(
     client, household, kitchen, today
