@@ -1118,10 +1118,11 @@ class CalendarRepositoryProtocol(Protocol):
 
 @dataclass(frozen=True)
 class StoredShoppingList:
-    """A shopping day's list of the active plan, as stored (032-shopping-lists). `kind` is `big` or `perishables`."""
+    """A shopping day's list as stored (032-shopping-lists). `kind` is `big` or `perishables`; `plan_id` is the active
+    plan the list belongs to, None for a list made for hand-added dinners."""
 
     id: UUID
-    plan_id: UUID
+    plan_id: UUID | None
     kind: str
     shopping_day: date
     first_day: date
@@ -1131,7 +1132,8 @@ class StoredShoppingList:
 @dataclass(frozen=True)
 class StoredShoppingItem:
     """A row of a shopping list. What it shows is `amount` (planned + adjust - settled) when that is above 0; a row
-    with nothing left is kept, so a rebuild never brings back what was bought. `status` is the API's value."""
+    with nothing left is kept, so a rebuild never brings back what was bought. `status` is the API's value. `origin` is
+    `recipe`, `side` (a plain ingredient side: no amount, stored as 1 so that it is bought like any row) or `extra`."""
 
     id: UUID
     list_id: UUID
@@ -1172,15 +1174,21 @@ class ShoppingRepositoryProtocol(Protocol):
         ...
 
     async def create_lists(
-        self, household_id: str, plan_id: UUID, lists: Sequence[tuple[UUID, str, date, date, date]]
+        self, household_id: str, lists: Sequence[tuple[UUID, UUID | None, str, date, date, date]]
     ) -> None:
-        """Add lists, each (id, kind, shopping_day, first_day, last_day)."""
+        """Add lists, each (id, plan_id, kind, shopping_day, first_day, last_day)."""
         ...
 
     async def update_list(
-        self, household_id: str, list_id: UUID, shopping_day: date, first_day: date, last_day: date
+        self,
+        household_id: str,
+        list_id: UUID,
+        plan_id: UUID | None,
+        shopping_day: date,
+        first_day: date,
+        last_day: date,
     ) -> None:
-        """Give a list its days (the big list's day moves, its id stays)."""
+        """Give a list its plan and days (the big list's day moves, its id stays)."""
         ...
 
     async def delete_lists(self, household_id: str, list_ids: Collection[UUID]) -> None:

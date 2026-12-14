@@ -1,10 +1,12 @@
 """Shopping lists router — thin HTTP layer delegating to ShoppingService."""
 
+import hashlib
+import json
 import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Header, Path, Response
 
 from app.generated.models import (
     ShoppingItem,
@@ -25,9 +27,29 @@ ListId = Annotated[UUID, Path(alias="listId")]
 ItemId = Annotated[UUID, Path(alias="itemId")]
 
 
+def _matches(header: str | None, etag: str) -> bool:
+    """Whether an If-None-Match header names `etag` (weak or strong), or is `*`."""
+    if header is None:
+        return False
+    tags = [tag.strip().removeprefix("W/") for tag in header.split(",")]
+    return "*" in tags or etag in tags
+
+
 @router.get("", operation_id="listShoppingLists", response_model=list[ShoppingList])
-async def list_shopping_lists(household: CurrentHousehold, service: Service) -> list[ShoppingList]:
-    return await service.list(household)
+async def list_shopping_lists(
+    household: CurrentHousehold,
+    service: Service,
+    if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
+) -> Response:
+    """The lists with an ETag of their content, so a client that polls gets 304 while nothing changed."""
+    lists = await service.list(household)
+    body = json.dumps(
+        [item.model_dump(mode="json", by_alias=True) for item in lists], separators=(",", ":"), ensure_ascii=False
+    )
+    etag = f'"{hashlib.sha256(body.encode()).hexdigest()[:32]}"'
+    if _matches(if_none_match, etag):
+        return Response(status_code=304, headers={"ETag": etag})
+    return Response(body, media_type="application/json", headers={"ETag": etag, "Cache-Control": "no-cache"})
 
 
 @router.post("/confirm-inventory", operation_id="confirmShoppingInventory", response_model=list[ShoppingList])

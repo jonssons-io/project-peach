@@ -6,13 +6,13 @@ from collections.abc import Collection, Sequence
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.expression import collate
 
-from app.db.models import Plan, ShoppingItem, ShoppingList
+from app.db.models import Plan, PlanDay, ShoppingItem, ShoppingList
 from app.repositories.names import SORT_COLLATION
-from app.repositories.protocols import ACTIVE_STATUS, StoredShoppingItem, StoredShoppingList
+from app.repositories.protocols import ACTIVE_STATUS, HAND_STATUS, StoredShoppingItem, StoredShoppingList
 
 _ITEM_COLUMNS = (
     ShoppingItem.id,
@@ -67,7 +67,7 @@ class ShoppingRepository:
         return [StoredShoppingItem(*row) for row in result]
 
     async def create_lists(
-        self, household_id: str, plan_id: UUID, lists: Sequence[tuple[UUID, str, date, date, date]]
+        self, household_id: str, lists: Sequence[tuple[UUID, UUID | None, str, date, date, date]]
     ) -> None:
         self._session.add_all(
             ShoppingList(
@@ -79,17 +79,23 @@ class ShoppingRepository:
                 first_day=first,
                 last_day=last,
             )
-            for list_id, kind, day, first, last in lists
+            for list_id, plan_id, kind, day, first, last in lists
         )
         await self._session.flush()
 
     async def update_list(
-        self, household_id: str, list_id: UUID, shopping_day: date, first_day: date, last_day: date
+        self,
+        household_id: str,
+        list_id: UUID,
+        plan_id: UUID | None,
+        shopping_day: date,
+        first_day: date,
+        last_day: date,
     ) -> None:
         await self._session.execute(
             update(ShoppingList)
             .where(ShoppingList.household_id == household_id, ShoppingList.id == list_id)
-            .values(shopping_day=shopping_day, first_day=first_day, last_day=last_day)
+            .values(plan_id=plan_id, shopping_day=shopping_day, first_day=first_day, last_day=last_day)
         )
 
     async def delete_lists(self, household_id: str, list_ids: Collection[UUID]) -> None:
@@ -137,6 +143,12 @@ class ShoppingRepository:
 
     async def households_to_rebuild(self, today: date) -> list[str]:
         active = select(Plan.household_id).where(Plan.status == ACTIVE_STATUS, Plan.last_day >= today)
+        # Hand-added dinners from today on make lists too, with no plan.
+        hand = (
+            select(PlanDay.household_id)
+            .join(Plan, and_(Plan.id == PlanDay.plan_id, Plan.household_id == PlanDay.household_id))
+            .where(Plan.status == HAND_STATUS, PlanDay.day >= today, PlanDay.recipe_id.is_not(None))
+        )
         listed = select(ShoppingList.household_id)
-        result = await self._session.execute(active.union(listed))
+        result = await self._session.execute(active.union(hand, listed))
         return [row[0] for row in result]

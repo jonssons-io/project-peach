@@ -19,6 +19,7 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from app.generated.models import (
+    ProblemCode,
     ShoppingItem,
     ShoppingItemStatus,
     ShoppingList,
@@ -26,7 +27,7 @@ from app.generated.models import (
 from app.repositories.protocols import ShoppingRepositoryProtocol, StoredShoppingItem, StoredShoppingList
 from app.services.errors import not_found, unprocessable
 from app.services.household import Household
-from app.services.shopping_build import BIG, QUANTUM, Wanted
+from app.services.shopping_build import BIG, PLAIN_AMOUNT, QUANTUM, Wanted
 
 NOT_FOUND = "Shopping list or item not found."
 TO_BUY = ShoppingItemStatus.TO_BUY.value
@@ -34,6 +35,7 @@ IN_BASKET = ShoppingItemStatus.IN_BASKET.value
 HAVE_AT_HOME = ShoppingItemStatus.HAVE_AT_HOME.value
 NEXT_TIME = ShoppingItemStatus.NEXT_TIME.value
 ZERO = Decimal(0)
+SIDE = "side"
 
 
 class ShoppingChangesProtocol(Protocol):
@@ -52,15 +54,17 @@ def _shown(item: StoredShoppingItem) -> bool:
 
 
 def _item_model(item: StoredShoppingItem) -> ShoppingItem:
+    # A plain ingredient side has no amount, no unit and nothing at home.
+    plain = item.origin == SIDE
     amount = item.amount
-    at_home = None if item.at_home_amount is None else min(item.at_home_amount, amount)
+    at_home = None if plain or item.at_home_amount is None else min(item.at_home_amount, amount)
     return ShoppingItem.model_validate(
         {
             "id": item.id,
             "ingredientId": item.ingredient_id,
             "name": item.name,
-            "amount": float(amount),
-            "unit": item.unit,
+            "amount": None if plain else float(amount),
+            "unit": None if plain else item.unit,
             "storeCategoryId": item.store_category_id,
             "status": item.status,
             "atHomeAmount": None if at_home is None else float(at_home),
@@ -102,60 +106,62 @@ class ShoppingService:
 
     # ───────── Rebuild ─────────
 
-    async def sync(self, household_id: str, wanted: Wanted | None) -> bool:
-        """Make the stored lists match `wanted` (None: no active plan, so no lists), writing only what differs. True
-        when something changed. The caller holds the household's plans lock."""
+    async def sync(self, household_id: str, wanted: Wanted) -> bool:
+        """Make the stored lists match `wanted`, writing only what differs. True when something changed. The caller
+        holds the household's plans lock."""
         lists = await self._repo.lock_lists(household_id)
-        changed = False
-        if wanted is None or any(stored.plan_id != wanted.plan_id for stored in lists):
-            if lists:
-                await self._repo.delete_lists(household_id, [stored.id for stored in lists])
-                changed = True
-            lists = []
-        if wanted is not None:
-            changed = await self._sync_lists(household_id, wanted, lists) or changed
-        if changed:
-            self._changes.changed(household_id)
-        return changed
-
-    async def _sync_lists(self, household_id: str, wanted: Wanted, lists: list[StoredShoppingList]) -> bool:
-        big = next((stored for stored in lists if stored.kind == BIG), None)
-        weekly = {stored.shopping_day: stored for stored in lists if stored.kind != BIG}
+        by_key = {(BIG if stored.kind == BIG else stored.shopping_day): stored for stored in lists}
         ids: dict[object, UUID] = {}
-        create: list[tuple[UUID, str, object, object, object]] = []
+        create: list[tuple[UUID, UUID | None, str, object, object, object]] = []
         changed = False
         for spec in wanted.lists:
-            existing = big if spec.kind == BIG else weekly.get(spec.shopping_day)
+            existing = by_key.get(spec.key)
+            # A big list belongs to one plan: another plan gets a list of its own.
+            if existing is not None and existing.kind == BIG and existing.plan_id != spec.plan_id:
+                existing = None
             if existing is None:
                 ids[spec.key] = uuid4()
-                create.append((ids[spec.key], spec.kind, spec.shopping_day, spec.first_day, spec.last_day))
+                create.append(
+                    (ids[spec.key], spec.plan_id, spec.kind, spec.shopping_day, spec.first_day, spec.last_day)
+                )
                 continue
             ids[spec.key] = existing.id
-            if (existing.shopping_day, existing.first_day, existing.last_day) != (
+            if (existing.plan_id, existing.shopping_day, existing.first_day, existing.last_day) != (
+                spec.plan_id,
                 spec.shopping_day,
                 spec.first_day,
                 spec.last_day,
             ):
                 await self._repo.update_list(
-                    household_id, existing.id, spec.shopping_day, spec.first_day, spec.last_day
+                    household_id, existing.id, spec.plan_id, spec.shopping_day, spec.first_day, spec.last_day
                 )
                 changed = True
-        stale = [stored.id for stored in lists if stored.id not in set(ids.values())]
+        kept = set(ids.values())
+        stale = [stored.id for stored in lists if stored.id not in kept]
         if stale:
             await self._repo.delete_lists(household_id, stale)
             changed = True
         if create:
-            await self._repo.create_lists(household_id, wanted.plan_id, create)  # type: ignore[arg-type]
+            await self._repo.create_lists(household_id, create)  # type: ignore[arg-type]
             changed = True
-        return await self._sync_items(household_id, wanted, ids) or changed
+        changed = await self._sync_items(household_id, wanted, ids) or changed
+        if changed:
+            self._changes.changed(household_id)
+        return changed
 
     async def _sync_items(self, household_id: str, wanted: Wanted, ids: dict[object, UUID]) -> bool:
-        by_list = {list_id: key for key, list_id in ids.items()}
-        rows = [row for row in await self._repo.items(household_id) if row.list_id in by_list]
-        existing = {(row.list_id, row.ingredient_id): row for row in rows if row.ingredient_id is not None}
-        wanted_keys = {(ids[list_key], ingredient_id): line for (list_key, ingredient_id), line in wanted.lines.items()}
+        listed = set(ids.values())
+        rows = [row for row in await self._repo.items(household_id) if row.list_id in listed] if listed else []
+        existing = {
+            (row.list_id, row.ingredient_id, row.origin == SIDE): row for row in rows if row.ingredient_id is not None
+        }
+        wanted_keys = {
+            (ids[list_key], ingredient_id, plain): line
+            for (list_key, ingredient_id, plain), line in wanted.lines.items()
+        }
         changed = False
         for key, line in wanted_keys.items():
+            planned = PLAIN_AMOUNT if line.plain else line.amount
             row = existing.get(key)
             if row is None:
                 await self._repo.insert_items(
@@ -168,27 +174,28 @@ class ShoppingService:
                             name=line.name,
                             unit=line.unit,
                             store_category_id=line.store_category_id,
-                            planned=line.amount,
+                            planned=planned,
                             adjust=ZERO,
                             settled=ZERO,
                             status=TO_BUY,
                             at_home_amount=None,
-                            origin="recipe",
+                            origin=SIDE if line.plain else "recipe",
                         )
                     ],
                 )
                 changed = True
                 continue
             fields: dict[str, object] = {}
-            if row.planned != line.amount:
-                fields["planned"] = line.amount
+            if row.planned != planned:
+                fields["planned"] = planned
             if row.name != line.name:
                 fields["name"] = line.name
             if row.unit != line.unit:
                 fields["unit"] = line.unit
             if row.store_category_id != line.store_category_id:
                 fields["store_category_id"] = line.store_category_id
-            at_home = _clamped(row, line.amount)
+            # What is at home is never more than what is left; the status stays as it is.
+            at_home = _clamped(row, planned)
             if at_home != row.at_home_amount:
                 fields["at_home_amount"] = at_home
             if fields:
@@ -262,9 +269,19 @@ class ShoppingService:
     ) -> ShoppingItem:
         _, _, item = await self._locked(household.id, list_id, item_id)
         value = None if amount is None else Decimal(str(amount)).quantize(QUANTUM)
-        if value is not None and (value < 0 or value > item.amount):
-            raise unprocessable(f"amount must be from 0 to the item's amount ({float(item.amount)}), not {amount}.")
+        if value is not None and value < 0:
+            raise unprocessable(f"amount can't be below 0: {amount}.")
         value = value or None
+        if value is not None and item.origin == SIDE:
+            raise unprocessable(
+                "An item with no amount (a plain ingredient side) can't have an amount at home.",
+                code=ProblemCode.AT_HOME_NOT_APPLICABLE,
+            )
+        if value is not None and value > item.amount:
+            raise unprocessable(
+                f"amount is more than the item's amount ({float(item.amount)}): {amount}.",
+                code=ProblemCode.AT_HOME_TOO_LARGE,
+            )
         if value != item.at_home_amount:
             await self._repo.update_item(household.id, item_id, at_home_amount=value)
             self._changes.changed(household.id)
@@ -317,55 +334,76 @@ class ShoppingService:
         return await self._models(household.id)
 
     async def move(self, household: Household, list_id: UUID, item_id: UUID, to_list_id: UUID) -> ShoppingList:
-        """Take an item to another list: into the same ingredient's row there when it has one (the amounts added, the
-        status `toBuy`), else as a row of its own. What leaves the source stays away when it is rebuilt."""
-        if to_list_id == list_id:
-            raise unprocessable("toListId is the item's own list.")
+        """Take an item to another list: into the same ingredient's row there when it has one (that row keeps its id,
+        the amounts added, the status `toBuy`), else the row itself goes there, with its id. What leaves the source
+        stays away when it is rebuilt."""
         lists, items, item = await self._locked(household.id, list_id, item_id, also=to_list_id)
-        source = next(stored for stored in lists if stored.id == list_id)
-        target = next((stored for stored in lists if stored.id == to_list_id), None)
-        if target is None or target.plan_id != source.plan_id:
-            raise unprocessable(f"toListId is not a list of the same plan: {to_list_id}.")
+        if to_list_id == list_id:
+            raise unprocessable("toListId is the item's own list.", code=ProblemCode.MOVE_TO_SAME_LIST)
+        if not any(stored.id == to_list_id for stored in lists):
+            raise not_found(NOT_FOUND)
         amount = item.amount
+        plain = item.origin == SIDE
         same = (
             None
             if item.ingredient_id is None
             else next(
-                (row for row in items if row.list_id == to_list_id and row.ingredient_id == item.ingredient_id), None
+                (
+                    row
+                    for row in items
+                    if row.list_id == to_list_id
+                    and row.ingredient_id == item.ingredient_id
+                    and (row.origin == SIDE) == plain
+                ),
+                None,
             )
         )
         if item.ingredient_id is None:
             await self._repo.update_item(household.id, item.id, list_id=to_list_id, status=TO_BUY)
-        else:
+        elif same is not None:
             await self._repo.update_item(
                 household.id, item.id, adjust=item.adjust - amount, status=TO_BUY, at_home_amount=None
             )
-            if same is None:
-                await self._repo.insert_items(
-                    household.id,
-                    [
-                        StoredShoppingItem(
-                            id=uuid4(),
-                            list_id=to_list_id,
-                            ingredient_id=item.ingredient_id,
-                            name=item.name,
-                            unit=item.unit,
-                            store_category_id=item.store_category_id,
-                            planned=ZERO,
-                            adjust=amount,
-                            settled=ZERO,
-                            status=TO_BUY,
-                            at_home_amount=item.at_home_amount,
-                            origin=item.origin,
-                        )
-                    ],
-                )
-            else:
-                home = None
-                if same.at_home_amount is not None or item.at_home_amount is not None:
-                    home = (same.at_home_amount or ZERO) + (item.at_home_amount or ZERO)
-                await self._repo.update_item(
-                    household.id, same.id, adjust=same.adjust + amount, status=TO_BUY, at_home_amount=home
-                )
+            home = None
+            if same.at_home_amount is not None or item.at_home_amount is not None:
+                home = (same.at_home_amount or ZERO) + (item.at_home_amount or ZERO)
+            await self._repo.update_item(
+                household.id,
+                same.id,
+                adjust=same.adjust + amount,
+                status=TO_BUY,
+                at_home_amount=None if plain else home,
+            )
+        else:
+            # The row itself goes to the target with its id, so a change queued for it still finds it. What the plan
+            # needs on the source list stays behind as a row of its own that shows nothing.
+            await self._repo.update_item(
+                household.id,
+                item.id,
+                list_id=to_list_id,
+                planned=ZERO,
+                adjust=amount,
+                settled=ZERO,
+                status=TO_BUY,
+            )
+            await self._repo.insert_items(
+                household.id,
+                [
+                    StoredShoppingItem(
+                        id=uuid4(),
+                        list_id=list_id,
+                        ingredient_id=item.ingredient_id,
+                        name=item.name,
+                        unit=item.unit,
+                        store_category_id=item.store_category_id,
+                        planned=item.planned,
+                        adjust=item.adjust - amount,
+                        settled=item.settled,
+                        status=TO_BUY,
+                        at_home_amount=None,
+                        origin=item.origin,
+                    )
+                ],
+            )
         self._changes.changed(household.id)
         return (await self._models(household.id, [to_list_id]))[0]

@@ -48,6 +48,7 @@ class Kitchen:
             "Bacon": self._ingredient("Bacon", mode="loose"),
             "Pasta": self._ingredient("Pasta"),
             "Salt": self._ingredient("Salt"),
+            "Broccoli": self._ingredient("Broccoli", fresh=True),
         }
         self.recipes: dict[str, str] = {}
         self.set_shopping_days(WEEKDAYS[today.weekday()], WEEKDAYS[today.weekday()])
@@ -103,6 +104,25 @@ class Kitchen:
                 "sides": [] if side is None else [{"kind": "recipe", "recipeId": self.recipes[side]}],
             },
         )["id"]
+
+    def side(self, plan_id: uuid.UUID, offset: int, ingredient: str) -> None:
+        """Serve a plain ingredient as the side of a day's dinner (it has to be one of the recipe's sides)."""
+        _query(
+            "INSERT INTO recipe_sides (recipe_id, position, household_id, ingredient_id)"
+            " SELECT r.id, COALESCE((SELECT max(position) + 1 FROM recipe_sides WHERE recipe_id = r.id), 0),"
+            " r.household_id, $2 FROM recipes r JOIN plan_days d ON d.recipe_id = r.id"
+            " WHERE d.plan_id = $1 AND d.day = $3"
+            " ON CONFLICT (recipe_id, ingredient_id) DO NOTHING",
+            plan_id,
+            uuid.UUID(self.ingredients[ingredient]),
+            self.today + timedelta(days=offset),
+        )
+        _query(
+            "UPDATE plan_days SET side_ingredient_id = $3 WHERE plan_id = $1 AND day = $2",
+            plan_id,
+            self.today + timedelta(days=offset),
+            uuid.UUID(self.ingredients[ingredient]),
+        )
 
     def pack(self, ingredient: str, size: int) -> str:
         return self._post("/api/v1/freezer-packs", {"ingredientId": self.ingredients[ingredient], "size": size})["id"]
@@ -218,7 +238,7 @@ def test_every_shopping_day_has_a_list_also_one_with_nothing_to_buy(client, hous
     assert [(item["firstDay"], item["lastDay"]) for item in lists] == [
         (today.isoformat(), (today + timedelta(days=15)).isoformat()),
         ((today + timedelta(days=7)).isoformat(), (today + timedelta(days=13)).isoformat()),
-        ((today + timedelta(days=14)).isoformat(), (today + timedelta(days=15)).isoformat()),
+        ((today + timedelta(days=14)).isoformat(), (today + timedelta(days=20)).isoformat()),
     ]
     # The second list has nothing to buy: it is there, empty and not finished.
     assert lists[1]["items"] == [] and lists[1]["finished"] is False
@@ -336,7 +356,8 @@ def test_a_hand_added_dinner_outside_the_plan_lands_on_its_own_weeks_list_dry_go
     assert [item["shoppingDay"] for item in lists] == [today.isoformat(), (today + timedelta(days=7)).isoformat()]
     assert _amounts(lists[0]) == {"Lök": 400, "Bacon": 400, "Salt": 20}
     assert _amounts(lists[1]) == {"Lök": 200, "Fisk": 600, "Pasta": 400, "Salt": 5}
-    assert lists[1]["lastDay"] == (today + timedelta(days=12)).isoformat()
+    assert (lists[1]["planId"], lists[1]["kind"]) == (None, "perishables")
+    assert lists[1]["lastDay"] == (today + timedelta(days=13)).isoformat()
 
 
 def test_a_hand_added_dinner_before_the_plan_lands_on_the_big_list(client, household, kitchen, today):
@@ -352,24 +373,130 @@ def test_a_hand_added_dinner_before_the_plan_lands_on_the_big_list(client, house
     assert _amounts(big) == {"Lök": 600, "Bacon": 400, "Salt": 25, "Fisk": 600, "Pasta": 400}
 
 
-def test_clearing_the_plan_removes_the_lists_and_a_new_plan_starts_fresh(client, household, kitchen, today):
+def test_clearing_the_plan_removes_its_lists_but_the_lists_of_hand_added_dinners_stay(
+    client, household, kitchen, today
+):
     org_id, headers = household
     kitchen.plan(org_id, {0: "Gryta", 1: "Soppa"})
     _settle(org_id)
-    big = _lists(client, headers)[0]
-    assert _status(client, headers, big, "Lök", "inBasket").status_code == 200
-    assert request(client, "POST", f"{LISTS}/{big['id']}/finish", headers=headers).status_code == 200
+    # A hand-added dinner in the week after the plan has a list that is not the plan's own.
+    _hand_add(client, headers, today + timedelta(days=9), kitchen.recipes["Soppa"])
+    big, hand = _lists(client, headers)
+    assert (big["kind"], hand["planId"]) == ("big", None)
+    assert _status(client, headers, hand, "Bacon", "inBasket").status_code == 200
 
     resp = request(client, "POST", CLEAR, headers=headers)
     assert resp.status_code == 200, resp.text
 
-    # No active plan is left, so there are no lists, and the packs are back through the settle path.
-    assert _lists(client, headers) == []
-    assert _query("SELECT count(*) FROM shopping_items WHERE household_id = $1", org_id)[0][0] == 0
+    # The plan is gone with its lists, and the hand-added dinner's list stays, with its id and its state.
+    (kept,) = _lists(client, headers)
+    assert kept["id"] == hand["id"] and kept["planId"] is None
+    assert _items(kept)["Bacon"]["status"] == "inBasket"
     kitchen.plan(org_id, {2: "Soppa"})
     _settle(org_id)
     fresh = _lists(client, headers)[0]
-    assert fresh["id"] != big["id"] and "Lök" in _amounts(fresh)
+    assert fresh["id"] not in (big["id"], hand["id"]) and fresh["kind"] == "big"
+
+
+def test_hand_added_dinners_make_lists_with_no_plan_and_no_filler_weeks(client, household, kitchen, today):
+    org_id, headers = household
+    assert _lists(client, headers) == []
+
+    _hand_add(client, headers, today + timedelta(days=1), kitchen.recipes["Gryta"])
+    _hand_add(client, headers, today + timedelta(days=22), kitchen.recipes["Soppa"])
+
+    first, third = _lists(client, headers)
+    # One list per week that has a dinner: the weeks between have none, and no list is the big one.
+    assert (first["planId"], first["kind"], first["shoppingDay"]) == (None, "perishables", today.isoformat())
+    assert third["shoppingDay"] == (today + timedelta(days=21)).isoformat() and third["planId"] is None
+    # Dry and freezable goods are on them too, since no big shop covers them.
+    assert _amounts(first) == {"Lök": 200, "Fisk": 600, "Pasta": 400, "Salt": 5}
+    assert _amounts(third) == {"Lök": 200, "Bacon": 200, "Salt": 10}
+    # A list's rows work as any: tick one, and a rebuild keeps it.
+    assert _status(client, headers, first, "Pasta", "inBasket").status_code == 200
+    _settle(org_id)
+    assert _items(_lists(client, headers)[0])["Pasta"]["status"] == "inBasket"
+
+
+# ───────── A plain ingredient side ─────────
+
+
+def test_a_plain_ingredient_side_is_one_item_with_no_amount_per_ingredient_and_list(client, household, kitchen, today):
+    org_id, headers = household
+    plan_id = kitchen.plan(org_id, {0: "Gryta", 1: "Gryta", 9: "Gryta"})
+    for offset in (0, 1, 9):
+        kitchen.side(plan_id, offset, "Broccoli")
+    _settle(org_id)
+
+    big, week_2 = _lists(client, headers)
+
+    broccoli = _items(big)["Broccoli"]
+    assert (broccoli["amount"], broccoli["unit"], broccoli["atHomeAmount"], broccoli["status"]) == (
+        None,
+        None,
+        None,
+        "toBuy",
+    )
+    # One item for the two dinners of week 1, one on week 2's list (Broccoli is perishable), and none summed.
+    assert _items(week_2)["Broccoli"]["amount"] is None
+    assert [item["name"] for item in big["items"]].count("Broccoli") == 1
+    assert _amounts(big)["Pasta"] == 1200  # the pasta is not perishable, so all three dinners shop it on the big list
+
+
+def test_a_plain_side_has_no_amount_at_home_is_ticked_and_bought_like_any_item(client, household, kitchen, today):
+    org_id, headers = household
+    plan_id = kitchen.plan(org_id, {0: "Gryta"})
+    kitchen.side(plan_id, 0, "Broccoli")
+    _settle(org_id)
+    big = _lists(client, headers)[0]
+
+    refused = _at_home(client, headers, big, "Broccoli", 100)
+    assert refused.status_code == 422 and refused.json()["code"] == "atHomeNotApplicable"
+    assert _at_home(client, headers, big, "Broccoli", None).status_code == 200
+    assert _status(client, headers, big, "Broccoli", "inBasket").json()["status"] == "inBasket"
+    done = request(client, "POST", f"{LISTS}/{big['id']}/finish", headers=headers).json()
+    _settle(org_id)
+
+    # Bought for good: gone from the list, and a rebuild doesn't bring it back.
+    assert "Broccoli" not in _items(done) and "Broccoli" not in _items(_lists(client, headers)[0])
+
+
+def test_a_plain_side_next_to_the_same_ingredient_with_an_amount_is_a_row_of_its_own(client, household, kitchen, today):
+    org_id, headers = household
+    kitchen.recipe("Broccolisoppa", {"Broccoli": 300})
+    plan_id = kitchen.plan(org_id, {0: "Broccolisoppa", 1: "Gryta"})
+    kitchen.side(plan_id, 1, "Broccoli")
+    _settle(org_id)
+
+    big = _lists(client, headers)[0]
+
+    rows = [item for item in big["items"] if item["name"] == "Broccoli"]
+    assert sorted(item["amount"] is None for item in rows) == [False, True]
+    assert {item["amount"] for item in rows} == {300, None}
+
+
+def test_a_plain_side_is_moved_into_the_same_ingredients_plain_row_and_keeps_the_amount_apart(
+    client, household, kitchen, today
+):
+    org_id, headers = household
+    plan_id = kitchen.plan(org_id, {0: "Gryta", 9: "Gryta"})
+    kitchen.side(plan_id, 0, "Broccoli")
+    kitchen.side(plan_id, 9, "Broccoli")
+    _settle(org_id)
+    big, week_2 = _lists(client, headers)
+
+    moved = request(
+        client, "POST", _item_path(big, "Broccoli", "move"), headers=headers, json={"toListId": week_2["id"]}
+    )
+
+    assert moved.status_code == 200
+    # Merged into the plain row there, which keeps its id; it stays one row with no amount.
+    assert [item["id"] for item in moved.json()["items"] if item["name"] == "Broccoli"] == [
+        _items(week_2)["Broccoli"]["id"]
+    ]
+    assert "Broccoli" not in _items(_lists(client, headers)[0])
+    _settle(org_id)
+    assert "Broccoli" not in _items(_lists(client, headers)[0])
 
 
 # ───────── What the household does survives a rebuild ─────────
@@ -413,7 +540,8 @@ def test_an_at_home_amount_is_checked_and_a_missing_list_or_item_is_404(client, 
     big = _lists(client, headers)[0]
     nothing = "00000000-0000-0000-0000-000000000000"
 
-    assert _at_home(client, headers, big, "Pasta", 401).status_code == 422
+    too_large = _at_home(client, headers, big, "Pasta", 401)
+    assert too_large.status_code == 422 and too_large.json()["code"] == "atHomeTooLarge"
     assert _at_home(client, headers, big, "Pasta", -1).status_code == 422
     assert _at_home(client, headers, big, "Pasta", 400).json()["atHomeAmount"] == 400
     assert _at_home(client, headers, big, "Pasta", None).json()["atHomeAmount"] is None
@@ -513,26 +641,129 @@ def test_a_move_adds_the_item_to_the_same_ingredient_or_makes_a_row_and_stays_aw
     assert _items(merged.json())["Lök"]["status"] == "toBuy"
     # No such ingredient there: its own row.
     assert row.json()["id"] == week_3["id"] and _amounts(row.json()) == {"Lök": 200, "Fisk": 1200}
+    # The row that wasn't merged keeps its id on the new list, and the merged one is the target's row, with its id.
+    assert _items(row.json())["Fisk"]["id"] == _items(big)["Fisk"]["id"]
+    assert _items(merged.json())["Lök"]["id"] == _items(week_2)["Lök"]["id"]
+    # A change queued for the moved row, sent to the list it is on now, still finds it.
+    queued = request(
+        client,
+        "PUT",
+        f"{LISTS}/{week_3['id']}/items/{_items(big)['Fisk']['id']}/status",
+        headers=headers,
+        json={"status": "inBasket"},
+    )
+    assert queued.status_code == 200 and queued.json()["status"] == "inBasket"
     after = _lists(client, headers)
     assert set(_amounts(after[0])) == {"Pasta", "Salt", "Bacon"} and _amounts(after[1])["Lök"] == 400
     _settle(org_id)
     assert _lists(client, headers) == after
 
 
-def test_a_move_to_its_own_list_or_a_list_that_isnt_there_is_422(client, household, kitchen, today):
+def test_a_move_to_its_own_list_is_422_with_a_code_and_an_unknown_list_is_404_both_ways(
+    client, household, kitchen, today
+):
     org_id, headers = household
     kitchen.plan(org_id, {0: "Gryta"})
     _settle(org_id)
     big = _lists(client, headers)[0]
     nothing = "00000000-0000-0000-0000-000000000000"
 
-    for target in (big["id"], nothing):
-        resp = request(client, "POST", _item_path(big, "Lök", "move"), headers=headers, json={"toListId": target})
-        assert resp.status_code == 422, resp.text
-    resp = request(
+    same = request(client, "POST", _item_path(big, "Lök", "move"), headers=headers, json={"toListId": big["id"]})
+    assert same.status_code == 422 and same.json()["code"] == "moveToSameList"
+    missing_target = request(
+        client, "POST", _item_path(big, "Lök", "move"), headers=headers, json={"toListId": nothing}
+    )
+    assert missing_target.status_code == 404
+    missing_source = request(
         client, "POST", f"{LISTS}/{nothing}/items/{nothing}/move", headers=headers, json={"toListId": big["id"]}
     )
-    assert resp.status_code == 404
+    assert missing_source.status_code == 404
+    # The own-list rule on a list that isn't there is still a 404.
+    gone = request(
+        client, "POST", f"{LISTS}/{nothing}/items/{nothing}/move", headers=headers, json={"toListId": nothing}
+    )
+    assert gone.status_code == 404
+
+
+def test_an_at_home_amount_cut_down_by_a_rebuild_keeps_the_status(client, household, kitchen, today):
+    org_id, headers = household
+    kitchen.plan(org_id, {0: "Gryta"})
+    _settle(org_id)
+    big = _lists(client, headers)[0]
+    assert _at_home(client, headers, big, "Pasta", 300).status_code == 200
+    assert _status(client, headers, big, "Pasta", "haveAtHome").status_code == 200
+    recipe = request(client, "GET", f"/api/v1/recipes/{kitchen.recipes['Gryta']}", headers=headers).json()
+    for line in recipe["lines"]:
+        if line["ingredientId"] == kitchen.ingredients["Pasta"]:
+            line["amount"] = 200
+    recipe.pop("id")
+    put = request(client, "PUT", f"/api/v1/recipes/{kitchen.recipes['Gryta']}", headers=headers, json=recipe)
+    assert put.status_code == 200
+    _settle(org_id)
+
+    pasta = _items(_lists(client, headers)[0])["Pasta"]
+
+    # 300 g at home of 200 g now: cut to 200, and it is still found at home.
+    assert (pasta["amount"], pasta["atHomeAmount"], pasta["status"]) == (200, 200, "haveAtHome")
+
+
+def test_a_draft_merged_into_the_active_plan_keeps_the_lists_their_items_and_statuses(
+    client, household, kitchen, today
+):
+    org_id, headers = household
+    plan_id = kitchen.plan(org_id, {0: "Gryta", 1: "Gryta"})
+    _settle(org_id)
+    before = _lists(client, headers)
+    assert _status(client, headers, before[0], "Pasta", "inBasket").status_code == 200
+    assert _at_home(client, headers, before[0], "Fisk", 100).status_code == 200
+    first = (today + timedelta(days=2)).isoformat()
+    draft = request(
+        client,
+        "POST",
+        "/api/v1/plans",
+        headers=headers,
+        json={"firstDay": first, "lastDay": (today + timedelta(days=9)).isoformat()},
+    )
+    assert draft.status_code == 201, draft.text
+
+    confirmed = request(client, "POST", f"/api/v1/plans/{draft.json()['id']}/confirm", headers=headers)
+
+    # The draft merged into the active plan, which keeps its id, so the list and its items keep theirs too.
+    assert confirmed.status_code == 200 and confirmed.json()["id"] == str(plan_id)
+    after = _lists(client, headers)
+    assert after[0]["id"] == before[0]["id"] and after[0]["planId"] == str(plan_id)
+    for name in ("Pasta", "Fisk"):
+        assert _items(after[0])[name]["id"] == _items(before[0])[name]["id"]
+    assert _items(after[0])["Pasta"]["status"] == "inBasket" and _items(after[0])["Fisk"]["atHomeAmount"] == 100
+    # The plan now runs to the draft's last day, so the weekly list is new, and a queued tick on the old items works.
+    assert len(after) == 2
+    assert _status(client, headers, after[0], "Pasta", "toBuy").status_code == 200
+
+
+# ───────── Polling ─────────
+
+
+def test_the_lists_answer_an_etag_and_304_while_nothing_changed(client, household, kitchen, today):
+    org_id, headers = household
+    kitchen.plan(org_id, {0: "Gryta"})
+    _settle(org_id)
+
+    first = request(client, "GET", LISTS, headers=headers)
+    etag = first.headers["ETag"]
+    same = request(client, "GET", LISTS, headers=headers | {"If-None-Match": etag})
+    weak = request(client, "GET", LISTS, headers=headers | {"If-None-Match": f'"other", W/{etag}'})
+    star = request(client, "GET", LISTS, headers=headers | {"If-None-Match": "*"})
+
+    assert first.status_code == 200 and etag.startswith('"')
+    assert (same.status_code, weak.status_code, star.status_code) == (304, 304, 304)
+    assert same.content == b"" and same.headers["ETag"] == etag
+    # The same answer again has the same tag; any change has another.
+    assert request(client, "GET", LISTS, headers=headers).headers["ETag"] == etag
+    big = first.json()[0]
+    assert _status(client, headers, big, "Pasta", "inBasket").status_code == 200
+    changed = request(client, "GET", LISTS, headers=headers | {"If-None-Match": etag})
+    assert changed.status_code == 200 and changed.headers["ETag"] != etag
+    assert request(client, "GET", LISTS, headers=headers | {"If-None-Match": "nonsense"}).status_code == 200
 
 
 # ───────── The shopping days change ─────────

@@ -234,13 +234,13 @@ class ShoppingList(Base):
             ["plan_id", "household_id"],
             ["plans.id", "plans.household_id"],
             name="shopping_lists_plan_fkey",
-            ondelete="CASCADE",
+            ondelete="SET NULL",
         ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
-    plan_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    plan_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)  # NULL: not the plan's own (hand-added dinners)
     kind: Mapped[str] = mapped_column(Text, nullable=False)  # big or perishables
     shopping_day: Mapped[date] = mapped_column(Date, nullable=False)
     first_day: Mapped[date] = mapped_column(Date, nullable=False)  # the first dinner day the list buys for

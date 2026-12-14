@@ -218,6 +218,11 @@ components:
           answer at all.
         - `noRecipeOnPage` (`422`): the page was fetched, but it has no recipe the import can read (a page that builds
           its recipe with JavaScript, such as Coop's, or one that isn't a recipe).
+        - `atHomeTooLarge` (`422`): the amount found at home is more than the shopping item's amount
+          (`setShoppingItemAtHome`).
+        - `atHomeNotApplicable` (`422`): a shopping item with no amount (a plain ingredient side) can't have an amount
+          at home (`setShoppingItemAtHome`).
+        - `moveToSameList` (`422`): a shopping item can't be moved to the list it is on (`moveShoppingItem`).
 
         More codes may be added, so treat one you don't know as no code.
       enum:
@@ -241,6 +246,9 @@ components:
         - noRecipeOnPage
         - calendarAccessMissing
         - calendarNotWritable
+        - atHomeTooLarge
+        - atHomeNotApplicable
+        - moveToSameList
       examples: [duplicateName]
 
     # ───────── Health ─────────
@@ -2942,8 +2950,10 @@ components:
     ShoppingListKind:
       type: string
       description: >-
-        `big`: the big shop before the plan, which buys week 1 and every dry and freezable item of the whole plan.
-        `perishables`: the weekly shop after it, which buys the perishable (`fresh`) items of its own week.
+        `big`: the active plan's first shop, which buys week 1 and every dry and freezable item of the whole plan.
+        `perishables`: a weekly list. A weekly list of the plan buys the perishable (`fresh`) items of its own week. A
+        weekly list that is not the plan's own (`planId` null, made for hand-added dinners) is also `perishables`, but
+        buys everything its dinners need, dry and freezable goods included, since no big shop covers them.
       enum: [big, perishables]
 
     ShoppingItemStatus:
@@ -2955,10 +2965,17 @@ components:
 
     ShoppingItem:
       type: object
-      description: >-
+      description: |-
         One row of a list: an ingredient, summed over the list's dinners, minus what the freezer covers (see
         `ShoppingList`). A row keeps its `id` for as long as its list exists, also when the list is rebuilt, so a
-        change queued on a phone still finds it.
+        change queued on a phone still finds it. A moved row keeps its `id` on the list it moves to, unless it is
+        merged into a row that list already has, and then that row's `id` stays (see `moveShoppingItem`).
+
+        **A plain ingredient side** (broccoli served with a dinner) adds its ingredient with no amount: an item with
+        `amount` null and `unit` null. A list has one such item per ingredient, merged over all its dinners, apart from
+        the ingredient's item with an amount, if it has one, and it is never added into a sum of real amounts. It is
+        always listed until it is bought (`finishShoppingList`) or found at home (`confirmShoppingInventory`); its
+        `status` works as for other items, but `atHomeAmount` doesn't apply (`setShoppingItemAtHome` answers `422`).
       properties:
         id:
           type: string
@@ -2976,14 +2993,16 @@ components:
           type: [number, 'null']
           description: >-
             What is left to buy, in `unit`, not rounded: the need of the list's dinners less what the freezer covers
-            (`PlanDinner.packs`), less what was bought or found at home for good. Always above 0 for an ingredient
-            item (a row with nothing left is not listed). Null only for a free-text item without an amount.
+            (`PlanDinner.packs`), less what was bought or found at home for good. Above 0 for an item with an amount
+            (a row with nothing left is not listed). Null for a plain ingredient side (see above) and for a free-text
+            item without an amount.
           examples: [1000]
         unit:
           oneOf:
             - $ref: '#/components/schemas/BaseUnit'
             - type: 'null'
-          description: The ingredient's base unit, null for a free-text item without one.
+          description: >-
+            The ingredient's base unit; null when `amount` is null.
         storeCategoryId:
           type: [string, 'null']
           format: uuid
@@ -2993,54 +3012,77 @@ components:
         atHomeAmount:
           type: [number, 'null']
           description: >-
-            The part of `amount` found at home in the inventory (800 of 1000 g), or null. Never more than `amount`.
-            It is not taken off `amount` until the inventory is confirmed (`confirmShoppingInventory`).
+            The part of `amount` found at home in the inventory (800 of 1000 g), or null. Never more than `amount`: when
+            a rebuild lowers `amount` (a dinner changed) a larger `atHomeAmount` is cut down to it, and the `status` stays
+            as it is, `haveAtHome` too. It is not taken off `amount` until the inventory is confirmed
+            (`confirmShoppingInventory`). Always null when `amount` is null.
           examples: [800]
       required: [id, ingredientId, name, amount, unit, storeCategoryId, status, atHomeAmount]
 
     ShoppingList:
       type: object
       description: |-
-        The shopping list of one shopping day of the active plan. **Every shopping day has a list, always**: a day
-        with nothing to buy has `items: []`, and a list is never deleted while its plan is the active one.
+        The shopping list of one shopping day.
 
-        **Which lists there are.** The big shop is the last `bigShoppingDay` (see `HouseholdSettings`) on or before
-        the plan's first day, but not before today when the plan hasn't started. After it come the weekly shops: every
-        `weeklyShoppingDay` after the big shop, as far as the last confirmed dinner. A list is in the order of its
-        `shoppingDay`; the first is the big list.
+        **Which lists there are.** The lists are in the order of their `shoppingDay`, and no two share one.
+        - *The plan's own lists* exist while a plan is active, always, and are never deleted while it is: the big
+          list (`kind` `big`, always the first) and a `perishables` list for every weekly shopping day of the plan.
+          A day with nothing to buy has `items: []`. The big shop is the last `bigShoppingDay` (see
+          `HouseholdSettings`) on or before the plan's first day, but not before today when the plan hasn't started.
+          The weekly shops are every `weeklyShoppingDay` after it, up to the plan's last day.
+        - *Lists that are not the plan's own* (`planId` null, `kind` `perishables`) are made for hand-added dinners
+          (see `listPlanDays`) that no list of the plan covers: one list for every shopping week that has at least one
+          dinner needing something, and none for a week without one, and no empty list in between (no filler). The
+          list's `shoppingDay` is the weekly shopping day on or before its first dinner, also when that day has
+          passed. A household with no active plan and a hand-added dinner has such a list; the big list is the plan's
+          alone.
+        A client can rely on this: the lists in the answer are exactly those to show; the first list is the big one
+        if there is a `big`; a list with `planId` null is `perishables` and holds all of what its dinners need.
 
-        **Which dinners a list buys for.** A dinner belongs to the latest shopping day on or before it, and the dinners
-        before the big shop to the big list. The big list buys every dinner of the plan's first week; from week 2 on
-        it buys only dry and freezable goods (an ingredient that is not `fresh`), and each weekly list buys the
-        `fresh` goods of its own dinners. An ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or
-        neither, never both.
+        **Which dinners a list buys for.** A dinner belongs to the latest weekly shopping day on or before it that is
+        after the big shop; before that, to the big list. The big list buys every dinner of the plan's first week;
+        from week 2 on it buys only dry and freezable goods (an ingredient that is not `fresh`), and each weekly list
+        of the plan buys the `fresh` goods of its own dinners. An ingredient is perishable (`fresh`), freezable
+        (`canBeFrozen`) or neither, never both. The big list's `lastDay` is the plan's last day, or a later dinner's
+        day when one belongs to it; a weekly list's `lastDay` is six days after its shopping day.
 
-        **Which dinners count.** The confirmed ones from today on: the active plan's and the hand-added dinners
-        (see `listPlanDays`). A dinner before today stops counting at midnight. A hand-added dinner inside the
-        active plan's span counts like any plan dinner. One outside the span lands on the list of its own week,
-        dry goods too, and the backend adds that week's list when it has none. A hand-added dinner before the plan's
-        first day lands on the big list. A leftovers day, a freezer day and a day with no dinner need nothing.
-        A cooking day needs its recipe's lines and its side recipe's lines (a plain ingredient side has no amount, so
-        it has no line), scaled to `PlanDinner.servings`.
+        **Which dinners count.** The confirmed ones from today on: the active plan's and the hand-added dinners.
+        A dinner before today stops counting at midnight. A hand-added dinner inside the active plan's span counts
+        like any plan dinner. One before the plan's first day lands on the big list. One after the plan's last day
+        lands on the plan's last weekly list when it is in that week, and otherwise on a list that is not the plan's
+        own, dry goods too. A leftovers day, a freezer day and a day with no dinner need nothing. A cooking day needs
+        its recipe's lines and its side recipe's lines scaled to `PlanDinner.servings`, and its plain ingredient side
+        adds that ingredient with no amount (see `ShoppingItem`).
 
         **The freezer.** What a dinner's `PlanDinner.packs` cover is taken off its need, per ingredient, and never
         below 0. A line has no freezer fields. The lists are rebuilt whenever a day settles, also without a request
         (a pack deleted or added, a plan changed or cleared, a recipe, ingredient or setting edited), so a client
-        re-reads them, and a rebuild keeps every item's status and at-home amount and never brings back what was
-        bought or found at home for good.
+        reads them again now and then, and a rebuild keeps every item's status and at-home amount (cut down to what
+        is left) and never brings back what was bought or found at home for good.
 
-        **When the shopping days change.** A changed `bigShoppingDay` moves the big list (same `id`). A changed
-        `weeklyShoppingDay` dates the weekly lists anew: they get new ids, and the state of the old ones is lost
-        (a request for an old one is `404`). When no plan is active the lists are gone.
+        **What keeps the ids.** A draft merged into the active plan by `confirmPlan` leaves the lists, their items
+        and their statuses as they are, so a change queued before a confirm still finds its item. A changed
+        `bigShoppingDay` moves the big list (same `id`). A changed `weeklyShoppingDay` dates the weekly lists anew:
+        they get new ids, and the state of the old ones is lost (a request for an old one is `404`). Clearing the
+        plan (`clearCurrentPlans`) removes the plan's own lists with their state; the lists of hand-added dinners
+        stay. When nothing is planned there are no lists.
+
+        **Size.** A plan is at most 42 days when it is made, and merging can make it longer; expect at most 100 days:
+        a big list and up to 15 weekly lists, and a few more for hand-added dinners. A list has at most one item for
+        each of the household's ingredients, and one more for each ingredient served as a plain side, so a list is
+        some tens of items and at most a few hundred. `listShoppingLists` answers `ETag` and `304` for a client that
+        polls.
       properties:
         id:
           type: string
           format: uuid
           examples: [5e1c9a47-8d2b-4f60-b3a7-1c4d6e8f0a92]
         planId:
-          type: string
+          type: [string, 'null']
           format: uuid
-          description: The active plan the list belongs to.
+          description: >-
+            The active plan the list belongs to; null for a list that is not the plan's own (see above), also when
+            there is no active plan.
         kind:
           $ref: '#/components/schemas/ShoppingListKind'
         shoppingDay:
@@ -3052,16 +3094,15 @@ components:
           type: string
           format: date
           description: >-
-            The first dinner day the list buys for: the plan's first day for the big list, the shopping day for a
-            weekly one.
+            The first dinner day the list buys for: the plan's first day for the big list (or an earlier hand-added
+            dinner's), the shopping day for a weekly one.
           examples: ['2026-12-19']
         lastDay:
           type: string
           format: date
           description: >-
-            The last dinner day the list buys for: the plan's last day for the big list (it buys dry goods for all of
-            them), the day before the next shopping day for a weekly one, and the last confirmed dinner's day for the
-            last list.
+            The last dinner day the list buys for (see above): the plan's last day for the big list (it buys dry goods
+            for all of them), six days after the shopping day for a weekly one.
           examples: ['2026-12-25']
         items:
           type: array
@@ -3090,9 +3131,11 @@ components:
       properties:
         amount:
           type: [number, 'null']
+          minimum: 0
           description: >-
-            The part of the item's `amount` found at home. Null, or 0, clears it. Not below 0 and not above the
-            item's `amount` (`422`).
+            The part of the item's `amount` found at home. Null, or 0, clears it. Above the item's `amount` is `422`
+            with `code` `atHomeTooLarge`, and any amount above 0 for an item without an `amount` is `422` with
+            `code` `atHomeNotApplicable`; below 0 is `422` too.
           examples: [800]
       required: [amount]
 
@@ -3103,7 +3146,7 @@ components:
         toListId:
           type: string
           format: uuid
-          description: Another list of the same plan.
+          description: Another list of the household.
       required: [toListId]
 
   # ───────── Reusable Responses ─────────
@@ -5656,23 +5699,49 @@ paths:
   /api/v1/shopping-lists:
     get:
       operationId: listShoppingLists
-      summary: The shopping lists of the active plan, one per shopping day, in date order.
+      summary: The household's shopping lists, one per shopping day, in date order.
       description: >-
-        Every shopping day of the active plan has a list, also one with nothing to buy (`items: []`); see
-        `ShoppingList` for which lists there are and what they buy. Without an active plan the answer is `[]`: a draft
-        has no lists, and the hand-added dinners of a household with no active plan make none. The lists are rebuilt
-        when a day settles, also without a request (for example when a freezer pack is deleted or added), so a
-        client reads them again now and then.
+        The plan's own lists and the lists for hand-added dinners; see `ShoppingList` for which lists there are, what
+        they buy and how large the answer can be. Without an active plan the answer holds only the lists of
+        hand-added dinners, and `[]` when there are none. A draft has no lists. The lists are rebuilt when a day
+        settles, also without a request (for example when a freezer pack is deleted or added), so a client reads them
+        again now and then.
+
+
+        The answer carries an `ETag` that changes when any list, item, status or amount does. A client that polls
+        sends it back as `If-None-Match` and gets `304` with no body while nothing changed.
       tags: [ShoppingLists]
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          description: The `ETag` of the answer the client has. `*` and a list of tags are understood.
+          schema:
+            type: string
       responses:
         '200':
-          description: Every list of the active plan, or an empty array when no plan is active.
+          description: Every list. Empty when there are none.
+          headers:
+            ETag:
+              description: A strong validator of this answer.
+              schema:
+                type: string
+            Cache-Control:
+              description: '`no-cache`: a client may keep the answer but asks again with `If-None-Match`.'
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/ShoppingList'
+        '304':
+          description: Nothing changed since the `ETag` in `If-None-Match`. No body.
+          headers:
+            ETag:
+              schema:
+                type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5683,16 +5752,16 @@ paths:
   /api/v1/shopping-lists/confirm-inventory:
     post:
       operationId: confirmShoppingInventory
-      summary: Confirm the inventory on every list of the active plan.
+      summary: Confirm the inventory on every list.
       description: >-
         On every list at once: an item with status `haveAtHome` is removed for good, and an `atHomeAmount` is taken
         off the item's `amount` for good and cleared; an item whose amount reaches 0 is removed. A list left without
         items by it is `finished`. Nothing else changes: statuses `toBuy`, `inBasket` and `nextTime` stay. Sending it
-        again changes nothing more. Without an active plan the answer is `[]`.
+        again changes nothing more. With no lists the answer is `[]`.
       tags: [ShoppingLists]
       responses:
         '200':
-          description: Every list of the active plan as it is now.
+          description: Every list as it is now.
           content:
             application/json:
               schema:
@@ -5720,7 +5789,8 @@ paths:
       description: >-
         Removes the items in the basket (`inBasket`) for good and sets the `nextTime` items back to `toBuy`. It leaves
         `haveAtHome` items alone: they wait for the inventory. A list left without items is `finished`. Sending it
-        again changes nothing more. An unknown list is `404`.
+        again changes nothing more. An unknown list is `404`. It has no body: the statuses are set by
+        `setShoppingItemStatus` first (the extension for a shared basket comes with #167).
       tags: [ShoppingLists]
       responses:
         '200':
@@ -5804,8 +5874,10 @@ paths:
       summary: Set the amount of an item found at home.
       description: >-
         Set, not toggled; the last write wins. The amount is the part of the item's `amount` found at home in the
-        inventory; null or 0 clears it. It changes only the amount: the status stays. An amount below 0 or above the
-        item's `amount` is `422`. An unknown list or item is `404`.
+        inventory; null or 0 clears it. It changes only the amount: the status stays. An amount above the item's
+        `amount` is `422` with `code` `atHomeTooLarge`, an amount above 0 for an item with no `amount` (a plain
+        ingredient side) is `422` with `code` `atHomeNotApplicable`, and one below 0 is `422`. An unknown list or item
+        is `404`.
       tags: [ShoppingLists]
       requestBody:
         required: true
@@ -5847,13 +5919,14 @@ paths:
           format: uuid
     post:
       operationId: moveShoppingItem
-      summary: Move an item to another list of the same plan.
+      summary: Move an item to another list.
       description: >-
-        If the other list has a row for the same ingredient and unit, the amounts, and the at-home amounts, are added
-        into that row and its status becomes `toBuy`. Otherwise the item is added to it as its own row, with status
-        `toBuy`. The item's amount leaves the list it came from, and stays away when that list is rebuilt. The
-        answer is the list the item went to. An unknown source list or item is `404`. A `toListId` that is the item's own
-        list, or isn't a list of the same plan, is `422`.
+        If the other list has a row for the same ingredient and unit (a plain side, with no amount, only meets a plain
+        side), the amounts, and the at-home amounts, are added into that row, which keeps its `id`, and its status
+        becomes `toBuy`. Otherwise the item moves there as its own row with the same `id`, with status `toBuy`. The
+        item's amount leaves the list it came from, and stays away when that list is rebuilt. The answer is the list
+        the item went to. An unknown source list or item, or an unknown `toListId`, is `404`. A `toListId` that is the
+        item's own list is `422` with `code` `moveToSameList`.
       tags: [ShoppingLists]
       requestBody:
         required: true
