@@ -1,4 +1,6 @@
-"""Shopping lists router — thin HTTP layer delegating to ShoppingService."""
+"""Shopping lists router — thin HTTP layer delegating to ShoppingService.
+
+TODO(#78): addShoppingItem and removeShoppingItem answer 501 until the implementation replaces them."""
 
 import hashlib
 import json
@@ -16,7 +18,9 @@ from app.generated.models import (
     ShoppingList,
 )
 from app.household import CurrentHousehold
+from app.request_bodies import ExtraItemBody
 from app.services.deps import get_shopping_service
+from app.services.errors import not_implemented
 from app.services.shopping import ShoppingService
 
 logger = logging.getLogger(__name__)
@@ -95,3 +99,13 @@ async def move_shopping_item(
         "moveShoppingItem | household=%s list=%s item=%s to=%s", household.id, list_id, item_id, body.to_list_id
     )
     return shopping_list
+
+
+@router.post("/{listId}/items", operation_id="addShoppingItem", response_model=ShoppingItem, status_code=201)
+async def add_shopping_item(list_id: ListId, body: ExtraItemBody) -> ShoppingItem:
+    raise not_implemented()  # TODO(#78)
+
+
+@router.delete("/{listId}/items/{itemId}", operation_id="removeShoppingItem", status_code=204)
+async def remove_shopping_item(list_id: ListId, item_id: ItemId) -> None:
+    raise not_implemented()  # TODO(#78)
