@@ -1,7 +1,10 @@
-// PROVISIONAL (#77): an in-memory stand-in for the shopping list endpoints
-// until the backend (#76) serves them. TODO(#76): delete with the provisional
-// parts of api.ts. It is loaded only when VITE_MOCK_API=true (see
-// src/api/mocks.ts). Lists live for the page's lifetime and reset on reload.
+// An in-memory stand-in for the shopping list endpoints, loaded only when
+// VITE_MOCK_API=true (see src/api/mocks.ts). The backend serves the six
+// operations of the contract (#76); the mock follows its rules (#286) and also
+// answers what the contract lacks: extra items (#78), previously bought rows
+// (#80) and the shared basket (#167). TODO(#78, #80, #167): delete those parts
+// as the contract gets them. Lists live for the page's lifetime and reset on
+// reload.
 //
 // The lists are built the first time they're asked for after a plan is
 // confirmed, by a simple stand-in for the backend's rules (#25):
@@ -44,9 +47,9 @@ import { t } from '@/lib/i18n'
 import type {
   ExtraItemInput,
   FinishResult,
-  ItemStatus,
   Shopper,
   ShoppingItem,
+  ShoppingItemStatus,
   ShoppingList,
   ShoppingListKind,
   ShoppingOp
@@ -240,12 +243,17 @@ const YOU: Shopper = {
   name: 'Du'
 }
 
-function problem(status: number, title: string, detail: string) {
+function problem(status: number, title: string, detail: string, code?: string) {
   return Response.json(
     {
       status,
       title,
-      detail
+      detail,
+      ...(code
+        ? {
+            code
+          }
+        : {})
     },
     {
       status,
@@ -556,12 +564,49 @@ export function createShoppingMockHandler({
       } satisfies Partial<FinishResult>)
     }
     const body = (await request.json()) as {
-      status?: ItemStatus
+      status?: ShoppingItemStatus
       toListId?: string
       amount?: number | null
     }
-    if (type === 'move' && !before.some((c) => c.id === body.toListId)) {
-      return notFound('No shopping list to move to with that id.')
+    if (type === 'move') {
+      if (!before.some((c) => c.id === body.toListId)) {
+        return notFound('No shopping list to move to with that id.')
+      }
+      if (body.toListId === listId) {
+        return problem(
+          422,
+          'Unprocessable Content',
+          "An item can't be moved to the list it is on.",
+          'moveToSameList'
+        )
+      }
+    }
+    if (type === 'atHome') {
+      const item = list.items.find((candidate) => candidate.id === itemId)
+      const amount = body.amount ?? null
+      if (amount !== null && amount < 0) {
+        return problem(
+          422,
+          'Unprocessable Content',
+          "The amount at home can't be below 0."
+        )
+      }
+      if (amount !== null && amount > 0 && item?.amount === null) {
+        return problem(
+          422,
+          'Unprocessable Content',
+          "An item with no amount can't have an amount at home.",
+          'atHomeNotApplicable'
+        )
+      }
+      if (amount !== null && item?.amount != null && amount > item.amount) {
+        return problem(
+          422,
+          'Unprocessable Content',
+          "The amount at home is more than the item's amount.",
+          'atHomeTooLarge'
+        )
+      }
     }
     const op = {
       type,

@@ -267,6 +267,87 @@ describe('createShoppingMockHandler', () => {
     expect(confirmed.items).toHaveLength(big.items.length - 1)
   })
 
+  it('turns down what the contract does (#286)', async () => {
+    const handle = createShoppingMockHandler({
+      activePlan: async () => plan(),
+      recipes: () => recipes,
+      ingredients: () => ingredients,
+      settings: () => DEFAULT_SETTINGS
+    })
+    const [big, week] = await answer(
+      handle,
+      new Request('https://api.test/api/v1/shopping-lists')
+    )
+    // A dry good, so the weekly list has no row to merge it into.
+    const item = big.items.find(
+      (candidate: { ingredientId: string }) =>
+        !week.items.some(
+          (other: { ingredientId: string }) =>
+            other.ingredientId === candidate.ingredientId
+        )
+    )
+    const put = (path: string, method: string, body: unknown) =>
+      handle(
+        new Request(
+          `https://api.test/api/v1/shopping-lists/${big.id}/items/${item.id}/${path}`,
+          {
+            method,
+            body: JSON.stringify(body)
+          }
+        )
+      )
+    const tooLarge = await put('at-home', 'PUT', {
+      amount: item.amount + 1
+    })
+    expect(tooLarge?.status).toBe(422)
+    expect(await tooLarge?.json()).toMatchObject({
+      code: 'atHomeTooLarge'
+    })
+    const sameList = await put('move', 'POST', {
+      toListId: big.id
+    })
+    expect(sameList?.status).toBe(422)
+    expect(await sameList?.json()).toMatchObject({
+      code: 'moveToSameList'
+    })
+    expect(
+      (
+        await put('move', 'POST', {
+          toListId: 'nope'
+        })
+      )?.status
+    ).toBe(404)
+    // An unknown source list is 404 too.
+    const unknown = await handle(
+      new Request(
+        `https://api.test/api/v1/shopping-lists/nope/items/${item.id}/status`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            status: 'toBuy'
+          })
+        }
+      )
+    )
+    expect(unknown?.status).toBe(404)
+    // A moved row keeps its id when it isn't merged.
+    const moved = await answer(
+      handle,
+      new Request(
+        `https://api.test/api/v1/shopping-lists/${big.id}/items/${item.id}/move`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            toListId: week.id
+          })
+        }
+      )
+    )
+    expect(moved.items.map((moved: { id: string }) => moved.id)).toContain(
+      item.id
+    )
+  })
+
   it('adds extra items, and removes them but not recipe items', async () => {
     const handle = createShoppingMockHandler({
       activePlan: async () => plan(),

@@ -1,17 +1,20 @@
 // What each change to the shopping lists does, as plain functions. The UI
 // uses them to show changes that are still on their way to the server (or
 // waiting for the signal), and the provisional mock uses them as its rules.
-// TODO(#76): the backend owns these rules; keep this in step with it.
+// The backend owns these rules (#76); keep this in step with it.
 import type {
   FinishOp,
-  ItemStatus,
   Shopper,
   ShoppingItem,
+  ShoppingItemStatus,
   ShoppingList,
   ShoppingOp
 } from './api'
 
-function withStatus(item: ShoppingItem, status: ItemStatus): ShoppingItem {
+function withStatus(
+  item: ShoppingItem,
+  status: ShoppingItemStatus
+): ShoppingItem {
   return item.status === status
     ? item
     : {
@@ -179,7 +182,8 @@ function applyToList(list: ShoppingList, op: ShoppingOp): ShoppingList {
           item.id === op.itemId
             ? {
                 ...item,
-                atHomeAmount: op.amount
+                // null or 0 clears it.
+                atHomeAmount: op.amount || null
               }
             : item
         )

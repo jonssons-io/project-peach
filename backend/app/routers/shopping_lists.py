@@ -16,6 +16,7 @@ from app.generated.models import (
     ShoppingList,
 )
 from app.household import CurrentHousehold
+from app.request_bodies import ExtraItemBody
 from app.services.deps import get_shopping_service
 from app.services.shopping import ShoppingService
 
@@ -101,3 +102,20 @@ async def move_shopping_item(
         "moveShoppingItem | household=%s list=%s item=%s to=%s", household.id, list_id, item_id, body.to_list_id
     )
     return shopping_list
+
+
+@router.post("/{listId}/items", operation_id="addShoppingItem", response_model=ShoppingItem, status_code=201)
+async def add_shopping_item(
+    list_id: ListId, body: ExtraItemBody, household: CurrentHousehold, service: Service, response: Response
+) -> ShoppingItem:
+    item, added = await service.add(household, list_id, body)
+    if not added:
+        response.status_code = 200
+    logger.info("addShoppingItem | household=%s list=%s item=%s added=%s", household.id, list_id, item.id, added)
+    return item
+
+
+@router.delete("/{listId}/items/{itemId}", operation_id="removeShoppingItem", status_code=204)
+async def remove_shopping_item(list_id: ListId, item_id: ItemId, household: CurrentHousehold, service: Service) -> None:
+    await service.remove(household, list_id, item_id)
+    logger.info("removeShoppingItem | household=%s list=%s item=%s", household.id, list_id, item_id)

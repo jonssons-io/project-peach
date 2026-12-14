@@ -9,7 +9,12 @@ from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+import pytest
+from fastapi import HTTPException
+
+from app.generated.models import ExtraItemInput
 from app.repositories.protocols import IngredientSideFields, RecipeSideFields, StoredShoppingItem, StoredShoppingList
+from app.services.household import Household
 from app.services.packs import Taken
 from app.services.shopping import ShoppingService
 from app.services.shopping_build import (
@@ -200,12 +205,23 @@ class FakeRepo:
         self.lists: list[StoredShoppingList] = []
         self.rows: list[StoredShoppingItem] = []
         self.writes = 0
+        self.categories: set[UUID] = set()
 
     async def lock_lists(self, household_id, list_ids=None):
-        return list(self.lists)
+        return [s for s in self.lists if list_ids is None or s.id in list_ids]
 
     async def items(self, household_id, list_ids=None):
-        return list(self.rows)
+        return [r for r in self.rows if list_ids is None or r.list_id in list_ids]
+
+    async def add_extra(self, household_id, item):
+        if any(r.id == item.id for r in self.rows):
+            return False
+        self.writes += 1
+        self.rows.append(item)
+        return True
+
+    async def has_store_category(self, household_id, category_id):
+        return category_id in self.categories
 
     async def create_lists(self, household_id, lists):
         self.writes += 1
@@ -371,3 +387,170 @@ def test_a_list_keeps_its_id_when_its_days_change_and_a_weekly_list_is_keyed_by_
     big = next(s for s in repo.lists if s.kind == BIG)
     assert big.id == before[FIRST] and big.shopping_day != FIRST
     assert after[FIRST + timedelta(days=7)].id == before[FIRST + timedelta(days=7)]
+
+
+# ───────── Extra items (#78) ─────────
+
+HOUSEHOLD = Household(id="org", user_id="user")
+
+
+def _extra(name="Toalettpapper", amount=None, unit=None, category=None, item_id=None) -> ExtraItemInput:
+    return ExtraItemInput.model_validate(
+        {"id": item_id or uuid4(), "name": name, "amount": amount, "unit": unit, "storeCategoryId": category}
+    )
+
+
+def _plan_lists(repo: FakeRepo, service: ShoppingService, amount="200"):
+    _sync(service, _wanted(amount))
+    return next(s for s in repo.lists if s.kind == BIG), next(s for s in repo.lists if s.kind == PERISHABLES)
+
+
+def _add(service, list_id, body):
+    return asyncio.run(service.add(HOUSEHOLD, list_id, body))
+
+
+def test_an_extra_item_is_added_never_merged_and_a_rebuild_leaves_it_alone():
+    repo, listener = FakeRepo(), Listener()
+    service = ShoppingService(repo, listener)
+    big, _ = _plan_lists(repo, service)
+    heard = listener.heard
+
+    first, added = _add(service, big.id, _extra("Lök", 3, "pieces"))
+    second, _ = _add(service, big.id, _extra("Lök", 3, "pieces"))
+
+    assert added and first.ingredient_id is None and (first.amount, first.unit, first.status) == (3, "pieces", "toBuy")
+    assert first.id != second.id and [r.name for r in repo.rows].count("Lök") == 3
+    assert listener.heard == heard + 2
+    # A rebuild with the same wishes writes nothing; one that drops the plan's own row keeps the extras.
+    writes = repo.writes
+    assert _sync(service, _wanted("200")) is False and repo.writes == writes
+    assert _sync(service, Wanted(_wanted("1").lists, {})) is True
+    assert {r.id for r in repo.rows if r.origin == "extra"} == {first.id, second.id}
+
+
+def test_an_extra_item_without_an_amount_is_stored_as_1_and_shown_with_none():
+    repo = FakeRepo()
+    service = ShoppingService(repo, Listener())
+    big, _ = _plan_lists(repo, service)
+
+    item, _ = _add(service, big.id, _extra())
+
+    assert (item.amount, item.unit) == (None, None)
+    row = next(r for r in repo.rows if r.id == item.id)
+    assert (row.planned, row.adjust, row.origin, row.unit) == (0, 1, "extra", None)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(service.set_at_home(HOUSEHOLD, big.id, item.id, 1))
+    assert error.value.status_code == 422
+
+
+def test_a_replayed_id_changes_nothing_tells_nobody_and_answers_with_the_stored_item_also_when_bought_or_moved():
+    repo, listener = FakeRepo(), Listener()
+    service = ShoppingService(repo, listener)
+    big, weekly = _plan_lists(repo, service)
+    item_id = uuid4()
+    item, added = _add(service, big.id, _extra("Mjölk", 2, "ml", item_id=item_id))
+    writes, heard = repo.writes, listener.heard
+
+    again, replay = _add(service, big.id, _extra("Annat", 9, "g", item_id=item_id))
+    elsewhere, replay_elsewhere = _add(service, weekly.id, _extra("Annat", item_id=item_id))
+    assert (added, replay, replay_elsewhere) == (True, False, False)
+    assert again == item == elsewhere
+    assert (repo.writes, listener.heard) == (writes, heard)
+
+    # Bought for good: not listed any more, still answered, with amount 0.
+    row = next(r for r in repo.rows if r.id == item_id)
+    _set(repo, row, settled=Decimal(2))
+    bought, replay_bought = _add(service, big.id, _extra("Mjölk", 2, "ml", item_id=item_id))
+    assert replay_bought is False and bought.amount == 0 and bought.id == item_id
+    # An unknown list is 404 whatever the id.
+    with pytest.raises(HTTPException) as error:
+        _add(service, uuid4(), _extra(item_id=item_id))
+    assert error.value.status_code == 404
+
+
+def test_an_extra_item_is_refused_when_its_amount_unit_or_category_are_wrong():
+    repo = FakeRepo()
+    service = ShoppingService(repo, Listener())
+    big, _ = _plan_lists(repo, service)
+    for body in (_extra(amount=2), _extra(unit="g"), _extra(amount=0.00001, unit="g"), _extra(category=uuid4())):
+        with pytest.raises(HTTPException) as error:
+            _add(service, big.id, body)
+        assert error.value.status_code == 422
+    category = uuid4()
+    repo.categories.add(category)
+    assert _add(service, big.id, _extra(category=category))[1] is True
+
+
+def test_only_an_extra_item_can_be_removed_and_the_list_is_not_finished_by_it():
+    repo, listener = FakeRepo(), Listener()
+    service = ShoppingService(repo, listener)
+    big, weekly = _plan_lists(repo, service)
+    item, _ = _add(service, big.id, _extra("Tvål"))
+    plan_row = _row(repo, "Lök")
+    heard = listener.heard
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(service.remove(HOUSEHOLD, big.id, plan_row.id))
+    assert error.value.status_code == 409
+    for list_id, item_id in ((weekly.id, item.id), (big.id, uuid4()), (uuid4(), item.id)):
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(service.remove(HOUSEHOLD, list_id, item_id))
+        assert error.value.status_code == 404
+    assert listener.heard == heard
+
+    asyncio.run(service.remove(HOUSEHOLD, big.id, item.id))
+    assert all(r.id != item.id for r in repo.rows) and listener.heard == heard + 1
+
+
+def _cleared(repo, service, big, weekly):
+    """The plan is gone (a clear): no lists wanted."""
+    assert _sync(service, Wanted((), {})) is True
+
+
+def test_a_clear_keeps_a_list_with_extras_and_a_new_plan_moves_a_big_lists_extras_into_its_big_list():
+    repo, listener = FakeRepo(), Listener()
+    service = ShoppingService(repo, listener)
+    big, weekly = _plan_lists(repo, service)
+    on_big, _ = _add(service, big.id, _extra("Tvål"))
+    on_weekly, _ = _add(service, weekly.id, _extra("Tomater", 2, "pieces"))
+
+    _cleared(repo, service, big, weekly)
+
+    # Both lists stay with the same ids, no plan, their kind and day; the plan's own rows are gone.
+    assert {s.id: (s.kind, s.plan_id, s.shopping_day) for s in repo.lists} == {
+        big.id: (BIG, None, big.shopping_day),
+        weekly.id: (PERISHABLES, None, weekly.shopping_day),
+    }
+    assert {r.id for r in repo.rows} == {on_big.id, on_weekly.id}
+    writes, heard = repo.writes, listener.heard
+    assert _sync(service, Wanted((), {})) is False and (repo.writes, listener.heard) == (writes, heard)
+
+    # A new plan: its big list takes the old big list's extras (ids kept); the weekly list is reused by its day.
+    other = uuid4()
+    assert _sync(service, _wanted("200", plan=other)) is True
+    new_big = next(s for s in repo.lists if s.kind == BIG)
+    new_weekly = next(s for s in repo.lists if s.id == weekly.id)
+    assert new_big.id != big.id and new_big.plan_id == other and new_weekly.plan_id == other
+    assert {r.id: r.list_id for r in repo.rows if r.origin == "extra"} == {
+        on_big.id: new_big.id,
+        on_weekly.id: weekly.id,
+    }
+    assert sum(s.kind == BIG for s in repo.lists) == 1
+
+
+def test_a_plan_less_list_whose_dinner_went_keeps_its_extras_and_an_emptied_one_goes():
+    repo, listener = FakeRepo(), Listener()
+    service = ShoppingService(repo, listener)
+    day = FIRST + timedelta(days=21)
+    hand = Wanted((ListSpec(PERISHABLES, day, day, day + timedelta(days=6), None),), {})
+    _sync(service, hand)
+    stored = repo.lists[0]
+    held, _ = _add(service, stored.id, _extra("Tvål"))
+
+    assert _sync(service, Wanted((), {})) is False  # kept as it is: nothing to write
+    assert [s.id for s in repo.lists] == [stored.id]
+    # A bought extra no longer holds the list; a removed one doesn't either.
+    asyncio.run(service.remove(HOUSEHOLD, stored.id, held.id))
+    assert _sync(service, Wanted((), {})) is True
+    assert repo.lists == [] and repo.rows == []
+    assert _sync(service, Wanted((), {})) is False

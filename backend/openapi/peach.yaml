@@ -223,6 +223,8 @@ components:
         - `atHomeNotApplicable` (`422`): a shopping item with no amount (a plain ingredient side) can't have an amount
           at home (`setShoppingItemAtHome`).
         - `moveToSameList` (`422`): a shopping item can't be moved to the list it is on (`moveShoppingItem`).
+        - `notExtraItem` (`409`): only a free-text (extra) shopping item can be removed; an item that comes from a
+          recipe can't (`removeShoppingItem`).
 
         More codes may be added, so treat one you don't know as no code.
       enum:
@@ -249,6 +251,7 @@ components:
         - atHomeTooLarge
         - atHomeNotApplicable
         - moveToSameList
+        - notExtraItem
       examples: [duplicateName]
 
     # ───────── Health ─────────
@@ -2984,7 +2987,7 @@ components:
         ingredientId:
           type: [string, 'null']
           format: uuid
-          description: The ingredient. Null for a free-text item (#78; none exist yet).
+          description: The ingredient. Null for a free-text (extra) item added with `addShoppingItem`.
         name:
           type: string
           description: The ingredient's name, as it is now, or the free text.
@@ -3028,7 +3031,7 @@ components:
         - *The plan's own lists* exist while a plan is active, always, and are never deleted or hidden while it
           is: the big list (`kind` `big`, always the first) and a `perishables` list for every weekly shopping day of
           the plan. A day with nothing to buy has `items: []`, and keeps its `id` across rebuilds, so it is always
-          there to move an item onto (`moveShoppingItem`) or to add an extra item to (#78). The big shop is the last `bigShoppingDay` (see
+          there to move an item onto (`moveShoppingItem`) or to add an extra item to (`addShoppingItem`). The big shop is the last `bigShoppingDay` (see
           `HouseholdSettings`) on or before the plan's first day, but not before today when the plan hasn't started.
           The weekly shops are every `weeklyShoppingDay` after it, up to the plan's last day.
         - *Lists outside the plan's range* (`planId` null, `kind` `perishables`) are made for hand-added dinners
@@ -3038,8 +3041,13 @@ components:
           list's `shoppingDay` is the weekly shopping day on or before its first dinner, also when that day has
           passed. A household with no active plan and a hand-added dinner has such a list; the big list is the plan's
           alone.
+        - *A list that holds extra items* (`addShoppingItem`) is never deleted with its plan or dinners: when the plan
+          is cleared or replaced, or the dinners that made a list are gone, the list stays with its `kind`, `shoppingDay`
+          and `id` and `planId` null (so a `big` list can have a null `planId` then), and goes when its last extra item
+          is removed. A new plan's big list takes over the extra items of such a left-over big list, which keep their
+          ids. Items that came from a recipe disappear from a left-over list as they do from any list.
         A client never works out shopping days or lists itself: the lists in the answer are exactly those to show; the first list is the big one
-        if there is a `big`; a list with `planId` null is `perishables` and holds all of what its dinners need.
+        if there is a `big`; a list with `planId` null is `perishables` and holds all of what its dinners need, unless it is a left-over list with extra items as above.
 
         **Which dinners a list buys for.** A dinner belongs to the latest weekly shopping day on or before it that is
         after the big shop; before that, to the big list. The big list buys every dinner of the plan's first week;
@@ -3140,6 +3148,39 @@ components:
             `code` `atHomeNotApplicable`; below 0 is `422` too.
           examples: [800]
       required: [amount]
+
+    ExtraItemInput:
+      type: object
+      description: >-
+        The body of `addShoppingItem`, a free-text item for a list, with an id the client chose.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: >-
+            Chosen by the client (a UUID it generates), so an item added offline can be checked off, moved or removed
+            before it is sent, and a retry after a lost response adds nothing twice. Ids are scoped to the household.
+          examples: [5b2e9c1a-7d3f-4e86-a1c4-0f8d6b3e2a97]
+        name:
+          $ref: '#/components/schemas/Name'
+        amount:
+          type: [number, 'null']
+          exclusiveMinimum: 0
+          description: >-
+            How much to buy, in `unit`, or null for an item with no amount. Above 0.
+          examples: [2]
+        unit:
+          oneOf:
+            - $ref: '#/components/schemas/BaseUnit'
+            - type: 'null'
+          description: >-
+            Null exactly when `amount` is null; an amount without a unit, or a unit without an amount, is `422`.
+        storeCategoryId:
+          type: [string, 'null']
+          format: uuid
+          description: One of the household's store categories, or null. A category the household doesn't have is `422`.
+          examples: [3f6c2a8e-5b1d-4c7e-9a0f-2d4b6e8c1a35]
+      required: [id, name, amount, unit, storeCategoryId]
 
     ShoppingItemMoveInput:
       type: object
@@ -5959,6 +6000,108 @@ paths:
           $ref: '#/components/responses/NoActiveHousehold'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/shopping-lists/{listId}/items:
+    parameters:
+      - name: listId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: addShoppingItem
+      summary: Add a free-text (extra) item to a list, with an id the client chose.
+      description: |-
+        Works on every list, an empty one and a finished one too. This is also how a usual item (`listUsualItems`) is
+        put on a list: the client sends its name, store category and unit as an ordinary extra item, with an amount if
+        it has a unit. Nothing links the item to the usual item afterwards.
+
+        The new item is an ordinary `ShoppingItem` in the list's `items`: `ingredientId` null, `status` `toBuy`,
+        `atHomeAmount` null. Status, at-home amount, move, finish and confirm inventory work on it as on other items,
+        and it is never merged into another row, not by `moveShoppingItem` either; two extra items named alike stay
+        two rows. A rebuild of the lists from the plan never changes, hides or removes an extra item. Adding an item to
+        a finished list makes it not finished, as it shows an item.
+
+        An item without an amount (`amount` and `unit` null) behaves as a plain ingredient side does: it is listed
+        until it is bought or found at home, and `setShoppingItemAtHome` answers `422` `atHomeNotApplicable`.
+
+        **Safe to send again.** If the household already has an item with this `id`, on any of its lists, nothing is
+        added or changed and the answer is `200` with the item as it is stored now, whatever the body or the `listId`
+        say (it may have been moved since). That includes an item that was bought or found at home for good and is no
+        longer listed: it answers `200` too, with `amount` 0 (or null if it had none), so a queued add that is
+        replayed late never fails. A client that wants another item sends a new `id`. A new item is `201`.
+
+        A `listId` that is not one of the household's lists is `404`, also for a replayed `id`. A blank `name`, an
+        `amount` that is not above 0, an `amount` without a `unit` (or the other way round) and a `storeCategoryId` the
+        household doesn't have are `422`.
+      tags: [ShoppingLists]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExtraItemInput'
+      responses:
+        '200':
+          description: The household already had an item with this `id`. It is returned as it is stored, unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShoppingItem'
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShoppingItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/shopping-lists/{listId}/items/{itemId}:
+    parameters:
+      - name: listId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: removeShoppingItem
+      summary: Remove a free-text (extra) item from a list.
+      description: >-
+        Only an extra item can be removed: an item with an `ingredientId` is `409` with `code` `notExtraItem` (it
+        comes from the plan; tick it as at home or leave it for next time instead). An unknown list, an item that
+        isn't a listed item of that list (also one that was bought or moved away), is `404`. Removing doesn't
+        make the list finished: a list emptied this way shows nothing, it is not "done shopping".
+      tags: [ShoppingLists]
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
