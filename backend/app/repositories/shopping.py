@@ -7,10 +7,11 @@ from datetime import date
 from uuid import UUID
 
 from sqlalchemy import and_, delete, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.expression import collate
 
-from app.db.models import Plan, PlanDay, ShoppingItem, ShoppingList
+from app.db.models import Plan, PlanDay, ShoppingItem, ShoppingList, StoreCategory
 from app.repositories.names import SORT_COLLATION
 from app.repositories.protocols import ACTIVE_STATUS, HAND_STATUS, StoredShoppingItem, StoredShoppingList
 
@@ -124,6 +125,37 @@ class ShoppingRepository:
             for item in items
         )
         await self._session.flush()
+
+    async def add_extra(self, household_id: str, item: StoredShoppingItem) -> bool:
+        # ON CONFLICT: the same id added at the same moment on another list is a replay, not an error that would
+        # poison the transaction.
+        result = await self._session.execute(
+            insert(ShoppingItem)
+            .values(
+                id=item.id,
+                household_id=household_id,
+                list_id=item.list_id,
+                ingredient_id=None,
+                name=item.name,
+                unit=item.unit,
+                store_category_id=item.store_category_id,
+                planned=item.planned,
+                adjust=item.adjust,
+                settled=item.settled,
+                status=item.status,
+                at_home_amount=None,
+                origin="extra",
+            )
+            .on_conflict_do_nothing(index_elements=[ShoppingItem.household_id, ShoppingItem.id])
+            .returning(ShoppingItem.id)
+        )
+        return result.first() is not None
+
+    async def has_store_category(self, household_id: str, category_id: UUID) -> bool:
+        result = await self._session.execute(
+            select(StoreCategory.id).where(StoreCategory.household_id == household_id, StoreCategory.id == category_id)
+        )
+        return result.first() is not None
 
     async def update_item(self, household_id: str, item_id: UUID, **fields: object) -> None:
         unknown = set(fields) - _UPDATABLE

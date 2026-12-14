@@ -14,18 +14,20 @@ after the locks are taken.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from decimal import Decimal
 from typing import Protocol
 from uuid import UUID, uuid4
 
 from app.generated.models import (
+    ExtraItemInput,
     ProblemCode,
     ShoppingItem,
     ShoppingItemStatus,
     ShoppingList,
 )
 from app.repositories.protocols import ShoppingRepositoryProtocol, StoredShoppingItem, StoredShoppingList
-from app.services.errors import not_found, unprocessable
+from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
 from app.services.shopping_build import BIG, PLAIN_AMOUNT, QUANTUM, Wanted
 
@@ -36,6 +38,9 @@ HAVE_AT_HOME = ShoppingItemStatus.HAVE_AT_HOME.value
 NEXT_TIME = ShoppingItemStatus.NEXT_TIME.value
 ZERO = Decimal(0)
 SIDE = "side"
+EXTRA = "extra"
+# NUMERIC(14, 4) holds amounts below this.
+MAX_AMOUNT = Decimal(10) ** 10
 
 
 class ShoppingChangesProtocol(Protocol):
@@ -53,11 +58,16 @@ def _shown(item: StoredShoppingItem) -> bool:
     return item.amount > 0
 
 
+def _plain(item: StoredShoppingItem) -> bool:
+    """An item with no amount: a plain ingredient side, or an extra item added without one (stored as 1, no unit)."""
+    return item.origin == SIDE or (item.origin == EXTRA and item.unit is None)
+
+
 def _item_model(item: StoredShoppingItem) -> ShoppingItem:
-    # A plain ingredient side has no amount, no unit and nothing at home.
-    plain = item.origin == SIDE
-    amount = item.amount
-    at_home = None if plain or item.at_home_amount is None else min(item.at_home_amount, amount)
+    # An item with no amount has no unit and nothing at home. A row that is no longer listed (bought) shows 0.
+    plain = _plain(item)
+    amount = max(item.amount, ZERO)
+    at_home = None if plain or item.at_home_amount is None or amount == 0 else min(item.at_home_amount, amount)
     return ShoppingItem.model_validate(
         {
             "id": item.id,
@@ -137,17 +147,62 @@ class ShoppingService:
                 )
                 changed = True
         kept = set(ids.values())
-        stale = [stored.id for stored in lists if stored.id not in kept]
+        stale = [stored for stored in lists if stored.id not in kept]
+        rehome: list[StoredShoppingItem] = []
         if stale:
-            await self._repo.delete_lists(household_id, stale)
-            changed = True
+            drop, keep_plan_less, rehome, purge = await self._stale(
+                household_id, stale, new_big=ids.get(BIG) is not None
+            )
+            if purge:
+                await self._repo.delete_items(household_id, purge)
+                changed = True
+            if drop:
+                await self._repo.delete_lists(household_id, drop)
+                changed = True
+            for stored in keep_plan_less:
+                await self._repo.update_list(
+                    household_id, stored.id, None, stored.shopping_day, stored.first_day, stored.last_day
+                )
+                changed = True
         if create:
             await self._repo.create_lists(household_id, create)  # type: ignore[arg-type]
+            changed = True
+        if rehome:
+            await self._repo.insert_items(household_id, [replace(row, list_id=ids[BIG]) for row in rehome])
             changed = True
         changed = await self._sync_items(household_id, wanted, ids) or changed
         if changed:
             self._changes.changed(household_id)
         return changed
+
+    async def _stale(
+        self, household_id: str, stale: Sequence[StoredShoppingList], *, new_big: bool
+    ) -> tuple[list[UUID], list[StoredShoppingList], list[StoredShoppingItem], list[UUID]]:
+        """What to do with the lists the plan no longer wants (#78): one that holds a listed extra item is kept, with
+        no plan, and goes when it holds none. A big list is the exception: the household has one, so when a new big
+        list is made (`new_big`) the old one's extra items go into it, with their ids, and the old one is dropped.
+        A kept list loses its other rows: what the plan needed there goes with the plan."""
+        rows = await self._repo.items(household_id, [stored.id for stored in stale])
+        extras: dict[UUID, list[StoredShoppingItem]] = {}
+        for row in rows:
+            if row.origin == EXTRA and _shown(row):
+                extras.setdefault(row.list_id, []).append(row)
+        drop: list[UUID] = []
+        keep: list[StoredShoppingList] = []
+        rehome: list[StoredShoppingItem] = []
+        purge: list[UUID] = []
+        for stored in stale:
+            held = extras.get(stored.id)
+            if not held:
+                drop.append(stored.id)
+            elif stored.kind == BIG and new_big:
+                rehome.extend(held)
+                drop.append(stored.id)
+            else:
+                purge.extend(row.id for row in rows if row.list_id == stored.id and row.origin != EXTRA)
+                if stored.plan_id is not None:
+                    keep.append(stored)
+        return drop, keep, rehome, purge
 
     async def _sync_items(self, household_id: str, wanted: Wanted, ids: dict[object, UUID]) -> bool:
         listed = set(ids.values())
@@ -272,9 +327,9 @@ class ShoppingService:
         if value is not None and value < 0:
             raise unprocessable(f"amount can't be below 0: {amount}.")
         value = value or None
-        if value is not None and item.origin == SIDE:
+        if value is not None and _plain(item):
             raise unprocessable(
-                "An item with no amount (a plain ingredient side) can't have an amount at home.",
+                "An item with no amount (a plain side or an extra item without one) can't have an amount at home.",
                 code=ProblemCode.AT_HOME_NOT_APPLICABLE,
             )
         if value is not None and value > item.amount:
@@ -407,3 +462,54 @@ class ShoppingService:
             )
         self._changes.changed(household.id)
         return (await self._models(household.id, [to_list_id]))[0]
+
+    # ───────── Extra items (#78) ─────────
+
+    async def add(self, household: Household, list_id: UUID, body: ExtraItemInput) -> tuple[ShoppingItem, bool]:
+        """The item, and whether it was added. An id the household already has, on any list and listed or not, is
+        returned as stored, whatever the body or the list say: a replay changes nothing and tells nobody."""
+        lists = await self._repo.lock_lists(household.id, {list_id})
+        if not lists:
+            raise not_found(NOT_FOUND)
+        amount, unit = self._extra_amount(body)
+        category = body.store_category_id
+        if category is not None and not await self._repo.has_store_category(household.id, category):
+            raise unprocessable(f"storeCategoryId is not one of the household's store categories: {category}.")
+        row = StoredShoppingItem(
+            id=body.id,
+            list_id=list_id,
+            ingredient_id=None,
+            name=body.name,
+            unit=unit,
+            store_category_id=category,
+            planned=ZERO,
+            adjust=PLAIN_AMOUNT if amount is None else amount,
+            settled=ZERO,
+            status=TO_BUY,
+            at_home_amount=None,
+            origin=EXTRA,
+        )
+        added = await self._repo.add_extra(household.id, row)
+        if added:
+            self._changes.changed(household.id)
+        return await self._item(household.id, body.id), added
+
+    @staticmethod
+    def _extra_amount(body: ExtraItemInput) -> tuple[Decimal | None, str | None]:
+        if (body.amount is None) != (body.unit is None):
+            raise unprocessable("amount and unit must both be given or both be null.")
+        if body.amount is None or body.unit is None:
+            return None, None
+        amount = Decimal(str(body.amount)).quantize(QUANTUM)
+        if amount <= 0 or amount >= MAX_AMOUNT:
+            raise unprocessable(f"amount must be above 0 and below {MAX_AMOUNT}: {body.amount}.")
+        return amount, body.unit.value
+
+    async def remove(self, household: Household, list_id: UUID, item_id: UUID) -> None:
+        """Remove a listed extra item. A list left with no extra item and no plan to belong to goes at the next
+        rebuild (`sync`)."""
+        _, _, item = await self._locked(household.id, list_id, item_id)
+        if item.origin != EXTRA:
+            raise conflict("Only an extra item can be removed.", code=ProblemCode.NOT_EXTRA_ITEM)
+        await self._repo.delete_items(household.id, [item_id])
+        self._changes.changed(household.id)
