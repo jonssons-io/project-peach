@@ -21,7 +21,6 @@ import type { Ingredient } from '@/features/ingredients/api'
 import { sameName } from '@/features/ingredients/labels'
 import { isSingleEmoji } from '@/features/ingredients/ProteinFamilyField'
 import { RECIPE_LIMITS, type Recipe, type RecipeInput, sideKey } from './api'
-import { createImportMockHandler } from './import-mock-api'
 import { proteinIngredients, sameTag } from './protein'
 
 export function seedRecipes(): Recipe[] {
@@ -288,15 +287,9 @@ export function createRecipeMockHandler(
       'duplicateName'
     )
 
-  // The recipe import's endpoints (#249); see import-mock-api.ts.
-  const importMock = createImportMockHandler(() => getIngredients?.() ?? [])
-
   return async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
     const method = request.method.toUpperCase()
-
-    const imported = await importMock(request.clone())
-    if (imported) return imported
 
     if (pathname === '/api/v1/recipes') {
       if (method === 'GET') return Response.json(recipes)

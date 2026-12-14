@@ -10,28 +10,49 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
-import { createMockHandler } from '@/features/ingredients/mock-api'
 import { tk } from '@/test/tk'
 import type { RecipeDraft } from './api'
 import { ImportDrawer } from './ImportDrawer'
-import { createRecipeMockHandler } from './mock-api'
+
+const problem = (status: number, code?: string) =>
+  Response.json(
+    {
+      status,
+      title: 'Unprocessable Entity',
+      code
+    },
+    {
+      status,
+      headers: {
+        'Content-Type': 'application/problem+json'
+      }
+    }
+  )
+
+/** What the import endpoint answers, by the link sent. */
+async function importAnswer(request: Request): Promise<Response> {
+  const { url } = (await request.json()) as {
+    url: string
+  }
+  if (url.includes('localhost')) return problem(422, 'linkNotAllowed')
+  if (url.includes('coop')) return problem(422, 'pageNotReadable')
+  return Response.json({
+    name: 'Pasta',
+    servings: 4,
+    pageServings: 4,
+    cookingMinutes: 30,
+    instructions: null,
+    sourceUrl: url,
+    lines: []
+  })
+}
 
 function renderDrawer() {
-  const handlers = [
-    createMockHandler(),
-    createRecipeMockHandler()
-  ]
   client.setConfig({
     baseUrl: 'https://api.test',
-    fetch: vi.fn<typeof fetch>(async (input) => {
-      for (const handle of handlers) {
-        const response = await handle((input as Request).clone())
-        if (response) return response
-      }
-      return new Response(null, {
-        status: 404
-      })
-    })
+    fetch: vi.fn<typeof fetch>(async (input) =>
+      importAnswer((input as Request).clone())
+    )
   })
   const onDraft = vi.fn<(draft: RecipeDraft) => void>()
   render(

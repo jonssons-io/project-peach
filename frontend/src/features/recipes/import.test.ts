@@ -8,6 +8,7 @@ import {
   scaleFactor,
   servingsNumber
 } from './import'
+import { parseAmount } from './scale'
 
 const problem = (status: number, code?: string) => ({
   status,
@@ -82,6 +83,23 @@ describe('amountFromMeasured', () => {
         1.5
       )
     ).toBe('1,5')
+  })
+})
+
+describe('amountFromMeasured with fractional pieces', () => {
+  it('keeps half a piece (½ gul lök) as 0,5 and parses back', () => {
+    const text = amountFromMeasured(
+      {
+        amount: 0.5,
+        unit: 'pieces'
+      },
+      {
+        baseUnit: 'pieces'
+      },
+      1
+    )
+    expect(text).toBe('0,5')
+    expect(parseAmount(text)).toBe(0.5)
   })
 })
 
