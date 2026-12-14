@@ -1658,7 +1658,9 @@ function DayCell({
                   </>
                 }
                 title={t('planWeeks.day.packsTitle')}
-                lines={plannedPackLines(packs, names?.ingredients)}
+                lines={plannedPackLines(packs, names?.ingredients, {
+                  activeDay: confirmed
+                })}
               />
             ) : null}
             {!confirmed && chips.length > 0 ? (

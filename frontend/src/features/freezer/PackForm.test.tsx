@@ -165,6 +165,7 @@ describe('PackForm', () => {
 
   it('edits one pack, without a count', async () => {
     const pack: FreezerPack = {
+      heldAmount: 0,
       id: 'p1',
       ingredientId: ING_TORTILLA,
       size: 8,
@@ -174,7 +175,9 @@ describe('PackForm', () => {
       pack
     })
     expect(screen.queryByLabelText(COUNT)).toBeNull()
-    expect(screen.getByText(tk('freezer.packForm.sizeHintLoose'))).toBeTruthy()
+    expect(
+      screen.getByText(tk('freezer.packForm.sizeHintLooseEdit'))
+    ).toBeTruthy()
     change(SIZE, '6')
     fireEvent.click(
       screen.getByRole('button', {

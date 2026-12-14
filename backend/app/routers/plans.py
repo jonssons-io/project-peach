@@ -21,7 +21,6 @@ from app.generated.models import (
 )
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
-from app.services.errors import not_implemented
 from app.services.plans import PlanService
 
 logger = logging.getLogger(__name__)
@@ -135,26 +134,30 @@ async def set_plan_day_extra(
     return plan
 
 
-# TODO(#135): the calendar view's day-level operations are stubs until the implementation PR.
 @router.get("/days", operation_id="listPlanDays", response_model=list[PlanDay])
 async def list_plan_days(
     household: CurrentHousehold,
+    service: Service,
     from_: Annotated[ApiDate, Query(alias="from")],
     to: Annotated[ApiDate, Query()],
 ) -> list[PlanDay]:
-    raise not_implemented()
+    return await service.list_days(household, from_, to)
 
 
 @router.get("/days/{date}/candidates", operation_id="listDayCandidates", response_model=list[SlotCandidate])
 async def list_day_candidates(
-    day: PlanDate, household: CurrentHousehold, protein: Annotated[str | None, Query()] = None
+    day: PlanDate, household: CurrentHousehold, service: Service, protein: Annotated[str | None, Query()] = None
 ) -> list[SlotCandidate]:
-    raise not_implemented()
+    return await service.day_candidates(household, day, protein)
 
 
 @router.put("/days/{date}/dinner", operation_id="setDayDinner", response_model=PlanDay)
-async def set_day_dinner(day: PlanDate, body: PlanDayDinnerInput, household: CurrentHousehold) -> PlanDay:
-    raise not_implemented()
+async def set_day_dinner(
+    day: PlanDate, body: PlanDayDinnerInput, household: CurrentHousehold, service: Service
+) -> PlanDay:
+    planned = await service.set_day_dinner(household, day, body)
+    logger.info("setDayDinner | household=%s date=%s", household.id, day.isoformat())
+    return planned
 
 
 @router.delete(
@@ -163,5 +166,7 @@ async def set_day_dinner(day: PlanDate, body: PlanDayDinnerInput, household: Cur
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
 )
-async def clear_day_dinner(day: PlanDate, household: CurrentHousehold) -> Response:
-    raise not_implemented()
+async def clear_day_dinner(day: PlanDate, household: CurrentHousehold, service: Service) -> Response:
+    await service.clear_day_dinner(household, day)
+    logger.info("clearDayDinner | household=%s date=%s", household.id, day.isoformat())
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

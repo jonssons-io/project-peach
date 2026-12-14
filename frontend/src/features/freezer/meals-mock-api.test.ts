@@ -149,3 +149,43 @@ describe('a box a day has reserved (#240)', () => {
     }
   })
 })
+
+describe('the ready-made meals mock with a plan holding boxes (#277)', () => {
+  const day = (offset: number) => {
+    const date = new Date()
+    date.setDate(date.getDate() + offset)
+    return date.toLocaleDateString('sv-SE')
+  }
+
+  it('leaves out a box reserved for a day from today on, and lists it again when the day lets go', async () => {
+    let held = true
+    const handle = createFreezerMealMockHandler(
+      () => recipes,
+      seedMeals().slice(0, 1),
+      {
+        plannedFor: () => day(1),
+        held: () => held
+      }
+    )
+    expect(await list(handle)).toEqual([])
+    held = false
+    expect((await list(handle)).flatMap((g) => g.meals)).toHaveLength(1)
+  })
+
+  it('treats a box reserved for a day that has passed as eaten: not listed, 404', async () => {
+    const handle = createFreezerMealMockHandler(
+      () => recipes,
+      seedMeals().slice(0, 1),
+      {
+        plannedFor: () => day(-1)
+      }
+    )
+    expect(await list(handle)).toEqual([])
+    const response = await handle(
+      new Request(`${url}/${MEAL_KOTTFARSSAS_1}`, {
+        method: 'DELETE'
+      })
+    )
+    expect(response?.status).toBe(404)
+  })
+})

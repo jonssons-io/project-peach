@@ -28,6 +28,7 @@ const pack = (
   size: number,
   addedOn = '2026-11-01'
 ): FreezerPack => ({
+  heldAmount: 0,
   id,
   ingredientId,
   size,
@@ -219,8 +220,39 @@ describe('assignPacks (#69 mock)', () => {
       packId: 't4',
       ingredientId: ING_TORTILLA,
       size: 4,
-      amount: 4
+      amount: 4,
+      deducted: false
     })
+  })
+
+  it('marks a pack held only in an active plan as deducted (#20)', () => {
+    const days = [
+      cooking('2026-12-14', REC_FLASKFILE, 4)
+    ]
+    const [active, draft] = assignPacks(
+      [
+        {
+          ...plan(days),
+          status: 'active'
+        },
+        {
+          ...plan(days),
+          id: 'draft',
+          status: 'draft'
+        }
+      ],
+      stockOf([
+        pack('a', ING_FLASKFILE, 600),
+        pack('b', ING_FLASKFILE, 600)
+      ]),
+      options
+    )
+    expect(active.days[0].dinner?.packs.map((p) => p.deducted)).toEqual([
+      true
+    ])
+    expect(draft.days[0].dinner?.packs.map((p) => p.deducted)).toEqual([
+      false
+    ])
   })
 
   it('leaves passed days, leftovers days and freezer days without packs', () => {

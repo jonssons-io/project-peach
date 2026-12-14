@@ -252,6 +252,7 @@
       "titleMeal": "Ta bort lådan med {{servings}} {{name}}?",
       "titleFallback": "Ta bort förpackningen?",
       "descriptionPack": "Förpackningen tas bort från frysen. Det går inte att ångra.",
+      "descriptionPackHeld": "Planen håller {{size}} av förpackningen. Tas den bort väljer dagarna som använder den annat ur frysen. Det går inte att ångra.",
       "descriptionMeal": "Lådan tas bort från frysen. Det går inte att ångra.",
       "removing": "Tar bort…",
       "failedPack": "Det gick inte att ta bort förpackningen. Försök igen.",
@@ -264,7 +265,9 @@
       "removeOne": "Ta bort en",
       "addPack": "Lägg till förpackning av {{name}}",
       "addBag": "Lägg till påse av {{name}}",
-      "total": "· {{size}} totalt"
+      "total": "· {{size}} kvar",
+      "inPlan": "i planen",
+      "inPlanTitle": "Planen håller {{size}} av den här förpackningen"
     },
     "mealRow": {
       "box": "Låda med {{servings}} {{name}}",
@@ -311,7 +314,7 @@
     "packDrawer": {
       "titleEdit": "Redigera förpackning",
       "titleAdd": "Lägg i frysen",
-      "descriptionEdit": "Ändra storlek eller ingrediens.",
+      "descriptionEdit": "Ändra hur mycket som finns kvar, eller ingrediens.",
       "descriptionAdd": "Frysen delas av hela hushållet.",
       "ingredientsFailed": "Det gick inte att hämta ingredienserna."
     },
@@ -324,10 +327,13 @@
       "ingredientHint": "Bara ingredienser som kan frysas visas",
       "ingredientPlaceholder": "Välj ingrediens",
       "sizeLabel": "Storlek",
+      "sizeLabelEdit": "Kvar",
       "sizePlaceholderPieces": "t.ex. 8",
       "sizePlaceholder": "t.ex. 500",
       "sizeHintLoose": "Hur mycket som finns i påsen",
+      "sizeHintLooseEdit": "Hur mycket som finns kvar i påsen",
       "sizeHintPack": "Hur mycket förpackningen innehåller",
+      "sizeHintPackEdit": "Hur mycket som finns kvar i förpackningen",
       "countLabel": "Antal förpackningar",
       "countHint": "Lika stora förpackningar läggs till en och en"
     }
@@ -674,6 +680,7 @@
     },
     "freezerPacks": {
       "partOfPack": "{{name}} {{amount}} av {{size}}",
+      "notTaken": "{{label}} (ej uttagen)",
       "packsSummary_one": "{{count}} förp. från frysen",
       "packsSummary_other": "{{count}} förp. från frysen",
       "coverage": {

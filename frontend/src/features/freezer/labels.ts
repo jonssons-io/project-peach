@@ -33,31 +33,37 @@ export function formatSize(size: number, ingredient?: Ingredient): string {
 }
 
 export type SizeChip = {
+  /** What is left of each pack in the chip. */
   size: number
+  /** What the active plan holds of each of them; 0 when it holds none (#20). */
+  heldAmount: number
   /** The packs of this size, oldest first. */
   packs: FreezerPack[]
 }
 
 /**
- * Packs of the same size merged into one chip ("3 × 900 g"), largest
+ * Packs of the same size (and the same hold) merged into one chip ("3 × 900 g"), largest
  * first. Each chip keeps its packs oldest first.
  */
 export function sizeChips(packs: FreezerPack[]): SizeChip[] {
-  const bySize = new Map<number, FreezerPack[]>()
+  // A pack the plan holds part of is not the same as one it doesn't.
+  const bySize = new Map<string, FreezerPack[]>()
   for (const pack of packs) {
-    bySize.set(pack.size, [
-      ...(bySize.get(pack.size) ?? []),
+    const key = `${pack.size}:${pack.heldAmount}`
+    bySize.set(key, [
+      ...(bySize.get(key) ?? []),
       pack
     ])
   }
   return [
-    ...bySize
+    ...bySize.values()
   ]
-    .map(([size, list]) => ({
-      size,
+    .map((list) => ({
+      size: list[0].size,
+      heldAmount: list[0].heldAmount,
       packs: list.sort((x, y) => x.addedOn.localeCompare(y.addedOn))
     }))
-    .sort((x, y) => y.size - x.size)
+    .sort((x, y) => y.size - x.size || x.heldAmount - y.heldAmount)
 }
 
 /** "900 g", or "3 × 900 g" for several packs of the same size. */

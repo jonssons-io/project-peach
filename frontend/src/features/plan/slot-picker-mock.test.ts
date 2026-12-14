@@ -278,12 +278,14 @@ describe('the plan mock’s picker routes (#65)', () => {
 describe('the plan mock with freezer packs (#69)', () => {
   const stock: FreezerPack[] = [
     {
+      heldAmount: 0,
       id: 'f600',
       ingredientId: ING_FLASKFILE,
       size: 600,
       addedOn: '2026-11-01'
     },
     {
+      heldAmount: 0,
       id: 'b140',
       ingredientId: ING_BACON,
       size: 140,

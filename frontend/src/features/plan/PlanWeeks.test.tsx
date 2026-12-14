@@ -571,18 +571,21 @@ describe('PlanWeeks with freezer packs (#69)', () => {
     const { ingredients } = seedData()
     const packs: PlannedPack[] = [
       {
+        deducted: true,
         packId: 'p1',
         ingredientId: ING_NOTFARS,
         size: 400,
         amount: 400
       },
       {
+        deducted: true,
         packId: 'p2',
         ingredientId: ING_NOTFARS,
         size: 400,
         amount: 400
       },
       {
+        deducted: true,
         packId: 'p3',
         ingredientId: ING_BACON,
         size: 140,
@@ -633,6 +636,66 @@ describe('PlanWeeks with freezer packs (#69)', () => {
     expect(
       list.getAllByRole('listitem').map((item) => item.textContent)
     ).toEqual(lines)
+  })
+
+  it('marks a pack the active plan has not taken yet as ej uttagen (#277)', async () => {
+    const { ingredients } = seedData()
+    const packs: PlannedPack[] = [
+      {
+        deducted: true,
+        packId: 'p1',
+        ingredientId: ING_NOTFARS,
+        size: 400,
+        amount: 400
+      },
+      {
+        deducted: false,
+        packId: 'p3',
+        ingredientId: ING_BACON,
+        size: 140,
+        amount: 140
+      }
+    ]
+    render(
+      <PlanWeeks
+        plan={{
+          ...plan,
+          status: 'active',
+          keepLaterDinners: null,
+          days: [
+            {
+              ...plan.days[3],
+              dinner: {
+                recipeId: REC_KOTTFARSSAS,
+                recipeName: 'Recept',
+                servings: 6,
+                leftoversOf: null,
+                fromFreezer: [],
+                packs,
+                side: null,
+                extra: null
+              }
+            }
+          ]
+        }}
+        recipes={seedRecipes()}
+        ingredients={ingredients}
+        today="2026-12-20"
+      />
+    )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: packsSummary(2)
+      })
+    )
+    const popover = await screen.findByText(tk('planWeeks.day.packsTitle'))
+    const items = within(popover.parentElement as HTMLElement)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent ?? '')
+    expect(items[0]).not.toContain('plan.freezerPacks.notTaken')
+    expect(items[0]).toContain('Nötfärs')
+    expect(items[1]).toContain('plan.freezerPacks.notTaken')
+    expect(items[1]).toContain('Bacon')
   })
 
   it('shows nothing for a dinner without packs', () => {

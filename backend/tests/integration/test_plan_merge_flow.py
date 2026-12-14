@@ -185,7 +185,7 @@ def test_confirming_without_an_active_plan_works_as_before(client, household, to
 
     confirmed = _confirm(client, headers, draft)
 
-    assert confirmed == {**draft, "status": "active", "keepLaterDinners": None}
+    assert confirmed == {**draft, "status": "active", "keepLaterDinners": None, "keepHandAddedDinners": None}
 
 
 def test_the_draft_keeps_what_was_done_to_its_days_by_hand(client, household, today):

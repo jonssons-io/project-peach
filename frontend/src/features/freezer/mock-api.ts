@@ -30,43 +30,50 @@ export function seedPacks(today = new Date()): FreezerPack[] {
       id: PACK_FLASKFILE_1,
       ingredientId: ING_FLASKFILE,
       size: 600,
-      addedOn: daysAgoIso(38, today)
+      addedOn: daysAgoIso(38, today),
+      heldAmount: 0
     },
     {
       id: PACK_FLASKFILE_2,
       ingredientId: ING_FLASKFILE,
       size: 450,
-      addedOn: daysAgoIso(9, today)
+      addedOn: daysAgoIso(9, today),
+      heldAmount: 0
     },
     {
       id: PACK_BACON_1,
       ingredientId: ING_BACON,
       size: 140,
-      addedOn: daysAgoIso(3, today)
+      addedOn: daysAgoIso(3, today),
+      heldAmount: 0
     },
     {
       id: PACK_BACON_2,
       ingredientId: ING_BACON,
       size: 140,
-      addedOn: daysAgoIso(20, today)
+      addedOn: daysAgoIso(20, today),
+      heldAmount: 0
     },
     {
       id: PACK_BACON_3,
       ingredientId: ING_BACON,
       size: 140,
-      addedOn: daysAgoIso(1, today)
+      addedOn: daysAgoIso(1, today),
+      heldAmount: 0
     },
     {
       id: PACK_TORTILLA_2,
       ingredientId: ING_TORTILLA,
       size: 6,
-      addedOn: daysAgoIso(12, today)
+      addedOn: daysAgoIso(12, today),
+      heldAmount: 0
     },
     {
       id: PACK_TORTILLA_1,
       ingredientId: ING_TORTILLA,
       size: 8,
-      addedOn: daysAgoIso(70, today)
+      addedOn: daysAgoIso(70, today),
+      heldAmount: 0
     }
   ]
 }
@@ -117,6 +124,26 @@ function invalid(
   return undefined
 }
 
+/**
+ * The stash as the list shows it (#20): `packs` hold each pack as it was
+ * added; what the active plan holds is taken out of `size` and reported as
+ * `heldAmount`, and a pack with nothing left is not listed.
+ */
+function shown(packs: FreezerPack[], held: Map<string, number>): FreezerPack[] {
+  return packs.flatMap((pack) => {
+    const heldAmount = Math.min(held.get(pack.id) ?? 0, pack.size)
+    return pack.size - heldAmount > 0
+      ? [
+          {
+            ...pack,
+            size: pack.size - heldAmount,
+            heldAmount
+          }
+        ]
+      : []
+  })
+}
+
 const collator = new Intl.Collator('sv')
 
 /**
@@ -156,7 +183,9 @@ function group(
  */
 export function createFreezerMockHandler(
   ingredients: () => Ingredient[],
-  packs: FreezerPack[] = seedPacks()
+  packs: FreezerPack[] = seedPacks(),
+  /** What the active plan holds of each pack, by pack id (#20). */
+  held: () => Map<string, number> = () => new Map()
 ) {
   return async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
@@ -164,7 +193,7 @@ export function createFreezerMockHandler(
 
     if (pathname === '/api/v1/freezer-packs') {
       if (method === 'GET') {
-        return Response.json(group(packs, ingredients()))
+        return Response.json(group(shown(packs, held()), ingredients()))
       }
       if (method === 'POST') {
         const body = (await request.json()) as FreezerPackInput
@@ -174,7 +203,8 @@ export function createFreezerMockHandler(
           ingredientId: body.ingredientId,
           size: body.size,
           id: crypto.randomUUID(),
-          addedOn: todayIso()
+          addedOn: todayIso(),
+          heldAmount: 0
         }
         packs.push(pack)
         return Response.json(pack, {
@@ -200,13 +230,20 @@ export function createFreezerMockHandler(
         const error = invalid(body, ingredients())
         if (error) return error
         // The date it was added stays as it was.
+        // `size` is what's left, so the plan's hold is added back. The day
+        // keeps what it took.
+        const heldNow = held().get(id) ?? 0
         const pack = {
           ...packs[index],
           ingredientId: body.ingredientId,
-          size: body.size
+          size: body.size + heldNow
         }
         packs[index] = pack
-        return Response.json(pack)
+        return Response.json({
+          ...pack,
+          size: body.size,
+          heldAmount: heldNow
+        })
       }
     }
 

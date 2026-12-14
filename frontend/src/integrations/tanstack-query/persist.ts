@@ -9,8 +9,9 @@ import { OFFLINE_MAX_AGE_MS } from '@/features/shopping/api'
 /** Where the offline cache is saved in localStorage. */
 export const OFFLINE_CACHE_KEY = 'peach.offline-cache'
 
-// Change it when the saved shapes change, so an old cache is dropped.
-const BUSTER = 'shopping-3'
+// Change it when the saved shapes change, so an old cache is dropped. Bumped
+// for stash deduction (#277): saved plans and packs have no `deducted`.
+const BUSTER = 'shopping-4'
 
 /** The queries kept on the phone, so the shopping list works offline. */
 const OFFLINE_QUERIES = new Set([

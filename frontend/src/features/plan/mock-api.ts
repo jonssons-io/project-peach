@@ -2252,6 +2252,34 @@ export function createPlanMockHandler({
       }
       return date
     },
+    /**
+     * What the active plan's days from today on hold of each pack, by pack
+     * id (#20). The freezer list takes it out of the packs.
+     */
+    heldPacks(): Map<string, number> {
+      const held = new Map<string, number>()
+      const [activeNow] = withPacks<Plan>([
+        current(active)
+      ])
+      for (const day of activeNow?.days ?? []) {
+        if (day.date < today()) continue
+        for (const pack of day.dinner?.packs ?? []) {
+          held.set(pack.packId, (held.get(pack.packId) ?? 0) + pack.amount)
+        }
+      }
+      return held
+    },
+    /**
+     * Whether a day of the active plan from today on has reserved the box
+     * (#20): it leaves the box list while the day holds it.
+     */
+    holdsMeal(mealId: string): boolean {
+      return (active?.days ?? []).some(
+        (day) =>
+          day.date >= today() &&
+          day.dinner?.fromFreezer.some((p) => p.mealId === mealId)
+      )
+    },
     /** Re-proposes these dates in the draft and the active plan. */
     reproposeDays(dates: string[]) {
       const touches = (plan: Plan) =>
