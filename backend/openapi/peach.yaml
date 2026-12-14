@@ -1627,7 +1627,8 @@ components:
             Only matters while the household has hand-added dinners (see **Hand-added days** in `Plan`) inside the
             period from today on. True keeps them: they become days of the draft with their recipe, servings and side,
             the other days are proposed around them (their recipe, main protein and protein family count for the
-            gaps, and no leftovers day is made on them), and confirming keeps them as days of the plan. False
+            gaps, and no leftovers day is made on them), and confirming keeps them as days of the plan, except a copy the
+            draft's operations changed, where the draft's day wins. False
             replaces them: confirming deletes them, and they don't count for the draft's gaps. The draft stores it
             and `Plan.keepHandAddedDinners` returns it. `keepLaterDinners` doesn't affect them. Left out, it is true.
           examples: [true]
@@ -2226,15 +2227,24 @@ components:
         with a `noDinner` or `needLeftovers` event takes no dinner. A draft never lists or changes a hand-added
         day, and a hand-added day is no `PlanDay` of a draft until the draft is started with it kept (below).
         Starting a plan with `keepHandAddedDinners` true (the default) copies the hand-added days of its period from
-        today on into the draft as ordinary days, with their recipe, servings and side, and proposes the other days
-        around them. The hand-added days themselves stay as they are, so discarding the draft changes nothing. The
-        copies are a snapshot for the draft's view: confirming the draft keeps the hand-added days as they are
-        then. A hand-added day still there takes the draft's day on its date, also one added or changed since the
-        start, and becomes an ordinary day of the plan; a copy whose hand-added day was taken away meanwhile becomes
-        an empty day, never a dinner again. With `keepHandAddedDinners` false, confirming deletes the hand-added days
-        inside the draft's period (the new plan replaces everything there). Either way the hand-added days outside
-        the period are never touched, and `keepLaterDinners` decides only about the active plan's own days after the
-        period. A hand-added day that ends up between the merged plan's
+        today on into the draft as ordinary days, with their recipe, servings and side (an extra is always `none`),
+        and proposes the other days around them. The hand-added days themselves stay as they are, so discarding
+        the draft changes nothing. A copy that no draft operation has touched is still the hand-added day: at
+        confirm it takes the hand-added day as it is then, so one changed since the start takes the draft's day on
+        its date, and one taken away meanwhile becomes an empty day, never a dinner again. **Any edit of a copy
+        through the draft's operations** (`clearPlanDayDinner`, `rerollPlanDay`, `swapPlanDays`, `setPlanDayDinner`,
+        `setPlanDaySide`, `setPlanDayExtra`, and the planner proposing the day again for an event) makes it an
+        ordinary draft day: at confirm the draft's day wins on that date and the hand-added day there is replaced,
+        whatever it has become since. A hand-added day added after the draft started, on a date where the draft
+        has an unedited (proposed) day, replaces that day at confirm with `true`, and is replaced by the draft's day
+        with `false`, which is intended. While the draft exists its copy claims the packs on its date and the
+        hand-added day claims none (the draft first, as for a draft's days over the active plan's), so no pack is
+        claimed twice, and the days read the packs in date order. With `keepHandAddedDinners` false, confirming
+        deletes the hand-added days inside the draft's period (the new plan replaces everything there). Either way
+        the hand-added days outside the period are never touched, and `keepLaterDinners` decides only about the
+        active plan's own days after the period. `keepHandAddedDinners` and the replacing only concern hand-added
+        days from today on: past ones stay as history in every case. A hand-added day that ends up between the
+        merged plan's
         first and last day becomes an ordinary day of it, in place of an empty gap day. The gap rules look at
         hand-added days both ways, like at an active plan's days: a draft's gaps look back at them before its
         period and forward at them after it, and `listSlotCandidates` and `listDayCandidates` count them next to
