@@ -20,6 +20,7 @@ import type {
   FreezerMealGroup,
   FreezerMealInput
 } from '@/api/generated/types.gen'
+import { STASH_REFETCH_MS } from '@/features/freezer/api'
 import { currentPlansQueryOptions } from '@/features/plan/api'
 
 export type {
@@ -75,7 +76,10 @@ export const freezerMealsQueryOptions = () =>
     queryKey: [
       'freezer-meals'
     ],
-    queryFn: listFreezerMeals
+    queryFn: listFreezerMeals,
+    // Boxes a plan reserves leave the list, and an eaten one too, with no
+    // request from us (#277). The list is also read again on focus.
+    refetchInterval: STASH_REFETCH_MS
   })
 
 type SaveVariables =

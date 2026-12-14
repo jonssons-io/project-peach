@@ -261,7 +261,17 @@ export function FreezerPage() {
         description={
           deleting?.kind === 'meal'
             ? t('freezer.confirmRemove.descriptionMeal')
-            : t('freezer.confirmRemove.descriptionPack')
+            : deleting?.kind === 'pack' && deleting.pack.heldAmount > 0
+              ? t('freezer.confirmRemove.descriptionPackHeld', {
+                  size: formatSize(
+                    deleting.pack.heldAmount,
+                    groups.find(
+                      (group) =>
+                        group.ingredientId === deleting.pack.ingredientId
+                    )?.ingredient
+                  )
+                })
+              : t('freezer.confirmRemove.descriptionPack')
         }
         confirmLabel={t('common.remove')}
         pendingLabel={t('freezer.confirmRemove.removing')}
@@ -365,17 +375,32 @@ function StashRow({
             name: lowerName
           })
           return (
-            <DropdownMenu key={chip.size}>
+            <DropdownMenu key={`${chip.size}:${chip.heldAmount}`}>
               <DropdownMenuTrigger
                 className={CHIP}
-                aria-label={t('freezer.stashRow.chipLabel', {
-                  chip: chipLabel(chip, ingredient),
-                  name: lowerName
-                })}
+                aria-label={
+                  t('freezer.stashRow.chipLabel', {
+                    chip: chipLabel(chip, ingredient),
+                    name: lowerName
+                  }) +
+                  (chip.heldAmount > 0
+                    ? `, ${t('freezer.stashRow.inPlan')}`
+                    : '')
+                }
               >
                 <span className="tabular-nums">
                   {chipLabel(chip, ingredient)}
                 </span>
+                {chip.heldAmount > 0 ? (
+                  <span
+                    className="text-muted-foreground"
+                    title={t('freezer.stashRow.inPlanTitle', {
+                      size: formatSize(chip.heldAmount, ingredient)
+                    })}
+                  >
+                    {t('freezer.stashRow.inPlan')}
+                  </span>
+                ) : null}
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <DropdownMenuItem onSelect={() => onEdit(pack)}>

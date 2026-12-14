@@ -196,6 +196,18 @@ export function useDeleteRecipe() {
           queryKey: [
             'shopping-lists'
           ]
+        }),
+        // The days give their packs and boxes back, and the recipe's eaten
+        // boxes go with it (#277).
+        queryClient.invalidateQueries({
+          queryKey: [
+            'freezer-packs'
+          ]
+        }),
+        queryClient.invalidateQueries({
+          queryKey: [
+            'freezer-meals'
+          ]
         })
       ])
     }

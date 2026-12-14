@@ -7,8 +7,7 @@
 // the confirmed days after it are kept or removed as the draft's
 // `keepLaterDinners` says, and a gap between them joins the plan as days
 // without dinner. Replaced and removed days stop claiming their freezer packs
-// (packs are claimed when a plan is read; nothing is returned, #20 deducts
-// later) and lose their calendar entries. A merged plan has no length limit.
+// (an active plan's days hold their packs, #20) and lose their calendar entries. A merged plan has no length limit.
 // Starting a plan replaces the household's draft, if it has one, and is
 // refused with 422 for an invalid period: the first day before today, the
 // last day before the first, or more than 42 days.
@@ -20,6 +19,7 @@
 //   - `unusedBought` on the answer to a change (#80, #81), see
 //     unused-bought.ts
 import {
+  type QueryClient,
   queryOptions,
   useMutation,
   useQueryClient
@@ -53,7 +53,10 @@ import type {
   PlanSwap,
   SlotRule
 } from '@/api/generated/types.gen'
-import { freezerPacksQueryOptions } from '@/features/freezer/api'
+import {
+  freezerPacksQueryOptions,
+  STASH_REFETCH_MS
+} from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import {
   SHOPPING_QUEUE,
@@ -235,7 +238,10 @@ export const currentPlansQueryOptions = () =>
       'plans',
       'current'
     ],
-    queryFn: getCurrentPlans
+    queryFn: getCurrentPlans,
+    // The background pass makes deductions real and changes the days' packs
+    // without a request from us (#277).
+    refetchInterval: STASH_REFETCH_MS
   })
 
 /**
@@ -280,8 +286,35 @@ export function useRefreshPlans() {
       // A dinner's extra servings may add or drop a box to freeze (#71).
       queryClient.invalidateQueries({
         queryKey: freezerMealsQueryOptions().queryKey
+      }),
+      // A day of the active plan holds its packs and boxes out of the
+      // freezer lists, so any change to a plan's days changes them (#277).
+      queryClient.invalidateQueries({
+        queryKey: freezerPacksQueryOptions().queryKey
       })
     ])
+}
+
+/**
+ * Re-reads the plan, the packs and the boxes after the offline queue has
+ * been sent. A replayed change can take other packs than the cached plan
+ * showed, so none of them is worked out again on the client (#277).
+ */
+export async function refreshAfterQueueDrain(
+  queryClient: QueryClient
+): Promise<void> {
+  await queryClient.resumePausedMutations()
+  await Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: currentPlansQueryOptions().queryKey
+    }),
+    queryClient.invalidateQueries({
+      queryKey: freezerPacksQueryOptions().queryKey
+    }),
+    queryClient.invalidateQueries({
+      queryKey: freezerMealsQueryOptions().queryKey
+    })
+  ])
 }
 
 /**
@@ -291,16 +324,9 @@ export function useRefreshPlans() {
  */
 export function useStartPlan() {
   const refresh = useRefreshPlans()
-  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: startPlan,
-    onSuccess: () =>
-      Promise.all([
-        refresh(),
-        queryClient.invalidateQueries({
-          queryKey: freezerPacksQueryOptions().queryKey
-        })
-      ])
+    onSuccess: refresh
   })
 }
 
@@ -402,28 +428,19 @@ export function useSetPlanDaySide() {
 }
 
 /**
- * Confirms a draft. A draft that overlaps the confirmed plan replaces or
- * removes its days, which then stop claiming their freezer packs (#85), so
- * the freezer is re-read too.
+ * Confirms a draft. The plan then takes its packs and boxes out of the
+ * freezer (#20), and a draft that overlaps the confirmed plan gives its
+ * replaced days' back (#85), so the freezer is re-read too.
  */
 export function useConfirmPlan() {
   const refresh = useRefreshPlans()
-  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (plan: Plan) => confirmPlan(plan.id),
     scope: SHOPPING_QUEUE,
     onSuccess: (merged) => {
       // Merging may drop confirmed dinners that were already shopped for.
       reportUnusedBought(merged)
-      return Promise.all([
-        refresh(),
-        queryClient.invalidateQueries({
-          queryKey: freezerPacksQueryOptions().queryKey
-        }),
-        queryClient.invalidateQueries({
-          queryKey: freezerMealsQueryOptions().queryKey
-        })
-      ])
+      return refresh()
     }
   })
 }

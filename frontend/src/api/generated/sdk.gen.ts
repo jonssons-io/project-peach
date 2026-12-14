@@ -352,7 +352,7 @@ export const updateProteinFamily = <ThrowOnError extends boolean = false>(option
 /**
  * List the packs in the household's freezer, grouped per ingredient.
  *
- * One group per ingredient that has at least one pack, sorted by ingredient name A–Ö. Within a group the packs are oldest first.
+ * One group per ingredient that has at least one pack, sorted by ingredient name A–Ö. Within a group the packs are oldest first. The packs the active plan has deducted (see **Stash deduction** in `Plan`) are not in the list, or are smaller: a pack's `size` is what is left of it. The list changes when a plan is confirmed, a day of the active plan changes or a day passes, so re-read it then (and after any plan change that touches a dinner). An ingredient whose packs are all taken still counts as having packs: its `baseUnit` can't change (`unitInUse`) while the active plan holds them.
  */
 export const listFreezerPacks = <ThrowOnError extends boolean = false>(options?: Options<ListFreezerPacksData, ThrowOnError>): RequestResult<ListFreezerPacksResponses, ListFreezerPacksErrors, ThrowOnError> => (options?.client ?? client).get<ListFreezerPacksResponses, ListFreezerPacksErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -377,6 +377,8 @@ export const createFreezerPack = <ThrowOnError extends boolean = false>(options:
 
 /**
  * Remove a pack from the household's freezer.
+ *
+ * On a pack the active plan has taken part of, it also removes what the plan took: the day holds nothing of it any more and claims other stock at the next pass (see **Stash deduction** in `Plan`).
  */
 export const deleteFreezerPack = <ThrowOnError extends boolean = false>(options: Options<DeleteFreezerPackData, ThrowOnError>): RequestResult<DeleteFreezerPackResponses, DeleteFreezerPackErrors, ThrowOnError> => (options.client ?? client).delete<DeleteFreezerPackResponses, DeleteFreezerPackErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -387,7 +389,7 @@ export const deleteFreezerPack = <ThrowOnError extends boolean = false>(options:
 /**
  * Change a pack's size or ingredient. The day it was added stays.
  *
- * Both fields are replaced. The ingredient must have `canBeFrozen`, otherwise the answer is `422`.
+ * Both fields are replaced. The ingredient must have `canBeFrozen`, otherwise the answer is `422`. The size is what is left of the pack, so on a pack the active plan has taken part of it changes what is left, and what the plan took stays with the day.
  */
 export const updateFreezerPack = <ThrowOnError extends boolean = false>(options: Options<UpdateFreezerPackData, ThrowOnError>): RequestResult<UpdateFreezerPackResponses, UpdateFreezerPackErrors, ThrowOnError> => (options.client ?? client).put<UpdateFreezerPackResponses, UpdateFreezerPackErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -529,7 +531,7 @@ export const updateRecipe = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * List the ready-made meals in the household's freezer, grouped per recipe.
  *
- * One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are oldest first. Planned boxes (`plannedFrom`), the ones a plan will freeze, are listed among the others. The meals a day reserves have `plannedFor` set to that day, whether an event reserved them or the planner gave the day ready-made meals.
+ * One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are oldest first. Planned boxes (`plannedFrom`), the ones a plan will freeze, are listed among the others. The meals a day reserves have `plannedFor` set to that day, whether an event reserved them or the planner gave the day ready-made meals, except those reserved for a day of the active plan from today on: the active plan has deducted them (see **Stash deduction** in `Plan`), so they are not listed until the day lets go of them. Re-read the list after a plan is confirmed or a day changes.
  */
 export const listFreezerMeals = <ThrowOnError extends boolean = false>(options?: Options<ListFreezerMealsData, ThrowOnError>): RequestResult<ListFreezerMealsResponses, ListFreezerMealsErrors, ThrowOnError> => (options?.client ?? client).get<ListFreezerMealsResponses, ListFreezerMealsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
