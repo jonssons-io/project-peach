@@ -1199,6 +1199,15 @@ class ShoppingRepositoryProtocol(Protocol):
         """Add rows."""
         ...
 
+    async def add_extra(self, household_id: str, item: StoredShoppingItem) -> bool:
+        """Add an extra row unless the household already has a row with that id (on any list): False then, and
+        nothing is written."""
+        ...
+
+    async def has_store_category(self, household_id: str, category_id: UUID) -> bool:
+        """Whether the household has the store category."""
+        ...
+
     async def update_item(self, household_id: str, item_id: UUID, **fields: object) -> None:
         """Set the given columns of a row (planned, adjust, settled, status, at_home_amount, list_id, name, unit,
         store_category_id)."""
