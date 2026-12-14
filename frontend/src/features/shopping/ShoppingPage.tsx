@@ -40,13 +40,16 @@ import { formatPeriod, today } from '@/features/plan/dates'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import {
-  type ItemStatus,
+  dismissDroppedChanges,
+  droppedChangesCount,
   isExtraItem,
   OFFLINE_MAX_AGE_MS,
   type Shopper,
   type ShoppingItem,
+  type ShoppingItemStatus,
   type ShoppingList,
   shoppingListsQueryOptions,
+  subscribeDroppedChanges,
   useFinishShop,
   usePendingOps,
   useShoppingOp,
@@ -132,6 +135,11 @@ export function ShoppingPage({
   // The page opens in Lista (#168).
   const [mode, setMode] = useState<Mode>('list')
   const [managingUsual, setManagingUsual] = useState(false)
+  // Changes the server turned down, such as ticks on a list that was re-dated.
+  const dropped = useSyncExternalStore(
+    subscribeDroppedChanges,
+    droppedChangesCount
+  )
 
   const shown = lists.data ? withPendingOps(lists.data, pending) : []
   // Any day can be opened, empty ones too, to add extra items to it.
@@ -169,6 +177,23 @@ export function ShoppingPage({
         onOpenChange={setManagingUsual}
         categories={order.categories}
       />
+
+      {dropped > 0 ? (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm"
+        >
+          <span className="flex-1">{t('shopping.page.changesDropped')}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="-my-1 shrink-0"
+            onClick={dismissDroppedChanges}
+          >
+            {t('common.close')}
+          </Button>
+        </p>
+      ) : null}
 
       {!online ? (
         <p
@@ -377,7 +402,7 @@ function ListView({
   const readOnly = mode === 'list'
   const others = othersShopping(list, me)
 
-  const setStatus = (item: ShoppingItem, status: ItemStatus) =>
+  const setStatus = (item: ShoppingItem, status: ShoppingItemStatus) =>
     change.mutate({
       type: 'status',
       listId: list.id,
@@ -706,7 +731,7 @@ function InventoryView({
     group.rows.filter((row) => row.atHomeAmount !== null)
   )
 
-  const setStatus = (row: InventoryRow, status: ItemStatus) => {
+  const setStatus = (row: InventoryRow, status: ShoppingItemStatus) => {
     for (const { list, item } of row.entries) {
       change.mutate({
         type: 'status',
@@ -1091,7 +1116,10 @@ function StatusSection({
   )
 }
 
-const STATUS_ICONS: Record<Exclude<ItemStatus, 'toBuy'>, typeof CheckIcon> = {
+const STATUS_ICONS: Record<
+  Exclude<ShoppingItemStatus, 'toBuy'>,
+  typeof CheckIcon
+> = {
   inBasket: CheckIcon,
   haveAtHome: HouseIcon,
   nextTime: ClockIcon
@@ -1130,7 +1158,7 @@ function ItemRow({
   amount: string
   /** Muted, after the amount, e.g. "800 g hemma". */
   note?: string
-  status: ItemStatus
+  status: ShoppingItemStatus
   /** The lists an inventory row adds up. */
   tags?: ShoppingList[]
   onToggle: () => void
