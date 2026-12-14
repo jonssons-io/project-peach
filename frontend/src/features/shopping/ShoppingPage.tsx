@@ -42,6 +42,7 @@ import { cn } from '@/lib/utils'
 import {
   dismissDroppedChanges,
   droppedChangesCount,
+  finishWasDropped,
   isExtraItem,
   OFFLINE_MAX_AGE_MS,
   type Shopper,
@@ -140,6 +141,11 @@ export function ShoppingPage({
     subscribeDroppedChanges,
     droppedChangesCount
   )
+  // A dropped Handla klart is told apart: it's the one that loses a shop.
+  const finishDropped = useSyncExternalStore(
+    subscribeDroppedChanges,
+    finishWasDropped
+  )
 
   const shown = lists.data ? withPendingOps(lists.data, pending) : []
   // Any day can be opened, empty ones too, to add extra items to it.
@@ -183,7 +189,11 @@ export function ShoppingPage({
           role="status"
           className="flex items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm"
         >
-          <span className="flex-1">{t('shopping.page.changesDropped')}</span>
+          <span className="flex-1">
+            {finishDropped
+              ? t('shopping.page.finishDropped')
+              : t('shopping.page.changesDropped')}
+          </span>
           <Button
             size="sm"
             variant="outline"

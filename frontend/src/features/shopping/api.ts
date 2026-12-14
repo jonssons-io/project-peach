@@ -11,6 +11,7 @@
 // without undoing itself. The last write wins. An unknown list or item is
 // 404.
 import {
+  MutationObserver,
   type MutationOptions,
   type QueryClient,
   queryOptions,
@@ -398,6 +399,8 @@ function queueLength(queryClient: QueryClient): number {
  * dropped since the notice was last dismissed.
  */
 let dropped = 0
+// True when one of the dropped changes was a Handla klart (#288).
+let finishDropped = false
 const droppedListeners = new Set<() => void>()
 
 export function droppedChangesCount(): number {
@@ -409,13 +412,20 @@ export function subscribeDroppedChanges(listener: () => void): () => void {
   return () => droppedListeners.delete(listener)
 }
 
+/** True when a Handla klart was among the dropped changes (#288). */
+export function finishWasDropped(): boolean {
+  return finishDropped
+}
+
 export function dismissDroppedChanges(): void {
   dropped = 0
+  finishDropped = false
   for (const listener of droppedListeners) listener()
 }
 
-function noteDropped(): void {
+function noteDropped(op: ShoppingOp): void {
   dropped += 1
+  if (op.type === 'finish') finishDropped = true
   for (const listener of droppedListeners) listener()
 }
 
@@ -437,20 +447,48 @@ export function registerShoppingMutations(queryClient: QueryClient) {
     // The answer is put in the cache, so a drained queue of 20 ticks is not
     // 20 reads of every list.
     onSuccess: (answer, op) => patchLists(queryClient, op, answer),
-    onError: (error) => {
+    onError: (error, op) => {
       // A 4xx says the change no longer fits the lists: tell the user.
-      if (rejectedByServer(error)) noteDropped()
+      if (rejectedByServer(error)) noteDropped(op)
     },
-    onSettled: (answer, error) => {
+    onSettled: async (answer, error, op) => {
       // Read the lists once the queue is empty, or at once after an error.
       // A change with no answer to patch with (add, remove) reads them too.
       if (error || !answer || queueLength(queryClient) <= 1) {
-        return queryClient.invalidateQueries({
+        await queryClient.invalidateQueries({
           queryKey: shoppingListsQueryOptions().queryKey
         })
       }
+      if (error && op.type === 'finish' && rejectedByServer(error)) {
+        returnBasketToBuy(queryClient, op)
+      }
     }
   } satisfies MutationOptions<Answer, Error, ShoppingOp>)
+}
+
+/**
+ * A Handla klart the server turned down leaves the ticks it was sent after
+ * (#288): the items that are still in the basket on the freshly read list are
+ * put back to buy, so they aren't left in a basket that was never bought.
+ */
+function returnBasketToBuy(queryClient: QueryClient, op: FinishOp): void {
+  const list = queryClient
+    .getQueryData<ShoppingList[]>(shoppingListsQueryOptions().queryKey)
+    ?.find((candidate) => candidate.id === op.listId)
+  if (!list) return
+  for (const item of list.items) {
+    if (item.status !== 'inBasket' || !op.inBasket.includes(item.id)) continue
+    new MutationObserver<Answer, Error, ShoppingOp>(queryClient, {
+      mutationKey: SHOPPING_OP_KEY
+    })
+      .mutate({
+        type: 'status',
+        listId: op.listId,
+        itemId: item.id,
+        status: 'toBuy'
+      } satisfies ShoppingOp)
+      .catch(() => undefined)
+  }
 }
 
 function hasStatus(error: unknown): boolean {
