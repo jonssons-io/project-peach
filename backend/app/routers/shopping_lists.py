@@ -55,7 +55,7 @@ async def list_shopping_lists(
 
 @router.get("/live", operation_id="openLiveShopping")
 async def open_live_shopping(household: CurrentHousehold) -> None:
-    """The plain-HTTP side of the live WebSocket (`app/routers/shopping_live.py`): 426 for a request without an upgrade."""
+    """The plain-HTTP side of the live WebSocket (shopping_live.py): 426 for a request without an upgrade."""
     # TODO(#237): answer 426 Upgrade Required with `Upgrade: websocket`. This stub keeps the operation answering 401
     # without a token (scripts/check_release.sh) until the implementation lands. No release before it does.
     raise not_implemented()
