@@ -662,6 +662,7 @@ describe('PlanWeeks with freezer packs (#69)', () => {
           ...plan,
           status: 'active',
           keepLaterDinners: null,
+          keepHandAddedDinners: null,
           days: [
             {
               ...plan.days[3],

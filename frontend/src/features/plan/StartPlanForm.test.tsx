@@ -47,7 +47,8 @@ describe('StartPlanForm', () => {
     expect(defaultPeriod(TODAY)).toEqual({
       firstDay: '2026-12-09',
       lastDay: '2026-12-22',
-      keepLaterDinners: true
+      keepLaterDinners: true,
+      keepHandAddedDinners: true
     })
   })
 
@@ -110,7 +111,8 @@ describe('StartPlanForm', () => {
       expect(onSubmit).toHaveBeenCalledWith({
         firstDay: '2026-12-09',
         lastDay: '2026-12-15',
-        keepLaterDinners: true
+        keepLaterDinners: true,
+        keepHandAddedDinners: true
       })
     )
   })
@@ -119,7 +121,8 @@ describe('StartPlanForm', () => {
     renderForm({
       firstDay: '2026-12-09',
       lastDay: '2026-12-10',
-      keepLaterDinners: true
+      keepLaterDinners: true,
+      keepHandAddedDinners: true
     })
     fireEvent.change(
       screen.getByLabelText(tk('planForms.startPlanForm.firstDayLabel'), {
@@ -209,7 +212,8 @@ describe('StartPlanForm', () => {
         expect(onSubmit).toHaveBeenCalledWith({
           firstDay: '2026-12-09',
           lastDay: '2026-12-18',
-          keepLaterDinners: true
+          keepLaterDinners: true,
+          keepHandAddedDinners: true
         })
       )
     })
@@ -269,7 +273,8 @@ describe('StartPlanForm', () => {
         {
           firstDay: '2026-12-09',
           lastDay: '2026-12-10',
-          keepLaterDinners: true
+          keepLaterDinners: true,
+          keepHandAddedDinners: true
         },
         null,
         {
@@ -464,7 +469,7 @@ describe('StartPlanForm hand-added dinners (#136)', () => {
     )
   })
 
-  it('asks nothing and sends nothing when no dinner was added by hand', async () => {
+  it('asks nothing and keeps them (true) when no dinner was added by hand', async () => {
     const onSubmit = renderWith([])
     expect(
       screen.queryByRole('checkbox', {
@@ -476,6 +481,11 @@ describe('StartPlanForm hand-added dinners (#136)', () => {
         name: tk('planForms.startPlanForm.submit')
       })
     )
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(period))
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        ...period,
+        keepHandAddedDinners: true
+      })
+    )
   })
 })

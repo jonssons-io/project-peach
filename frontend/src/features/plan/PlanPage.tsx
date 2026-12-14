@@ -5,6 +5,7 @@ import {
   CalendarIcon,
   CalendarRangeIcon,
   CheckIcon,
+  EllipsisVerticalIcon,
   ListIcon,
   PlusIcon,
   ShoppingCartIcon,
@@ -15,6 +16,12 @@ import { useTranslation } from 'react-i18next'
 import { problemCode } from '@/api/problem'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import {
   ingredientsQueryOptions,
@@ -39,6 +46,7 @@ import {
   useSwapPlanDays
 } from './api'
 import { CalendarView } from './CalendarView'
+import { clearScope, useClearPlannedDinners } from './clear-api'
 import { DaysWeeks } from './DaysWeeks'
 import {
   addDays,
@@ -92,6 +100,15 @@ export function PlanPage() {
   const [chosenPlan, setChosenPlan] = useState<Plan['status']>()
 
   const confirmed = plans.data?.active ?? null
+  // Clearing all planned dinners from today on (#139).
+  const clearAll = useClearPlannedDinners()
+  const [clearingOpen, setClearing] = useState(false)
+  const clearing = plans.data
+    ? clearScope(plans.data, today())
+    : {
+        confirmed: null,
+        draft: null
+      }
   // The draft is what the household is working on, so it comes first.
   const shown = [
     plans.data?.draft,
@@ -156,6 +173,31 @@ export function PlanPage() {
                 }
               ]}
             />
+          ) : null}
+          {plans.data && (clearing.confirmed || clearing.draft) ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label={t('planPage.clearAll.menuLabel')}
+                >
+                  <EllipsisVerticalIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  onSelect={() => {
+                    clearAll.reset()
+                    setClearing(true)
+                  }}
+                  className="text-destructive focus:text-destructive [&_svg]:text-destructive"
+                >
+                  <Trash2Icon />
+                  {t('planPage.clearAll.menuItem')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
         </div>
       </div>
@@ -273,6 +315,47 @@ export function PlanPage() {
           />
         </>
       )}
+
+      <ConfirmDialog
+        open={clearingOpen}
+        onOpenChange={setClearing}
+        title={t('planPage.clearAll.title')}
+        description={t('planPage.clearAll.description')}
+        confirmLabel={t('planPage.clearAll.confirm')}
+        pendingLabel={t('planPage.clearAll.pending')}
+        destructive
+        pending={clearAll.isPending}
+        error={clearAll.isError ? t('planPage.errors.clearAll') : undefined}
+        onConfirm={() =>
+          clearAll.mutate(undefined, {
+            onSuccess: () => setClearing(false)
+          })
+        }
+      >
+        <ul className="list-disc pl-5 text-sm">
+          {clearing.confirmed ? (
+            <li>
+              {t('planPage.clearAll.confirmedDays', {
+                count: clearing.confirmed.count,
+                period: formatPeriod(
+                  clearing.confirmed.firstDay,
+                  clearing.confirmed.lastDay
+                )
+              })}
+            </li>
+          ) : null}
+          {clearing.draft ? (
+            <li>
+              {t('planPage.clearAll.draft', {
+                period: formatPeriod(
+                  fromToday(clearing.draft.firstDay, today()),
+                  clearing.draft.lastDay
+                )
+              })}
+            </li>
+          ) : null}
+        </ul>
+      </ConfirmDialog>
 
       {/* After a change that leaves bought ingredients unused (#81). */}
       {recipes.isSuccess ? <UnusedBoughtAlert recipes={recipes.data} /> : null}

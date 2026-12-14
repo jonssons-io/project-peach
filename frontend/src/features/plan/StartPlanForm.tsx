@@ -46,7 +46,8 @@ export function defaultPeriod(
   return {
     firstDay,
     lastDay: addDays(firstDay, days - 1),
-    keepLaterDinners: true
+    keepLaterDinners: true,
+    keepHandAddedDinners: true
   }
 }
 
@@ -173,22 +174,15 @@ export function StartPlanForm({
           prefilledDays(suggestion)
         ))
     },
-    onSubmit: ({ value }) => {
-      // The choice is only asked, and sent, when dinners added by hand are
-      // inside the period (#136).
-      const { keepHandAddedDinners, ...rest } = value
-      return onSubmit(
-        handAddedNow.current.length > 0
-          ? {
-              ...rest,
-              keepHandAddedDinners: keepHandAddedDinners ?? true
-            }
-          : rest
-      )
-    }
+    onSubmit: ({ value }) =>
+      // The choice is only asked when dinners added by hand are inside the
+      // period (#136); it is sent either way, true unless unchecked.
+      onSubmit({
+        ...value,
+        keepHandAddedDinners: value.keepHandAddedDinners ?? true
+      })
   })
   const values = useStore(form.store, (state) => state.values)
-  const handAddedNow = useRef<PlanDay[]>([])
   // Moving the first day keeps the period's length, so the last day follows.
   const length = useRef(0)
   length.current =
@@ -204,7 +198,6 @@ export function StartPlanForm({
   const handAdded = validPeriod(values)
     ? handAddedIn(planned, values, confirmed, today)
     : []
-  handAddedNow.current = handAdded
   const keepHandAdded = values.keepHandAddedDinners ?? true
 
   return (
