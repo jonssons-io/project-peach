@@ -789,7 +789,8 @@ def test_a_draft_copy_of_a_hand_added_day_claims_first_and_the_hand_day_keeps_it
     day = today + timedelta(days=20)
     _put_hand(client, headers, day, freezer.recipes["Filégryta"])
 
-    draft = _start(client, headers, day - timedelta(days=1), day + timedelta(days=1))
+    # The copy is the draft's first day, so no proposed day before it claims the pack.
+    draft = _start(client, headers, day, day + timedelta(days=1))
 
     # The copy claims the pack (not taken: a draft deducts nothing); the hand-added row stays until the draft is
     # confirmed, and a pass doesn't touch it.
@@ -807,7 +808,8 @@ def test_confirming_a_draft_that_keeps_a_hand_added_day_holds_its_pack_once(clie
     pack = freezer.pack("filé", "Fläskfilé", 600)
     day = today + timedelta(days=20)
     _put_hand(client, headers, day, freezer.recipes["Filégryta"])
-    draft = _start(client, headers, day - timedelta(days=1), day + timedelta(days=1))
+    # The copy is the draft's first day, so no proposed day before it claims the pack.
+    draft = _start(client, headers, day, day + timedelta(days=1))
 
     confirmed = _confirm(client, headers, draft["id"])
 
