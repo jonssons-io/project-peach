@@ -15,6 +15,7 @@ from app.calendar_worker import calendar_worker, stash_worker, thaw_worker
 from app.config import settings
 from app.db import engine
 from app.household import get_current_household
+from app.live_shopping import keep_tokens_out_of_logs
 from app.problems import ProblemError, problem_response, validation_detail
 from app.routers import (
     calendars,
@@ -59,6 +60,8 @@ def _configure_uvicorn_logging() -> None:
 
 
 _configure_uvicorn_logging()
+# The live shopping WebSocket's token travels in a header that a library's debug logging would print.
+keep_tokens_out_of_logs()
 
 
 @asynccontextmanager

@@ -129,19 +129,24 @@ def decode_bearer_token_payload(token: str) -> dict:
         raise _unauthorized("Invalid authentication token.") from None
 
 
-async def get_auth_context(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
-) -> AuthContext:
-    """Verify the Bearer token and return who is signed in."""
-    if credentials is None:
-        raise _unauthorized("Missing Bearer token.")
-    payload = await run_in_threadpool(decode_bearer_token_payload, credentials.credentials)
+async def auth_context_from_token(token: str) -> AuthContext:
+    """Verify a session token and return who is signed in. HTTPException 401, or 500 if Clerk is unreachable."""
+    payload = await run_in_threadpool(decode_bearer_token_payload, token)
     user_id = payload.get("sub")
     if not isinstance(user_id, str) or not user_id:
         raise _unauthorized("Invalid authentication token.")
     org_id, org_role = _active_organization_claims(payload)
     logger.debug("Authenticated user: %s (organization %s)", user_id, org_id)
     return AuthContext(user_id=user_id, org_id=org_id, org_role=org_role)
+
+
+async def get_auth_context(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
+) -> AuthContext:
+    """Verify the Bearer token and return who is signed in."""
+    if credentials is None:
+        raise _unauthorized("Missing Bearer token.")
+    return await auth_context_from_token(credentials.credentials)
 
 
 async def get_current_user(ctx: Annotated[AuthContext, Depends(get_auth_context)]) -> str:
