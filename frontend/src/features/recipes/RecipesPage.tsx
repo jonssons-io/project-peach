@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import {
   ClockIcon,
   EllipsisVerticalIcon,
+  LinkIcon,
   PencilIcon,
   PlusIcon,
   SearchIcon,
@@ -26,7 +27,13 @@ import {
 } from '@/features/ingredients/api'
 import { FrozenIcon } from '@/features/ingredients/icons'
 import { cn } from '@/lib/utils'
-import { type Recipe, recipesQueryOptions, useDeleteRecipe } from './api'
+import {
+  type Recipe,
+  type RecipeDraft,
+  recipesQueryOptions,
+  useDeleteRecipe
+} from './api'
+import { ImportDrawer } from './ImportDrawer'
 import { recipeDeleteErrorMessage } from './labels'
 import { recipeEmoji, recipeProtein } from './protein'
 import { LeftoverIcon, RecipeEmoji, SpecialTagChips } from './RecipeDetails'
@@ -71,6 +78,14 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
   const recipes = useQuery(recipesQueryOptions())
   const [search, setSearch] = useState('')
   const [deleting, setDeleting] = useState<Recipe>()
+  // "Import from link" (#249): its drawer, and the draft it read, which the
+  // new-recipe pane then shows for review. A second import
+  // starts a fresh form (the pane is keyed by `id`).
+  const [importing, setImporting] = useState(false)
+  const [imported, setImported] = useState<{
+    id: number
+    draft: RecipeDraft
+  }>()
   const remove = useDeleteRecipe()
 
   // Keep showing the last pane while it slides out.
@@ -78,17 +93,33 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
   if (pane && !samePane(pane, shown)) setShown(pane)
   useEffect(() => {
     if (pane) return
-    const timer = setTimeout(() => setShown(null), PANE_MS)
+    const timer = setTimeout(() => {
+      setShown(null)
+      // A closed pane forgets its draft, so a later new recipe starts empty.
+      setImported(undefined)
+    }, PANE_MS)
     return () => clearTimeout(timer)
   }, [
     pane
   ])
   const open = pane !== null
 
-  const openNew = () =>
+  const openNew = () => {
+    setImported(undefined)
     void navigate({
       to: '/recipes/new'
     })
+  }
+  const reviewDraft = (draft: RecipeDraft) => {
+    setImported((current) => ({
+      id: (current?.id ?? 0) + 1,
+      draft
+    }))
+    setImporting(false)
+    void navigate({
+      to: '/recipes/new'
+    })
+  }
   const openRecipe = (recipeId: string, edit = false) =>
     void navigate({
       to: '/recipes/$recipeId',
@@ -110,10 +141,19 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
     <section className="grid gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-semibold text-2xl">{t('recipes.page.title')}</h1>
-        <Button onClick={openNew}>
-          <PlusIcon />
-          {t('recipes.page.newRecipe')}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setImporting(true)}
+          >
+            <LinkIcon />
+            {t('recipes.page.importFromLink')}
+          </Button>
+          <Button onClick={openNew}>
+            <PlusIcon />
+            {t('recipes.page.newRecipe')}
+          </Button>
+        </div>
       </div>
 
       <div
@@ -205,6 +245,8 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
               />
             ) : shown?.kind === 'new' ? (
               <NewRecipePane
+                key={imported?.id ?? 0}
+                draft={imported?.draft}
                 onClose={closePane}
                 onCreated={(recipe) => openRecipe(recipe.id)}
               />
@@ -212,6 +254,12 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
           </div>
         </section>
       </div>
+
+      <ImportDrawer
+        open={importing}
+        onOpenChange={setImporting}
+        onDraft={reviewDraft}
+      />
 
       <ConfirmDialog
         open={deleting !== undefined}
