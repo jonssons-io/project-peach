@@ -78,6 +78,8 @@ def _item_model(item: StoredShoppingItem) -> ShoppingItem:
             "storeCategoryId": item.store_category_id,
             "status": item.status,
             "atHomeAmount": None if at_home is None else float(at_home),
+            # TODO(#80): no row is carried over from an earlier shop until the implementation.
+            "previouslyBought": False,
         }
     )
 

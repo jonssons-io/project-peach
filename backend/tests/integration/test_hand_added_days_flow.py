@@ -129,6 +129,7 @@ def test_a_dinner_is_put_on_a_day_outside_any_plan_listed_replaced_and_removed(c
 
     assert placed.status_code == 200, placed.text
     body = placed.json()
+    assert body.pop("unusedBought") is None
     assert body["date"] == day.isoformat()
     assert body["dinner"]["recipeId"] == recipes["Rätt 1"]
     assert body["dinner"]["servings"] == 4
@@ -143,11 +144,11 @@ def test_a_dinner_is_put_on_a_day_outside_any_plan_listed_replaced_and_removed(c
     assert _put(client, headers, day, recipes["Rätt 2"]).json() == replaced.json()
     assert _rows(org_id, day) == ["hand"]
 
-    assert _delete(client, headers, day).status_code == 204
+    assert _delete(client, headers, day).status_code == 200
     assert _list(client, headers, day, day) == []
     assert _query("SELECT count(*) FROM plans WHERE household_id = $1", org_id)[0][0] == 0
     # A date with nothing on it is a no-op.
-    assert _delete(client, headers, day).status_code == 204
+    assert _delete(client, headers, day).status_code == 200
 
 
 def test_a_hand_added_dinner_has_no_extra_even_for_a_leftover_friendly_freezable_recipe(client, household, today):
@@ -204,7 +205,7 @@ def test_another_households_days_are_not_listed(client, household, recipes, toda
         "Authorization": f"Bearer {mint_local_token(local_jwt_secret, 'user_it_other', f'org_it_{uuid.uuid4().hex}')}"
     }
     assert _list(client, other, day, day) == []
-    assert _delete(client, other, day).status_code == 204
+    assert _delete(client, other, day).status_code == 200
     assert _recipe_on(_list(client, headers, day, day), day) == recipes["Rätt 1"]
 
 
@@ -224,7 +225,7 @@ def test_a_day_inside_the_active_plan_goes_through_the_plan_and_a_gap_day_is_lis
     assert placed.json()["dinner"]["recipeId"] == recipes["Rätt 9"]
     assert _rows(org_id, today + timedelta(days=1)) == ["active"]
 
-    assert _delete(client, headers, today + timedelta(days=2)).status_code == 204
+    assert _delete(client, headers, today + timedelta(days=2)).status_code == 200
     shown = {d["date"]: d for d in _list(client, headers, first, last)}
     assert len(shown) == 4
     assert shown[(today + timedelta(days=2)).isoformat()]["dinner"] is None
@@ -463,7 +464,7 @@ def test_keeping_is_decided_when_confirming_by_the_hand_added_days_as_they_are_t
 
     # After the start: one is changed, one is taken away and one is added.
     assert _put(client, headers, changed, recipes["Rätt 2"]).status_code == 200
-    assert _delete(client, headers, removed).status_code == 204
+    assert _delete(client, headers, removed).status_code == 200
     assert _put(client, headers, added, recipes["Rätt 3"]).status_code == 200
 
     merged = _confirm(client, headers, draft)
@@ -573,7 +574,7 @@ def test_confirming_while_a_kept_hand_added_day_is_taken_away_ends_in_one_state(
 
     answers = asyncio.run(_hold_the_plans(org_id, calls, count=2))
 
-    assert [a.status_code for a in answers] == [204, 200], [a.text for a in answers]
+    assert [a.status_code for a in answers] == [200, 200], [a.text for a in answers]
     [shown] = _list(client, headers, day, day)
     # Taken away first: an empty day. Confirmed first: the plan's day, which the delete then emptied. Never a dinner.
     assert shown["dinner"] is None
@@ -599,7 +600,7 @@ def test_an_event_on_a_hand_added_day_changes_its_servings_or_takes_the_dinner_a
     assert days[0]["dinner"]["recipeId"] == recipes["Rätt 2"]
     assert _rows(org_id, none) == []
     # Removing the event cooks the dinner at the default servings again.
-    assert request(client, "DELETE", f"/api/v1/events/{event['id']}", headers=headers).status_code == 204
+    assert request(client, "DELETE", f"/api/v1/events/{event['id']}", headers=headers).status_code == 200
     assert _list(client, headers, more, more)[0]["dinner"]["servings"] == 4
 
 
@@ -658,9 +659,9 @@ def test_a_hand_added_dinner_holds_its_pack_and_gives_it_back_when_it_goes(clien
     assert placed["dinner"]["packs"] == []
     assert _packs_of(client, headers, late) == [(pack, 600, 600)]
     # The day that holds it going gives the pack back, and the next pass hands it to the earlier day.
-    assert _delete(client, headers, late).status_code == 204
+    assert _delete(client, headers, late).status_code == 200
     assert _packs_of(client, headers, early) == [(pack, 600, 600)]
-    assert _delete(client, headers, early).status_code == 204
+    assert _delete(client, headers, early).status_code == 200
 
 
 def test_a_draft_over_a_hand_added_day_claims_its_pack_until_the_draft_is_discarded(client, household, freezer, today):
@@ -771,7 +772,7 @@ def test_a_hand_added_dinner_gets_a_calendar_entry_that_follows_it_and_a_merge_r
     }
     _wait_shown(calendar_id, shown)
 
-    assert _delete(client, headers, day).status_code == 204
+    assert _delete(client, headers, day).status_code == 200
     _wait_shown(calendar_id, {inside.isoformat(): shown[inside.isoformat()]})
     assert _rows(org_id, day) == []
 
@@ -786,7 +787,7 @@ def test_a_hand_added_dinner_gets_thaw_reminders_like_any_cooking_day(client, lo
 
     expected = _ahead([moment_of(day, 1)])
     _wait_for(lambda: _armed(org_id) == expected, f"the moments {expected}, armed: {_armed(org_id)}")
-    assert _delete(client, headers, day).status_code == 204
+    assert _delete(client, headers, day).status_code == 200
     _wait_for(lambda: _armed(org_id) == [], f"no moments, armed: {_armed(org_id)}")
 
 
@@ -829,7 +830,7 @@ def test_a_hand_added_dinner_gets_the_thaw_line_in_its_calendar_entry(client, lo
     assert descriptions()[day.isoformat()] == f"http://localhost:5173/?day={day}"
 
     # Removing the Tacos day removes the line with it.
-    assert _delete(client, headers, day).status_code == 204
+    assert _delete(client, headers, day).status_code == 200
     _wait_shown(calendar_id, {evening_before.isoformat(): "🐷 Fläskfilé"})
     _wait_for(
         lambda: descriptions() == {evening_before.isoformat(): f"http://localhost:5173/?day={evening_before}"},

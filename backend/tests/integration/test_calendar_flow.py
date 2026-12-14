@@ -421,7 +421,7 @@ def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local
     )
     assert event.status_code == 201, event.text
     _wait_shown(calendar_id, {})
-    assert request(client, "DELETE", f"/api/v1/events/{event.json()['id']}", headers=headers).status_code == 204
+    assert request(client, "DELETE", f"/api/v1/events/{event.json()['id']}", headers=headers).status_code == 200
     _wait_for(lambda: len(_shown(calendar_id)) == 1, f"{calendar_id} to show the day's dinner again")
     assert len(_query("SELECT 1 FROM calendar_entries WHERE household_id = $1", org_id)) == 1
 
@@ -551,7 +551,7 @@ def test_clearing_the_plan_removes_the_entries_of_the_cleared_days_and_keeps_a_h
 
     cleared = request(client, "POST", "/api/v1/plans/current/clear", headers=headers)
     assert cleared.status_code == 200, cleared.text
-    assert cleared.json() == {"active": None, "draft": None}
+    assert cleared.json() == {"active": None, "draft": None, "unusedBought": None}
 
     _wait_shown(calendar_id, {hand_day.isoformat(): "🌮 Tacos"})
     assert [row["day"] for row in _query("SELECT day FROM calendar_entries WHERE household_id = $1", org_id)] == [

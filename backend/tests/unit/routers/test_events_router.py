@@ -63,7 +63,11 @@ def test_create_saves_the_event_trimmed_and_answers_201(client, local_auth_heade
     )
 
     assert resp.status_code == 201, resp.text
-    assert resp.json() == {**body(kind="moreServings", note="Mormor", servings=8), "id": str(EVENT_ID)}
+    assert resp.json() == {
+        **body(kind="moreServings", note="Mormor", servings=8),
+        "id": str(EVENT_ID),
+        "unusedBought": None,
+    }
     assert saved.create.await_args == call(
         local_org_id, EventFields(day=DAY, kind="moreServings", note="Mormor", servings=8)
     )
@@ -90,7 +94,7 @@ def test_each_kind_is_stored_with_its_own_field(
     resp = client.post("/api/v1/events", headers=local_auth_header, json=event)
 
     assert resp.status_code == 201, resp.text
-    assert resp.json() == {**event, "note": None, "id": str(EVENT_ID)}
+    assert resp.json() == {**event, "note": None, "id": str(EVENT_ID), "unusedBought": None}
     assert saved.create.await_args == call(local_org_id, EventFields(day=DAY, kind=event["kind"], note=None, **fields))
 
 
@@ -220,13 +224,14 @@ def test_an_unknown_event_is_404(client, local_auth_header, method):
     assert resp.status_code == 404
 
 
-def test_delete_answers_204(client, local_auth_header, local_org_id, saved, calendar_sync):
+def test_delete_answers_200_with_no_warning_yet(client, local_auth_header, local_org_id, saved, calendar_sync):
     saved.get = AsyncMock(return_value=stored(event_id=EVENT_ID))
     saved.delete = AsyncMock(return_value=True)
 
     resp = client.delete(f"/api/v1/events/{EVENT_ID}", headers=local_auth_header)
 
-    assert resp.status_code == 204
+    assert resp.status_code == 200
+    assert resp.json() == {"unusedBought": None}
     assert saved.delete.await_args == call(local_org_id, EVENT_ID)
     calendar_sync.wake.assert_called_once_with(local_org_id)
 

@@ -2949,6 +2949,145 @@ components:
           required: [id]
         - $ref: '#/components/schemas/PlanEventInput'
 
+    UnusedBoughtItem:
+      type: object
+      description: An ingredient that was bought and is left over.
+      properties:
+        ingredientId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          examples: [Spinach]
+        amount:
+          type: number
+          description: What is left over, in `unit`, not rounded.
+          examples: [200]
+        unit:
+          $ref: '#/components/schemas/BaseUnit'
+      required: [ingredientId, name, amount, unit]
+
+    UnusedBought:
+      type: object
+      description: >-
+        What a change to the active plan left of the shopping, shown once after the change (nothing is stored, and
+        `getCurrentPlans` doesn't carry it). **Bought** means in the basket when `finishShoppingList` was pressed;
+        what was found at home in the inventory was never bought. Only what this change left over counts, not what
+        earlier changes did. Dishes before today are never listed. A need is taken down by what the freezer covers
+        (`PlanDinner.packs`) before anything counts as left over.
+
+
+        - `droppedDinners`: dinners from today on that the change dropped (replaced, emptied or moved away with
+          nothing in their place), where something bought for them is now left over.
+        - `items`: the bought ingredients no dinner needs any more, dry goods too, for a dropped dinner. A moved
+          dinner is still planned, so it lists none, and dry and frozen goods of a moved dinner keep and are
+          neither listed nor put on a list.
+        - `movedDinners`: dinners that moved to another day after the shopping and use an item in `mayGoStale`.
+        - `mayGoStale`: bought **fresh** goods that a later list now needs (their dinner moved there, or a later
+          dinner needs the same goods). They are on that list as a row with `previouslyBought` true, so the
+          household can check whether they have gone stale. They are not in `items`.
+      properties:
+        droppedDinners:
+          type: array
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+                format: date
+              recipeId:
+                type: string
+                format: uuid
+            required: [date, recipeId]
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnusedBoughtItem'
+        movedDinners:
+          type: array
+          items:
+            type: object
+            properties:
+              recipeId:
+                type: string
+                format: uuid
+              from:
+                type: string
+                format: date
+              to:
+                type: string
+                format: date
+            required: [recipeId, from, to]
+        mayGoStale:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnusedBoughtItem'
+      required: [droppedDinners, items, movedDinners, mayGoStale]
+
+    # TODO(#80): `unusedBought` is optional in the contract PR so that the answers keep validating before the
+    # implementation lands; the implementation PR makes it required (always sent, null when nothing is left over).
+    PlanWithUnusedBought:
+      description: >-
+        A `Plan` and what the change left over (`UnusedBought`). `unusedBought` is null when nothing bought is left
+        over, and for the edit of a draft, which has no lists.
+      allOf:
+        - $ref: '#/components/schemas/Plan'
+        - type: object
+          properties:
+            unusedBought:
+              oneOf:
+                - $ref: '#/components/schemas/UnusedBought'
+                - type: 'null'
+
+    CurrentPlansWithUnusedBought:
+      description: >-
+        `CurrentPlans` and what clearing left over (`UnusedBought`), null when nothing bought is left over.
+      allOf:
+        - $ref: '#/components/schemas/CurrentPlans'
+        - type: object
+          properties:
+            unusedBought:
+              oneOf:
+                - $ref: '#/components/schemas/UnusedBought'
+                - type: 'null'
+
+    PlanDayWithUnusedBought:
+      description: A `PlanDay` and what the change left over (`UnusedBought`), null when nothing bought is left over.
+      allOf:
+        - $ref: '#/components/schemas/PlanDay'
+        - type: object
+          properties:
+            unusedBought:
+              oneOf:
+                - $ref: '#/components/schemas/UnusedBought'
+                - type: 'null'
+
+    PlanEventWithUnusedBought:
+      description: A `PlanEvent` and what the change left over (`UnusedBought`), null when nothing bought is left over.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Assigned by the backend.
+              examples: [3c9e2a7d-5b1f-4d8e-a2c6-9f0b7e1d4a58]
+            unusedBought:
+              oneOf:
+                - $ref: '#/components/schemas/UnusedBought'
+                - type: 'null'
+          required: [id]
+        - $ref: '#/components/schemas/PlanEventInput'
+
+    UnusedBoughtAnswer:
+      type: object
+      description: The answer of a change with nothing else to return (`deleteEvent`, `clearDayDinner`).
+      properties:
+        unusedBought:
+          oneOf:
+            - $ref: '#/components/schemas/UnusedBought'
+            - type: 'null'
+
   # ───────── Shopping lists ─────────
     ShoppingListKind:
       type: string
@@ -3020,7 +3159,18 @@ components:
             as it is, `haveAtHome` too. It is not taken off `amount` until the inventory is confirmed
             (`confirmShoppingInventory`). Always null when `amount` is null.
           examples: [800]
-      required: [id, ingredientId, name, amount, unit, storeCategoryId, status, atHomeAmount]
+        previouslyBought:
+          type: boolean
+          default: false
+          description: >-
+            True for a row of fresh goods that were bought for a dinner and are still at home, because the dinner moved
+            to this list's period after the shopping (see `UnusedBought`). It is its own row, never merged with an
+            ordinary row of the same ingredient (not by a rebuild and not by `moveShoppingItem` either), and its
+            `amount` is what is still there. The household ticks it as at home in the inventory, or sets
+            `atHomeAmount`, like any row: confirming the inventory settles it, so it doesn't come back on the next
+            rebuild. It can't be deleted (`removeShoppingItem` is for free-text items). The ordinary row of the same
+            ingredient asks for that much less. Dry and frozen goods are never carried this way.
+      required: [id, ingredientId, name, amount, unit, storeCategoryId, status, atHomeAmount, previouslyBought]
 
     ShoppingList:
       type: object
@@ -4853,7 +5003,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CurrentPlans'
+                $ref: '#/components/schemas/CurrentPlansWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4967,7 +5117,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5048,7 +5198,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5100,7 +5250,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5168,7 +5318,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5257,7 +5407,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PlanEvent'
+                $ref: '#/components/schemas/PlanEventWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5297,7 +5447,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PlanEvent'
+                $ref: '#/components/schemas/PlanEventWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5318,8 +5468,12 @@ paths:
         ready-made meals.
       tags: [Events]
       responses:
-        '204':
-          description: Removed
+        '200':
+          description: Removed. The body carries `unusedBought` (before this change the status was `204` with no body).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnusedBoughtAnswer'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5478,7 +5632,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5516,7 +5670,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5584,7 +5738,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5736,7 +5890,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PlanDay'
+                $ref: '#/components/schemas/PlanDayWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5755,12 +5909,16 @@ paths:
         removed. A date that has neither (no plan day and no hand-added dinner) is a no-op.
 
 
-        `204` with no body. `422` for a day before today, and a day with a `noDinner` or `needLeftovers` event.
+        `200` with `{ unusedBought }` (it was `204` with no body; a client that ignores the body works as before). `422` for a day before today, and a day with a `noDinner` or `needLeftovers` event.
         Never `404` for a date.
       tags: [Plans]
       responses:
-        '204':
-          description: The day has no dinner any more.
+        '200':
+          description: The day has no dinner any more. The body carries `unusedBought` (before this change the status was `204` with no body).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnusedBoughtAnswer'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

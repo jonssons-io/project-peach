@@ -116,7 +116,9 @@ def _from_freezer(*meal_ids: str) -> dict:
 def _add(client, headers, body: dict) -> dict:
     resp = request(client, "POST", EVENTS, headers=headers, json=body)
     assert resp.status_code == 201, resp.text
-    return resp.json()
+    event = resp.json()
+    assert event.pop("unusedBought") is None
+    return event
 
 
 def _list(client, headers, first: date, last: date) -> list[dict]:
@@ -175,9 +177,9 @@ def test_events_are_added_listed_changed_and_removed(client, household, today):
         client, "PUT", f"{EVENTS}/{limited['id']}", headers=headers, json=_event(day + timedelta(days=2), "noDinner")
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {**_event(day + timedelta(days=2), "noDinner"), "id": limited["id"]}
+    assert resp.json() == {**_event(day + timedelta(days=2), "noDinner"), "id": limited["id"], "unusedBought": None}
 
-    assert request(client, "DELETE", f"{EVENTS}/{more['id']}", headers=headers).status_code == 204
+    assert request(client, "DELETE", f"{EVENTS}/{more['id']}", headers=headers).status_code == 200
     assert [event["id"] for event in _list(client, headers, today, day + timedelta(days=5))] == [
         special["id"],
         later["id"],
@@ -296,9 +298,9 @@ def test_a_leftovers_source_day_must_cook(client, household, today):
         json=_event(day + timedelta(days=2), "needLeftovers", "Rester", source=_from_day(day)),
     )
     assert resp.status_code == 200, resp.text
-    assert request(client, "DELETE", f"{EVENTS}/{leftovers['id']}", headers=headers).status_code == 204
+    assert request(client, "DELETE", f"{EVENTS}/{leftovers['id']}", headers=headers).status_code == 200
     _add(client, headers, _event(day, "noDinner"))
-    assert request(client, "DELETE", f"{EVENTS}/{no_dinner['id']}", headers=headers).status_code == 204
+    assert request(client, "DELETE", f"{EVENTS}/{no_dinner['id']}", headers=headers).status_code == 200
 
 
 def test_the_planner_follows_the_events(client, household, today):
@@ -406,7 +408,7 @@ def test_a_freezer_day_eats_its_reserved_meals(client, household, today):
         json=_event(day, "needLeftovers", source=_from_freezer(meal)),
     )
     assert resp.status_code == 200, resp.text
-    assert request(client, "DELETE", f"{EVENTS}/{event['id']}", headers=headers).status_code == 204
+    assert request(client, "DELETE", f"{EVENTS}/{event['id']}", headers=headers).status_code == 200
     groups = request(client, "GET", "/api/v1/freezer-meals", headers=headers).json()
     assert [meal["plannedFor"] for group in groups for meal in group["meals"]] == [None]
 
@@ -457,7 +459,7 @@ def test_an_event_change_proposes_its_days_again_and_keeps_the_others(client, ho
     assert _dinners(active)[d[3].isoformat()] is None
     stored = _query("SELECT recipe_id, servings FROM plan_days WHERE household_id = $1 AND day = $2", org_id, d[3])
     assert [tuple(row) for row in stored] == [(None, None)]
-    assert request(client, "DELETE", f"{EVENTS}/{no_dinner['id']}", headers=headers).status_code == 204
+    assert request(client, "DELETE", f"{EVENTS}/{no_dinner['id']}", headers=headers).status_code == 200
     active = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"]
     assert _dinners(active)[d[3].isoformat()] is not None
 

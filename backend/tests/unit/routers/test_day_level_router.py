@@ -122,13 +122,13 @@ def test_delete_of_a_hand_added_day_deletes_it_and_a_date_with_nothing_changes_n
 
     resp = client.delete(f"{DAYS}/2027-07-25/dinner", headers=local_auth_header)
 
-    assert resp.status_code == 204
+    assert resp.status_code == 200
     mock_plan_repository.delete_hand_day.assert_awaited_once_with(local_org_id, date(2027, 7, 25))
     calendar_sync.wake.assert_called_with(local_org_id)
 
     calendar_sync.wake.reset_mock()
     mock_plan_repository.delete_hand_day.return_value = False
-    assert client.delete(f"{DAYS}/2027-07-26/dinner", headers=local_auth_header).status_code == 204
+    assert client.delete(f"{DAYS}/2027-07-26/dinner", headers=local_auth_header).status_code == 200
     calendar_sync.wake.assert_not_called()
 
 

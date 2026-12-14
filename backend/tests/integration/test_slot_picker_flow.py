@@ -249,6 +249,7 @@ def test_a_rule_breaking_recipe_is_placed_on_a_flagged_day_and_clears_the_flag(c
 
     assert resp.status_code == 200, resp.text
     plan = resp.json()
+    assert plan.pop("unusedBought") is None
     assert plan["days"][1] == {
         "date": today.isoformat(),
         "dinner": {
