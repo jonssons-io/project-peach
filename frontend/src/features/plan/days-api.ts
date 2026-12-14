@@ -1,26 +1,19 @@
 // Planned days outside the plan view (#136): a month calendar, and a dinner
 // added to, changed on or removed from any day from today on, without
-// starting a plan.
-//
-// PROVISIONAL (#135): the endpoints are the assumed contract posted on #135
-// (`Ask:` comment). The calendar uses the generated `PlanDay` and
-// `SlotCandidate`; only the four calls are hand-written. A dinner added by
-// hand is a `PlanDay` like any other, whoever stores it.
-//   GET    /api/v1/plans/days?from&to             -> PlanDay[]
-//   GET    /api/v1/plans/days/{date}/candidates   -> SlotCandidate[]
-//   PUT    /api/v1/plans/days/{date}/dinner       -> PlanDay
-//   DELETE /api/v1/plans/days/{date}/dinner       -> 204
-// 422 for a range over 100 days or a day before today. They serve days inside
-// the confirmed plan the same way. With VITE_MOCK_API=true the plan mock
-// answers them (mock-api.ts).
-// TODO(#135): replace these with the generated calls once the contract is
-// merged and the client regenerated.
+// starting a plan. The endpoints are #135's (listPlanDays, listDayCandidates,
+// setDayDinner, clearDayDinner); a day added by hand is a `PlanDay` like any
+// other. With VITE_MOCK_API=true the plan mock answers them (mock-api.ts).
 import {
   queryOptions,
   useMutation,
   useQueryClient
 } from '@tanstack/react-query'
-import { client } from '@/api/generated/client.gen'
+import {
+  clearDayDinner,
+  listDayCandidates as listDayCandidatesRequest,
+  listPlanDays,
+  setDayDinner
+} from '@/api/generated/sdk.gen'
 import type { PlanDay, SlotCandidate } from '@/api/generated/types.gen'
 import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
@@ -29,47 +22,32 @@ import {
   shoppingListsQueryOptions
 } from '@/features/shopping/api'
 
-const security = [
-  {
-    scheme: 'bearer',
-    type: 'http'
-  }
-] as const
-
-/** The planned days from `from` to `to`, sorted, whoever planned them. */
+/** The planned days from `from` to `to`, sorted: the confirmed plan's and the hand-added ones. */
 export async function listPlannedDays(
   from: string,
   to: string
 ): Promise<PlanDay[]> {
-  const { data } = await client.get({
-    security: [
-      ...security
-    ],
-    url: '/api/v1/plans/days',
+  const { data } = await listPlanDays({
     query: {
       from,
       to
     },
     throwOnError: true
   })
-  return data as PlanDay[]
+  return data
 }
 
-/** Every main recipe for a day outside any plan, fewest broken rules first. */
+/** Every main recipe for a day, fewest broken rules first. */
 export async function listDayCandidates(
   date: string
 ): Promise<SlotCandidate[]> {
-  const { data } = await client.get({
-    security: [
-      ...security
-    ],
-    url: '/api/v1/plans/days/{date}/candidates',
+  const { data } = await listDayCandidatesRequest({
     path: {
       date
     },
     throwOnError: true
   })
-  return data as SlotCandidate[]
+  return data
 }
 
 /** Puts a main recipe on a day from today on, replacing what it had. */
@@ -77,32 +55,21 @@ export async function putDayDinner(
   date: string,
   recipeId: string
 ): Promise<PlanDay> {
-  const { data } = await client.put({
-    security: [
-      ...security
-    ],
-    url: '/api/v1/plans/days/{date}/dinner',
+  const { data } = await setDayDinner({
     path: {
       date
     },
     body: {
       recipeId
     },
-    headers: {
-      'Content-Type': 'application/json'
-    },
     throwOnError: true
   })
-  return data as PlanDay
+  return data
 }
 
 /** Removes a day's dinner. A day added by hand is gone afterwards. */
 export async function deleteDayDinner(date: string): Promise<void> {
-  await client.delete({
-    security: [
-      ...security
-    ],
-    url: '/api/v1/plans/days/{date}/dinner',
+  await clearDayDinner({
     path: {
       date
     },

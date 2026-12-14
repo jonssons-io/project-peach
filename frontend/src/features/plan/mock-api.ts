@@ -1245,10 +1245,53 @@ export function createPlanMockHandler({
   previous = null
 }: PlanMockOptions) {
   let { active, draft } = plans
-  // TODO(#135): the dinners added by hand to days outside the confirmed plan
-  // (#136), by date. The backend decides how it stores them; the frontend
-  // sees them as plan days.
+  // The dinners added by hand to days outside the confirmed plan (#135,
+  // #136), by date. They are no plan; the frontend sees them as plan days.
   const handDays = new Map<string, PlanDay>()
+  // What a draft started with (#135): the hand-added days it copied, and how
+  // each of its days looked then, to tell an edited copy from an untouched
+  // one when it is confirmed.
+  let copied = new Set<string>()
+  let proposed = new Map<string, string>()
+  const signature = (day: PlanDay | undefined) =>
+    JSON.stringify([
+      day?.dinner?.recipeId ?? null,
+      day?.dinner?.leftoversOf ?? null,
+      day?.dinner?.fromFreezer?.length ?? 0,
+      day?.dinner?.side ?? null,
+      day?.dinner?.extra?.use ?? null,
+      day?.dinner?.extra?.date ?? null,
+      day?.noSuitableOption ?? null
+    ])
+  const snapshot = (plan: Plan, copies: Set<string>) => {
+    copied = copies
+    proposed = new Map(
+      plan.days.map((day) => [
+        day.date,
+        signature(day)
+      ])
+    )
+  }
+  /** A hand-added dinner or a copy of one: its extra is always none. */
+  const withoutExtra = (days: PlanDay[], dates: Set<string>): PlanDay[] =>
+    days.map((day) => {
+      const recipe = recipes().find((r) => r.id === day.dinner?.recipeId)
+      if (!day.dinner || !dates.has(day.date) || day.dinner.fromFreezer.length)
+        return day
+      return {
+        ...day,
+        dinner: {
+          ...day.dinner,
+          extra: recipe?.leftoverFriendly
+            ? {
+                use: 'none',
+                servings: 0,
+                date: null
+              }
+            : null
+        }
+      }
+    })
 
   /** The other plans' days before `plan` starts, for the gaps. */
   const earlierThan = (
@@ -1640,6 +1683,7 @@ export function createPlanMockHandler({
       // household chose to replace them (#136).
       const keepHand = body.keepHandAddedDinners ?? true
       const kept = new Map<string, KeptDay>()
+      const copies = new Set<string>()
       if (keepHand) {
         for (const [date, hand] of handDays) {
           if (
@@ -1649,18 +1693,38 @@ export function createPlanMockHandler({
             hand.dinner?.recipeId
           ) {
             kept.set(date, hand.dinner.recipeId)
+            copies.add(date)
           }
         }
       }
+      // A copy has its recipe, servings and side, and an extra of none: no
+      // leftovers day is made on it.
+      const noExtras = new Map<string, KeptExtra>(
+        [
+          ...copies
+        ].map((date) => [
+          date,
+          {
+            recipeId: kept.get(date) as string,
+            choice: {
+              use: 'none'
+            }
+          }
+        ])
+      )
       draft = {
         id: crypto.randomUUID(),
         firstDay: body.firstDay,
         lastDay: body.lastDay,
         status: 'draft',
-        days: generate(body, kept),
+        days: withoutExtra(
+          generate(body, kept, undefined, undefined, noExtras),
+          copies
+        ),
         keepLaterDinners: body.keepLaterDinners ?? true,
         keepHandAddedDinners: keepHand
       } as Plan
+      snapshot(draft, copies)
       return Response.json(presented(draft), {
         status: 201
       })
@@ -1773,6 +1837,14 @@ export function createPlanMockHandler({
           if (date < today()) {
             return problem(422, 'Unprocessable Entity', 'The day has passed.')
           }
+          if (locked(date, events())) {
+            return problem(
+              422,
+              'Unprocessable Entity',
+              'A no-dinner or leftovers day takes no recipe.'
+            )
+          }
+          // A date with no day is a no-op.
           handDays.delete(date)
           return new Response(null, {
             status: 204
@@ -1792,17 +1864,35 @@ export function createPlanMockHandler({
                   ? 'recipeId must be a main recipe.'
                   : undefined
           if (error) return problem(422, 'Unprocessable Entity', error)
-          const [day] = generate(
-            {
-              id: 'hand',
-              firstDay: date,
-              lastDay: date
-            },
-            new Map([
-              [
-                date,
-                recipeId
-              ]
+          const [day] = withoutExtra(
+            generate(
+              {
+                id: 'hand',
+                firstDay: date,
+                lastDay: date
+              },
+              new Map([
+                [
+                  date,
+                  recipeId
+                ]
+              ]),
+              undefined,
+              undefined,
+              new Map<string, KeptExtra>([
+                [
+                  date,
+                  {
+                    recipeId,
+                    choice: {
+                      use: 'none'
+                    }
+                  }
+                ]
+              ])
+            ),
+            new Set([
+              date
             ])
           )
           handDays.set(date, day)
@@ -2066,12 +2156,58 @@ export function createPlanMockHandler({
         draft.keepLaterDinners ?? true,
         today()
       )
-      // The new plan's period replaces everything in it, hand-added days too.
-      for (const date of handDays.keys()) {
-        if (date >= draft.firstDay && date <= draft.lastDay) {
+      // The hand-added days in the period from today on (#135). Kept, an
+      // untouched copy takes the hand-added day as it is now (an empty day if
+      // it is gone), and a day the draft's operations changed wins. A
+      // hand-added day put there after the draft started replaces the
+      // draft's unedited day. Replaced, they are all deleted. Past ones stay.
+      const keepsHand = draft.keepHandAddedDinners ?? true
+      const edited = (date: string) =>
+        signature(draft?.days.find((d) => d.date === date)) !==
+        proposed.get(date)
+      const takes = new Map<string, PlanDay>()
+      if (keepsHand) {
+        for (const date of copied) {
+          if (date < today() || edited(date)) continue
+          takes.set(
+            date,
+            handDays.get(date) ?? {
+              date,
+              dinner: null,
+              noSuitableOption: null,
+              brokenRules: []
+            }
+          )
+        }
+        for (const [date, hand] of handDays) {
+          if (
+            date >= today() &&
+            date >= draft.firstDay &&
+            date <= draft.lastDay &&
+            !copied.has(date) &&
+            !edited(date)
+          ) {
+            takes.set(date, hand)
+          }
+        }
+      }
+      active = {
+        ...active,
+        days: active.days.map((day) => takes.get(day.date) ?? day)
+      }
+      for (const date of [
+        ...handDays.keys()
+      ]) {
+        if (
+          date >= today() &&
+          date >= draft.firstDay &&
+          date <= draft.lastDay
+        ) {
           handDays.delete(date)
         }
       }
+      copied = new Set()
+      proposed = new Map()
       draft = null
       return Response.json(presented(active))
     }

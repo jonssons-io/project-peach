@@ -289,6 +289,7 @@ describe('StartPlanForm', () => {
       lastDay: '2026-12-22',
       status: 'active',
       keepLaterDinners: null,
+      keepHandAddedDinners: null,
       days: daysOf('2026-12-01', '2026-12-22').map((date) => ({
         date,
         dinner: null,

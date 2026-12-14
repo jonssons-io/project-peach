@@ -128,6 +128,7 @@ export function mergePlans(
     id: confirmed?.id ?? draft.id,
     status: 'active',
     keepLaterDinners: null,
+    keepHandAddedDinners: null,
     firstDay,
     lastDay,
     days: daysOf(firstDay, lastDay).map(

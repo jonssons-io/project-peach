@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptJoinLinkData, AcceptJoinLinkErrors, AcceptJoinLinkResponses, ClearPlanDayDinnerData, ClearPlanDayDinnerErrors, ClearPlanDayDinnerResponses, ConfirmPlanData, ConfirmPlanErrors, ConfirmPlanResponses, CreateEventData, CreateEventErrors, CreateEventResponses, CreateFreezerMealData, CreateFreezerMealErrors, CreateFreezerMealResponses, CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateJoinLinkData, CreateJoinLinkErrors, CreateJoinLinkResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, CreateUsualItemData, CreateUsualItemErrors, CreateUsualItemResponses, DeleteEventData, DeleteEventErrors, DeleteEventResponses, DeleteFreezerMealData, DeleteFreezerMealErrors, DeleteFreezerMealResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteJoinLinkData, DeleteJoinLinkErrors, DeleteJoinLinkResponses, DeletePlanData, DeletePlanErrors, DeletePlanResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, DeleteUsualItemData, DeleteUsualItemErrors, DeleteUsualItemResponses, GetCurrentPlansData, GetCurrentPlansErrors, GetCurrentPlansResponses, GetHealthData, GetHealthResponses, GetJoinLinkData, GetJoinLinkErrors, GetJoinLinkResponses, GetPlanLengthSuggestionData, GetPlanLengthSuggestionErrors, GetPlanLengthSuggestionResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, GetThawRemindersData, GetThawRemindersErrors, GetThawRemindersResponses, ImportRecipeData, ImportRecipeErrors, ImportRecipeResponses, ListCalendarsData, ListCalendarsErrors, ListCalendarsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListFreezerMealsData, ListFreezerMealsErrors, ListFreezerMealsResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListSlotCandidatesData, ListSlotCandidatesErrors, ListSlotCandidatesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, ListUsualItemsData, ListUsualItemsErrors, ListUsualItemsResponses, ParseIngredientLinesData, ParseIngredientLinesErrors, ParseIngredientLinesResponses, PreviewJoinLinkData, PreviewJoinLinkErrors, PreviewJoinLinkResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, RerollPlanDayData, RerollPlanDayErrors, RerollPlanDayResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, SetPlanDayDinnerData, SetPlanDayDinnerErrors, SetPlanDayDinnerResponses, SetPlanDayExtraData, SetPlanDayExtraErrors, SetPlanDayExtraResponses, SetPlanDaySideData, SetPlanDaySideErrors, SetPlanDaySideResponses, SwapPlanDaysData, SwapPlanDaysErrors, SwapPlanDaysResponses, UpdateEventData, UpdateEventErrors, UpdateEventResponses, UpdateFreezerMealData, UpdateFreezerMealErrors, UpdateFreezerMealResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryOrderData, UpdateStoreCategoryOrderErrors, UpdateStoreCategoryOrderResponses, UpdateStoreCategoryResponses, UpdateThawRemindersData, UpdateThawRemindersErrors, UpdateThawRemindersResponses, UpdateUsualItemData, UpdateUsualItemErrors, UpdateUsualItemResponses } from './types.gen';
+import type { AcceptJoinLinkData, AcceptJoinLinkErrors, AcceptJoinLinkResponses, ClearDayDinnerData, ClearDayDinnerErrors, ClearDayDinnerResponses, ClearPlanDayDinnerData, ClearPlanDayDinnerErrors, ClearPlanDayDinnerResponses, ConfirmPlanData, ConfirmPlanErrors, ConfirmPlanResponses, CreateEventData, CreateEventErrors, CreateEventResponses, CreateFreezerMealData, CreateFreezerMealErrors, CreateFreezerMealResponses, CreateFreezerPackData, CreateFreezerPackErrors, CreateFreezerPackResponses, CreateIngredientData, CreateIngredientErrors, CreateIngredientResponses, CreateJoinLinkData, CreateJoinLinkErrors, CreateJoinLinkResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateProteinFamilyData, CreateProteinFamilyErrors, CreateProteinFamilyResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateRecipeData, CreateRecipeErrors, CreateRecipeResponses, CreateStoreCategoryData, CreateStoreCategoryErrors, CreateStoreCategoryResponses, CreateUsualItemData, CreateUsualItemErrors, CreateUsualItemResponses, DeleteEventData, DeleteEventErrors, DeleteEventResponses, DeleteFreezerMealData, DeleteFreezerMealErrors, DeleteFreezerMealResponses, DeleteFreezerPackData, DeleteFreezerPackErrors, DeleteFreezerPackResponses, DeleteIngredientData, DeleteIngredientErrors, DeleteIngredientResponses, DeleteJoinLinkData, DeleteJoinLinkErrors, DeleteJoinLinkResponses, DeletePlanData, DeletePlanErrors, DeletePlanResponses, DeleteProteinFamilyData, DeleteProteinFamilyErrors, DeleteProteinFamilyResponses, DeleteRecipeData, DeleteRecipeErrors, DeleteRecipeResponses, DeleteUsualItemData, DeleteUsualItemErrors, DeleteUsualItemResponses, GetCurrentPlansData, GetCurrentPlansErrors, GetCurrentPlansResponses, GetHealthData, GetHealthResponses, GetJoinLinkData, GetJoinLinkErrors, GetJoinLinkResponses, GetPlanLengthSuggestionData, GetPlanLengthSuggestionErrors, GetPlanLengthSuggestionResponses, GetRecipeData, GetRecipeErrors, GetRecipeResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatusData, GetStatusErrors, GetStatusResponses, GetThawRemindersData, GetThawRemindersErrors, GetThawRemindersResponses, ImportRecipeData, ImportRecipeErrors, ImportRecipeResponses, ListCalendarsData, ListCalendarsErrors, ListCalendarsResponses, ListDayCandidatesData, ListDayCandidatesErrors, ListDayCandidatesResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListFreezerMealsData, ListFreezerMealsErrors, ListFreezerMealsResponses, ListFreezerPacksData, ListFreezerPacksErrors, ListFreezerPacksResponses, ListIngredientsData, ListIngredientsErrors, ListIngredientsResponses, ListPlanDaysData, ListPlanDaysErrors, ListPlanDaysResponses, ListProteinFamiliesData, ListProteinFamiliesErrors, ListProteinFamiliesResponses, ListRecipesData, ListRecipesErrors, ListRecipesResponses, ListSlotCandidatesData, ListSlotCandidatesErrors, ListSlotCandidatesResponses, ListStoreCategoriesData, ListStoreCategoriesErrors, ListStoreCategoriesResponses, ListUsualItemsData, ListUsualItemsErrors, ListUsualItemsResponses, ParseIngredientLinesData, ParseIngredientLinesErrors, ParseIngredientLinesResponses, PreviewJoinLinkData, PreviewJoinLinkErrors, PreviewJoinLinkResponses, ReceiveClerkWebhookData, ReceiveClerkWebhookErrors, ReceiveClerkWebhookResponses, RerollPlanDayData, RerollPlanDayErrors, RerollPlanDayResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, SetDayDinnerData, SetDayDinnerErrors, SetDayDinnerResponses, SetPlanDayDinnerData, SetPlanDayDinnerErrors, SetPlanDayDinnerResponses, SetPlanDayExtraData, SetPlanDayExtraErrors, SetPlanDayExtraResponses, SetPlanDaySideData, SetPlanDaySideErrors, SetPlanDaySideResponses, SwapPlanDaysData, SwapPlanDaysErrors, SwapPlanDaysResponses, UpdateEventData, UpdateEventErrors, UpdateEventResponses, UpdateFreezerMealData, UpdateFreezerMealErrors, UpdateFreezerMealResponses, UpdateFreezerPackData, UpdateFreezerPackErrors, UpdateFreezerPackResponses, UpdateIngredientData, UpdateIngredientErrors, UpdateIngredientResponses, UpdateProteinFamilyData, UpdateProteinFamilyErrors, UpdateProteinFamilyResponses, UpdateRecipeData, UpdateRecipeErrors, UpdateRecipeResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateStoreCategoryData, UpdateStoreCategoryErrors, UpdateStoreCategoryOrderData, UpdateStoreCategoryOrderErrors, UpdateStoreCategoryOrderResponses, UpdateStoreCategoryResponses, UpdateThawRemindersData, UpdateThawRemindersErrors, UpdateThawRemindersResponses, UpdateUsualItemData, UpdateUsualItemErrors, UpdateUsualItemResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -352,7 +352,7 @@ export const updateProteinFamily = <ThrowOnError extends boolean = false>(option
 /**
  * List the packs in the household's freezer, grouped per ingredient.
  *
- * One group per ingredient that has at least one pack, sorted by ingredient name A–Ö. Within a group the packs are oldest first.
+ * One group per ingredient that has at least one pack, sorted by ingredient name A–Ö. Within a group the packs are oldest first. The packs the active plan has deducted (see **Stash deduction** in `Plan`) are not in the list, or are smaller: a pack's `size` is what is left of it. The list changes when a plan is confirmed, a day of the active plan changes or a day passes, so re-read it then (and after any plan change that touches a dinner). An ingredient whose packs are all taken still counts as having packs: its `baseUnit` can't change (`unitInUse`) while the active plan holds them.
  */
 export const listFreezerPacks = <ThrowOnError extends boolean = false>(options?: Options<ListFreezerPacksData, ThrowOnError>): RequestResult<ListFreezerPacksResponses, ListFreezerPacksErrors, ThrowOnError> => (options?.client ?? client).get<ListFreezerPacksResponses, ListFreezerPacksErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -377,6 +377,8 @@ export const createFreezerPack = <ThrowOnError extends boolean = false>(options:
 
 /**
  * Remove a pack from the household's freezer.
+ *
+ * On a pack the active plan has taken part of, it also removes what the plan took: the day holds nothing of it any more and claims other stock at the next pass (see **Stash deduction** in `Plan`).
  */
 export const deleteFreezerPack = <ThrowOnError extends boolean = false>(options: Options<DeleteFreezerPackData, ThrowOnError>): RequestResult<DeleteFreezerPackResponses, DeleteFreezerPackErrors, ThrowOnError> => (options.client ?? client).delete<DeleteFreezerPackResponses, DeleteFreezerPackErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -387,7 +389,7 @@ export const deleteFreezerPack = <ThrowOnError extends boolean = false>(options:
 /**
  * Change a pack's size or ingredient. The day it was added stays.
  *
- * Both fields are replaced. The ingredient must have `canBeFrozen`, otherwise the answer is `422`.
+ * Both fields are replaced. The ingredient must have `canBeFrozen`, otherwise the answer is `422`. The size is what is left of the pack, so on a pack the active plan has taken part of it changes what is left, and what the plan took stays with the day.
  */
 export const updateFreezerPack = <ThrowOnError extends boolean = false>(options: Options<UpdateFreezerPackData, ThrowOnError>): RequestResult<UpdateFreezerPackResponses, UpdateFreezerPackErrors, ThrowOnError> => (options.client ?? client).put<UpdateFreezerPackResponses, UpdateFreezerPackErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -529,7 +531,7 @@ export const updateRecipe = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * List the ready-made meals in the household's freezer, grouped per recipe.
  *
- * One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are oldest first. Planned boxes (`plannedFrom`), the ones a plan will freeze, are listed among the others. The meals a day reserves have `plannedFor` set to that day, whether an event reserved them or the planner gave the day ready-made meals.
+ * One group per recipe that has at least one meal, sorted by recipe name A–Ö. Within a group the meals are oldest first. Planned boxes (`plannedFrom`), the ones a plan will freeze, are listed among the others. The meals a day reserves have `plannedFor` set to that day, whether an event reserved them or the planner gave the day ready-made meals, except those reserved for a day of the active plan from today on: the active plan has deducted them (see **Stash deduction** in `Plan`), so they are not listed until the day lets go of them. Re-read the list after a plan is confirmed or a day changes.
  */
 export const listFreezerMeals = <ThrowOnError extends boolean = false>(options?: Options<ListFreezerMealsData, ThrowOnError>): RequestResult<ListFreezerMealsResponses, ListFreezerMealsErrors, ThrowOnError> => (options?.client ?? client).get<ListFreezerMealsResponses, ListFreezerMealsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -673,7 +675,7 @@ export const listCalendars = <ThrowOnError extends boolean = false>(options?: Op
  *
  * Makes a draft for the period, with the planner's proposal for every day (see `Plan`). The draft replaces the household's existing draft, if it has one. Nothing else changes until the draft is confirmed.
  *
- * A draft can be started at any time, while the household has an active plan too: the period may overlap its days or come after them, with or without a gap. The draft's gaps (the rules about how soon a recipe, protein or family may come back) look at the active plan's days before the period, and at its days after the period while `keepLaterDinners` is true, since those are kept. The active plan's days in the period don't count: the draft's replace them. They also don't claim freezer packs any more (see **Freezer packs** in `Plan`).
+ * A draft can be started at any time, while the household has an active plan too: the period may overlap its days or come after them, with or without a gap. The draft's gaps (the rules about how soon a recipe, protein or family may come back) look at the active plan's days before the period, and at its days after the period while `keepLaterDinners` is true, since those are kept. The active plan's days in the period don't count: the draft's replace them. They also don't claim freezer packs any more (see **Freezer packs** in `Plan`). The hand-added days in the period are kept or replaced as `keepHandAddedDinners` says (see **Hand-added days** in `Plan`).
  *
  * `422` for an invalid period (see `PlanInput`). Never `409` `planActive` any more.
  */
@@ -999,4 +1001,60 @@ export const rerollPlanDay = <ThrowOnError extends boolean = false>(options: Opt
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/plans/{planId}/days/{date}/reroll',
     ...options
+});
+
+/**
+ * List the planned days in a date range, with their dinners.
+ *
+ * The calendar's days (#135): the days from `from` to `to`, both included, that are the active plan's days (the empty gap days of its span too, with `dinner` null) or hand-added days, sorted by date and with the same shape as in `Plan`. A draft's days are never listed: the calendar shows what the household has confirmed, and the draft keeps its own view (`getCurrentPlans`). Days before today are listed too, with what they had, and can't be changed. A date that is no day of the active plan and has no hand-added dinner isn't listed. Nothing is stored for it.
+ *
+ * `422` when `to` is before `from`, or the range is more than 100 days (`from` and `to` counted).
+ */
+export const listPlanDays = <ThrowOnError extends boolean = false>(options: Options<ListPlanDaysData, ThrowOnError>): RequestResult<ListPlanDaysResponses, ListPlanDaysErrors, ThrowOnError> => (options.client ?? client).get<ListPlanDaysResponses, ListPlanDaysErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/plans/days',
+    ...options
+});
+
+/**
+ * List every main recipe for a day, with or without a plan, fewest broken rules first.
+ *
+ * `listSlotCandidates` for a date with no plan id (#135): the same list, order, rules, freezer `coverage`, `packs` and `protein` filter, for the day wherever it is. A date inside the active plan's span is ranked exactly as `listSlotCandidates` ranks it for the active plan. Any other date is ranked as if it were empty, like a hand-added day would be: the three gaps look both ways at the cooking days of the active plan and the hand-added days around it, within the longest gap on either side, and a draft's days don't count. The day's own events apply, and so does the freezer stock the planned days leave. A day before today is answered the same way.
+ *
+ * `422` for a `protein` that is neither an id, `none` nor `unclaimed`. Never `404` for a date: every date is a day. A day before today, or a day with a `noDinner` or `needLeftovers` event, is answered normally, as `listSlotCandidates` does; only `setDayDinner` refuses it (`422`).
+ */
+export const listDayCandidates = <ThrowOnError extends boolean = false>(options: Options<ListDayCandidatesData, ThrowOnError>): RequestResult<ListDayCandidatesResponses, ListDayCandidatesErrors, ThrowOnError> => (options.client ?? client).get<ListDayCandidatesResponses, ListDayCandidatesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/plans/days/{date}/candidates',
+    ...options
+});
+
+/**
+ * Take a day's dinner away, with or without a plan.
+ *
+ * `clearPlanDayDinner` for a date with no plan id (#135). A date inside the active plan's span is emptied exactly as `clearPlanDayDinner` does it: the day stays in the plan, without a dinner. A hand-added day is gone, and `listPlanDays` no longer lists it. Either way its freezer packs are free and its calendar entry is removed. A date that has neither (no plan day and no hand-added dinner) is a no-op.
+ *
+ * `204` with no body. `422` for a day before today, and a day with a `noDinner` or `needLeftovers` event. Never `404` for a date.
+ */
+export const clearDayDinner = <ThrowOnError extends boolean = false>(options: Options<ClearDayDinnerData, ThrowOnError>): RequestResult<ClearDayDinnerResponses, ClearDayDinnerErrors, ThrowOnError> => (options.client ?? client).delete<ClearDayDinnerResponses, ClearDayDinnerErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/plans/days/{date}/dinner',
+    ...options
+});
+
+/**
+ * Place a recipe on a day, with or without a plan.
+ *
+ * `setPlanDayDinner` for a date with no plan id (#135), answering the day. A date inside the active plan's span is edited exactly as `setPlanDayDinner` does it for the active plan, and every other day of the plan keeps its dinner (a leftovers day that eats this day follows it; read the range again with `listPlanDays` to see such changes). Any other date gets a hand-added dinner, replacing the one the day had: the day's servings (its more-servings event's, else `defaultServings`), a side picked as the planner picks one, and no extra (see **Hand-added days** in `Plan`). Any main can be placed, whatever rules it breaks. Placing the recipe the day already has changes nothing.
+ *
+ * `422` for a day before today, a day with a `noDinner` or `needLeftovers` event, and a `recipeId` that is a side recipe or that the household doesn't have. Never `404` for a date.
+ */
+export const setDayDinner = <ThrowOnError extends boolean = false>(options: Options<SetDayDinnerData, ThrowOnError>): RequestResult<SetDayDinnerResponses, SetDayDinnerErrors, ThrowOnError> => (options.client ?? client).put<SetDayDinnerResponses, SetDayDinnerErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/plans/days/{date}/dinner',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });

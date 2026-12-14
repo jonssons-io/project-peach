@@ -232,4 +232,73 @@ describe('day-level endpoints, assumed contract (#135, #136)', () => {
     }
     expect(replaced.keepHandAddedDinners).toBe(false)
   })
+
+  describe('confirming a draft that kept hand-added dinners', () => {
+    async function start(keepHandAddedDinners: boolean) {
+      const { send } = setUp()
+      const first = addDays(today(), 1)
+      const handDate = addDays(first, 2)
+      await send(`/plans/days/${handDate}/dinner`, 'PUT', {
+        recipeId: REC_KOTTFARSSAS
+      })
+      const draft = (await (
+        await send('/plans', 'POST', {
+          firstDay: first,
+          lastDay: addDays(first, 5),
+          keepHandAddedDinners
+        })
+      ).json()) as Plan
+      const dayOf = async () =>
+        (
+          (await (
+            await send(`/plans/days?from=${handDate}&to=${handDate}`)
+          ).json()) as PlanDay[]
+        )[0]
+      return {
+        send,
+        draft,
+        handDate,
+        dayOf
+      }
+    }
+
+    it('has the hand-added dinner as it is when the copy is untouched, with no extra', async () => {
+      const { send, draft, handDate, dayOf } = await start(true)
+      const copy = draft.days.find((d) => d.date === handDate)
+      expect(copy?.dinner?.recipeId).toBe(REC_KOTTFARSSAS)
+      expect(copy?.dinner?.extra?.use ?? 'none').toBe('none')
+      // The hand-added day changes meanwhile; the untouched copy follows it.
+      await send(`/plans/days/${handDate}/dinner`, 'PUT', {
+        recipeId: REC_FLASKFILE
+      })
+      await send(`/plans/${draft.id}/confirm`, 'POST')
+      expect((await dayOf()).dinner?.recipeId).toBe(REC_FLASKFILE)
+    })
+
+    it('lets the draft win when its copy was edited', async () => {
+      const { send, draft, handDate, dayOf } = await start(true)
+      await send(`/plans/${draft.id}/days/${handDate}/dinner`, 'PUT', {
+        recipeId: REC_FLASKFILE
+      })
+      await send(`/plans/days/${handDate}/dinner`, 'PUT', {
+        recipeId: REC_KOTTFARSSAS
+      })
+      await send(`/plans/${draft.id}/confirm`, 'POST')
+      expect((await dayOf()).dinner?.recipeId).toBe(REC_FLASKFILE)
+    })
+
+    it('makes an empty day of an untouched copy whose hand-added day went away', async () => {
+      const { send, draft, handDate, dayOf } = await start(true)
+      await send(`/plans/days/${handDate}/dinner`, 'DELETE')
+      await send(`/plans/${draft.id}/confirm`, 'POST')
+      expect((await dayOf()).dinner).toBeNull()
+    })
+
+    it('deletes the hand-added dinners in the period when they are replaced', async () => {
+      const { send, draft, handDate, dayOf } = await start(false)
+      const proposed = draft.days.find((d) => d.date === handDate)
+      await send(`/plans/${draft.id}/confirm`, 'POST')
+      expect((await dayOf()).dinner?.recipeId).toBe(proposed?.dinner?.recipeId)
+    })
+  })
 })

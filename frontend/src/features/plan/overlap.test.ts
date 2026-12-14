@@ -22,6 +22,7 @@ function plan(
     lastDay,
     status,
     keepLaterDinners: status === 'draft' ? true : null,
+    keepHandAddedDinners: status === 'draft' ? true : null,
     days: daysOf(firstDay, lastDay).map((date) => ({
       date,
       dinner: {
@@ -127,6 +128,7 @@ describe('mergePlans', () => {
       id: 'december',
       status: 'active',
       keepLaterDinners: null,
+      keepHandAddedDinners: null,
       firstDay: '2026-12-01',
       lastDay: '2026-12-31'
     })
@@ -166,6 +168,7 @@ describe('mergePlans', () => {
       id: 'draft',
       status: 'active',
       keepLaterDinners: null,
+      keepHandAddedDinners: null,
       firstDay: '2026-12-13',
       lastDay: '2026-12-20'
     })

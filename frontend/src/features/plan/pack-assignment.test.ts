@@ -60,6 +60,7 @@ const plan = (days: PlanDay[]): Plan => ({
   lastDay: days[days.length - 1].date,
   status: 'draft',
   keepLaterDinners: true,
+  keepHandAddedDinners: true,
   days
 })
 

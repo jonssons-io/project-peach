@@ -76,6 +76,7 @@ const plan: Plan = {
   lastDay: '2026-12-22',
   status: 'draft',
   keepLaterDinners: true,
+  keepHandAddedDinners: true,
   days: [
     {
       date: '2026-12-19',
@@ -363,6 +364,7 @@ describe('PlanWeeks', () => {
       ...plan,
       status: 'active',
       keepLaterDinners: null,
+      keepHandAddedDinners: null,
       firstDay: '2026-11-02',
       days: [
         '2026-11-02',
@@ -594,6 +596,7 @@ describe('PlanWeeks with freezer packs (#69)', () => {
           // A draft leaves them out.
           status: 'active',
           keepLaterDinners: null,
+          keepHandAddedDinners: null,
           days: [
             {
               ...plan.days[3],

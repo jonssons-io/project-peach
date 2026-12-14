@@ -96,6 +96,7 @@ export function DaysWeeks({
     firstDay: from,
     lastDay: to,
     keepLaterDinners: null,
+    keepHandAddedDinners: null,
     days
   }
 
