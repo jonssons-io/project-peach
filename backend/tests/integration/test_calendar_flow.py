@@ -520,3 +520,40 @@ def test_a_merge_replaces_the_entries_of_the_days_it_replaces_and_deletes_the_la
     assert sorted(now) == [(today + timedelta(days=n)).isoformat() for n in range(4)]
     _wait_shown(calendar_id, _titles(now))
     assert len(_query("SELECT 1 FROM calendar_entries WHERE household_id = $1", org_id)) == 4
+
+
+def test_clearing_the_plan_removes_the_entries_of_the_cleared_days_and_keeps_a_hand_added_dinner(
+    client, local_jwt_secret, today
+):
+    """#138: clearing wakes the sync, so the entries of the removed days go at once; a hand-added day outside the plan
+    keeps its entry."""
+    org_id, headers = _member(local_jwt_secret)
+    recipes = _kitchen(client, headers)
+    calendar_id = _calendar_id()
+    body = settings_body(
+        dinnerCalendar={"calendarId": calendar_id, "colorId": "6"},
+        recipeGapDays=0,
+        proteinGapDays=0,
+        proteinFamilyGapDays=0,
+    )
+    assert request(client, "PUT", "/api/v1/settings", headers=headers, json=body).status_code == 200
+    days = _confirmed_plan(client, headers, today, today + timedelta(days=3))
+    hand_day = today + timedelta(days=20)
+    placed = request(
+        client,
+        "PUT",
+        f"/api/v1/plans/days/{hand_day.isoformat()}/dinner",
+        headers=headers,
+        json={"recipeId": recipes["Tacos"]},
+    )
+    assert placed.status_code == 200, placed.text
+    _wait_shown(calendar_id, {**_titles(days), hand_day.isoformat(): "🌮 Tacos"})
+
+    cleared = request(client, "POST", "/api/v1/plans/current/clear", headers=headers)
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json() == {"active": None, "draft": None}
+
+    _wait_shown(calendar_id, {hand_day.isoformat(): "🌮 Tacos"})
+    assert [row["day"] for row in _query("SELECT day FROM calendar_entries WHERE household_id = $1", org_id)] == [
+        hand_day
+    ]
