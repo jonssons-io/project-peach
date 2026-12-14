@@ -21,6 +21,7 @@ from app.generated.models import (
 )
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
+from app.services.errors import not_implemented
 from app.services.plans import PlanService
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,12 @@ async def create_plan(body: PlanInput, household: CurrentHousehold, service: Ser
 @router.get("/current", operation_id="getCurrentPlans", response_model=CurrentPlans)
 async def get_current_plans(household: CurrentHousehold, service: Service) -> CurrentPlans:
     return await service.current(household)
+
+
+# TODO(#138): a stub until the implementation PR; it answers 501 with a token, 401 without.
+@router.post("/current/clear", operation_id="clearCurrentPlans", response_model=CurrentPlans)
+async def clear_current_plans(household: CurrentHousehold) -> CurrentPlans:
+    raise not_implemented()
 
 
 @router.get("/length-suggestion", operation_id="getPlanLengthSuggestion", response_model=PlanLengthSuggestion)
