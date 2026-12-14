@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { CAT_HYGIENE } from '@/api/mock-ids'
-import type { ItemStatus, ShoppingItem, ShoppingList } from './api'
+import type { ShoppingItem, ShoppingItemStatus, ShoppingList } from './api'
 import { amountToBuy, applyOp, applyOps } from './ops'
 
 function item(
   id: string,
-  status: ItemStatus = 'toBuy',
+  status: ShoppingItemStatus = 'toBuy',
   amount: number | null = 100,
   atHomeAmount: number | null = null
 ): ShoppingItem {
@@ -139,6 +139,22 @@ describe('applyOp', () => {
       amount: 30
     })
     expect(amountToBuy(big.items[0])).toBe(70)
+  })
+
+  it('clears the amount found at home with null or 0 (#286)', () => {
+    const set = applyOp(lists, {
+      type: 'atHome',
+      listId: 'big',
+      itemId: 'bacon',
+      amount: 30
+    })
+    const [big] = applyOp(set, {
+      type: 'atHome',
+      listId: 'big',
+      itemId: 'bacon',
+      amount: 0
+    })
+    expect(big.items[0].atHomeAmount).toBeNull()
   })
 
   it('moves an item, merging it with the same ingredient to buy', () => {

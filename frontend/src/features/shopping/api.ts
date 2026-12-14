@@ -1,38 +1,13 @@
-// PROVISIONAL (#77): the shopping list endpoints aren't in
-// backend/openapi/peach.yaml yet (#76 publishes them). These hand-written
-// types and calls follow the contract's conventions from #90 (kebab-case
-// plural paths under /api/v1, camelCase JSON, bearer auth, ProblemDetails
-// errors). TODO(#76): once the contract is merged, regenerate the client and
-// replace this file's types and request functions with the generated ones;
-// the query options and hooks below are the only thing the UI imports.
-//
-// The shape assumed here:
-//   GET  /api/v1/shopping-lists
-//        -> ShoppingList[]  (every shopping day of the active plan, by day,
-//           empty ones included)
-//   PUT  /api/v1/shopping-lists/{listId}/items/{itemId}/status
-//        { status } -> ShoppingItem
-//   PUT  /api/v1/shopping-lists/{listId}/items/{itemId}/at-home
-//        { amount: number | null } -> ShoppingItem
-//   POST /api/v1/shopping-lists/{listId}/items/{itemId}/move
-//        { toListId } -> ShoppingList (the list it went to)
-//   POST /api/v1/shopping-lists/{listId}/finish
-//        { inBasket: [itemId…], forEveryone: boolean } -> FinishResult
-//        PROVISIONAL (#168, until #167 publishes it): the caller's basket in
-//        one request. The listed items go in the shared basket and the
-//        caller is done shopping. The basket is bought, and comes off the
-//        list, only once nobody is still shopping, or with `forEveryone`.
-//   POST /api/v1/shopping-lists/confirm-inventory
-//        -> ShoppingList[] (the inventory, for every list at once)
-//   POST /api/v1/shopping-lists/{listId}/items          (#79, extra items)
-//        { id, name, amount, unit, storeCategoryId } -> 201 ShoppingItem
-//        The id is made on the phone, so an item added offline can be
-//        checked off or removed before it's sent. Sending the same id again
-//        changes nothing and answers 200 with the item.
-//   DELETE /api/v1/shopping-lists/{listId}/items/{itemId}  (#79)
-//        -> 204. Only free-text items can be removed (409 for others). An
-//        item already gone is 404.
-// What each one does is in ops.ts. Setting a status or an amount sets it
+// The shopping lists use the client generated from backend/openapi/peach.yaml
+// (#76, #286). What the contract doesn't have yet stays hand-written here and
+// is marked with its ticket:
+// - #78: adding and removing extra items (`add`/`remove` ops, `ExtraItemInput`).
+// - #80: `previouslyBought` rows.
+// - #167: the shared basket (`stillShopping`, `Shopper`, `FinishResult`, and
+//   Handla klart with a body). Until it is published, finish sends no body
+//   and the queued ticks are kept (see `useFinishShop`).
+// Those parts are answered by the mock with VITE_MOCK_API=true (src/api/mocks.ts).
+// What each change does is in ops.ts. Setting a status or an amount sets it
 // rather than toggling, so a change made offline can be sent again later
 // without undoing itself. The last write wins. An unknown list or item is
 // 404.
@@ -45,80 +20,41 @@ import {
   useQueryClient
 } from '@tanstack/react-query'
 import { client } from '@/api/generated/client.gen'
+import * as sdk from '@/api/generated/sdk.gen'
+import type {
+  ShoppingItem as ApiShoppingItem,
+  ShoppingList as ApiShoppingList,
+  ShoppingItemStatus
+} from '@/api/generated/types.gen'
 import type { BaseUnit } from '@/features/ingredients/api'
-import { applyOps } from './ops'
+import { applyOp, applyOps } from './ops'
+
+export {
+  ShoppingItemStatus,
+  ShoppingListKind
+} from '@/api/generated/types.gen'
 
 /**
- * `big`: the big shop before the plan starts, with everything for the first
- * week plus all dry and frozen goods for the whole plan. `perishables`: the
- * fresh goods for one later week of the plan.
+ * A row on a list. `previouslyBought` is PROVISIONAL (#80, mock only): bought
+ * before for a dinner that has since moved to a later week, so it may have
+ * gone stale. It's its own row, which the inventory ticks as at home if what's
+ * at home keeps. Missing means false.
  */
-export type ShoppingListKind = 'big' | 'perishables'
-
-/**
- * - `toBuy`: still on the list.
- * - `inBasket`: picked up in the store; gone for good when the shop is
- *   finished.
- * - `haveAtHome`: all of it found at home before going; gone for good when
- *   the inventory is confirmed.
- * - `nextTime`: not bought this time; back on the list, to buy, when the
- *   shop is finished.
- */
-export type ItemStatus = 'toBuy' | 'inBasket' | 'haveAtHome' | 'nextTime'
-
-export type ShoppingItem = {
-  id: string
-  /**
-   * The ingredient the item is for, with the amounts from every recipe in
-   * the list's dinners added up. Null for a free-text item (#79).
-   */
-  ingredientId: string | null
-  /** The ingredient's name when the list was made, or the free text. */
-  name: string
-  /** What to buy, in `unit`; null when a free-text item has no amount. */
-  amount: number | null
-  unit: BaseUnit | null
-  /** Where in the store; null when it has none. */
-  storeCategoryId: string | null
-  status: ItemStatus
-  /**
-   * Part of `amount` found at home in the inventory, e.g. 800 g of 1 kg
-   * pasta, or null. Confirming the inventory takes it off `amount` for good.
-   */
-  atHomeAmount: number | null
-  /**
-   * PROVISIONAL (#81): bought before for a dinner that has since moved to a
-   * later week, so it may have gone stale. It's its own row, which the
-   * inventory ticks as at home if what's at home keeps. Missing means false.
-   */
+export type ShoppingItem = ApiShoppingItem & {
   previouslyBought?: boolean
 }
 
-export type ShoppingList = {
-  id: string
-  planId: string
-  kind: ShoppingListKind
-  /** The day to shop, YYYY-MM-DD. */
-  shoppingDay: string
-  /** The first and last dinner day the list buys for, YYYY-MM-DD. */
-  firstDay: string
-  lastDay: string
-  /** Empty when there's nothing (left) to buy that day. */
+/**
+ * A shopping day's list. `stillShopping` is PROVISIONAL (#167, mock only):
+ * the members still shopping the list: they've ticked something on it since it
+ * was last finished and haven't pressed Handla klart. Missing means nobody.
+ */
+export type ShoppingList = Omit<ApiShoppingList, 'items'> & {
   items: ShoppingItem[]
-  /**
-   * True once everything on it was bought or at home. An empty list that
-   * isn't finished never had anything to buy.
-   */
-  finished: boolean
-  /**
-   * PROVISIONAL (#168): the members still shopping the list: they've ticked
-   * something on it since it was last finished and haven't pressed Handla
-   * klart. Missing means nobody.
-   */
   stillShopping?: Shopper[]
 }
 
-/** A household member shopping a list (#168). */
+/** A household member shopping a list (#167, mock only). */
 export type Shopper = {
   /** The member's user id, as Clerk has it. */
   memberId: string
@@ -126,7 +62,7 @@ export type Shopper = {
   name: string
 }
 
-/** What a Handla klart did (#168). */
+/** What a Handla klart did (#167, mock only). */
 export type FinishResult = {
   /** True when the basket was bought and came off the list. */
   finished: boolean
@@ -136,8 +72,9 @@ export type FinishResult = {
 }
 
 /**
- * A free-text item to add, "Tandkräm" or "Kaffe 2 paket". The id is made on
- * the phone (a UUID), so the item can be changed before it's been sent.
+ * A free-text item to add, "Tandkräm" or "Kaffe 2 paket" (#78, not in the
+ * contract yet). The id is made on the phone (a UUID), so the item can be
+ * changed before it's been sent.
  */
 export type ExtraItemInput = {
   id: string
@@ -158,7 +95,7 @@ export type ShoppingOp =
       type: 'status'
       listId: string
       itemId: string
-      status: ItemStatus
+      status: ShoppingItemStatus
     }
   | {
       /** How much of the item is at home; null when none (or all of it). */
@@ -182,13 +119,13 @@ export type ShoppingOp =
       type: 'confirmInventory'
     }
   | {
-      /** Adds a free-text item to a list, to buy (#79). */
+      /** Adds a free-text item to a list, to buy (#78). */
       type: 'add'
       listId: string
       item: ExtraItemInput
     }
   | {
-      /** Removes a free-text item from its list (#79). */
+      /** Removes a free-text item from its list (#78). */
       type: 'remove'
       listId: string
       itemId: string
@@ -196,10 +133,11 @@ export type ShoppingOp =
   | FinishOp
 
 /**
- * Handla klart (#168): puts `inBasket` in the shared basket and marks the
- * caller done. When nobody else is still shopping, or `forEveryone`, the
- * basket is bought: it comes off the list and the items for next time go
- * back on it. Items marked as at home wait for the inventory.
+ * Handla klart. The contract's `finishShoppingList` has no body: the ticks
+ * sent before it decide what's in the basket, and the basket is bought. The
+ * rest is PROVISIONAL (#167, mock only): `inBasket` and `forEveryone` go in a
+ * body to the mock, which puts the basket in a shared basket and marks the
+ * caller done. Without #167, `inBasket` only serves the optimistic view.
  */
 export type FinishOp = {
   type: 'finish'
@@ -214,6 +152,14 @@ export type FinishOp = {
   by?: string
 }
 
+/**
+ * True while the shared basket (#167) is only the mock's. TODO(#167): remove
+ * when the contract has it. Read when used, so a test can change it.
+ */
+export function sharedBasketIsMocked(): boolean {
+  return import.meta.env.VITE_MOCK_API === 'true'
+}
+
 const bearer = [
   {
     scheme: 'bearer',
@@ -226,140 +172,165 @@ const jsonHeaders = {
 }
 
 export async function listShoppingLists(): Promise<ShoppingList[]> {
-  const { data } = await client.get<
-    {
-      200: ShoppingList[]
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url: '/api/v1/shopping-lists',
+  const { data } = await sdk.listShoppingLists({
     throwOnError: true
   })
   return data
 }
 
+/** What the server answered to one change, to patch the cache with. */
+type Answer =
+  | {
+      kind: 'item'
+      item: ShoppingItem
+    }
+  | {
+      kind: 'list'
+      list: ShoppingList
+    }
+  | {
+      kind: 'lists'
+      lists: ShoppingList[]
+    }
+  | undefined
+
 /** Sends one change to the server. */
-export async function sendShoppingOp(op: ShoppingOp): Promise<void> {
-  if (op.type === 'confirmInventory') {
-    await client.post<
-      {
-        200: ShoppingList[]
-      },
-      unknown,
-      true
-    >({
-      security: bearer,
-      url: '/api/v1/shopping-lists/confirm-inventory',
-      throwOnError: true
-    })
-    return
-  }
-  if (op.type === 'finish') {
-    await client.post<
-      {
-        200: FinishResult
-      },
-      unknown,
-      true
-    >({
-      security: bearer,
-      url: '/api/v1/shopping-lists/{listId}/finish',
-      path: {
-        listId: op.listId
-      },
-      body: {
-        inBasket: op.inBasket,
-        forEveryone: op.forEveryone
-      },
-      headers: jsonHeaders,
-      throwOnError: true
-    })
-    return
-  }
-  if (op.type === 'add') {
-    await client.post<
-      {
-        200: ShoppingItem
-        201: ShoppingItem
-      },
-      unknown,
-      true
-    >({
-      security: bearer,
-      url: '/api/v1/shopping-lists/{listId}/items',
-      path: {
-        listId: op.listId
-      },
-      body: op.item,
-      headers: jsonHeaders,
-      throwOnError: true
-    })
-    return
-  }
-  const path = {
-    listId: op.listId,
-    itemId: op.itemId
-  }
-  if (op.type === 'remove') {
-    await client.delete<
-      {
-        204: undefined
-      },
-      unknown,
-      true
-    >({
-      security: bearer,
-      url: '/api/v1/shopping-lists/{listId}/items/{itemId}',
-      path,
-      throwOnError: true
-    })
-    return
-  }
-  if (op.type === 'move') {
-    await client.post<
-      {
-        200: ShoppingList
-      },
-      unknown,
-      true
-    >({
-      security: bearer,
-      url: '/api/v1/shopping-lists/{listId}/items/{itemId}/move',
-      path,
-      body: {
-        toListId: op.toListId
-      },
-      headers: jsonHeaders,
-      throwOnError: true
-    })
-    return
-  }
-  await client.put<
-    {
-      200: ShoppingItem
-    },
-    unknown,
-    true
-  >({
-    security: bearer,
-    url:
-      op.type === 'status'
-        ? '/api/v1/shopping-lists/{listId}/items/{itemId}/status'
-        : '/api/v1/shopping-lists/{listId}/items/{itemId}/at-home',
-    path,
-    body:
-      op.type === 'status'
-        ? {
-            status: op.status
-          }
-        : {
-            amount: op.amount
+export async function sendShoppingOp(op: ShoppingOp): Promise<Answer> {
+  switch (op.type) {
+    case 'confirmInventory': {
+      const { data } = await sdk.confirmShoppingInventory({
+        throwOnError: true
+      })
+      return {
+        kind: 'lists',
+        lists: data
+      }
+    }
+    case 'finish': {
+      if (sharedBasketIsMocked()) {
+        // TODO(#167): the basket body is only the mock's.
+        const { data } = await client.post<
+          {
+            200: FinishResult
           },
-    headers: jsonHeaders,
-    throwOnError: true
-  })
+          unknown,
+          true
+        >({
+          security: bearer,
+          url: '/api/v1/shopping-lists/{listId}/finish',
+          path: {
+            listId: op.listId
+          },
+          body: {
+            inBasket: op.inBasket,
+            forEveryone: op.forEveryone
+          },
+          headers: jsonHeaders,
+          throwOnError: true
+        })
+        return {
+          kind: 'list',
+          list: data.list
+        }
+      }
+      const { data } = await sdk.finishShoppingList({
+        path: {
+          listId: op.listId
+        },
+        throwOnError: true
+      })
+      return {
+        kind: 'list',
+        list: data
+      }
+    }
+    case 'add':
+      // TODO(#78): not in the contract yet.
+      await client.post<
+        {
+          200: ShoppingItem
+          201: ShoppingItem
+        },
+        unknown,
+        true
+      >({
+        security: bearer,
+        url: '/api/v1/shopping-lists/{listId}/items',
+        path: {
+          listId: op.listId
+        },
+        body: op.item,
+        headers: jsonHeaders,
+        throwOnError: true
+      })
+      return undefined
+    case 'remove':
+      // TODO(#78): not in the contract yet.
+      await client.delete<
+        {
+          204: undefined
+        },
+        unknown,
+        true
+      >({
+        security: bearer,
+        url: '/api/v1/shopping-lists/{listId}/items/{itemId}',
+        path: {
+          listId: op.listId,
+          itemId: op.itemId
+        },
+        throwOnError: true
+      })
+      return undefined
+    case 'move': {
+      const { data } = await sdk.moveShoppingItem({
+        path: {
+          listId: op.listId,
+          itemId: op.itemId
+        },
+        body: {
+          toListId: op.toListId
+        },
+        throwOnError: true
+      })
+      return {
+        kind: 'list',
+        list: data
+      }
+    }
+    case 'status': {
+      const { data } = await sdk.setShoppingItemStatus({
+        path: {
+          listId: op.listId,
+          itemId: op.itemId
+        },
+        body: {
+          status: op.status
+        },
+        throwOnError: true
+      })
+      return {
+        kind: 'item',
+        item: data
+      }
+    }
+    case 'atHome': {
+      const { data } = await sdk.setShoppingItemAtHome({
+        path: {
+          listId: op.listId,
+          itemId: op.itemId
+        },
+        body: {
+          amount: op.amount
+        },
+        throwOnError: true
+      })
+      return {
+        kind: 'item',
+        item: data
+      }
+    }
+  }
 }
 
 /** How often an open list asks for the others' changes. */
@@ -374,9 +345,9 @@ export const shoppingListsQueryOptions = () =>
       'shopping-lists'
     ],
     queryFn: listShoppingLists,
-    // TODO(#76): replace polling with the backend's live updates once the
-    // contract says how they're pushed. Until then an open list (in a
-    // visible tab) refreshes itself, and again when the signal returns.
+    // The backend answers ETag and 304 while nothing changed. Polling stays
+    // until it pushes changes (#237): an open list (in a visible tab)
+    // refreshes itself, and again when the signal returns.
     refetchInterval: LIVE_REFRESH_MS,
     // Kept on the phone for the offline cache.
     gcTime: OFFLINE_MAX_AGE_MS
@@ -397,6 +368,87 @@ export const SHOPPING_QUEUE = {
   id: 'shopping'
 } as const
 
+/** Puts what the server answered in the cached lists, without a re-read. */
+function patchLists(
+  queryClient: QueryClient,
+  op: ShoppingOp,
+  answer: Answer
+): void {
+  if (!answer) return
+  queryClient.setQueryData<ShoppingList[]>(
+    shoppingListsQueryOptions().queryKey,
+    (lists) => {
+      if (!lists) return lists
+      switch (answer.kind) {
+        case 'lists':
+          return answer.lists
+        case 'item':
+          return lists.map((list) =>
+            'listId' in op && list.id === op.listId
+              ? {
+                  ...list,
+                  items: list.items.map((item) =>
+                    item.id === answer.item.id
+                      ? {
+                          ...item,
+                          ...answer.item
+                        }
+                      : item
+                  )
+                }
+              : list
+          )
+        case 'list': {
+          // A move answers the list it went to; the row leaves the other.
+          const moved = op.type === 'move' ? applyOp(lists, op) : lists
+          return moved.map((list) =>
+            list.id === answer.list.id ? answer.list : list
+          )
+        }
+      }
+    }
+  )
+}
+
+/**
+ * The changes in the queue that haven't settled yet: those waiting and the one
+ * being settled, which is still pending while its callbacks run.
+ */
+function queueLength(queryClient: QueryClient): number {
+  return queryClient.getMutationCache().findAll({
+    predicate: (mutation) =>
+      mutation.options.scope?.id === SHOPPING_QUEUE.id &&
+      mutation.state.status === 'pending'
+  }).length
+}
+
+/**
+ * The server turned a change down (a list or item that is gone, an amount that
+ * is too large): it is dropped and the user is told (#286). Count of changes
+ * dropped since the notice was last dismissed.
+ */
+let dropped = 0
+const droppedListeners = new Set<() => void>()
+
+export function droppedChangesCount(): number {
+  return dropped
+}
+
+export function subscribeDroppedChanges(listener: () => void): () => void {
+  droppedListeners.add(listener)
+  return () => droppedListeners.delete(listener)
+}
+
+export function dismissDroppedChanges(): void {
+  dropped = 0
+  for (const listener of droppedListeners) listener()
+}
+
+function noteDropped(): void {
+  dropped += 1
+  for (const listener of droppedListeners) listener()
+}
+
 /**
  * The change mutation's defaults, registered on the query client so a
  * change saved on the phone while offline can still be sent after a reload,
@@ -412,27 +464,53 @@ export function registerShoppingMutations(queryClient: QueryClient) {
     // when the signal returns. Errors from the server (a 404 for an item
     // that's gone) aren't retried; the lists are read again instead.
     retry: (failureCount, error) => failureCount < 5 && !hasStatus(error),
-    onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey: shoppingListsQueryOptions().queryKey
-      })
-  } satisfies MutationOptions<void, Error, ShoppingOp>)
+    // The answer is put in the cache, so a drained queue of 20 ticks is not
+    // 20 reads of every list.
+    onSuccess: (answer, op) => patchLists(queryClient, op, answer),
+    onError: (error) => {
+      // A 4xx says the change no longer fits the lists: tell the user.
+      if (rejectedByServer(error)) noteDropped()
+    },
+    onSettled: (answer, error) => {
+      // Read the lists once the queue is empty, or at once after an error.
+      // A change with no answer to patch with (add, remove) reads them too.
+      if (error || !answer || queueLength(queryClient) <= 1) {
+        return queryClient.invalidateQueries({
+          queryKey: shoppingListsQueryOptions().queryKey
+        })
+      }
+    }
+  } satisfies MutationOptions<Answer, Error, ShoppingOp>)
 }
 
 function hasStatus(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'status' in error
 }
 
+function rejectedByServer(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('status' in error)) {
+    return false
+  }
+  const status = (
+    error as {
+      status: unknown
+    }
+  ).status
+  return typeof status === 'number' && status >= 400 && status < 500
+}
+
 /** Changes a list. Works offline: see above. */
 export function useShoppingOp() {
-  return useMutation<void, Error, ShoppingOp>({
+  return useMutation<Answer, Error, ShoppingOp>({
     mutationKey: SHOPPING_OP_KEY
   })
 }
 
 /**
- * Handla klart (#168). The basket goes in one request, so the ticks into
- * the basket for that list that are still waiting to be sent are dropped:
+ * Handla klart. Without the shared basket (#167) in the contract, the ticks
+ * still waiting to be sent are kept: `finishShoppingList` has no body, so
+ * dropping them would lose them. Against the mock (#167) the basket goes in
+ * one request, so the unsent ticks into the basket for that list are dropped:
  * the request covers them. Other waiting changes, such as unticks, moves and
  * amounts at home, are still sent, before it.
  */
@@ -440,7 +518,8 @@ export function useFinishShop() {
   const queryClient = useQueryClient()
   const change = useShoppingOp()
   return (op: FinishOp) => {
-    dropQueuedTicks(queryClient, op.listId)
+    // TODO(#167): drop this with the mock.
+    if (sharedBasketIsMocked()) dropQueuedTicks(queryClient, op.listId)
     change.mutate(op)
   }
 }

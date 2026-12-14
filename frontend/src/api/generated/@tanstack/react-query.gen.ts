@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { acceptJoinLink, clearCurrentPlans, clearDayDinner, clearPlanDayDinner, confirmPlan, createEvent, createFreezerMeal, createFreezerPack, createIngredient, createJoinLink, createPlan, createProteinFamily, createPushSubscription, createRecipe, createStoreCategory, createUsualItem, deleteEvent, deleteFreezerMeal, deleteFreezerPack, deleteIngredient, deleteJoinLink, deletePlan, deleteProteinFamily, deleteRecipe, deleteUsualItem, getCurrentPlans, getHealth, getJoinLink, getPlanLengthSuggestion, getRecipe, getSettings, getStatus, getThawReminders, importRecipe, listCalendars, listDayCandidates, listEvents, listFreezerMeals, listFreezerPacks, listIngredients, listPlanDays, listProteinFamilies, listRecipes, listSlotCandidates, listStoreCategories, listUsualItems, type Options, parseIngredientLines, previewJoinLink, receiveClerkWebhook, rerollPlanDay, sendTestPush, setDayDinner, setPlanDayDinner, setPlanDayExtra, setPlanDaySide, swapPlanDays, updateEvent, updateFreezerMeal, updateFreezerPack, updateIngredient, updateProteinFamily, updateRecipe, updateSettings, updateStoreCategory, updateStoreCategoryOrder, updateThawReminders, updateUsualItem } from '../sdk.gen';
-import type { AcceptJoinLinkData, AcceptJoinLinkError, AcceptJoinLinkResponse, ClearCurrentPlansData, ClearCurrentPlansError, ClearCurrentPlansResponse, ClearDayDinnerData, ClearDayDinnerError, ClearDayDinnerResponse, ClearPlanDayDinnerData, ClearPlanDayDinnerError, ClearPlanDayDinnerResponse, ConfirmPlanData, ConfirmPlanError, ConfirmPlanResponse, CreateEventData, CreateEventError, CreateEventResponse, CreateFreezerMealData, CreateFreezerMealError, CreateFreezerMealResponse, CreateFreezerPackData, CreateFreezerPackError, CreateFreezerPackResponse, CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreateJoinLinkData, CreateJoinLinkError, CreateJoinLinkResponse, CreatePlanData, CreatePlanError, CreatePlanResponse, CreateProteinFamilyData, CreateProteinFamilyError, CreateProteinFamilyResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateRecipeData, CreateRecipeError, CreateRecipeResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, CreateUsualItemData, CreateUsualItemError, CreateUsualItemResponse, DeleteEventData, DeleteEventError, DeleteEventResponse, DeleteFreezerMealData, DeleteFreezerMealError, DeleteFreezerMealResponse, DeleteFreezerPackData, DeleteFreezerPackError, DeleteFreezerPackResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, DeleteJoinLinkData, DeleteJoinLinkError, DeleteJoinLinkResponse, DeletePlanData, DeletePlanError, DeletePlanResponse, DeleteProteinFamilyData, DeleteProteinFamilyError, DeleteProteinFamilyResponse, DeleteRecipeData, DeleteRecipeError, DeleteRecipeResponse, DeleteUsualItemData, DeleteUsualItemError, DeleteUsualItemResponse, GetCurrentPlansData, GetCurrentPlansError, GetCurrentPlansResponse, GetHealthData, GetHealthResponse, GetJoinLinkData, GetJoinLinkError, GetJoinLinkResponse, GetPlanLengthSuggestionData, GetPlanLengthSuggestionError, GetPlanLengthSuggestionResponse, GetRecipeData, GetRecipeError, GetRecipeResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, GetThawRemindersData, GetThawRemindersError, GetThawRemindersResponse, ImportRecipeData, ImportRecipeError, ImportRecipeResponse, ListCalendarsData, ListCalendarsError, ListCalendarsResponse, ListDayCandidatesData, ListDayCandidatesError, ListDayCandidatesResponse, ListEventsData, ListEventsError, ListEventsResponse, ListFreezerMealsData, ListFreezerMealsError, ListFreezerMealsResponse, ListFreezerPacksData, ListFreezerPacksError, ListFreezerPacksResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListPlanDaysData, ListPlanDaysError, ListPlanDaysResponse, ListProteinFamiliesData, ListProteinFamiliesError, ListProteinFamiliesResponse, ListRecipesData, ListRecipesError, ListRecipesResponse, ListSlotCandidatesData, ListSlotCandidatesError, ListSlotCandidatesResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, ListUsualItemsData, ListUsualItemsError, ListUsualItemsResponse, ParseIngredientLinesData, ParseIngredientLinesError, ParseIngredientLinesResponse, PreviewJoinLinkData, PreviewJoinLinkError, PreviewJoinLinkResponse, ReceiveClerkWebhookData, ReceiveClerkWebhookError, ReceiveClerkWebhookResponse, RerollPlanDayData, RerollPlanDayError, RerollPlanDayResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, SetDayDinnerData, SetDayDinnerError, SetDayDinnerResponse, SetPlanDayDinnerData, SetPlanDayDinnerError, SetPlanDayDinnerResponse, SetPlanDayExtraData, SetPlanDayExtraError, SetPlanDayExtraResponse, SetPlanDaySideData, SetPlanDaySideError, SetPlanDaySideResponse, SwapPlanDaysData, SwapPlanDaysError, SwapPlanDaysResponse, UpdateEventData, UpdateEventError, UpdateEventResponse, UpdateFreezerMealData, UpdateFreezerMealError, UpdateFreezerMealResponse, UpdateFreezerPackData, UpdateFreezerPackError, UpdateFreezerPackResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateProteinFamilyData, UpdateProteinFamilyError, UpdateProteinFamilyResponse, UpdateRecipeData, UpdateRecipeError, UpdateRecipeResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryOrderData, UpdateStoreCategoryOrderError, UpdateStoreCategoryOrderResponse, UpdateStoreCategoryResponse, UpdateThawRemindersData, UpdateThawRemindersError, UpdateThawRemindersResponse, UpdateUsualItemData, UpdateUsualItemError, UpdateUsualItemResponse } from '../types.gen';
+import { acceptJoinLink, addShoppingItem, clearCurrentPlans, clearDayDinner, clearPlanDayDinner, confirmPlan, confirmShoppingInventory, createEvent, createFreezerMeal, createFreezerPack, createIngredient, createJoinLink, createPlan, createProteinFamily, createPushSubscription, createRecipe, createStoreCategory, createUsualItem, deleteEvent, deleteFreezerMeal, deleteFreezerPack, deleteIngredient, deleteJoinLink, deletePlan, deleteProteinFamily, deleteRecipe, deleteUsualItem, finishShoppingList, getCurrentPlans, getHealth, getJoinLink, getPlanLengthSuggestion, getRecipe, getSettings, getStatus, getThawReminders, importRecipe, listCalendars, listDayCandidates, listEvents, listFreezerMeals, listFreezerPacks, listIngredients, listPlanDays, listProteinFamilies, listRecipes, listShoppingLists, listSlotCandidates, listStoreCategories, listUsualItems, moveShoppingItem, type Options, parseIngredientLines, previewJoinLink, receiveClerkWebhook, removeShoppingItem, rerollPlanDay, sendTestPush, setDayDinner, setPlanDayDinner, setPlanDayExtra, setPlanDaySide, setShoppingItemAtHome, setShoppingItemStatus, swapPlanDays, updateEvent, updateFreezerMeal, updateFreezerPack, updateIngredient, updateProteinFamily, updateRecipe, updateSettings, updateStoreCategory, updateStoreCategoryOrder, updateThawReminders, updateUsualItem } from '../sdk.gen';
+import type { AcceptJoinLinkData, AcceptJoinLinkError, AcceptJoinLinkResponse, AddShoppingItemData, AddShoppingItemError, AddShoppingItemResponse, ClearCurrentPlansData, ClearCurrentPlansError, ClearCurrentPlansResponse, ClearDayDinnerData, ClearDayDinnerError, ClearDayDinnerResponse, ClearPlanDayDinnerData, ClearPlanDayDinnerError, ClearPlanDayDinnerResponse, ConfirmPlanData, ConfirmPlanError, ConfirmPlanResponse, ConfirmShoppingInventoryData, ConfirmShoppingInventoryError, ConfirmShoppingInventoryResponse, CreateEventData, CreateEventError, CreateEventResponse, CreateFreezerMealData, CreateFreezerMealError, CreateFreezerMealResponse, CreateFreezerPackData, CreateFreezerPackError, CreateFreezerPackResponse, CreateIngredientData, CreateIngredientError, CreateIngredientResponse, CreateJoinLinkData, CreateJoinLinkError, CreateJoinLinkResponse, CreatePlanData, CreatePlanError, CreatePlanResponse, CreateProteinFamilyData, CreateProteinFamilyError, CreateProteinFamilyResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateRecipeData, CreateRecipeError, CreateRecipeResponse, CreateStoreCategoryData, CreateStoreCategoryError, CreateStoreCategoryResponse, CreateUsualItemData, CreateUsualItemError, CreateUsualItemResponse, DeleteEventData, DeleteEventError, DeleteEventResponse, DeleteFreezerMealData, DeleteFreezerMealError, DeleteFreezerMealResponse, DeleteFreezerPackData, DeleteFreezerPackError, DeleteFreezerPackResponse, DeleteIngredientData, DeleteIngredientError, DeleteIngredientResponse, DeleteJoinLinkData, DeleteJoinLinkError, DeleteJoinLinkResponse, DeletePlanData, DeletePlanError, DeletePlanResponse, DeleteProteinFamilyData, DeleteProteinFamilyError, DeleteProteinFamilyResponse, DeleteRecipeData, DeleteRecipeError, DeleteRecipeResponse, DeleteUsualItemData, DeleteUsualItemError, DeleteUsualItemResponse, FinishShoppingListData, FinishShoppingListError, FinishShoppingListResponse, GetCurrentPlansData, GetCurrentPlansError, GetCurrentPlansResponse, GetHealthData, GetHealthResponse, GetJoinLinkData, GetJoinLinkError, GetJoinLinkResponse, GetPlanLengthSuggestionData, GetPlanLengthSuggestionError, GetPlanLengthSuggestionResponse, GetRecipeData, GetRecipeError, GetRecipeResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatusData, GetStatusError, GetStatusResponse, GetThawRemindersData, GetThawRemindersError, GetThawRemindersResponse, ImportRecipeData, ImportRecipeError, ImportRecipeResponse, ListCalendarsData, ListCalendarsError, ListCalendarsResponse, ListDayCandidatesData, ListDayCandidatesError, ListDayCandidatesResponse, ListEventsData, ListEventsError, ListEventsResponse, ListFreezerMealsData, ListFreezerMealsError, ListFreezerMealsResponse, ListFreezerPacksData, ListFreezerPacksError, ListFreezerPacksResponse, ListIngredientsData, ListIngredientsError, ListIngredientsResponse, ListPlanDaysData, ListPlanDaysError, ListPlanDaysResponse, ListProteinFamiliesData, ListProteinFamiliesError, ListProteinFamiliesResponse, ListRecipesData, ListRecipesError, ListRecipesResponse, ListShoppingListsData, ListShoppingListsError, ListShoppingListsResponse, ListSlotCandidatesData, ListSlotCandidatesError, ListSlotCandidatesResponse, ListStoreCategoriesData, ListStoreCategoriesError, ListStoreCategoriesResponse, ListUsualItemsData, ListUsualItemsError, ListUsualItemsResponse, MoveShoppingItemData, MoveShoppingItemError, MoveShoppingItemResponse, ParseIngredientLinesData, ParseIngredientLinesError, ParseIngredientLinesResponse, PreviewJoinLinkData, PreviewJoinLinkError, PreviewJoinLinkResponse, ReceiveClerkWebhookData, ReceiveClerkWebhookError, ReceiveClerkWebhookResponse, RemoveShoppingItemData, RemoveShoppingItemError, RemoveShoppingItemResponse, RerollPlanDayData, RerollPlanDayError, RerollPlanDayResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, SetDayDinnerData, SetDayDinnerError, SetDayDinnerResponse, SetPlanDayDinnerData, SetPlanDayDinnerError, SetPlanDayDinnerResponse, SetPlanDayExtraData, SetPlanDayExtraError, SetPlanDayExtraResponse, SetPlanDaySideData, SetPlanDaySideError, SetPlanDaySideResponse, SetShoppingItemAtHomeData, SetShoppingItemAtHomeError, SetShoppingItemAtHomeResponse, SetShoppingItemStatusData, SetShoppingItemStatusError, SetShoppingItemStatusResponse, SwapPlanDaysData, SwapPlanDaysError, SwapPlanDaysResponse, UpdateEventData, UpdateEventError, UpdateEventResponse, UpdateFreezerMealData, UpdateFreezerMealError, UpdateFreezerMealResponse, UpdateFreezerPackData, UpdateFreezerPackError, UpdateFreezerPackResponse, UpdateIngredientData, UpdateIngredientError, UpdateIngredientResponse, UpdateProteinFamilyData, UpdateProteinFamilyError, UpdateProteinFamilyResponse, UpdateRecipeData, UpdateRecipeError, UpdateRecipeResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateStoreCategoryData, UpdateStoreCategoryError, UpdateStoreCategoryOrderData, UpdateStoreCategoryOrderError, UpdateStoreCategoryOrderResponse, UpdateStoreCategoryResponse, UpdateThawRemindersData, UpdateThawRemindersError, UpdateThawRemindersResponse, UpdateUsualItemData, UpdateUsualItemError, UpdateUsualItemResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -1531,6 +1531,182 @@ export const setDayDinnerMutation = (options?: Partial<Options<SetDayDinnerData>
     const mutationOptions: UseMutationOptions<SetDayDinnerResponse, SetDayDinnerError, Options<SetDayDinnerData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await setDayDinner({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listShoppingListsQueryKey = (options?: Options<ListShoppingListsData>) => createQueryKey('listShoppingLists', options);
+
+/**
+ * The household's shopping lists, one per shopping day, in date order.
+ *
+ * The plan's own lists and the lists for hand-added dinners; see `ShoppingList` for which lists there are, what they buy and how large the answer can be. Without an active plan the answer holds only the lists of hand-added dinners, and `[]` when there are none. A draft has no lists. The lists are rebuilt when a day settles, also without a request (for example when a freezer pack is deleted or added), so a client reads them again now and then.
+ *
+ * The answer carries an `ETag` that changes when any list, item, status or amount does. A client that polls sends it back as `If-None-Match` and gets `304` with no body while nothing changed.
+ */
+export const listShoppingListsOptions = (options?: Options<ListShoppingListsData>) => queryOptions<ListShoppingListsResponse, ListShoppingListsError, ListShoppingListsResponse, ReturnType<typeof listShoppingListsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listShoppingLists({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listShoppingListsQueryKey(options)
+});
+
+/**
+ * Confirm the inventory on every list.
+ *
+ * On every list at once: an item with status `haveAtHome` is removed for good, and an `atHomeAmount` is taken off the item's `amount` for good and cleared; an item whose amount reaches 0 is removed. A list left without items by it is `finished`. Nothing else changes: statuses `toBuy`, `inBasket` and `nextTime` stay. Sending it again changes nothing more. With no lists the answer is `[]`.
+ */
+export const confirmShoppingInventoryMutation = (options?: Partial<Options<ConfirmShoppingInventoryData>>): UseMutationOptions<ConfirmShoppingInventoryResponse, ConfirmShoppingInventoryError, Options<ConfirmShoppingInventoryData>> => {
+    const mutationOptions: UseMutationOptions<ConfirmShoppingInventoryResponse, ConfirmShoppingInventoryError, Options<ConfirmShoppingInventoryData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await confirmShoppingInventory({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Finish shopping a list.
+ *
+ * Removes the items in the basket (`inBasket`) for good and sets the `nextTime` items back to `toBuy`. It leaves `haveAtHome` items alone: they wait for the inventory. A list left without items is `finished`. Sending it again changes nothing more. An unknown list is `404`. It has no body: the statuses are set by `setShoppingItemStatus` first (the extension for a shared basket comes with #167).
+ */
+export const finishShoppingListMutation = (options?: Partial<Options<FinishShoppingListData>>): UseMutationOptions<FinishShoppingListResponse, FinishShoppingListError, Options<FinishShoppingListData>> => {
+    const mutationOptions: UseMutationOptions<FinishShoppingListResponse, FinishShoppingListError, Options<FinishShoppingListData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await finishShoppingList({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Add a free-text (extra) item to a list, with an id the client chose.
+ *
+ * Works on every list, an empty one and a finished one too. This is also how a usual item (`listUsualItems`) is
+ * put on a list: the client sends its name, store category and unit as an ordinary extra item, with an amount if
+ * it has a unit. Nothing links the item to the usual item afterwards.
+ *
+ * The new item is an ordinary `ShoppingItem` in the list's `items`: `ingredientId` null, `status` `toBuy`,
+ * `atHomeAmount` null. Status, at-home amount, move, finish and confirm inventory work on it as on other items,
+ * and it is never merged into another row, not by `moveShoppingItem` either; two extra items named alike stay
+ * two rows. A rebuild of the lists from the plan never changes, hides or removes an extra item. Adding an item to
+ * a finished list makes it not finished, as it shows an item.
+ *
+ * An item without an amount (`amount` and `unit` null) behaves as a plain ingredient side does: it is listed
+ * until it is bought or found at home, and `setShoppingItemAtHome` answers `422` `atHomeNotApplicable`.
+ *
+ * **Safe to send again.** If the household already has an item with this `id`, on any of its lists, nothing is
+ * added or changed and the answer is `200` with the item as it is stored now, whatever the body or the `listId`
+ * say (it may have been moved since). That includes an item that was bought or found at home for good and is no
+ * longer listed: it answers `200` too, with `amount` 0 (or null if it had none), so a queued add that is
+ * replayed late never fails. A client that wants another item sends a new `id`. A new item is `201`.
+ *
+ * A `listId` that is not one of the household's lists is `404`, also for a replayed `id`. A blank `name`, an
+ * `amount` that is not above 0, an `amount` without a `unit` (or the other way round) and a `storeCategoryId` the
+ * household doesn't have are `422`.
+ */
+export const addShoppingItemMutation = (options?: Partial<Options<AddShoppingItemData>>): UseMutationOptions<AddShoppingItemResponse, AddShoppingItemError, Options<AddShoppingItemData>> => {
+    const mutationOptions: UseMutationOptions<AddShoppingItemResponse, AddShoppingItemError, Options<AddShoppingItemData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await addShoppingItem({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove a free-text (extra) item from a list.
+ *
+ * Only an extra item can be removed: an item with an `ingredientId` is `409` with `code` `notExtraItem` (it comes from the plan; tick it as at home or leave it for next time instead). An unknown list, an item that isn't a listed item of that list (also one that was bought or moved away), is `404`. Removing doesn't make the list finished: a list emptied this way shows nothing, it is not "done shopping".
+ */
+export const removeShoppingItemMutation = (options?: Partial<Options<RemoveShoppingItemData>>): UseMutationOptions<RemoveShoppingItemResponse, RemoveShoppingItemError, Options<RemoveShoppingItemData>> => {
+    const mutationOptions: UseMutationOptions<RemoveShoppingItemResponse, RemoveShoppingItemError, Options<RemoveShoppingItemData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await removeShoppingItem({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Set an item's status.
+ *
+ * The status is set, not toggled, and the last write wins, so a phone can send changes late and in the order it made them. It changes only the status: an `atHomeAmount` stays. An unknown list, or an item the list doesn't have, is `404`, for example after the lists were rebuilt for a new shopping day; the client drops the change and reads the lists again.
+ */
+export const setShoppingItemStatusMutation = (options?: Partial<Options<SetShoppingItemStatusData>>): UseMutationOptions<SetShoppingItemStatusResponse, SetShoppingItemStatusError, Options<SetShoppingItemStatusData>> => {
+    const mutationOptions: UseMutationOptions<SetShoppingItemStatusResponse, SetShoppingItemStatusError, Options<SetShoppingItemStatusData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await setShoppingItemStatus({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Set the amount of an item found at home.
+ *
+ * Set, not toggled; the last write wins. The amount is the part of the item's `amount` found at home in the inventory; null or 0 clears it. It changes only the amount: the status stays. An amount above the item's `amount` is `422` with `code` `atHomeTooLarge`, an amount above 0 for an item with no `amount` (a plain ingredient side) is `422` with `code` `atHomeNotApplicable`, and one below 0 is `422`. An unknown list or item is `404`.
+ */
+export const setShoppingItemAtHomeMutation = (options?: Partial<Options<SetShoppingItemAtHomeData>>): UseMutationOptions<SetShoppingItemAtHomeResponse, SetShoppingItemAtHomeError, Options<SetShoppingItemAtHomeData>> => {
+    const mutationOptions: UseMutationOptions<SetShoppingItemAtHomeResponse, SetShoppingItemAtHomeError, Options<SetShoppingItemAtHomeData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await setShoppingItemAtHome({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Move an item to another list.
+ *
+ * If the other list has a row for the same ingredient and unit (a plain side, with no amount, only meets a plain side), the amounts, and the at-home amounts, are added into that row, which keeps its `id`, and its status becomes `toBuy`. Otherwise the item moves there as its own row with the same `id`, with status `toBuy`. The item's amount leaves the list it came from, and stays away when that list is rebuilt. The answer is the list the item went to. An unknown source list or item, or an unknown `toListId`, is `404`. A `toListId` that is the item's own list is `422` with `code` `moveToSameList`.
+ */
+export const moveShoppingItemMutation = (options?: Partial<Options<MoveShoppingItemData>>): UseMutationOptions<MoveShoppingItemResponse, MoveShoppingItemError, Options<MoveShoppingItemData>> => {
+    const mutationOptions: UseMutationOptions<MoveShoppingItemResponse, MoveShoppingItemError, Options<MoveShoppingItemData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await moveShoppingItem({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

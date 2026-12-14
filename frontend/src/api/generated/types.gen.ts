@@ -64,6 +64,13 @@ export type ProblemDetails = {
  * answer at all.
  * - `noRecipeOnPage` (`422`): the page was fetched, but it has no recipe the import can read (a page that builds
  * its recipe with JavaScript, such as Coop's, or one that isn't a recipe).
+ * - `atHomeTooLarge` (`422`): the amount found at home is more than the shopping item's amount
+ * (`setShoppingItemAtHome`).
+ * - `atHomeNotApplicable` (`422`): a shopping item with no amount (a plain ingredient side) can't have an amount
+ * at home (`setShoppingItemAtHome`).
+ * - `moveToSameList` (`422`): a shopping item can't be moved to the list it is on (`moveShoppingItem`).
+ * - `notExtraItem` (`409`): only a free-text (extra) shopping item can be removed; an item that comes from a
+ * recipe can't (`removeShoppingItem`).
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -87,7 +94,11 @@ export const ProblemCode = {
     PAGE_NOT_READABLE: 'pageNotReadable',
     NO_RECIPE_ON_PAGE: 'noRecipeOnPage',
     CALENDAR_ACCESS_MISSING: 'calendarAccessMissing',
-    CALENDAR_NOT_WRITABLE: 'calendarNotWritable'
+    CALENDAR_NOT_WRITABLE: 'calendarNotWritable',
+    AT_HOME_TOO_LARGE: 'atHomeTooLarge',
+    AT_HOME_NOT_APPLICABLE: 'atHomeNotApplicable',
+    MOVE_TO_SAME_LIST: 'moveToSameList',
+    NOT_EXTRA_ITEM: 'notExtraItem'
 } as const;
 
 /**
@@ -131,6 +142,13 @@ export const ProblemCode = {
  * answer at all.
  * - `noRecipeOnPage` (`422`): the page was fetched, but it has no recipe the import can read (a page that builds
  * its recipe with JavaScript, such as Coop's, or one that isn't a recipe).
+ * - `atHomeTooLarge` (`422`): the amount found at home is more than the shopping item's amount
+ * (`setShoppingItemAtHome`).
+ * - `atHomeNotApplicable` (`422`): a shopping item with no amount (a plain ingredient side) can't have an amount
+ * at home (`setShoppingItemAtHome`).
+ * - `moveToSameList` (`422`): a shopping item can't be moved to the list it is on (`moveShoppingItem`).
+ * - `notExtraItem` (`409`): only a free-text (extra) shopping item can be removed; an item that comes from a
+ * recipe can't (`removeShoppingItem`).
  *
  * More codes may be added, so treat one you don't know as no code.
  */
@@ -2005,6 +2023,210 @@ export type PlanEvent = {
      */
     id: string;
 } & PlanEventInput;
+
+/**
+ * `big`: the active plan's first shop, which buys week 1 and every dry and freezable item of the whole plan. `perishables`: a weekly list. A weekly list of the plan buys the perishable (`fresh`) items of its own week. A weekly list that is not the plan's own (`planId` null, made for hand-added dinners) is also `perishables`, but buys everything its dinners need, dry and freezable goods included, since no big shop covers them.
+ */
+export const ShoppingListKind = { BIG: 'big', PERISHABLES: 'perishables' } as const;
+
+/**
+ * `big`: the active plan's first shop, which buys week 1 and every dry and freezable item of the whole plan. `perishables`: a weekly list. A weekly list of the plan buys the perishable (`fresh`) items of its own week. A weekly list that is not the plan's own (`planId` null, made for hand-added dinners) is also `perishables`, but buys everything its dinners need, dry and freezable goods included, since no big shop covers them.
+ */
+export type ShoppingListKind = typeof ShoppingListKind[keyof typeof ShoppingListKind];
+
+/**
+ * Where an item is. `toBuy`: still to buy. `inBasket`: picked up in the store. `haveAtHome`: found at home in the inventory (the whole amount, or `atHomeAmount` of it). `nextTime`: not bought this time.
+ */
+export const ShoppingItemStatus = {
+    TO_BUY: 'toBuy',
+    IN_BASKET: 'inBasket',
+    HAVE_AT_HOME: 'haveAtHome',
+    NEXT_TIME: 'nextTime'
+} as const;
+
+/**
+ * Where an item is. `toBuy`: still to buy. `inBasket`: picked up in the store. `haveAtHome`: found at home in the inventory (the whole amount, or `atHomeAmount` of it). `nextTime`: not bought this time.
+ */
+export type ShoppingItemStatus = typeof ShoppingItemStatus[keyof typeof ShoppingItemStatus];
+
+/**
+ * One row of a list: an ingredient, summed over the list's dinners, minus what the freezer covers (see
+ * `ShoppingList`). A row keeps its `id` for as long as its list exists, also when the list is rebuilt, so a
+ * change queued on a phone still finds it. A moved row keeps its `id` on the list it moves to, unless it is
+ * merged into a row that list already has, and then that row's `id` stays (see `moveShoppingItem`).
+ *
+ * **A plain ingredient side** (broccoli served with a dinner) adds its ingredient with no amount: an item with
+ * `amount` null and `unit` null. A list has one such item per ingredient, merged over all its dinners, apart from
+ * the ingredient's item with an amount, if it has one, and it is never added into a sum of real amounts. It is
+ * always listed until it is bought (`finishShoppingList`) or found at home (`confirmShoppingInventory`); its
+ * `status` works as for other items, but `atHomeAmount` doesn't apply (`setShoppingItemAtHome` answers `422`).
+ */
+export type ShoppingItem = {
+    id: string;
+    /**
+     * The ingredient. Null for a free-text (extra) item added with `addShoppingItem`.
+     */
+    ingredientId: string | null;
+    /**
+     * The ingredient's name, as it is now, or the free text.
+     */
+    name: string;
+    /**
+     * What is left to buy, in `unit`, not rounded: the need of the list's dinners less what the freezer covers (`PlanDinner.packs`), less what was bought or found at home for good. Above 0 for an item with an amount (a row with nothing left is not listed). Null for a plain ingredient side (see above) and for a free-text item without an amount.
+     */
+    amount: number | null;
+    /**
+     * The ingredient's base unit; null when `amount` is null.
+     */
+    unit: BaseUnit | null;
+    /**
+     * The ingredient's store category as it is now. Null for a free-text item without one.
+     */
+    storeCategoryId: string | null;
+    status: ShoppingItemStatus;
+    /**
+     * The part of `amount` found at home in the inventory (800 of 1000 g), or null. Never more than `amount`: when a rebuild lowers `amount` (a dinner changed) a larger `atHomeAmount` is cut down to it, and the `status` stays as it is, `haveAtHome` too. It is not taken off `amount` until the inventory is confirmed (`confirmShoppingInventory`). Always null when `amount` is null.
+     */
+    atHomeAmount: number | null;
+};
+
+/**
+ * The shopping list of one shopping day.
+ *
+ * **Which lists there are.** The lists are in the order of their `shoppingDay`, and no two share one.
+ * - *The plan's own lists* exist while a plan is active, always, and are never deleted or hidden while it
+ * is: the big list (`kind` `big`, always the first) and a `perishables` list for every weekly shopping day of
+ * the plan. A day with nothing to buy has `items: []`, and keeps its `id` across rebuilds, so it is always
+ * there to move an item onto (`moveShoppingItem`) or to add an extra item to (`addShoppingItem`). The big shop is the last `bigShoppingDay` (see
+ * `HouseholdSettings`) on or before the plan's first day, but not before today when the plan hasn't started.
+ * The weekly shops are every `weeklyShoppingDay` after it, up to the plan's last day.
+ * - *Lists outside the plan's range* (`planId` null, `kind` `perishables`) are made for hand-added dinners
+ * (see `listPlanDays`) that no list of the plan covers, such as one after the plan's last day or with no plan
+ * at all. Only these exist only when needed: one list for every shopping week that has at least one dinner
+ * needing something, and none for a week without one. The
+ * list's `shoppingDay` is the weekly shopping day on or before its first dinner, also when that day has
+ * passed. A household with no active plan and a hand-added dinner has such a list; the big list is the plan's
+ * alone.
+ * - *A list that holds extra items* (`addShoppingItem`) is never deleted with its plan or dinners: when the plan
+ * is cleared or replaced, or the dinners that made a list are gone, the list stays with its `kind`, `shoppingDay`
+ * and `id` and `planId` null (so a `big` list can have a null `planId` then), and goes when its last extra item
+ * is removed. A new plan's big list takes over the extra items of such a left-over big list, which keep their
+ * ids. Items that came from a recipe disappear from a left-over list as they do from any list.
+ * A client never works out shopping days or lists itself: the lists in the answer are exactly those to show; the first list is the big one
+ * if there is a `big`; a list with `planId` null is `perishables` and holds all of what its dinners need, unless it is a left-over list with extra items as above.
+ *
+ * **Which dinners a list buys for.** A dinner belongs to the latest weekly shopping day on or before it that is
+ * after the big shop; before that, to the big list. The big list buys every dinner of the plan's first week;
+ * from week 2 on it buys only dry and freezable goods (an ingredient that is not `fresh`), and each weekly list
+ * of the plan buys the `fresh` goods of its own dinners. An ingredient is perishable (`fresh`), freezable
+ * (`canBeFrozen`) or neither, never both. The big list's `lastDay` is the plan's last day, or a later dinner's
+ * day when one belongs to it; a weekly list's `lastDay` is six days after its shopping day.
+ *
+ * **Which dinners count.** The confirmed ones from today on: the active plan's and the hand-added dinners.
+ * A dinner before today stops counting at midnight. A hand-added dinner inside the active plan's span counts
+ * like any plan dinner. One before the plan's first day lands on the big list. One after the plan's last day
+ * lands on the plan's last weekly list when it is in that week, and otherwise on a list that is not the plan's
+ * own, dry goods too. A leftovers day, a freezer day and a day with no dinner need nothing. A cooking day needs
+ * its recipe's lines and its side recipe's lines scaled to `PlanDinner.servings`, and its plain ingredient side
+ * adds that ingredient with no amount (see `ShoppingItem`).
+ *
+ * **The freezer.** What a dinner's `PlanDinner.packs` cover is taken off its need, per ingredient, and never
+ * below 0. A line has no freezer fields. The lists are rebuilt whenever a day settles, also without a request
+ * (a pack deleted or added, a plan changed or cleared, a recipe, ingredient or setting edited), so a client
+ * reads them again now and then, and a rebuild keeps every item's status and at-home amount (cut down to what
+ * is left) and never brings back what was bought or found at home for good.
+ *
+ * **What keeps the ids.** A draft merged into the active plan by `confirmPlan` leaves the lists, their items
+ * and their statuses as they are, so a change queued before a confirm still finds its item. A changed
+ * `bigShoppingDay` moves the big list (same `id`). A changed `weeklyShoppingDay` dates the weekly lists anew:
+ * they get new ids, and the state of the old ones is lost (a request for an old one is `404`). Clearing the
+ * plan (`clearCurrentPlans`) removes the plan's own lists with their state; the lists of hand-added dinners
+ * stay. When nothing is planned there are no lists.
+ *
+ * **Size.** A plan is at most 42 days when it is made, and merging can make it longer; expect at most 100 days:
+ * a big list and up to 15 weekly lists, and a few more for hand-added dinners. A list has at most one item for
+ * each of the household's ingredients, and one more for each ingredient served as a plain side, so a list is
+ * some tens of items and at most a few hundred. `listShoppingLists` answers `ETag` and `304` for a client that
+ * polls.
+ */
+export type ShoppingList = {
+    id: string;
+    /**
+     * The active plan the list belongs to; null for a list that is not the plan's own (see above), also when there is no active plan.
+     */
+    planId: string | null;
+    kind: ShoppingListKind;
+    /**
+     * The day to shop, `YYYY-MM-DD`.
+     */
+    shoppingDay: string;
+    /**
+     * The first dinner day the list buys for: the plan's first day for the big list (or an earlier hand-added dinner's), the shopping day for a weekly one.
+     */
+    firstDay: string;
+    /**
+     * The last dinner day the list buys for (see above): the plan's last day for the big list (it buys dry goods for all of them), six days after the shopping day for a weekly one.
+     */
+    lastDay: string;
+    /**
+     * What is left to buy or to deal with, sorted by name A–Ö. Empty when there is nothing (left).
+     */
+    items: Array<ShoppingItem>;
+    /**
+     * True when the list has no items and something on it was bought or found at home for good. Empty and false means it never had anything. It is worked out when read: a rebuild that puts items back on a finished list (a dinner moved into its week) makes it false again.
+     */
+    finished: boolean;
+};
+
+/**
+ * The body of `setShoppingItemStatus`.
+ */
+export type ShoppingItemStatusInput = {
+    status: ShoppingItemStatus;
+};
+
+/**
+ * The body of `setShoppingItemAtHome`.
+ */
+export type ShoppingItemAtHomeInput = {
+    /**
+     * The part of the item's `amount` found at home. Null, or 0, clears it. Above the item's `amount` is `422` with `code` `atHomeTooLarge`, and any amount above 0 for an item without an `amount` is `422` with `code` `atHomeNotApplicable`; below 0 is `422` too.
+     */
+    amount: number | null;
+};
+
+/**
+ * The body of `addShoppingItem`, a free-text item for a list, with an id the client chose.
+ */
+export type ExtraItemInput = {
+    /**
+     * Chosen by the client (a UUID it generates), so an item added offline can be checked off, moved or removed before it is sent, and a retry after a lost response adds nothing twice. Ids are scoped to the household.
+     */
+    id: string;
+    name: Name;
+    /**
+     * How much to buy, in `unit`, or null for an item with no amount. Above 0.
+     */
+    amount: number | null;
+    /**
+     * Null exactly when `amount` is null; an amount without a unit, or a unit without an amount, is `422`.
+     */
+    unit: BaseUnit | null;
+    /**
+     * One of the household's store categories, or null. A category the household doesn't have is `422`.
+     */
+    storeCategoryId: string | null;
+};
+
+/**
+ * The body of `moveShoppingItem`.
+ */
+export type ShoppingItemMoveInput = {
+    /**
+     * Another list of the household.
+     */
+    toListId: string;
+};
 
 export type GetHealthData = {
     body?: never;
@@ -4706,3 +4928,337 @@ export type SetDayDinnerResponses = {
 };
 
 export type SetDayDinnerResponse = SetDayDinnerResponses[keyof SetDayDinnerResponses];
+
+export type ListShoppingListsData = {
+    body?: never;
+    headers?: {
+        /**
+         * The `ETag` of the answer the client has. `*` and a list of tags are understood.
+         */
+        'If-None-Match'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/shopping-lists';
+};
+
+export type ListShoppingListsErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListShoppingListsError = ListShoppingListsErrors[keyof ListShoppingListsErrors];
+
+export type ListShoppingListsResponses = {
+    /**
+     * Every list. Empty when there are none.
+     */
+    200: Array<ShoppingList>;
+};
+
+export type ListShoppingListsResponse = ListShoppingListsResponses[keyof ListShoppingListsResponses];
+
+export type ConfirmShoppingInventoryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/shopping-lists/confirm-inventory';
+};
+
+export type ConfirmShoppingInventoryErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ConfirmShoppingInventoryError = ConfirmShoppingInventoryErrors[keyof ConfirmShoppingInventoryErrors];
+
+export type ConfirmShoppingInventoryResponses = {
+    /**
+     * Every list as it is now.
+     */
+    200: Array<ShoppingList>;
+};
+
+export type ConfirmShoppingInventoryResponse = ConfirmShoppingInventoryResponses[keyof ConfirmShoppingInventoryResponses];
+
+export type FinishShoppingListData = {
+    body?: never;
+    path: {
+        listId: string;
+    };
+    query?: never;
+    url: '/api/v1/shopping-lists/{listId}/finish';
+};
+
+export type FinishShoppingListErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type FinishShoppingListError = FinishShoppingListErrors[keyof FinishShoppingListErrors];
+
+export type FinishShoppingListResponses = {
+    /**
+     * The list as it is now.
+     */
+    200: ShoppingList;
+};
+
+export type FinishShoppingListResponse = FinishShoppingListResponses[keyof FinishShoppingListResponses];
+
+export type AddShoppingItemData = {
+    body: ExtraItemInput;
+    path: {
+        listId: string;
+    };
+    query?: never;
+    url: '/api/v1/shopping-lists/{listId}/items';
+};
+
+export type AddShoppingItemErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type AddShoppingItemError = AddShoppingItemErrors[keyof AddShoppingItemErrors];
+
+export type AddShoppingItemResponses = {
+    /**
+     * The household already had an item with this `id`. It is returned as it is stored, unchanged.
+     */
+    200: ShoppingItem;
+    /**
+     * Created
+     */
+    201: ShoppingItem;
+};
+
+export type AddShoppingItemResponse = AddShoppingItemResponses[keyof AddShoppingItemResponses];
+
+export type RemoveShoppingItemData = {
+    body?: never;
+    path: {
+        listId: string;
+        itemId: string;
+    };
+    query?: never;
+    url: '/api/v1/shopping-lists/{listId}/items/{itemId}';
+};
+
+export type RemoveShoppingItemErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has. `code` says which rule it broke.
+     */
+    409: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type RemoveShoppingItemError = RemoveShoppingItemErrors[keyof RemoveShoppingItemErrors];
+
+export type RemoveShoppingItemResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type RemoveShoppingItemResponse = RemoveShoppingItemResponses[keyof RemoveShoppingItemResponses];
+
+export type SetShoppingItemStatusData = {
+    body: ShoppingItemStatusInput;
+    path: {
+        listId: string;
+        itemId: string;
+    };
+    query?: never;
+    url: '/api/v1/shopping-lists/{listId}/items/{itemId}/status';
+};
+
+export type SetShoppingItemStatusErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type SetShoppingItemStatusError = SetShoppingItemStatusErrors[keyof SetShoppingItemStatusErrors];
+
+export type SetShoppingItemStatusResponses = {
+    /**
+     * The item as it is now.
+     */
+    200: ShoppingItem;
+};
+
+export type SetShoppingItemStatusResponse = SetShoppingItemStatusResponses[keyof SetShoppingItemStatusResponses];
+
+export type SetShoppingItemAtHomeData = {
+    body: ShoppingItemAtHomeInput;
+    path: {
+        listId: string;
+        itemId: string;
+    };
+    query?: never;
+    url: '/api/v1/shopping-lists/{listId}/items/{itemId}/at-home';
+};
+
+export type SetShoppingItemAtHomeErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type SetShoppingItemAtHomeError = SetShoppingItemAtHomeErrors[keyof SetShoppingItemAtHomeErrors];
+
+export type SetShoppingItemAtHomeResponses = {
+    /**
+     * The item as it is now.
+     */
+    200: ShoppingItem;
+};
+
+export type SetShoppingItemAtHomeResponse = SetShoppingItemAtHomeResponses[keyof SetShoppingItemAtHomeResponses];
+
+export type MoveShoppingItemData = {
+    body: ShoppingItemMoveInput;
+    path: {
+        listId: string;
+        itemId: string;
+    };
+    query?: never;
+    url: '/api/v1/shopping-lists/{listId}/items/{itemId}/move';
+};
+
+export type MoveShoppingItemErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type MoveShoppingItemError = MoveShoppingItemErrors[keyof MoveShoppingItemErrors];
+
+export type MoveShoppingItemResponses = {
+    /**
+     * The list the item went to, as it is now.
+     */
+    200: ShoppingList;
+};
+
+export type MoveShoppingItemResponse = MoveShoppingItemResponses[keyof MoveShoppingItemResponses];
