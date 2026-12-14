@@ -175,7 +175,7 @@ describe('buildShoppingLists', () => {
     expect(big.items.every((item) => item.status === 'toBuy')).toBe(true)
   })
 
-  it('adds a side recipe’s ingredients for its dinner, not an ingredient side’s (#73)', () => {
+  it('adds a side recipe’s ingredients for its dinner, and an ingredient side as a row without an amount (#73, #289)', () => {
     const salad = {
       ...recipe('salad', [
         {
@@ -207,11 +207,21 @@ describe('buildShoppingLists', () => {
       today: '2026-12-16'
     })
     // Tacos for 8 with salad for 8, then soup for 4.
-    expect(amounts(big)).toEqual({
+    const counted = {
+      ...big,
+      items: big.items.filter((item) => item.amount !== null)
+    }
+    expect(amounts(counted)).toEqual({
       [ING_BROCCOLI]: 400 + 400,
       [ING_GRADDE]: 200 + 300,
       [ING_TORTILLA]: 16
     })
+    // The ingredient side is its own row with no amount (#289).
+    expect(
+      big.items.filter(
+        (item) => item.ingredientId === ING_TORTILLA && item.amount === null
+      )
+    ).toHaveLength(1)
   })
 })
 
@@ -551,5 +561,155 @@ describe('shopping together in the mock (#168)', () => {
       new Request('https://api.test/api/v1/shopping-lists')
     )
     expect(after.stillShopping ?? []).toEqual([])
+  })
+})
+
+describe('items without an amount and lists without a plan (#289)', () => {
+  const dinner = (
+    recipeId: string,
+    side: Plan['days'][number]['dinner'] extends infer D
+      ? D extends {
+          side: infer S
+        }
+        ? S
+        : never
+      : never = null
+  ) => ({
+    recipeId,
+    recipeName: 'Recept',
+    servings: 4,
+    leftoversOf: null,
+    fromFreezer: [],
+    packs: [],
+    side,
+    extra: null
+  })
+  const handDay = (date: string, recipeId: string) => ({
+    date,
+    dinner: dinner(recipeId),
+    noSuitableOption: null,
+    brokenRules: []
+  })
+
+  it('adds a plain ingredient side as one row without an amount, never summed', () => {
+    const withSide = plan()
+    withSide.days = withSide.days.map((day, i) =>
+      i < 2 && day.dinner
+        ? {
+            ...day,
+            dinner: {
+              ...day.dinner,
+              side: {
+                kind: 'ingredient' as const,
+                ingredientId: ING_BROCCOLI
+              }
+            }
+          }
+        : day
+    )
+    const [big] = buildShoppingLists({
+      plan: withSide,
+      recipes,
+      ingredients,
+      settings: DEFAULT_SETTINGS,
+      today: '2026-12-16'
+    })
+    const broccoli = big.items.filter(
+      (item) => item.ingredientId === ING_BROCCOLI
+    )
+    // The recipes' amount stays a sum; the side is its own row, once.
+    expect(broccoli.filter((item) => item.amount !== null)).toHaveLength(1)
+    const plain = broccoli.filter((item) => item.amount === null)
+    expect(plain).toHaveLength(1)
+    expect(plain[0]).toMatchObject({
+      unit: null,
+      atHomeAmount: null,
+      status: 'toBuy'
+    })
+  })
+
+  it('refuses "Har en del" on a row without an amount', async () => {
+    const withSide = plan()
+    withSide.days[0].dinner = {
+      ...dinner('tacos', {
+        kind: 'ingredient',
+        ingredientId: ING_BROCCOLI
+      }),
+      servings: 4
+    }
+    const handle = createShoppingMockHandler({
+      activePlan: async () => withSide,
+      recipes: () => recipes,
+      ingredients: () => ingredients,
+      settings: () => DEFAULT_SETTINGS
+    })
+    const lists = await answer(
+      handle,
+      new Request('https://api.test/api/v1/shopping-lists')
+    )
+    const row = lists[0].items.find(
+      (item: { amount: number | null }) => item.amount === null
+    )
+    const response = await handle(
+      new Request(
+        `https://api.test/api/v1/shopping-lists/${lists[0].id}/items/${row.id}/at-home`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            amount: 1
+          })
+        }
+      )
+    )
+    expect(response?.status).toBe(422)
+    expect((await response?.json())?.code).toBe('atHomeNotApplicable')
+  })
+
+  it('makes a list with no plan for hand-added dinners, dry goods too', () => {
+    const lists = buildShoppingLists({
+      plan: null,
+      handDays: [
+        handDay('2027-03-02', 'tacos'),
+        handDay('2027-03-04', 'soup'),
+        // Before today: doesn't count.
+        handDay('2026-12-10', 'soup')
+      ],
+      recipes,
+      ingredients,
+      settings: DEFAULT_SETTINGS,
+      today: '2026-12-16'
+    })
+    expect(lists).toHaveLength(1)
+    const [only] = lists
+    expect(only).toMatchObject({
+      planId: null,
+      kind: 'perishables'
+    })
+    expect(only.firstDay <= '2027-03-02' && '2027-03-04' <= only.lastDay).toBe(
+      true
+    )
+    expect(amounts(only)).toEqual({
+      [ING_TORTILLA]: 8,
+      [ING_BROCCOLI]: 200 + 400,
+      [ING_GRADDE]: 300
+    })
+  })
+
+  it('serves the no-plan list when there is no active plan', async () => {
+    const handle = createShoppingMockHandler({
+      activePlan: async () => null,
+      handDays: async () => [
+        handDay('2027-03-02', 'tacos')
+      ],
+      recipes: () => recipes,
+      ingredients: () => ingredients,
+      settings: () => DEFAULT_SETTINGS
+    })
+    const lists = await answer(
+      handle,
+      new Request('https://api.test/api/v1/shopping-lists')
+    )
+    expect(lists).toHaveLength(1)
+    expect(lists[0].planId).toBeNull()
   })
 })

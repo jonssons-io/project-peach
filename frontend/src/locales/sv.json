@@ -1295,7 +1295,8 @@
     "namesJoined": "{{first}} och {{last}}",
     "listTitle": {
       "big": "Storhandling",
-      "perishables": "Färskvaror v. {{week}}",
+      "perishables": "Veckohandling v. {{week}}",
+      "noPlan": "Inköp v. {{week}}",
       "perishablesShort": "v. {{week}}"
     },
     "listState": {
@@ -1330,6 +1331,7 @@
       "heading": "{{title}}, {{day}}",
       "descriptionBig": "Middagarna {{period}}: färskvaror för första veckan och allt torrt och fryst.",
       "descriptionPerishables": "Färskvaror för middagarna {{period}}.",
+      "descriptionNoPlan": "Inköp för {{period}} som inte hör till en plan.",
       "hintList": "Här syns det som är kvar att köpa.",
       "hintShop": "Bocka av det ni lägger i korgen.",
       "addItem": "Lägg till vara",

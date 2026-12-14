@@ -162,3 +162,79 @@ describe('ShoppingPage when only the store categories fail to load (#226)', () =
     expect(await screen.findByText(tk('shopping.page.noLists'))).toBeTruthy()
   })
 })
+
+describe('ShoppingPage with a list with no plan and a row without an amount (#289)', () => {
+  const noPlanList = {
+    id: 'hand-1',
+    planId: null,
+    kind: 'perishables',
+    shoppingDay: '2027-03-06',
+    firstDay: '2027-03-06',
+    lastDay: '2027-03-12',
+    finished: false,
+    items: [
+      {
+        id: 'i1',
+        ingredientId: 'ing-broccoli',
+        name: 'Broccoli',
+        amount: null,
+        unit: null,
+        storeCategoryId: null,
+        status: 'toBuy',
+        atHomeAmount: null
+      },
+      {
+        id: 'i2',
+        ingredientId: 'ing-pasta',
+        name: 'Pasta',
+        amount: 500,
+        unit: 'g',
+        storeCategoryId: null,
+        status: 'toBuy',
+        atHomeAmount: null
+      }
+    ]
+  }
+
+  it('shows the list like any other, without saying it holds only fresh goods', async () => {
+    serve(() =>
+      json([
+        noPlanList
+      ])
+    )
+    renderPage()
+
+    expect(await screen.findByText('Broccoli')).toBeTruthy()
+    expect(screen.getByText('Pasta')).toBeTruthy()
+    expect(
+      screen.getByText((text) =>
+        text.includes('shopping.list.descriptionNoPlan')
+      )
+    ).toBeTruthy()
+    expect(
+      screen.queryByText((text) =>
+        text.includes('shopping.list.descriptionPerishables')
+      )
+    ).toBeNull()
+  })
+
+  it('has no "Har en del" on the row without an amount in Inventera', async () => {
+    serve(() =>
+      json([
+        noPlanList
+      ])
+    )
+    renderPage()
+    await screen.findByText('Broccoli')
+
+    fireEvent.click(screen.getByLabelText(tk('shopping.mode.inventory')))
+
+    expect(await screen.findByText('Broccoli')).toBeTruthy()
+    const part = screen.getAllByRole('button', {
+      name: (name) => name.startsWith('shopping.inventory.partLabel')
+    })
+    // Only the row with an amount (Pasta) can be partly at home.
+    expect(part).toHaveLength(1)
+    expect(part[0].getAttribute('aria-label')).toContain('Pasta')
+  })
+})
