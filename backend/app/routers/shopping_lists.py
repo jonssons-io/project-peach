@@ -18,6 +18,7 @@ from app.generated.models import (
 from app.household import CurrentHousehold
 from app.request_bodies import ExtraItemBody
 from app.services.deps import get_shopping_service
+from app.services.errors import not_implemented
 from app.services.shopping import ShoppingService
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,14 @@ async def list_shopping_lists(
     if _matches(if_none_match, etag):
         return Response(status_code=304, headers={"ETag": etag})
     return Response(body, media_type="application/json", headers={"ETag": etag, "Cache-Control": "no-cache"})
+
+
+@router.get("/live", operation_id="openLiveShopping")
+async def open_live_shopping(household: CurrentHousehold) -> None:
+    """The plain-HTTP side of the live WebSocket (shopping_live.py): 426 for a request without an upgrade."""
+    # TODO(#237): answer 426 Upgrade Required with `Upgrade: websocket`. This stub keeps the operation answering 401
+    # without a token (scripts/check_release.sh) until the implementation lands. No release before it does.
+    raise not_implemented()
 
 
 @router.post("/confirm-inventory", operation_id="confirmShoppingInventory", response_model=list[ShoppingList])
