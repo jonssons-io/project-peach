@@ -15,6 +15,7 @@ from app.calendar_worker import calendar_worker, stash_worker, thaw_worker
 from app.config import settings
 from app.db import engine
 from app.household import get_current_household
+from app.live_shopping import keep_tokens_out_of_logs
 from app.problems import ProblemError, problem_response, validation_detail
 from app.routers import (
     calendars,
@@ -29,6 +30,7 @@ from app.routers import (
     push,
     recipes,
     shopping_lists,
+    shopping_live,
     status,
     store_categories,
     usual_items,
@@ -58,6 +60,8 @@ def _configure_uvicorn_logging() -> None:
 
 
 _configure_uvicorn_logging()
+# The live shopping WebSocket's token travels in a header that a library's debug logging would print.
+keep_tokens_out_of_logs()
 
 
 @asynccontextmanager
@@ -159,6 +163,9 @@ api_v1.include_router(calendars.router)
 api_v1.include_router(join_links.household_router)
 
 app.include_router(api_v1)
+
+# The live shopping WebSocket checks its own token (see app/routers/shopping_live.py), so it is not on `api_v1`.
+app.include_router(shopping_live.router, prefix=API_PREFIX)
 
 # The one exception to the active-household rule: previewing and accepting a join link need a valid session token but
 # no active organization, so someone who has just signed in can join their partner's household without getting an

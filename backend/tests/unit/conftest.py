@@ -32,9 +32,11 @@ from app.services.deps import (
     get_google_calendar_client,
     get_push_sender,
     get_recipe_import_service,
+    get_shopping_changes,
 )
 from app.services.ingredient_lines import IngredientLineService
 from app.services.recipe_import import RecipeImportService
+from app.services.shopping import NoShoppingChanges
 from tests.clerk_helpers import FakeClerk
 from tests.google_helpers import FakeGoogle
 
@@ -342,6 +344,7 @@ def client(
         get_plan_repository: lambda: mock_plan_repository,
         get_google_calendar_client: lambda: fake_google,
         get_calendar_sync_trigger: lambda: calendar_sync,
+        get_shopping_changes: lambda: NoShoppingChanges(),
         get_event_repository: lambda: mock_event_repository,
         get_recipe_import_service: lambda: RecipeImportService(
             fake_page_fetcher, IngredientLineService(mock_ingredient_repository)

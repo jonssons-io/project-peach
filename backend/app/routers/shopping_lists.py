@@ -6,7 +6,7 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Path, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Response
 
 from app.generated.models import (
     ShoppingItem,
@@ -51,6 +51,12 @@ async def list_shopping_lists(
     if _matches(if_none_match, etag):
         return Response(status_code=304, headers={"ETag": etag})
     return Response(body, media_type="application/json", headers={"ETag": etag, "Cache-Control": "no-cache"})
+
+
+@router.get("/live", operation_id="openLiveShopping")
+async def open_live_shopping(household: CurrentHousehold) -> None:
+    """The plain-HTTP side of the live WebSocket (shopping_live.py): 426 for a request without an upgrade."""
+    raise HTTPException(status_code=426, detail="Use a WebSocket.", headers={"Upgrade": "websocket"})
 
 
 @router.post("/confirm-inventory", operation_id="confirmShoppingInventory", response_model=list[ShoppingList])
