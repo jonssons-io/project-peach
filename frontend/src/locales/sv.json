@@ -959,7 +959,8 @@
       "clear": "Det gick inte att ta bort middagen. Försök igen.",
       "side": "Det gick inte att byta tillbehör. Försök igen.",
       "confirm": "Det gick inte att bekräfta planen. Försök igen.",
-      "discard": "Det gick inte att slänga förslaget. Försök igen."
+      "discard": "Det gick inte att slänga förslaget. Försök igen.",
+      "clearAll": "Det gick inte att rensa middagarna. Försök igen."
     },
     "recipeDrawer": {
       "sideDescription": "Tillbehör · {{day}}"
@@ -983,6 +984,17 @@
       "description": "Förslaget för {{period}} tas bort. Ni kan starta en ny plan efteråt.",
       "confirm": "Släng",
       "pending": "Slänger…"
+    },
+    "clearAll": {
+      "menuLabel": "Fler åtgärder",
+      "menuItem": "Radera plan",
+      "title": "Rensa alla planerade middagar?",
+      "description": "Alla planerade middagar från och med idag tas bort. Frysta portioner går tillbaka till frysen och kalenderposterna tas bort. Tidigare dagar rörs inte. Det går inte att ångra.",
+      "confirmedDays_one": "{{count}} dag i den bekräftade planen ({{period}})",
+      "confirmedDays_other": "{{count}} dagar i den bekräftade planen ({{period}})",
+      "draft": "Förslaget för {{period}} kastas",
+      "confirm": "Rensa middagar",
+      "pending": "Rensar…"
     },
     "overlapDialog": {
       "title": "Skriva över planerade middagar?",

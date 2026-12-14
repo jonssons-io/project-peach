@@ -90,6 +90,7 @@ const plan: Plan = {
   lastDay: '2026-12-25',
   status: 'draft',
   keepLaterDinners: true,
+  keepHandAddedDinners: true,
   days: [
     day('2026-12-21', REC_FLASKFILE, rostad),
     day('2026-12-22', REC_KOTTFARSSAS, broccoli),

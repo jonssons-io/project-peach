@@ -45,7 +45,8 @@ export function defaultPeriod(
   return {
     firstDay,
     lastDay: addDays(firstDay, days - 1),
-    keepLaterDinners: true
+    keepLaterDinners: true,
+    keepHandAddedDinners: true
   }
 }
 

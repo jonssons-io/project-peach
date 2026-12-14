@@ -57,6 +57,7 @@ import {
   type SlotRule,
   type StartPlanBody
 } from './api'
+import { clearedPlans } from './clear-mock-api'
 import {
   addDays,
   daysBetween,
@@ -1449,6 +1450,15 @@ export function createPlanMockHandler({
       } satisfies CurrentPlans)
     }
 
+    // Clearing all planned dinners (#139), see clear-mock-api.ts.
+    if (pathname === '/api/v1/plans/current/clear' && method === 'POST') {
+      ;({ active, draft } = clearedPlans(active, today()))
+      return Response.json({
+        active,
+        draft
+      } satisfies CurrentPlans)
+    }
+
     // The plan length suggestion (#74). Packs the active plan's dinners from
     // today on have claimed don't count.
     if (pathname === '/api/v1/plans/length-suggestion' && method === 'GET') {
@@ -1630,7 +1640,8 @@ export function createPlanMockHandler({
         lastDay: body.lastDay,
         status: 'draft',
         days: generate(body),
-        keepLaterDinners: body.keepLaterDinners ?? true
+        keepLaterDinners: body.keepLaterDinners ?? true,
+        keepHandAddedDinners: body.keepHandAddedDinners ?? true
       }
       return Response.json(presented(draft), {
         status: 201
