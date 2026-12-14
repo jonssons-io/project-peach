@@ -355,6 +355,7 @@ def to_model(
             "lastDay": plan.last_day,
             "status": plan.status,
             "keepLaterDinners": plan.keep_later_dinners if plan.status == DRAFT else None,
+            "keepHandAddedDinners": None,  # TODO(#135): the implementation PR echoes the draft's choice
             "days": [
                 {
                     "date": day.day,
