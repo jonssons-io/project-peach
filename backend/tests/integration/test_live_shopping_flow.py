@@ -18,6 +18,7 @@ from websockets.sync.client import ClientConnection, connect
 
 from tests.conftest import mint_local_token
 from tests.integration.live_api_utils import base_url, request
+from tests.integration.test_extra_items_flow import _add, _remove
 from tests.integration.test_freezer_planning_flow import client, household, today  # noqa: F401 (fixtures)
 from tests.integration.test_shopping_lists_flow import (  # noqa: F401 (fixtures)
     LISTS,
@@ -132,6 +133,25 @@ def test_a_request_that_changes_nothing_or_fails_sends_nothing(client, household
         assert too_much.status_code == 422
 
         assert _message(ws, timeout=2) is None
+
+
+def test_adding_and_removing_an_extra_item_is_pushed_but_a_replay_is_not(client, household, kitchen, today):
+    org_id, headers = household
+    kitchen.plan(org_id, {0: "Gryta"})
+    _settle(org_id)
+    big = _lists(client, headers)[0]
+    item_id = str(uuid.uuid4())
+
+    with _open(_token(headers)) as ws:
+        added = _add(client, headers, big, "Tvål", id=item_id)
+        assert added.status_code == 201
+        assert _message(ws) == CHANGED
+
+        assert _add(client, headers, big, "Tvål", id=item_id).status_code == 200  # a replay changes nothing
+        assert _message(ws, timeout=2) is None
+
+        assert _remove(client, headers, big, item_id).status_code == 204
+        assert _message(ws) == CHANGED
 
 
 def test_a_rebuild_by_the_backend_itself_is_pushed(client, household, kitchen, today):
