@@ -9,12 +9,13 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, case, delete, exists, false, func, insert, or_, select, text, update
+from sqlalchemy import and_, case, delete, exists, false, func, insert, or_, select, text, tuple_, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
     FreezerMeal,
+    FreezerPackDeduction,
     Household,
     Ingredient,
     Plan,
@@ -473,6 +474,18 @@ class PlanRepository:
 
     async def release_recipe(self, household_id: str, recipe_id: UUID, today: date) -> None:
         in_household = and_(PlanDay.household_id == household_id, PlanDay.recipe_id == recipe_id)
+        # The packs the emptied days held (as a main, or as a side recipe) are back (#20).
+        held_days = select(PlanDay.plan_id, PlanDay.day).where(
+            PlanDay.household_id == household_id,
+            PlanDay.day >= today,
+            or_(PlanDay.recipe_id == recipe_id, PlanDay.side_recipe_id == recipe_id),
+        )
+        await self._session.execute(
+            delete(FreezerPackDeduction).where(
+                FreezerPackDeduction.household_id == household_id,
+                tuple_(FreezerPackDeduction.plan_id, FreezerPackDeduction.day).in_(held_days),
+            )
+        )
         await self._session.execute(
             update(PlanDay)
             .where(in_household, PlanDay.day >= today)
