@@ -63,13 +63,15 @@ const meals = [
   }
 ]
 
-function generate(events: PlanEvent[]) {
+// `withMeals` false: no boxes in the freezer, so the planner's ready-made
+// fallback (#240) doesn't fill the days these tests leave empty.
+function generate(events: PlanEvent[], withMeals = true) {
   return generateDays(period, {
     recipes: seedRecipes(),
     settings,
     earlier: [],
     events,
-    meals,
+    meals: withMeals ? meals : [],
     random: () => 0
   })
 }
@@ -138,37 +140,44 @@ describe('generateDays with events', () => {
   })
 
   it('fills a special day only with recipes that have its tag', () => {
-    const days = generate([
-      event('2026-12-15', {
-        kind: 'special',
-        tag: 'fest'
-      }),
-      event('2026-12-16', {
-        kind: 'special',
-        tag: 'Kräftskiva'
-      })
-    ])
+    const days = generate(
+      [
+        event('2026-12-15', {
+          kind: 'special',
+          tag: 'fest'
+        }),
+        event('2026-12-16', {
+          kind: 'special',
+          tag: 'Kräftskiva'
+        })
+      ],
+      false
+    )
     expect(days[1].dinner?.recipeId).toBe(REC_WRAPS)
     expect(days[2].dinner).toBeNull()
   })
 
   it('keeps to the time limit and scales the servings', () => {
-    const days = generate([
-      event('2026-12-14', {
-        kind: 'limitedTime',
-        maxMinutes: 40
-      }),
-      event('2026-12-14', {
-        kind: 'moreServings',
-        servings: 8
-      }),
-      event('2026-12-15', {
-        kind: 'limitedTime',
-        maxMinutes: 10
-      })
-    ])
+    const days = generate(
+      [
+        event('2026-12-14', {
+          kind: 'limitedTime',
+          maxMinutes: 40
+        }),
+        event('2026-12-14', {
+          kind: 'moreServings',
+          servings: 8
+        }),
+        event('2026-12-15', {
+          kind: 'limitedTime',
+          maxMinutes: 10
+        })
+      ],
+      false
+    )
     expect(days[0].dinner).toEqual({
       recipeId: REC_FLASKFILE,
+      recipeName: 'Fläskfilé med gräddsås',
       servings: 8,
       leftoversOf: null,
       fromFreezer: [],
@@ -180,7 +189,8 @@ describe('generateDays with events', () => {
       // Leftover friendly, with "always make leftovers" off (#71).
       extra: {
         use: 'none',
-        servings: 0
+        servings: 0,
+        date: null
       }
     })
     expect(days[1].dinner).toBeNull()
@@ -209,6 +219,7 @@ describe('generateDays with events', () => {
     expect(cooked?.servings).toBe(4 + 4 + 2)
     expect(days[1].dinner).toEqual({
       recipeId: cooked?.recipeId,
+      recipeName: cooked?.recipeName,
       servings: 4,
       leftoversOf: '2026-12-14',
       fromFreezer: [],
@@ -219,6 +230,7 @@ describe('generateDays with events', () => {
     })
     expect(days[2].dinner).toEqual({
       recipeId: cooked?.recipeId,
+      recipeName: cooked?.recipeName,
       servings: 2,
       leftoversOf: '2026-12-14',
       fromFreezer: [],
@@ -257,6 +269,7 @@ describe('generateDays with events', () => {
     ])
     expect(days[1].dinner).toEqual({
       recipeId: REC_KOTTFARSSAS,
+      recipeName: 'Köttfärssås',
       servings: 5,
       leftoversOf: null,
       fromFreezer: [

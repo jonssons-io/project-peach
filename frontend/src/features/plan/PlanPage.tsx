@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { problemCode } from '@/api/problem'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -43,6 +44,7 @@ import {
 } from './api'
 import { clearScope, useClearPlannedDinners } from './clear-api'
 import {
+  eventsPeriodOf,
   formatDay,
   formatPeriod,
   formatWeekdayAndDay,
@@ -188,7 +190,7 @@ export function PlanPage() {
             key={plan.id}
             plan={plan}
             confirmed={confirmed}
-            keepLaterDinners={plans.data.draft?.keepLaterDinners ?? true}
+            keepLaterDinners={plan.keepLaterDinners ?? true}
             recipes={recipes.data}
             onChangePeriod={() =>
               setDrawer({
@@ -196,7 +198,7 @@ export function PlanPage() {
                 period: {
                   firstDay: plan.firstDay,
                   lastDay: plan.lastDay,
-                  keepLaterDinners: plans.data.draft?.keepLaterDinners ?? true
+                  keepLaterDinners: plan.keepLaterDinners ?? true
                 }
               })
             }
@@ -303,7 +305,8 @@ function PlanDays({
   highlightDay?: string
 }) {
   const { t } = useTranslation()
-  const events = useQuery(eventsQueryOptions(plan.firstDay, plan.lastDay))
+  const period = eventsPeriodOf(plan)
+  const events = useQuery(eventsQueryOptions(period.from, period.to))
   // For the empty-slot picker (#65): each recipe's protein, and the
   // proteins that left a day empty.
   const ingredients = useQuery(ingredientsQueryOptions())
@@ -405,7 +408,15 @@ function PlanDays({
           role="alert"
           className="text-destructive text-sm"
         >
-          {t('planPage.errors.reroll')}
+          {problemCode(reroll.error) === 'noPassingRecipe'
+            ? plan.days.some(
+                (d) =>
+                  d.date === reroll.variables?.date &&
+                  d.dinner?.fromFreezer.length
+              )
+              ? t('planPage.errors.rerollNoFreezer')
+              : t('planPage.errors.rerollNoRecipe')
+            : t('planPage.errors.reroll')}
         </p>
       ) : null}
       {setExtra.isError ? (
@@ -413,7 +424,9 @@ function PlanDays({
           role="alert"
           className="text-destructive text-sm"
         >
-          {t('planPage.errors.extra')}
+          {problemCode(setExtra.error) === 'plannedMealReserved'
+            ? t('planPage.errors.extraReserved')
+            : t('planPage.errors.extra')}
         </p>
       ) : null}
       {clear.isError ? (
@@ -589,8 +602,10 @@ function PlanView({
     isDraft && confirmed ? mergePlans(confirmed, plan, keepLaterDinners) : null
   // Texts count from today; earlier days of a running plan don't matter.
   const daysLeft = plan.days.filter((day) => day.date >= today()).length
-  const recipeName = (id: string) =>
+  // A past day whose recipe was deleted has no recipe id, only its name.
+  const recipeName = (id: string | null, name?: string) =>
     recipes.find((recipe) => recipe.id === id)?.name ??
+    name ??
     t('planPage.unknownRecipe')
 
   return (
@@ -752,7 +767,10 @@ function PlanView({
                       </span>
                       <span>
                         {removedDay.dinner
-                          ? recipeName(removedDay.dinner.recipeId)
+                          ? recipeName(
+                              removedDay.dinner.recipeId,
+                              removedDay.dinner.recipeName
+                            )
                           : removedDay.noSuitableOption
                             ? t('planWeeks.day.noSuitableRecipe')
                             : t('planWeeks.day.noDinner')}

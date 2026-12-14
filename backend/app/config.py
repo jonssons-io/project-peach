@@ -48,6 +48,19 @@ class Settings(BaseSettings):
     # The background sync of dinner entries to Google (app/calendar_worker.py). Only unit tests turn it off: false is
     # refused unless APP_ENV=local.
     calendar_sync_enabled: bool = True
+    # The background thaw reminders (app/calendar_worker.py, app/services/thaw_reminders.py). Only unit tests turn it
+    # off: false is refused unless APP_ENV=local.
+    thaw_reminders_enabled: bool = True
+    # The background stash pass (app/calendar_worker.py, `PlanService.settle`, #20): it deducts the active plan's
+    # packs, puts back the ones of dinners that went and eats what has passed. Only unit tests turn it off: false is
+    # refused unless APP_ENV=local.
+    stash_worker_enabled: bool = True
+
+    # The fresh-first ranking (app/services/planner.py, `Freshness`), in days since the latest shopping day: up to
+    # FRESH_EARLY_MAX_DAYS, recipes with a fresh ingredient rank first; from FRESH_LATE_MIN_DAYS, recipes without one
+    # do. Perishables are taken to keep from one weekly shop to the next, so by default every day is early.
+    fresh_early_max_days: int = Field(default=7, ge=0)
+    fresh_late_min_days: int = Field(default=8, ge=1)
 
     # Local auth (HS256) for local development only
     local_jwt_secret: str = ""
@@ -74,6 +87,15 @@ class Settings(BaseSettings):
     # Local only: extra push service origins (scheme://host[:port], comma-separated) that subscriptions may point at,
     # besides the real push services. Local compose sets the fake push service the integration tests use.
     local_push_service_origins: str = ""
+
+    # Local only: exact origins (scheme://host:port, comma-separated) the recipe import may fetch although they are on
+    # the compose network, not the public internet: the fake recipe site of the integration tests
+    # (app/page_fetcher.py). Refused unless APP_ENV=local.
+    local_import_fetch_origins: str = ""
+
+    @property
+    def local_import_fetch_origins_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.local_import_fetch_origins.split(",") if o.strip()]
 
     @property
     def local_push_service_origins_list(self) -> list[str]:
@@ -135,16 +157,28 @@ class Settings(BaseSettings):
             raise ValueError("LOCAL_JWT_SECRET is only allowed when APP_ENV=local")
         if self.clerk_api_url.rstrip("/") != DEFAULT_CLERK_API_URL and self.app_env != "local":
             raise ValueError("CLERK_API_URL is only allowed when APP_ENV=local")
+        if self.local_import_fetch_origins and self.app_env != "local":
+            raise ValueError("LOCAL_IMPORT_FETCH_ORIGINS is only allowed when APP_ENV=local")
         if self.local_push_service_origins and self.app_env != "local":
             raise ValueError("LOCAL_PUSH_SERVICE_ORIGINS is only allowed when APP_ENV=local")
         if self.google_calendar_api_url.rstrip("/") != DEFAULT_GOOGLE_CALENDAR_API_URL and self.app_env != "local":
             raise ValueError("GOOGLE_CALENDAR_API_URL is only allowed when APP_ENV=local")
         if not self.calendar_sync_enabled and self.app_env != "local":
             raise ValueError("CALENDAR_SYNC_ENABLED=false is only allowed when APP_ENV=local")
+        if not self.thaw_reminders_enabled and self.app_env != "local":
+            raise ValueError("THAW_REMINDERS_ENABLED=false is only allowed when APP_ENV=local")
+        if not self.stash_worker_enabled and self.app_env != "local":
+            raise ValueError("STASH_WORKER_ENABLED=false is only allowed when APP_ENV=local")
         if not self.app_url.startswith(("https://", "http://")) or (
             self.app_url.startswith("http://") and self.app_env != "local"
         ):
             raise ValueError("APP_URL must be an https:// URL (http:// only when APP_ENV=local)")
+        return self
+
+    @model_validator(mode="after")
+    def validate_fresh_windows(self) -> "Settings":
+        if self.fresh_late_min_days <= self.fresh_early_max_days:
+            raise ValueError("FRESH_LATE_MIN_DAYS must be greater than FRESH_EARLY_MAX_DAYS")
         return self
 
     @model_validator(mode="after")

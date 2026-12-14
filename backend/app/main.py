@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
 from app.auth import get_auth_context
-from app.calendar_worker import calendar_worker
+from app.calendar_worker import calendar_worker, stash_worker, thaw_worker
 from app.config import settings
 from app.db import engine
 from app.household import get_current_household
@@ -30,6 +30,7 @@ from app.routers import (
     recipes,
     status,
     store_categories,
+    usual_items,
     webhooks,
 )
 from app.routers import settings as settings_router
@@ -64,9 +65,15 @@ async def lifespan(app: FastAPI):
     logger.info("%s %s is ready (APP_ENV=%s)", settings.app_name, settings.app_version, settings.app_env)
     if settings.calendar_sync_enabled:
         calendar_worker.start()
+    if settings.thaw_reminders_enabled:
+        thaw_worker.start()
+    if settings.stash_worker_enabled:
+        stash_worker.start()
     yield
     logger.info("Shutting down %s...", settings.app_name)
     await calendar_worker.stop()
+    await thaw_worker.stop()
+    await stash_worker.stop()
     await engine.dispose()
     logger.info("Shutdown complete")
 
@@ -138,6 +145,7 @@ api_v1.include_router(status.router)
 api_v1.include_router(push.router)
 api_v1.include_router(settings_router.router)
 api_v1.include_router(store_categories.router)
+api_v1.include_router(usual_items.router)
 api_v1.include_router(ingredients.router)
 api_v1.include_router(protein_families.router)
 api_v1.include_router(freezer_packs.router)

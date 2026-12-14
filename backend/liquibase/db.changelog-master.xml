@@ -30,4 +30,13 @@
     <include file="changelog/019-events.xml" relativeToChangelogFile="true"/>
     <include file="changelog/021-plan-day-emptied-by-hand.xml" relativeToChangelogFile="true"/>
     <include file="changelog/022-calendar-entries.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/023-plan-keep-later-dinners.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/024-leftover-days.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/025-thaw-reminders.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/026-usual-items.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/027-planner-freezer-days.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/028-usual-item-unit.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/029-hand-added-days.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/030-keep-hand-added-dinners.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/031-stash-deduction.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

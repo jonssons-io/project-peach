@@ -8,17 +8,22 @@ import {
 } from '@tanstack/react-query'
 import * as sdk from '@/api/generated/sdk.gen'
 import type {
+  IngredientLineDraft,
   PreferredSide,
   Recipe,
+  RecipeDraft,
   RecipeInput
 } from '@/api/generated/types.gen'
 import { isConflict } from '@/api/problem'
 
 export type {
+  BaseUnitAmount,
   Emoji,
+  IngredientLineDraft,
   IngredientSide,
   PreferredSide,
   Recipe,
+  RecipeDraft,
   RecipeInput,
   RecipeLine,
   RecipeSide,
@@ -75,6 +80,41 @@ export async function updateRecipe(
       recipeId
     },
     body,
+    throwOnError: true
+  })
+  return data
+}
+
+/**
+ * Reads a recipe page into a draft to review (#249). Nothing is saved: the
+ * reviewed draft is saved with createRecipe. The backend gives up after about
+ * 15 s; `signal` lets the caller abort sooner.
+ */
+export async function importRecipe(
+  url: string,
+  signal?: AbortSignal
+): Promise<RecipeDraft> {
+  const { data } = await sdk.importRecipe({
+    body: {
+      url
+    },
+    signal,
+    throwOnError: true
+  })
+  return data
+}
+
+/**
+ * Reads pasted ingredient lines (one per line) into the same line shape as an
+ * import. Built by #248; until then the backend answers 501.
+ */
+export async function parseIngredientLines(
+  text: string
+): Promise<IngredientLineDraft[]> {
+  const { data } = await sdk.parseIngredientLines({
+    body: {
+      text
+    },
     throwOnError: true
   })
   return data
@@ -155,6 +195,18 @@ export function useDeleteRecipe() {
         queryClient.invalidateQueries({
           queryKey: [
             'shopping-lists'
+          ]
+        }),
+        // The days give their packs and boxes back, and the recipe's eaten
+        // boxes go with it (#277).
+        queryClient.invalidateQueries({
+          queryKey: [
+            'freezer-packs'
+          ]
+        }),
+        queryClient.invalidateQueries({
+          queryKey: [
+            'freezer-meals'
           ]
         })
       ])

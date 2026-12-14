@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   ING_BROCCOLI,
   ING_RIS,
@@ -332,7 +332,8 @@ describe('leftover days (#71)', () => {
     expect(off.some((d) => d.dinner?.leftoversOf)).toBe(false)
     expect(off[0].dinner?.extra).toEqual({
       use: 'none',
-      servings: 0
+      servings: 0,
+      date: null
     })
     // Within the fridge window: the 14th's leftovers skip the 15th, which
     // has a condition, and go to the 16th; the 15th's go to the 17th.
@@ -520,6 +521,19 @@ describe('leftover days (#71)', () => {
         read.draft && dayOf(read.draft, addDays(first, 1))?.dinner?.leftoversOf
       ).toBe(first)
 
+      // The third day cooks for the fourth, so it can't eat (422, #254).
+      expect(
+        (
+          await dayCall(first, 'extra', 'PUT', {
+            use: 'day',
+            date: addDays(first, 2)
+          })
+        ).status
+      ).toBe(422)
+      await dayCall(addDays(first, 2), 'extra', 'PUT', {
+        use: 'none'
+      })
+
       // Two days later instead: the next day cooks again.
       const later = (await (
         await dayCall(first, 'extra', 'PUT', {
@@ -539,7 +553,8 @@ describe('leftover days (#71)', () => {
         servings: 3,
         extra: {
           use: 'none',
-          servings: 0
+          servings: 0,
+          date: null
         }
       })
       expect(none.days.some((d) => d.dinner?.leftoversOf === first)).toBe(false)
@@ -683,6 +698,42 @@ describe('createPlanMockHandler', () => {
     expect(current.active?.id).toBe(draft.id)
   })
 
+  it('gives plans UUID ids, and the draft keepLaterDinners (#84)', async () => {
+    const call = mock()
+    const started = await call('/api/v1/plans', 'POST', {
+      firstDay: today(),
+      lastDay: addDays(today(), 2),
+      keepLaterDinners: false
+    })
+    const draft = (await started.json()) as Plan
+    expect(draft.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/)
+    expect(draft.keepLaterDinners).toBe(false)
+    const confirmed = await call(`/api/v1/plans/${draft.id}/confirm`, 'POST')
+    expect(((await confirmed.json()) as Plan).keepLaterDinners).toBeNull()
+  })
+
+  it('drops a draft once its last day has passed (#84)', async () => {
+    vi.useFakeTimers({
+      toFake: [
+        'Date'
+      ]
+    })
+    try {
+      const call = mock()
+      await call('/api/v1/plans', 'POST', {
+        firstDay: today(),
+        lastDay: addDays(today(), 1)
+      })
+      vi.setSystemTime(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000))
+      const current = (await (
+        await call('/api/v1/plans/current')
+      ).json()) as CurrentPlans
+      expect(current.draft).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('suggests a plan length from the freezer, less what the active plan claims (#74)', async () => {
     const handle = createPlanMockHandler({
       recipes: seedRecipes,
@@ -806,6 +857,7 @@ describe('createPlanMockHandler', () => {
       dinner: recipeId
         ? {
             recipeId,
+            recipeName: 'Recept',
             servings: 3,
             leftoversOf: null,
             fromFreezer: [],
@@ -818,11 +870,11 @@ describe('createPlanMockHandler', () => {
       brokenRules: []
     })
     const draft: NonNullable<CurrentPlans['draft']> = {
-      keepLaterDinners: true,
       id: 'plan-edit',
       firstDay: today(),
       lastDay: addDays(today(), 3),
       status: 'draft',
+      keepLaterDinners: true,
       days: [
         day(0, REC_FLASKFILE),
         day(1, REC_KOTTFARSSAS),

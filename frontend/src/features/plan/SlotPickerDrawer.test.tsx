@@ -44,12 +44,14 @@ vi.mock('./slot-picker-api', () => ({
         coverage: 'full',
         packs: [
           {
+            deducted: false,
             packId: PACK_NOTFARS_1,
             ingredientId: ING_NOTFARS,
             size: 500,
             amount: 500
           },
           {
+            deducted: false,
             packId: PACK_NOTFARS_2,
             ingredientId: ING_NOTFARS,
             size: 500,
@@ -77,6 +79,7 @@ vi.mock('./slot-picker-api', () => ({
         coverage: 'partial',
         packs: [
           {
+            deducted: false,
             packId: PACK_TORTILLA_1,
             ingredientId: ING_TORTILLA,
             size: 8,
@@ -114,6 +117,7 @@ const plan: Plan = {
   firstDay: '2026-12-15',
   lastDay: '2026-12-15',
   status: 'draft',
+  keepLaterDinners: true,
   days: [
     {
       date: '2026-12-15',
@@ -271,6 +275,7 @@ describe('SlotPickerDrawer (#65)', () => {
           PACK_NOTFARS_1,
           PACK_NOTFARS_2
         ].map((packId) => ({
+          deducted: false,
           packId,
           ingredientId: ING_NOTFARS,
           size: 500,
@@ -286,6 +291,7 @@ describe('SlotPickerDrawer (#65)', () => {
       plannedPackLines(
         [
           {
+            deducted: false,
             packId: PACK_TORTILLA_1,
             ingredientId: ING_TORTILLA,
             size: 8,

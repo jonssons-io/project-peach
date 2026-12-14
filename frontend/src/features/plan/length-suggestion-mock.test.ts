@@ -35,6 +35,7 @@ const recipe = (
 
 const packs = (ingredientId: string, ...sizes: number[]): FreezerPack[] =>
   sizes.map((size, index) => ({
+    heldAmount: 0,
     id: `${ingredientId}-${index}`,
     ingredientId,
     size,

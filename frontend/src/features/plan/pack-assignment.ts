@@ -1,7 +1,5 @@
-// PROVISIONAL (#69): a simple stand-in for the backend's freezer-aware
-// planner (#68), used only by the plan mock (mock-api.ts) when
-// VITE_MOCK_API=true. TODO(#68): delete with the mock once the backend
-// assigns packs.
+// A simple stand-in for the backend's freezer-aware planner (#68, live), used
+// only by the plan mock (mock-api.ts) when VITE_MOCK_API=true.
 //
 // It follows the product rules in AFFiNE Decisions (Freezer and planning
 // 5, 7, 8) closely enough to show the UI, with two simplifications: the
@@ -12,7 +10,11 @@ import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
 import type { FreezerCoverage, Plan, PlannedPack } from './api'
 
-/** A pack and how much of it is still unclaimed. */
+/**
+ * A pack and how much of it is still unclaimed. `size` is the pack as it was
+ * added, before what the active plan holds (the backend's
+ * `FreezerPack.size + heldAmount`), so the stock here is the whole pack.
+ */
 type StockPack = FreezerPack & {
   left: number
 }
@@ -72,7 +74,8 @@ function take(stock: Stock, need: Omit<Need, 'key'>): PlannedPack[] {
       packId: pack.id,
       ingredientId: pack.ingredientId,
       size: pack.size,
-      amount
+      amount,
+      deducted: false
     }
   }
 
@@ -177,7 +180,12 @@ export function assignPacks<P extends Plan>(
               ...day,
               dinner: {
                 ...day.dinner,
-                packs: byDate.get(day.date) ?? []
+                // The active plan holds its packs (#20); a draft's are only
+                // claimed.
+                packs: (byDate.get(day.date) ?? []).map((pack) => ({
+                  ...pack,
+                  deducted: plan.status === 'active'
+                }))
               }
             }
           : day

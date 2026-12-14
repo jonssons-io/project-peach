@@ -323,7 +323,7 @@ def test_the_planner_follows_the_events(client, household, today):
     _add(client, headers, _event(d[4], "needLeftovers", source=_from_day(d[2])))
 
     dinners = _dinners(_plan(client, headers, d[0], d[5]))
-    fresh = {"side": None, "leftoversOf": None, "fromFreezer": [], "packs": []}
+    fresh = {"side": None, "leftoversOf": None, "fromFreezer": [], "packs": [], "extra": None}
     assert dinners[d[0].isoformat()] == {
         "recipeId": recipes["Snabbpasta"],
         "recipeName": "Snabbpasta",
@@ -347,6 +347,7 @@ def test_the_planner_follows_the_events(client, household, today):
             "leftoversOf": d[2].isoformat(),
             "fromFreezer": [],
             "packs": [],
+            "extra": None,
         }
     # A recipe with a special tag never fills an ordinary day, and Snabbpasta is kept away by the recipe gap.
     assert dinners[d[5].isoformat()] == {"recipeId": recipes["Gryta"], "recipeName": "Gryta", "servings": 4, **fresh}
@@ -378,23 +379,21 @@ def test_a_freezer_day_eats_its_reserved_meals(client, household, today):
             {"mealId": lasagne, "recipeId": recipes["Lasagne"], "recipeName": "Lasagne", "servings": 2},
         ],
         "packs": [],
+        "extra": None,
     }
 
-    # A changed or removed meal shows as it is now; with none left, the day has no dinner.
-    resp = request(
-        client,
-        "PUT",
-        f"/api/v1/freezer-meals/{soup}",
-        headers=headers,
-        json={"recipeId": recipes["Soppa"], "servings": 1},
-    )
-    assert resp.status_code == 200 and resp.json()["plannedFor"] == day.isoformat(), resp.text
-    assert request(client, "DELETE", f"/api/v1/freezer-meals/{lasagne}", headers=headers).status_code == 204
+    # A reserved meal can't be changed or removed until its day lets go of it (#239).
+    for method, body in (("PUT", {"recipeId": recipes["Soppa"], "servings": 1}), ("DELETE", None)):
+        refused = request(client, method, f"/api/v1/freezer-meals/{soup}", headers=headers, json=body)
+        assert refused.status_code == 409 and refused.json()["code"] == "mealReserved", refused.text
+    # A meal that is gone anyway (the table is changed directly) leaves the day with what is left; with none left, the
+    # day has no dinner.
+    _query("DELETE FROM freezer_meals WHERE id = $1", uuid.UUID(lasagne))
     dinner = _dinners(_draft(client, headers))[day.isoformat()]
-    assert dinner["servings"] == 1
+    assert dinner["servings"] == 3
     assert [portion["mealId"] for portion in dinner["fromFreezer"]] == [soup]
     assert _list(client, headers, day, day)[0]["source"] == _from_freezer(soup)
-    assert request(client, "DELETE", f"/api/v1/freezer-meals/{soup}", headers=headers).status_code == 204
+    _query("DELETE FROM freezer_meals WHERE id = $1", uuid.UUID(soup))
     assert _dinners(_draft(client, headers))[day.isoformat()] is None
 
     # Removing the event frees its meals.
@@ -539,6 +538,7 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking
         "leftoversOf": d[0].isoformat(),
         "fromFreezer": [],
         "packs": [],
+        "extra": None,
     }
     assert days[d[2].isoformat()]["dinner"]["side"] is None
     assert [days[day.isoformat()]["noSuitableOption"] for day in d[:3]] == [None, None, None]

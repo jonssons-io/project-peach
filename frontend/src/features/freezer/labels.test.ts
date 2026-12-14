@@ -49,18 +49,21 @@ describe('sizeChips', () => {
   it('merges packs of the same size, largest first, oldest pack first', () => {
     const chips = sizeChips([
       {
+        heldAmount: 0,
         id: 'a',
         ingredientId: 'i',
         size: 900,
         addedOn: '2026-12-01'
       },
       {
+        heldAmount: 0,
         id: 'b',
         ingredientId: 'i',
         size: 450,
         addedOn: '2026-11-01'
       },
       {
+        heldAmount: 0,
         id: 'c',
         ingredientId: 'i',
         size: 900,
@@ -81,6 +84,50 @@ describe('sizeChips', () => {
     expect(chipLabel(chips[1], ingredient('i', 'I'))).toBe(
       `450 ${unitShort('g')}`
     )
+  })
+})
+
+describe('sizeChips with a plan holding packs (#277)', () => {
+  it('keeps a pack the plan holds part of apart from one it does not', () => {
+    const chips = sizeChips([
+      {
+        id: 'a',
+        ingredientId: 'i',
+        size: 300,
+        addedOn: '2026-12-01',
+        heldAmount: 0
+      },
+      {
+        id: 'b',
+        ingredientId: 'i',
+        size: 300,
+        addedOn: '2026-11-01',
+        heldAmount: 200
+      }
+    ])
+    expect(
+      chips.map((c) => [
+        c.size,
+        c.heldAmount
+      ])
+    ).toEqual([
+      [
+        300,
+        0
+      ],
+      [
+        300,
+        200
+      ]
+    ])
+    expect(chips.map((c) => c.packs.map((p) => p.id))).toEqual([
+      [
+        'a'
+      ],
+      [
+        'b'
+      ]
+    ])
   })
 })
 
@@ -113,6 +160,7 @@ describe('groupStash', () => {
           ingredientId: ING_O,
           packs: [
             {
+              heldAmount: 0,
               id: 'p1',
               ingredientId: ING_O,
               size: 300,
@@ -124,12 +172,14 @@ describe('groupStash', () => {
           ingredientId: ING_B,
           packs: [
             {
+              heldAmount: 0,
               id: 'p2',
               ingredientId: ING_B,
               size: 140,
               addedOn: '2026-12-05'
             },
             {
+              heldAmount: 0,
               id: 'p3',
               ingredientId: ING_B,
               size: 200,
@@ -162,6 +212,7 @@ describe('groupStash', () => {
           ingredientId: ING_GONE,
           packs: [
             {
+              heldAmount: 0,
               id: 'p1',
               ingredientId: ING_GONE,
               size: 1,

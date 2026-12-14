@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -318,6 +319,56 @@ def test_confirmed_dinners_become_all_day_entries_that_follow_the_plan(client, l
     _wait_shown(calendar_id, {d: "🐖 Fläskfilé med gratäng" for d, n in days.items() if n == "Fläskfilé"})
 
 
+def test_the_thaw_line_is_in_the_entry_of_the_reminder_day_and_follows_the_ingredient(client, local_jwt_secret, today):
+    _, headers = _member(local_jwt_secret)
+    _kitchen(client, headers)
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    ingredients = request(client, "GET", "/api/v1/ingredients", headers=headers).json()
+    beef = next(i for i in ingredients if i["name"] == "Nötfärs")
+    body = {k: v for k, v in beef.items() if k != "id"}
+    freezable = body | {"fresh": False, "canBeFrozen": True, "freezerMode": "loose", "thawDaysAhead": 0}  # "Samma dag"
+
+    def save(fields: dict) -> None:
+        resp = request(client, "PUT", f"/api/v1/ingredients/{beef['id']}", headers=headers, json=fields)
+        assert resp.status_code == 200, resp.text
+
+    def descriptions() -> dict[str, str]:
+        return {
+            e["start"]["date"]: e["description"]
+            for e in _events(calendar_id).values()
+            if e.get("status") != "cancelled"
+        }
+
+    def lines() -> dict[str, str]:
+        """Day → the thaw line (the description's first paragraph), for the entries that have one."""
+        return {
+            day: text.split("\n\n")[0] for day, text in descriptions().items() if text.startswith("Kom ihåg att tina")
+        }
+
+    save(freezable)
+    days = _confirmed_plan(client, headers, today + timedelta(days=3), today + timedelta(days=5))
+    tacos_day = next(day for day, name in days.items() if name == "Tacos")
+    _wait_shown(calendar_id, _titles(days))
+
+    # "Samma dag": the cooking day's own entry, and no other. The amount is the recipe's at the plan's servings.
+    _wait_for(lambda: tacos_day in lines(), f"the thaw line on the Tacos entry, now {descriptions()}")
+    assert list(lines()) == [tacos_day]
+    assert re.fullmatch(r"Kom ihåg att tina \d+ g nötfärs", lines()[tacos_day])
+    assert descriptions()[tacos_day].endswith(f"\n\n{APP_URL}/?day={tacos_day}")
+
+    # Thaw days ahead 1: the reminder is the evening before, so the line moves to that day's entry if it has one.
+    save(freezable | {"thawDaysAhead": 1})
+    day_before = (date.fromisoformat(tacos_day) - timedelta(days=1)).isoformat()
+    has_entry = day_before in descriptions()
+    _wait_for(lambda: list(lines()) == ([day_before] if has_entry else []), f"the thaw line to move, now {lines()}")
+
+    # No thaw days: no line at all.
+    save(freezable | {"thawDaysAhead": None})
+    _wait_for(lambda: not lines(), "the thaw line to be removed")
+    assert descriptions()[tacos_day] == f"{APP_URL}/?day={tacos_day}"
+
+
 def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local_jwt_secret, today):
     org_id, headers = _member(local_jwt_secret)
     recipes = _kitchen(client, headers)
@@ -429,3 +480,43 @@ def test_a_calendar_google_refuses_to_write_to_shows_calendar_unavailable(client
         ),
         "the problem calendarUnavailable",
     )
+
+
+def test_a_merge_replaces_the_entries_of_the_days_it_replaces_and_deletes_the_later_ones(
+    client, local_jwt_secret, today
+):
+    """#84: confirming a draft that overlaps the active plan rewrites the entries of its days, and a draft that doesn't
+    keep later dinners deletes the entries of the active days after it."""
+    org_id, headers = _member(local_jwt_secret)
+    _kitchen(client, headers)
+    calendar_id = _calendar_id()
+    # No gaps, so every day gets a dinner.
+    body = settings_body(
+        dinnerCalendar={"calendarId": calendar_id, "colorId": "6"},
+        recipeGapDays=0,
+        proteinGapDays=0,
+        proteinFamilyGapDays=0,
+    )
+    assert request(client, "PUT", "/api/v1/settings", headers=headers, json=body).status_code == 200
+    days = _confirmed_plan(client, headers, today, today + timedelta(days=5))
+    _wait_shown(calendar_id, _titles(days))
+
+    draft = request(
+        client,
+        "POST",
+        "/api/v1/plans",
+        headers=headers,
+        json={
+            "firstDay": (today + timedelta(days=2)).isoformat(),
+            "lastDay": (today + timedelta(days=3)).isoformat(),
+            "keepLaterDinners": False,
+        },
+    )
+    assert draft.status_code == 201, draft.text
+    merged = request(client, "POST", f"/api/v1/plans/{draft.json()['id']}/confirm", headers=headers)
+    assert merged.status_code == 200, merged.text
+
+    now = {d["date"]: (d["dinner"]["recipeName"] if d["dinner"] else None) for d in merged.json()["days"]}
+    assert sorted(now) == [(today + timedelta(days=n)).isoformat() for n in range(4)]
+    _wait_shown(calendar_id, _titles(now))
+    assert len(_query("SELECT 1 FROM calendar_entries WHERE household_id = $1", org_id)) == 4

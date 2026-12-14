@@ -903,7 +903,8 @@ export function demoPacks(today = new Date()): FreezerPack[] {
     id,
     ingredientId,
     size,
-    addedOn: daysAgoIso(daysAgo, today)
+    addedOn: daysAgoIso(daysAgo, today),
+    heldAmount: 0
   }))
 }
 

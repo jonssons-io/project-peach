@@ -1,5 +1,6 @@
 import { svSE } from '@clerk/localizations'
 import { ClerkProvider, useClerk } from '@clerk/react'
+import { onlineManager } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode, useEffect, useRef } from 'react'
@@ -13,9 +14,11 @@ import {
   OfflineSessionSync,
   useStartMode
 } from './features/offline/OfflineStart'
+import { refreshAfterQueueDrain } from './features/plan/api'
 import { registerServiceWorker } from './features/push/push'
 import { registerShoppingMutations } from './features/shopping/api'
 import { registerStoreOrderMutations } from './features/shopping/store-order'
+import { registerUsualItemMutations } from './features/shopping/usual-api'
 import { ThemeProvider } from './features/theme/theme'
 import { persistOptions } from './integrations/tanstack-query/persist'
 import { getRouter } from './router'
@@ -29,7 +32,12 @@ const router = getRouter()
 const { queryClient } = router.options.context
 // Before the cache is restored, so check-offs saved offline can be sent.
 registerShoppingMutations(queryClient)
+registerUsualItemMutations(queryClient)
 registerStoreOrderMutations(queryClient)
+// When the signal returns the queue is sent; the stash is read again after (#277).
+onlineManager.subscribe((online) => {
+  if (online) void refreshAfterQueueDrain(queryClient)
+})
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 
@@ -113,7 +121,7 @@ createRoot(rootElement).render(
           <PersistQueryClientProvider
             client={queryClient}
             persistOptions={persistOptions}
-            onSuccess={() => queryClient.resumePausedMutations()}
+            onSuccess={() => refreshAfterQueueDrain(queryClient)}
           >
             <App />
           </PersistQueryClientProvider>

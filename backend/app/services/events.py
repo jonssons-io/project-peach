@@ -27,12 +27,11 @@ from app.repositories.protocols import (
 )
 from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, unprocessable
+from app.services.extras import FRIDGE_DAYS
 from app.services.household import Household
 from app.services.plans import PlanService
 
 NOT_FOUND = "Event not found."
-# Leftovers keep this many days in the fridge: a leftovers day's source day is at most this many days before it.
-FRIDGE_DAYS = 2
 MAX_LIST_DAYS = 366
 
 LABELS = {
@@ -172,6 +171,13 @@ class EventService:
             found = await self._meals.lock_for_reserving(household.id, fields.meal_ids)
             if missing := [meal_id for meal_id in fields.meal_ids if meal_id not in found]:
                 raise unprocessable(f"source.mealIds has a meal that isn't in the household's freezer: {missing[0]}.")
+            # A planned box is made on its cooking day, so only a later day can eat it.
+            planned = await self._meals.planned_from_of(household.id, fields.meal_ids)
+            if early := next((meal_id for meal_id, made in planned.items() if fields.day <= made), None):
+                raise unprocessable(
+                    f"source.mealIds has a planned box that is made on {planned[early].isoformat()}, "
+                    f"so it can only be eaten on a later day than that: {early}."
+                )
 
     async def _check_day(self, household: Household, fields: EventFields, *, except_id: UUID | None) -> None:
         """409 when the day can't take the event, looking at every other event (`except_id` is the one changed)."""
@@ -228,6 +234,13 @@ class EventService:
                 meal_id, event = next(iter(reserved.items()))
                 raise conflict(
                     f"Ready-made meal {meal_id} is already reserved for {event.day.isoformat()}.",
+                    code=ProblemCode.MEAL_RESERVED,
+                )
+            # A planner day (#239) can have reserved it too, unless it is the event's own day: that day lets go of its
+            # meals to the event when it is proposed again.
+            if planned := await self._meals.planner_reserved(household.id, fields.meal_ids, except_day=fields.day):
+                raise conflict(
+                    f"Ready-made meal {next(iter(planned))} is already reserved for a day the planner gave it to.",
                     code=ProblemCode.MEAL_RESERVED,
                 )
 

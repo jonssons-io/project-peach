@@ -201,3 +201,29 @@ export function formatPeriod(firstDay: string, lastDay: string): string {
     lastDay: formatDay(lastDay)
   })
 }
+
+/** The longest period `GET /events` answers for. */
+const MAX_EVENTS_DAYS = 366
+
+/**
+ * The period of a plan's events that is shown: from the start of today's
+ * week, since the plan view starts there ("today is the starting point"),
+ * not from the plan's first day. A merged plan has no length limit, and
+ * `GET /events` is 422 for a period over 366 days (#84). The end is capped to
+ * stay inside that limit.
+ */
+export function eventsPeriodOf(plan: { firstDay: string; lastDay: string }): {
+  from: string
+  to: string
+} {
+  const weekStart = startOfWeek(today())
+  const from = plan.firstDay > weekStart ? plan.firstDay : weekStart
+  const latest = addDays(from, MAX_EVENTS_DAYS - 1)
+  // Days compare as strings, so this isn't Math.min.
+  let to = plan.lastDay
+  if (to > latest) to = latest
+  return {
+    from,
+    to
+  }
+}

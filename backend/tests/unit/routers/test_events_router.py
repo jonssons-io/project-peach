@@ -272,7 +272,9 @@ def test_a_change_proposes_the_old_and_new_days_again_in_the_plans_that_have_the
     client, local_auth_header, local_org_id, saved, mock_plan_repository
 ):
     plan = _plan([PlanDayFields(day=date(2026, 12, 14 + offset), dinner=None) for offset in range(7)])
-    mock_plan_repository.find_current = AsyncMock(side_effect=[plan, None])
+    mock_plan_repository.find_current = AsyncMock(
+        side_effect=lambda _household_id, status, _today: plan if status == "draft" else None
+    )
     current = stored(day=date(2026, 12, 15), kind="moreServings", event_id=EVENT_ID, servings=4)
     saved.get = AsyncMock(return_value=current)
 
@@ -344,6 +346,7 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
         "leftoversOf": "2026-12-14",
         "fromFreezer": [],
         "packs": [],
+        "extra": None,
     }
     assert dinners == [
         {
@@ -354,6 +357,7 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
+            "extra": None,
         },
         {**leftovers, "servings": 2},
         {**leftovers, "servings": 4},
@@ -367,6 +371,7 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
                 {"mealId": str(MEAL_ID), "recipeId": str(RECIPE_ID), "recipeName": "Lasagne", "servings": 3}
             ],
             "packs": [],
+            "extra": None,
         },
         None,
     ]

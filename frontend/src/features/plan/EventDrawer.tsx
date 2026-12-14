@@ -97,8 +97,10 @@ export function EventDrawer({
   const day = target
     ? `${weekdayShort(target.date)} ${formatDay(target.date)}`
     : ''
-  const recipeName = (id: string) =>
+  // A past day whose recipe was deleted has no recipe id, only its name.
+  const recipeName = (id: string | null, name?: string) =>
     recipes.find((recipe) => recipe.id === id)?.name ??
+    name ??
     t('planForms.eventDrawer.removedRecipe')
   const leftovers = event?.kind === 'needLeftovers' ? event.source : undefined
 
@@ -122,7 +124,7 @@ export function EventDrawer({
           date: d.date,
           label: `${weekdayShort(d.date)} ${formatDay(d.date)} · ${
             d.dinner
-              ? recipeName(d.dinner.recipeId)
+              ? recipeName(d.dinner.recipeId, d.dinner.recipeName)
               : t('planForms.eventDrawer.noSuggestion')
           }`
         }))

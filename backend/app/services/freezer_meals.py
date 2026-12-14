@@ -6,16 +6,15 @@ from datetime import date
 from itertools import groupby
 from uuid import UUID
 
-from app.generated.models import FreezerMeal, FreezerMealGroup, FreezerMealInput
+from app.generated.models import FreezerMeal, FreezerMealGroup, FreezerMealInput, ProblemCode
 from app.repositories.protocols import (
-    EventRepositoryProtocol,
     FreezerMealFields,
     FreezerMealRepositoryProtocol,
     LockedRecipe,
     RecipeRepositoryProtocol,
     StoredFreezerMeal,
 )
-from app.services.errors import not_found, unprocessable
+from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
 
 NOT_FOUND = "Ready-made meal not found."
@@ -30,6 +29,7 @@ def _model(stored: StoredFreezerMeal, planned_for: date | None) -> FreezerMeal:
             "servings": stored.servings,
             "addedOn": stored.added_on,
             "plannedFor": planned_for,
+            "plannedFrom": stored.planned_from,
         }
     )
 
@@ -39,20 +39,18 @@ class FreezerMealService:
         self,
         freezer_meal_repo: FreezerMealRepositoryProtocol,
         recipe_repo: RecipeRepositoryProtocol,
-        event_repo: EventRepositoryProtocol,
     ) -> None:
         self._meals = freezer_meal_repo
         self._recipes = recipe_repo
-        self._events = event_repo
 
     async def list(self, household: Household) -> list[FreezerMealGroup]:
         """One group per recipe, in the order the repository gives: recipe name A–Ö, then oldest first."""
         stored = await self._meals.list_for_household(household.id)
-        reserved = await self._events.reserved(household.id)
+        reserved = await self._meals.reserved_days(household.id)
         return [
             FreezerMealGroup(
                 recipeId=recipe_id,
-                meals=[_model(meal, reserved[meal.id].day if meal.id in reserved else None) for meal in meals],
+                meals=[_model(meal, reserved.get(meal.id)) for meal in meals],
             )
             for recipe_id, meals in groupby(stored, key=lambda meal: meal.recipe_id)
         ]
@@ -71,19 +69,42 @@ class FreezerMealService:
         current = await self._meals.get_locked(household.id, meal_id)
         if current is None:
             raise not_found(NOT_FOUND)
+        _refuse_planned(current)
+        await self._refuse_reserved(household, meal_id)
         _check_recipe(recipe, keeps_recipe=body.recipe_id == current.recipe_id)
         stored = await self._meals.update(household.id, meal_id, _fields(body))
         if stored is None:
             raise not_found(NOT_FOUND)
-        # A reserved meal stays reserved. The day that reserved it eats it as it is now, as the plan is read.
-        reserved = await self._events.reserved(household.id, [meal_id])
-        return _model(stored, reserved[meal_id].day if meal_id in reserved else None)
+        # A meal no day has reserved stays free.
+        return _model(stored, None)
 
     async def delete(self, household: Household, meal_id: UUID) -> None:
-        # A reserved meal is taken off its event (ON DELETE CASCADE). The day that reserved it eats what is left of its
-        # meals, as the plan is read, so no plan day is written here.
+        current = await self._meals.get_locked(household.id, meal_id)
+        if current is None:
+            raise not_found(NOT_FOUND)
+        _refuse_planned(current)
+        await self._refuse_reserved(household, meal_id)
         if not await self._meals.delete(household.id, meal_id):
             raise not_found(NOT_FOUND)
+
+    async def _refuse_reserved(self, household: Household, meal_id: UUID) -> None:
+        """409: a meal a day has reserved, an event or the planner, stays as it is until the day lets go of it. The meal
+        is locked, and a day reserves a meal only while holding its lock FOR SHARE, so this read can't miss one."""
+        if reserved := await self._meals.reserved_days(household.id, [meal_id]):
+            raise conflict(
+                f"This meal is reserved for {reserved[meal_id].isoformat()}, so it can't be changed or removed: "
+                "change that day first.",
+                code=ProblemCode.MEAL_RESERVED,
+            )
+
+
+def _refuse_planned(meal: StoredFreezerMeal) -> None:
+    """409: a planned box follows the dinner that makes it, so it can't be changed or removed here."""
+    if meal.planned_from is not None:
+        raise conflict(
+            f"This box is planned: {meal.planned_from.isoformat()}'s dinner makes it, so it follows that dinner.",
+            code=ProblemCode.PLANNED_MEAL,
+        )
 
 
 def _check_recipe(recipe: LockedRecipe | None, *, keeps_recipe: bool) -> None:

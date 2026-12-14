@@ -156,6 +156,19 @@ function plannedLeftovers(day: PlanDay, events: PlanEvent[]): boolean {
   )
 }
 
+/**
+ * Whether a day eats ready-made meals the planner chose (#240), not a
+ * Rester condition. Picking or re-rolling a recipe makes it a cooking day
+ * again and frees the boxes.
+ */
+function plannedFreezer(day: PlanDay, events: PlanEvent[]): boolean {
+  return (
+    !!day.dinner &&
+    day.dinner.fromFreezer.length > 0 &&
+    !events.some((e) => e.kind === 'needLeftovers')
+  )
+}
+
 /** A day as a leftovers line names it, e.g. "tis 15" (#71). */
 const shortDay = (date: string) =>
   translate('planWeeks.shortDay', {
@@ -226,18 +239,34 @@ export function PlanWeeks({
       day
     ])
   )
-  const weeks = weeksOf(plan.firstDay, plan.lastDay)
+  // The view starts at today's week, not the plan's first day (a merged
+  // plan can be long; "today is the starting point").
+  const weeks = weeksOf(
+    plan.firstDay > today ? plan.firstDay : today,
+    plan.lastDay
+  )
   const eventsOn = (date: string) =>
     sortEvents(events.filter((e) => e.date === date))
-  // Each cooking day's leftovers days, in date order (#71).
+  // The days that eat a cooking day's leftovers (#71): the day its extra
+  // names, or the days a Rester condition takes from it (the extra is null
+  // there, as the condition decides).
   const leftoversTo = new Map<string, string[]>()
   for (const day of plan.days) {
-    const source = day.dinner?.leftoversOf
-    if (source)
+    const extra = day.dinner?.extra
+    if (extra?.use === 'day' && extra.date) {
+      leftoversTo.set(day.date, [
+        extra.date
+      ])
+    } else if (
+      day.dinner?.leftoversOf &&
+      eventsOn(day.date).some((e) => e.kind === 'needLeftovers')
+    ) {
+      const source = day.dinner.leftoversOf
       leftoversTo.set(source, [
         ...(leftoversTo.get(source) ?? []),
         day.date
       ])
+    }
   }
 
   // Editing (#67): a day from today that cooks its own recipe can be moved
@@ -265,10 +294,7 @@ export function PlanWeeks({
       })),
       freezable: !!recipes.find((r) => r.id === day.dinner?.recipeId)
         ?.freezable,
-      current:
-        extra.use === 'day'
-          ? (leftoversTo.get(date)?.[0] ?? 'none')
-          : extra.use,
+      current: extra.use === 'day' ? (extra.date ?? 'none') : extra.use,
       eatenOn: extra.use === 'freezer' ? eatenOn(date) : undefined,
       onChange: (choice) => onSetExtra(date, choice)
     }
@@ -276,7 +302,10 @@ export function PlanWeeks({
   // A leftovers day the planner made can get a new recipe instead (#71).
   const canReroll = (day: PlanDay) =>
     canMove(day) ||
-    (!busy && day.date >= today && plannedLeftovers(day, eventsOn(day.date)))
+    (!busy &&
+      day.date >= today &&
+      (plannedLeftovers(day, eventsOn(day.date)) ||
+        plannedFreezer(day, eventsOn(day.date))))
   const canReceive = (day: PlanDay) =>
     !!onSwap &&
     day.date >= today &&
@@ -483,6 +512,7 @@ function DayMenu({
   planId,
   date,
   current,
+  fromFreezer,
   recipes,
   move,
   onReroll,
@@ -497,6 +527,8 @@ function DayMenu({
   date: string
   /** The recipe the day cooks now. */
   current?: string
+  /** The day eats ready-made meals the planner chose (#240). */
+  fromFreezer?: boolean
   recipes: Recipe[]
   move?: DayMove
   onReroll?: () => void
@@ -529,6 +561,7 @@ function DayMenu({
             planId={planId}
             date={date}
             current={current}
+            fromFreezer={fromFreezer}
             onReroll={onReroll}
           />
         ) : null}
@@ -836,11 +869,17 @@ function RerollItem({
   planId,
   date,
   current,
+  fromFreezer,
   onReroll
 }: {
   planId: string
   date: string
   current?: string
+  /**
+   * A planner freezer day can get other ready-made meals even when no recipe
+   * passes (#240), so Nytt förslag stays usable.
+   */
+  fromFreezer?: boolean
   onReroll: () => void
 }) {
   const { t } = useTranslation()
@@ -848,6 +887,7 @@ function RerollItem({
   // Until the candidates are in, the item stays usable; a failed re-roll
   // shows an alert instead.
   const none =
+    !fromFreezer &&
     candidates.isSuccess &&
     !candidates.isFetching &&
     !candidates.data.some(
@@ -1208,7 +1248,10 @@ function DayCell({
   const emptyDay = day.dinner === null && !noDinner && !leftovers
   const pick =
     onPickRecipe &&
-    (emptyDay || cooksOwn(day, events) || plannedLeftovers(day, events))
+    (emptyDay ||
+      cooksOwn(day, events) ||
+      plannedLeftovers(day, events) ||
+      plannedFreezer(day, events))
       ? onPickRecipe
       : undefined
   const addEvent = noDinner ? undefined : onAddEvent
@@ -1325,6 +1368,16 @@ function DayCell({
           </p>
         )
       })()
+    ) : plannedFreezer(day, events) ? (
+      // The planner found no recipe that fits, so it uses ready-made meals
+      // (#240). No condition, so nothing to open.
+      <p
+        key="from-freezer"
+        className={cn(leftoversLine, leftoversText)}
+      >
+        <RepeatIcon aria-hidden="true" />
+        {t('planWeeks.day.fromFreezer')}
+      </p>
     ) : leftoversOf ? (
       <ExtraLine
         key="leftovers"
@@ -1434,7 +1487,8 @@ function DayCell({
               changeExtra={changeExtra}
               planId={planId}
               date={day.date}
-              current={day.dinner?.recipeId}
+              current={day.dinner?.recipeId ?? undefined}
+              fromFreezer={fromFreezer.length > 0}
               recipes={recipes}
               move={move}
               onReroll={onReroll}
@@ -1543,7 +1597,7 @@ function DayCell({
                 </p>
               ) : (
                 <p className="text-muted-foreground text-sm">
-                  {t('planWeeks.removedRecipe')}
+                  {day.dinner?.recipeName || t('planWeeks.removedRecipe')}
                 </p>
               )}
               {side ? (
@@ -1593,7 +1647,9 @@ function DayCell({
                   </>
                 }
                 title={t('planWeeks.day.packsTitle')}
-                lines={plannedPackLines(packs, names?.ingredients)}
+                lines={plannedPackLines(packs, names?.ingredients, {
+                  activeDay: confirmed
+                })}
               />
             ) : null}
             {!confirmed && chips.length > 0 ? (

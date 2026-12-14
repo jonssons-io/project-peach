@@ -26,7 +26,13 @@ import type { Ingredient } from '@/features/ingredients/api'
 import { unitShort } from '@/features/ingredients/labels'
 import { familyLabel } from '@/features/ingredients/ProteinFamilyField'
 import { tk } from '@/test/tk'
-import type { Recipe, RecipeInput } from './api'
+import type {
+  IngredientLineDraft,
+  Recipe,
+  RecipeDraft,
+  RecipeInput
+} from './api'
+import { emptyDraft } from './import'
 import { RecipeForm, type RecipeFormProps } from './RecipeForm'
 
 const ingredient = (
@@ -687,5 +693,246 @@ describe('RecipeForm', () => {
         emoji: '🍝'
       })
     })
+  })
+})
+
+describe('RecipeForm reviewing an import (#249)', () => {
+  const line = (
+    text: string,
+    extra: Partial<IngredientLineDraft> = {}
+  ): IngredientLineDraft => ({
+    text,
+    heading: false,
+    name: null,
+    quantity: null,
+    unit: null,
+    approximate: false,
+    measured: null,
+    ingredientId: null,
+    amount: null,
+    flagged: true,
+    ...extra
+  })
+
+  const draft = (extra: Partial<RecipeDraft> = {}): RecipeDraft => ({
+    name: 'Baconpasta',
+    servings: 4,
+    pageServings: 4,
+    cookingMinutes: 30,
+    instructions: 'Stek baconet.',
+    sourceUrl: 'https://example.com/pasta',
+    lines: [
+      line('Sås', {
+        heading: true,
+        flagged: false
+      }),
+      line('200 g bacon', {
+        name: 'bacon',
+        ingredientId: ING_BACON,
+        measured: {
+          amount: 200,
+          unit: 'g'
+        },
+        amount: 200,
+        flagged: false
+      }),
+      line('2 dl grädde', {
+        name: 'grädde',
+        ingredientId: ING_GRADDE,
+        measured: {
+          amount: 200,
+          unit: 'ml'
+        },
+        amount: 200,
+        flagged: false
+      }),
+      line('300 g sparris', {
+        name: 'sparris',
+        measured: {
+          amount: 300,
+          unit: 'g'
+        }
+      })
+    ],
+    ...extra
+  })
+
+  it('fills the form from the draft, with headings and original lines shown', () => {
+    renderForm({
+      draft: draft()
+    })
+    expect(control(tk('recipes.form.name.label')).value).toBe('Baconpasta')
+    expect(control(tk('recipes.form.sourceUrl.label')).value).toBe(
+      'https://example.com/pasta'
+    )
+    expect(screen.getByText('Sås')).toBeTruthy()
+    expect(
+      screen.getByText(
+        tk('recipes.form.line.fromRecipe', {
+          text: '2 dl grädde'
+        })
+      )
+    ).toBeTruthy()
+    expect(screen.getByText(tk('recipes.import.reviewNotice'))).toBeTruthy()
+  })
+
+  it('drops headings on save, and a heading can be removed', async () => {
+    const { onSubmit } = renderForm({
+      draft: draft({
+        lines: draft().lines.slice(0, 3)
+      })
+    })
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0].lines).toEqual([
+      {
+        ingredientId: ING_BACON,
+        amount: 200
+      },
+      {
+        ingredientId: ING_GRADDE,
+        amount: 200
+      }
+    ])
+    cleanup()
+    renderForm({
+      draft: draft()
+    })
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('recipes.form.line.removeHeading', {
+          text: 'Sås'
+        })
+      })
+    )
+    expect(screen.queryByText('Sås')).toBeNull()
+  })
+
+  it('shows a flagged line with an empty amount, and offers a quick-add from its name', () => {
+    renderForm({
+      draft: draft()
+    })
+    expect(screen.getByText(tk('recipes.form.line.flagged'))).toBeTruthy()
+    expect(
+      screen.getByRole('button', {
+        name: tk('recipes.newIngredientOption.named', {
+          name: 'sparris'
+        })
+      })
+    ).toBeTruthy()
+  })
+
+  it('does not save while a flagged line has no amount', async () => {
+    const { onSubmit } = renderForm({
+      draft: draft()
+    })
+    save()
+    await screen.findAllByText(tk('recipes.form.line.ingredientRequired'))
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('recalculates every amount when the servings change', () => {
+    renderForm({
+      draft: draft()
+    })
+    type(control(tk('recipes.form.servings.label')), '6')
+    const amounts = screen
+      .getAllByLabelText(new RegExp(`^${tk('recipes.form.line.amountLabel')}`))
+      .map((input) => (input as HTMLInputElement).value)
+    expect(amounts.slice(0, 2)).toEqual([
+      '300',
+      '300'
+    ])
+  })
+
+  it('leaves servings empty when the page gave none, and scales from the page number', () => {
+    renderForm({
+      draft: draft({
+        servings: null,
+        pageServings: 24
+      })
+    })
+    expect(control(tk('recipes.form.servings.label')).value).toBe('')
+    type(control(tk('recipes.form.servings.label')), '6')
+    const amounts = screen
+      .getAllByLabelText(new RegExp(`^${tk('recipes.form.line.amountLabel')}`))
+      .map((input) => (input as HTMLInputElement).value)
+    // 200 g for 24 servings is 50 g for 6.
+    expect(amounts[0]).toBe('50')
+  })
+
+  it('sums lines of the same ingredient on save', async () => {
+    const { onSubmit } = renderForm({
+      draft: draft({
+        lines: [
+          line('1 dl grädde', {
+            ingredientId: ING_GRADDE,
+            measured: {
+              amount: 100,
+              unit: 'ml'
+            },
+            amount: 100,
+            flagged: false
+          }),
+          line('2 dl grädde', {
+            ingredientId: ING_GRADDE,
+            measured: {
+              amount: 200,
+              unit: 'ml'
+            },
+            amount: 200,
+            flagged: false
+          })
+        ]
+      })
+    })
+    expect(screen.getAllByText(tk('recipes.form.line.duplicate'))).toHaveLength(
+      2
+    )
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0].lines).toEqual([
+      {
+        ingredientId: ING_GRADDE,
+        amount: 300
+      }
+    ])
+  })
+
+  it('stops at 100 lines after summing', async () => {
+    const many = Array.from(
+      {
+        length: 101
+      },
+      (_, i) => line(`rad ${i}`)
+    )
+    const { onSubmit } = renderForm({
+      draft: draft({
+        lines: many
+      })
+    })
+    save()
+    await screen.findByText(
+      tk('recipes.form.lines.tooMany', {
+        max: 100,
+        count: 1
+      })
+    )
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('opens the manual form with the link kept after a failed import', () => {
+    renderForm({
+      draft: emptyDraft('https://www.coop.se/recept/x')
+    })
+    expect(control(tk('recipes.form.sourceUrl.label')).value).toBe(
+      'https://www.coop.se/recept/x'
+    )
+    expect(screen.getByText(tk('recipes.import.manualNotice'))).toBeTruthy()
+    expect(
+      screen.getByRole('button', {
+        name: tk('recipes.paste.open')
+      })
+    ).toBeTruthy()
   })
 })

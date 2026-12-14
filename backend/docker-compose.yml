@@ -70,8 +70,14 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?}
       VAPID_SUBJECT: ${VAPID_SUBJECT:?}
+      # The fresh-first ranking windows (app/services/planner.py, `Freshness`), in days since shopping.
+      FRESH_EARLY_MAX_DAYS: ${FRESH_EARLY_MAX_DAYS:-7}
+      FRESH_LATE_MIN_DAYS: ${FRESH_LATE_MIN_DAYS:-8}
       # Local only (refused unless APP_ENV=local): subscriptions may also point at the fake push service below.
       LOCAL_PUSH_SERVICE_ORIGINS: http://fake-push:8080
+      # Local only (refused unless APP_ENV=local): the recipe import may fetch the fake recipe site below, although
+      # it is on the compose network. Every other private address is refused.
+      LOCAL_IMPORT_FETCH_ORIGINS: http://fake-recipe-site:8080
       # Local only (refused unless APP_ENV=local): Clerk's Backend API is the fake Clerk below, so joining a household
       # works without Clerk. Remove this line to call your Clerk development instance with CLERK_SECRET_KEY instead.
       CLERK_API_URL: http://fake-clerk:8080/v1
@@ -97,6 +103,22 @@ services:
       FAKE_PUSH_ORIGIN: http://fake-push:8080
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?}
     command: ["python", "/fake_push_service.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Local only: stands in for recipe sites (ICA, Köket, Arla, Coop) for the recipe import, so the integration tests
+  # never use the internet. It serves the saved pages of tests/fixtures/recipe_pages and some misbehaving answers
+  # (403, slow, too big, redirects). See tests/integration/fake_recipe_site.py.
+  fake-recipe-site:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    volumes:
+      - ./tests/integration/fake_recipe_site.py:/fake_recipe_site.py:ro
+      - ./tests/fixtures/recipe_pages:/pages:ro
+    command: ["python", "/fake_recipe_site.py"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
       interval: 5s

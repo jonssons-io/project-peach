@@ -1,5 +1,6 @@
 import { client } from '@/api/generated/client.gen'
 import { MEMBER_YOU } from '@/api/mock-ids'
+import { today as todayDay } from '@/features/plan/dates'
 import type { UnusedBought } from '@/features/plan/unused-bought'
 
 /** True when VITE_MOCK_API=true: endpoints the backend lacks are faked in memory. */
@@ -21,6 +22,7 @@ export async function enableApiMocks(): Promise<void> {
     { createPlanMockHandler },
     { createEventMockHandler },
     { createShoppingMockHandler },
+    { createUsualItemMockHandler },
     demo,
     { createCalendarMockHandler },
     { createSettingsMockHandler }
@@ -32,6 +34,7 @@ export async function enableApiMocks(): Promise<void> {
     import('@/features/plan/mock-api'),
     import('@/features/plan/events-mock-api'),
     import('@/features/shopping/mock-api'),
+    import('@/features/shopping/usual-mock-api'),
     import('./demo-data'),
     import('@/features/calendar/mock-api'),
     import('@/features/settings/mock-api')
@@ -72,7 +75,9 @@ export async function enableApiMocks(): Promise<void> {
     // Packs are assigned to the dinners from the freezer's stock (#69).
     packs: () => packs,
     events: () => events.events(),
-    meals: () => meals.meals()
+    meals: () => meals.meals(),
+    // A dropped planned box leaves the events that reserved it (#254).
+    onBoxesDropped: (ids) => events.dropMeals(ids)
   })
   const events = createEventMockHandler({
     recipes: () => recipes,
@@ -87,15 +92,18 @@ export async function enableApiMocks(): Promise<void> {
       ...demo.demoMeals()
     ],
     {
-      plannedFor: (mealId) => events.plannedFor(mealId),
+      // Reserved by an event, or by a day the planner made (#240).
+      plannedFor: (mealId) =>
+        events.plannedFor(mealId) ?? planHandler.plannedBy(mealId),
       // The boxes the plans will freeze (#71).
       planned: () => planHandler.plannedMeals(),
-      onChange: (mealId) => {
-        const date = events.plannedFor(mealId)
-        if (date)
-          planHandler.reproposeDays([
-            date
-          ])
+      // Taken out of the list while the active plan holds them (#20).
+      held: (mealId) => {
+        const eventDay = events.plannedFor(mealId)
+        return (
+          planHandler.holdsMeal(mealId) ||
+          (eventDay !== null && eventDay >= todayDay())
+        )
       }
     }
   )
@@ -139,7 +147,12 @@ export async function enableApiMocks(): Promise<void> {
       })
     }),
     // The freezer checks packs against the ingredients' current list.
-    createFreezerMockHandler(() => ingredientData.ingredients, packs),
+    createFreezerMockHandler(
+      () => ingredientData.ingredients,
+      packs,
+      // What the active plan holds is taken out of the list (#20).
+      () => planHandler.heldPacks()
+    ),
     // Recipes check their main protein against the ingredients' list. Like
     // the real API, a recipe with ready-made meals in the freezer can't be
     // removed (409).
@@ -151,6 +164,9 @@ export async function enableApiMocks(): Promise<void> {
     planHandler,
     events,
     shopping,
+    createUsualItemMockHandler(undefined, () =>
+      ingredientData.storeCategories.map((category) => category.id)
+    ),
     createCalendarMockHandler(),
     createSettingsMockHandler()
   ]

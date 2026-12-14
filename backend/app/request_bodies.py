@@ -19,13 +19,28 @@ from app.generated.models import (
     NeedLeftoversEventInput,
     NoDinnerEventInput,
     ProteinFamilyInput,
+    RecipeImportInput,
     RecipeInput,
     SpecialEventInput,
     StoreCategoryInput,
+    UsualItemCreateInput,
+    UsualItemInput,
 )
 
 
+class RecipeImportBody(RecipeImportInput):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
 class StoreCategoryBody(StoreCategoryInput):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class UsualItemBody(UsualItemInput):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class UsualItemCreateBody(UsualItemCreateInput):
     model_config = ConfigDict(str_strip_whitespace=True)
 
 

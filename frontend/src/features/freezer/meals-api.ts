@@ -7,10 +7,8 @@
 // (YYYY-MM-DD, Europe/Stockholm) when a meal is created and keeps it on
 // update, and sets `plannedFor`; the request bodies don't carry them.
 //
-// TODO(#70): `plannedFrom` (#71's planned boxes) isn't in the contract yet,
-// so `FreezerMeal` and `FreezerMealGroup` below extend the generated types
-// by hand. Once #70's contract has the field, regenerate and re-export the
-// generated types as they are.
+// A box the plans will freeze (#70, #71) has `plannedFrom` set: it follows
+// its dinner, and updating or removing it is refused with 409 `plannedMeal`.
 import {
   queryOptions,
   useMutation,
@@ -18,56 +16,26 @@ import {
 } from '@tanstack/react-query'
 import * as sdk from '@/api/generated/sdk.gen'
 import type {
-  FreezerMealInput,
-  FreezerMeal as GeneratedFreezerMeal,
-  FreezerMealGroup as GeneratedFreezerMealGroup
+  FreezerMeal,
+  FreezerMealGroup,
+  FreezerMealInput
 } from '@/api/generated/types.gen'
+import { STASH_REFETCH_MS } from '@/features/freezer/api'
 import { currentPlansQueryOptions } from '@/features/plan/api'
 
-export type { FreezerMealInput, MealServings } from '@/api/generated/types.gen'
-
-/**
- * A cooked recipe in the freezer: one box or bag of `servings` portions.
- * Several can exist for the same recipe.
- */
-export type FreezerMeal = GeneratedFreezerMeal & {
-  /**
-   * The plan day that cooks and freezes it, as YYYY-MM-DD, while it's only
-   * planned: a dinner whose extra servings go to the freezer (#71). Null
-   * once it's in the freezer. A planned box can be reserved by a Rester
-   * condition on a later day, but not edited or removed (409): it follows
-   * its dinner. TODO(#70): assumed, see the Ask on #70. The backend doesn't
-   * send it yet, so `listFreezerMeals` fills in null.
-   */
-  plannedFrom: string | null
-}
-
-/** A recipe's meals, oldest first, as the endpoint groups them. */
-export type FreezerMealGroup = Omit<GeneratedFreezerMealGroup, 'meals'> & {
-  meals: FreezerMeal[]
-}
-
-/** TODO(#70): drop once the contract has `plannedFrom`. */
-function withPlannedFrom(
-  meal: GeneratedFreezerMeal & {
-    plannedFrom?: string | null
-  }
-): FreezerMeal {
-  return {
-    ...meal,
-    plannedFrom: meal.plannedFrom ?? null
-  }
-}
+export type {
+  FreezerMeal,
+  FreezerMealGroup,
+  FreezerMealInput,
+  MealServings
+} from '@/api/generated/types.gen'
 
 /** The meals grouped per recipe, groups A–Ö, meals oldest first. */
 export async function listFreezerMeals(): Promise<FreezerMealGroup[]> {
   const { data } = await sdk.listFreezerMeals({
     throwOnError: true
   })
-  return data.map((group) => ({
-    ...group,
-    meals: group.meals.map(withPlannedFrom)
-  }))
+  return data
 }
 
 export async function createFreezerMeal(
@@ -77,7 +45,7 @@ export async function createFreezerMeal(
     body,
     throwOnError: true
   })
-  return withPlannedFrom(data)
+  return data
 }
 
 export async function updateFreezerMeal(
@@ -91,7 +59,7 @@ export async function updateFreezerMeal(
     body,
     throwOnError: true
   })
-  return withPlannedFrom(data)
+  return data
 }
 
 export async function deleteFreezerMeal(freezerMealId: string): Promise<void> {
@@ -108,7 +76,10 @@ export const freezerMealsQueryOptions = () =>
     queryKey: [
       'freezer-meals'
     ],
-    queryFn: listFreezerMeals
+    queryFn: listFreezerMeals,
+    // Boxes a plan reserves leave the list, and an eaten one too, with no
+    // request from us (#277). The list is also read again on focus.
+    refetchInterval: STASH_REFETCH_MS
   })
 
 type SaveVariables =

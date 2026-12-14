@@ -4,34 +4,12 @@
 // The frontend never sends `protein`: it filters the list itself.
 import { queryOptions, useMutation } from '@tanstack/react-query'
 import { listSlotCandidates, setPlanDayDinner } from '@/api/generated/sdk.gen'
-import type {
-  CandidateRule,
-  SlotCandidate as ContractSlotCandidate
-} from '@/api/generated/types.gen'
+import type { CandidateRule, SlotCandidate } from '@/api/generated/types.gen'
 import { SHOPPING_QUEUE } from '@/features/shopping/api'
-import {
-  type FreezerCoverage,
-  type Plan,
-  type PlannedPack,
-  useEditedPlan
-} from './api'
+import { type Plan, useEditedPlan } from './api'
 import type { WithUnusedBought } from './unused-bought'
 
-export type { CandidateRule }
-
-/**
- * A main recipe that could fill a day, and the rules it would break. The
- * contract gives `recipeId` and `brokenRules` only.
- * TODO(#68): freezer-aware planning adds `coverage` and `packs`; until then
- * they're absent from the live API, so they're optional here and the picker
- * reads them as "no coverage, no packs".
- */
-export type SlotCandidate = ContractSlotCandidate & {
-  /** How well the freezer's unclaimed stock covers the recipe (#68). */
-  coverage?: FreezerCoverage
-  /** The unclaimed packs the recipe would use on the day (#68). */
-  packs?: PlannedPack[]
-}
+export type { CandidateRule, SlotCandidate }
 
 /**
  * Every main recipe for the day, fewest broken rules first. Never sends

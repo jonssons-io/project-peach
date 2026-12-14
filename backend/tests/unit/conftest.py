@@ -22,13 +22,18 @@ from app.repositories.deps import (
     get_settings_repository,
     get_status_repository,
     get_store_category_repository,
+    get_thaw_reminder_repository,
+    get_usual_item_repository,
 )
 from app.services.deps import (
     get_calendar_sync_trigger,
     get_clerk_client,
     get_google_calendar_client,
     get_push_sender,
+    get_recipe_import_service,
 )
+from app.services.ingredient_lines import IngredientLineService
+from app.services.recipe_import import RecipeImportService
 from tests.clerk_helpers import FakeClerk
 from tests.google_helpers import FakeGoogle
 
@@ -57,6 +62,18 @@ def mock_push_subscription_repository() -> MagicMock:
     repo.upsert = AsyncMock(return_value=None)
     repo.list_for_household = AsyncMock(return_value=[])
     repo.delete = AsyncMock(return_value=None)
+    return repo
+
+
+@pytest.fixture
+def mock_usual_item_repository() -> MagicMock:
+    """A mock that implements UsualItemRepositoryProtocol, with no usual items stored."""
+    repo = MagicMock()
+    repo.list_for_household = AsyncMock(return_value=[])
+    repo.get = AsyncMock(return_value=None)
+    repo.create = AsyncMock()
+    repo.update = AsyncMock(return_value=None)
+    repo.delete = AsyncMock(return_value=False)
     return repo
 
 
@@ -103,6 +120,15 @@ def mock_freezer_pack_repository() -> MagicMock:
     repo.list_for_household = AsyncMock(return_value=[])
     repo.count_for_ingredient = AsyncMock(return_value=0)
     repo.protein_totals = AsyncMock(return_value={})
+
+    # Locking the packs returns what `list_for_household` does, whatever a test sets it to.
+    async def lock_all(household_id: str):
+        return await repo.list_for_household(household_id)
+
+    repo.lock_all = AsyncMock(side_effect=lock_all)
+    repo.deductions = AsyncMock(return_value=[])
+    repo.write_deductions = AsyncMock()
+    repo.settle_past = AsyncMock()
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
@@ -147,6 +173,14 @@ def mock_freezer_meal_repository() -> MagicMock:
     repo.get_locked = AsyncMock(return_value=None)
     repo.count_for_recipe = AsyncMock(return_value=0)
     repo.lock_for_reserving = AsyncMock(return_value=set())
+    repo.available = AsyncMock(return_value=[])
+    repo.reserved_days = AsyncMock(return_value={})
+    repo.planner_reserved = AsyncMock(return_value=set())
+    repo.planned_from_of = AsyncMock(return_value={})
+    repo.planned_box = AsyncMock(return_value=None)
+    repo.sync_planned = AsyncMock()
+    repo.eat_past = AsyncMock(return_value=False)
+    repo.delete_eaten_for_recipe = AsyncMock()
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
@@ -161,8 +195,13 @@ def mock_plan_repository() -> MagicMock:
     repo.lock_plans = AsyncMock(return_value=None)
     repo.get = AsyncMock(return_value=None)
     repo.find_current = AsyncMock(return_value=None)
+    repo.get_hand = AsyncMock(return_value=None)
+    repo.planned_days_between = AsyncMock(return_value=[])
+    repo.save_hand_day = AsyncMock(return_value=None)
+    repo.delete_hand_day = AsyncMock(return_value=False)
     repo.last_planned = AsyncMock(return_value={})
     repo.replace_draft = AsyncMock()
+    repo.merge_draft = AsyncMock()
     repo.activate = AsyncMock()
     repo.delete = AsyncMock(return_value=False)
     repo.release_recipe = AsyncMock(return_value=None)
@@ -182,6 +221,16 @@ def mock_event_repository() -> MagicMock:
     repo.create = AsyncMock()
     repo.update = AsyncMock(return_value=None)
     repo.delete = AsyncMock(return_value=False)
+    repo.delete_without_meals = AsyncMock(return_value=[])
+    return repo
+
+
+@pytest.fixture
+def mock_thaw_reminder_repository() -> MagicMock:
+    """A mock that implements ThawReminderRepositoryProtocol's preference, for a user who never saved it."""
+    repo = MagicMock()
+    repo.get_preference = AsyncMock(return_value=None)
+    repo.save_preference = AsyncMock(return_value=None)
     return repo
 
 
@@ -224,6 +273,14 @@ def calendar_sync() -> MagicMock:
 
 
 @pytest.fixture
+def fake_page_fetcher() -> MagicMock:
+    """The recipe import's page fetcher: no network. Tests set `fetch` to the page's HTML or an error to raise."""
+    fetcher = MagicMock()
+    fetcher.fetch = AsyncMock(return_value="<html></html>")
+    return fetcher
+
+
+@pytest.fixture
 def client(
     mock_status_repository: MagicMock,
     mock_household_repository: MagicMock,
@@ -231,6 +288,7 @@ def client(
     mock_settings_repository: MagicMock,
     mock_push_sender: MagicMock,
     mock_store_category_repository: MagicMock,
+    mock_usual_item_repository: MagicMock,
     mock_ingredient_repository: MagicMock,
     mock_protein_family_repository: MagicMock,
     mock_freezer_pack_repository: MagicMock,
@@ -242,6 +300,8 @@ def client(
     fake_google: FakeGoogle,
     calendar_sync: MagicMock,
     mock_event_repository: MagicMock,
+    fake_page_fetcher: MagicMock,
+    mock_thaw_reminder_repository: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -251,6 +311,7 @@ def client(
         get_settings_repository: lambda: mock_settings_repository,
         get_push_sender: lambda: mock_push_sender,
         get_store_category_repository: lambda: mock_store_category_repository,
+        get_usual_item_repository: lambda: mock_usual_item_repository,
         get_ingredient_repository: lambda: mock_ingredient_repository,
         get_protein_family_repository: lambda: mock_protein_family_repository,
         get_freezer_pack_repository: lambda: mock_freezer_pack_repository,
@@ -262,6 +323,10 @@ def client(
         get_google_calendar_client: lambda: fake_google,
         get_calendar_sync_trigger: lambda: calendar_sync,
         get_event_repository: lambda: mock_event_repository,
+        get_recipe_import_service: lambda: RecipeImportService(
+            fake_page_fetcher, IngredientLineService(mock_ingredient_repository)
+        ),
+        get_thaw_reminder_repository: lambda: mock_thaw_reminder_repository,
     }
     app.dependency_overrides.update(overrides)
     try:

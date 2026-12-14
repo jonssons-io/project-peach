@@ -267,6 +267,8 @@ class RecipeService:
             raise not_found(NOT_FOUND)
         if await self._freezer_meals.count_for_recipe(household.id, recipe_id):
             raise conflict(await self._in_use(household, recipe_id), code=ProblemCode.IN_USE)
+        # Its eaten boxes (#20) are history only, so they go with it: a past freezer day of the recipe has no meals.
+        await self._freezer_meals.delete_eaten_for_recipe(household.id, recipe_id)
         await self._plans.release_recipe(household.id, recipe_id, today)
         # The foreign keys still decide (see RecipeRepository.delete). A refused delete rolls the request back,
         # plan days included.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -88,8 +88,54 @@ class PushSubscriptionRepositoryProtocol(Protocol):
         """Every subscription in the household, oldest first."""
         ...
 
+    async def list_by_user(self, household_id: str) -> dict[str, list[StoredPushSubscription]]:
+        """The household's subscriptions by the user who subscribed the device, each user's oldest first."""
+        ...
+
     async def delete(self, ids: Sequence[int]) -> None:
         """Delete these subscriptions. Ids that no longer exist are ignored."""
+        ...
+
+
+class ThawReminderRepositoryProtocol(Protocol):
+    """Protocol for thaw reminder data access — implement or mock in tests. Moments are timezone-aware datetimes."""
+
+    async def now(self) -> datetime:
+        """The database's clock."""
+        ...
+
+    async def get_preference(self, user_id: str) -> bool | None:
+        """The user's saved preference, or None if they never saved one."""
+        ...
+
+    async def save_preference(self, user_id: str, enabled: bool) -> None: ...
+
+    async def preferences(self, user_ids: Sequence[str]) -> dict[str, bool]:
+        """The saved preference of each of these users who has one."""
+        ...
+
+    async def households_to_check(self, today: date) -> list[str]:
+        """Households with an active plan that runs to today or later, or with a reminder armed and not yet sent."""
+        ...
+
+    async def arm(self, household_id: str, moments: Sequence[datetime]) -> None:
+        """Arm these moments. One already armed, or already sent, is left as it is."""
+        ...
+
+    async def cancel_unsent_except(self, household_id: str, keep: Sequence[datetime]) -> None:
+        """Delete the household's reminders that are not sent yet and whose moment is not in `keep`."""
+        ...
+
+    async def forget_before(self, household_id: str, moment: datetime) -> None:
+        """Delete the household's reminders, sent or not, with a moment before this one."""
+        ...
+
+    async def unsent_between(self, household_id: str, since: datetime, until: datetime) -> list[datetime]:
+        """The moments of the household's unsent reminders from `since` to `until`, earliest first."""
+        ...
+
+    async def claim(self, household_id: str, moment: datetime) -> bool:
+        """Mark the reminder sent, if it is armed and not sent yet. True for the one caller that got it."""
         ...
 
 
@@ -143,6 +189,53 @@ class InUseError(Exception):
 
 class UnknownProteinFamilyError(Exception):
     """The ingredient names a protein family the household doesn't have (any more)."""
+
+
+class UnknownStoreCategoryError(Exception):
+    """A usual item names a store category the household doesn't have."""
+
+
+@dataclass(frozen=True)
+class StoredUsualItem:
+    id: UUID
+    name: str
+    store_category_id: UUID | None
+    unit: BaseUnit | None
+
+
+class UsualItemRepositoryProtocol(Protocol):
+    """Protocol for usual item data access — implement or mock in tests. Every call is scoped to one household."""
+
+    async def list_for_household(self, household_id: str) -> list[StoredUsualItem]:
+        """Every usual item in the household, sorted by name A–Ö."""
+        ...
+
+    async def get(self, household_id: str, item_id: UUID) -> StoredUsualItem | None:
+        """The household's usual item with this id, or None."""
+        ...
+
+    async def create(
+        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None, unit: BaseUnit | None
+    ) -> StoredUsualItem | None:
+        """Add the usual item, or return None, changing nothing, if the household already has one with this id.
+
+        Raises DuplicateNameError if another item has the same name, and UnknownStoreCategoryError if the household
+        has no such store category.
+        """
+        ...
+
+    async def update(
+        self, household_id: str, item_id: UUID, name: str, store_category_id: UUID | None, unit: BaseUnit | None
+    ) -> StoredUsualItem | None:
+        """Replace the item's name, store category and unit, or return None if the household has no item with this id.
+
+        Raises DuplicateNameError and UnknownStoreCategoryError as create does.
+        """
+        ...
+
+    async def delete(self, household_id: str, item_id: UUID) -> bool:
+        """Remove the item. False if the household has none with this id."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -458,24 +551,72 @@ class FreezerPackFields:
 
 @dataclass(frozen=True)
 class StoredFreezerPack(FreezerPackFields):
+    """A pack. `size` is what it held when it was added, `taken` what the active plan's days have deducted of it
+    (031-stash-deduction); what is left is `size - taken`."""
+
     id: UUID
     added_on: date
+    taken: int = 0
+
+    @property
+    def left(self) -> int:
+        return self.size - self.taken
+
+
+@dataclass(frozen=True)
+class StoredDeduction:
+    """What one day of the active plan took of one pack, for the dinner `signature` names."""
+
+    plan_id: UUID
+    day: date
+    pack_id: UUID
+    amount: int
+    signature: str
+
+
+class PackTooBigError(Exception):
+    """The size to save, plus what the active plan has taken of the pack, is more than a pack can hold."""
 
 
 class FreezerPackRepositoryProtocol(Protocol):
     """Protocol for freezer pack data access — implement or mock in tests. Every call is scoped to one household."""
 
     async def list_for_household(self, household_id: str) -> list[StoredFreezerPack]:
-        """Every pack in the household, by ingredient name A–Ö, then oldest first (added_on, then when created)."""
+        """Every pack in the household, by ingredient name A–Ö, then oldest first (added_on, then when created), with
+        what the active plan has deducted of each (`taken`)."""
         ...
 
     async def count_for_ingredient(self, household_id: str, ingredient_id: UUID) -> int:
-        """How many packs of this ingredient the household has."""
+        """How many packs of this ingredient the household has, the ones the active plan has taken all of included."""
         ...
 
     async def protein_totals(self, household_id: str) -> dict[UUID, int]:
-        """The total size of the household's packs per ingredient that is a protein now, in its base unit. Proteins
+        """What is left of the household's packs per ingredient that is a protein now, in its base unit. Proteins
         without packs are left out."""
+        ...
+
+    async def lock_all(self, household_id: str) -> list[StoredFreezerPack]:
+        """Lock every pack FOR UPDATE until the transaction ends (in id order, after the household's plans lock), and
+        return them as `list_for_household` does."""
+        ...
+
+    async def deductions(self, household_id: str) -> list[StoredDeduction]:
+        """Every row of what the active plan's days took."""
+        ...
+
+    async def write_deductions(
+        self, household_id: str, remove: Collection[tuple[UUID, date]], add: Sequence[StoredDeduction]
+    ) -> None:
+        """Delete the rows of these days (plan and date), then insert `add`."""
+        ...
+
+    async def settle_past(self, household_id: str, today: date) -> None:
+        """Make the rows of days before `today` real: each pack shrinks by them (and goes when nothing is left), and the
+        rows are deleted. The caller has locked the packs."""
+        ...
+
+    async def households_to_settle(self, today: date) -> list[str]:
+        """The households that may have something to settle: rows, an active plan and packs, or eaten boxes."""
         ...
 
     async def create(self, household_id: str, fields: FreezerPackFields) -> StoredFreezerPack:
@@ -483,7 +624,9 @@ class FreezerPackRepositoryProtocol(Protocol):
         ...
 
     async def update(self, household_id: str, pack_id: UUID, fields: FreezerPackFields) -> StoredFreezerPack | None:
-        """Replace a pack's ingredient and size, keeping its date, or return None if the household has none."""
+        """Replace a pack's ingredient and what is left of it (`fields.size`), keeping its date, or return None if the
+        household has none. What the active plan took stays, unless the ingredient changes: then its rows go.
+        PackTooBigError when the size and what stays add up to more than a pack holds (100 000)."""
         ...
 
     async def delete(self, household_id: str, pack_id: UUID) -> bool:
@@ -503,6 +646,27 @@ class FreezerMealFields:
 class StoredFreezerMeal(FreezerMealFields):
     id: UUID
     added_on: date
+    # A planned box (#70): the plan day that cooks and freezes it. None for a box in the freezer.
+    planned_from: date | None = None
+
+
+@dataclass(frozen=True)
+class ReadyMeal:
+    """A box the planner may give a day (#239): in the freezer, reserved by no day, and cooked."""
+
+    id: UUID
+    recipe_id: UUID
+    recipe_name: str
+    servings: int
+    added_on: date
+
+
+@dataclass(frozen=True)
+class PlannedBoxFields:
+    """A box a plan will freeze: the dinner's recipe and the extra servings."""
+
+    recipe_id: UUID
+    servings: int
 
 
 class FreezerMealRepositoryProtocol(Protocol):
@@ -521,8 +685,69 @@ class FreezerMealRepositoryProtocol(Protocol):
         before an event reserves them, and return the ids it has."""
         ...
 
+    async def available(
+        self,
+        household_id: str,
+        today: date,
+        released: Collection[tuple[UUID, date]] = (),
+        *,
+        replacing_draft: bool = False,
+    ) -> list[ReadyMeal]:
+        """The boxes the planner may give a day, oldest first (added_on, then when created), locked FOR SHARE until
+        the transaction ends so none can be changed or deleted before it is reserved: boxes that no event and no plan
+        day reserves, and that are in the freezer: no planned box (`planned_from`) from today on. The plan days in
+        `released` (plan id and day) count as not reserving, since the caller writes them again, and so do the days of
+        every draft when `replacing_draft`, which the caller deletes. The caller holds the
+        household's plans lock."""
+        ...
+
+    async def reserved_days(self, household_id: str, meal_ids: Sequence[UUID] | None = None) -> dict[UUID, date]:
+        """The day that reserves each of these meals, by an event or by the planner (every reserved meal when
+        `meal_ids` is None), by meal id."""
+        ...
+
+    async def planner_reserved(
+        self, household_id: str, meal_ids: Sequence[UUID], *, except_day: date | None = None
+    ) -> set[UUID]:
+        """The meals among `meal_ids` that a plan day has reserved, not an event, leaving out the ones reserved for
+        `except_day`."""
+        ...
+
     async def count_for_recipe(self, household_id: str, recipe_id: UUID) -> int:
-        """How many meals of this recipe the household has."""
+        """How many meals of this recipe the household has. A planned box on a day from today on isn't counted:
+        deleting the recipe empties that day and drops the box."""
+        ...
+
+    async def planned_from_of(self, household_id: str, meal_ids: Sequence[UUID]) -> dict[UUID, date]:
+        """The planned boxes among `meal_ids`, each with the day that cooks it."""
+        ...
+
+    async def planned_box(self, household_id: str, day: date) -> UUID | None:
+        """The id of the planned box that `day` cooks, or None."""
+        ...
+
+    async def eat_past(self, household_id: str, today: date) -> bool:
+        """The boxes reserved for a day before `today`, by an event or by a day of the active plan, have been eaten:
+        mark them (`eaten_on`), and keep their reservations so the day keeps its meals. A planned box made on a day
+        before `today` becomes an ordinary box (`planned_from` null). True when a box was marked. The caller holds
+        the household's plans lock."""
+        ...
+
+    async def delete_eaten_for_recipe(self, household_id: str, recipe_id: UUID) -> None:
+        """Delete the recipe's eaten boxes (with their reservations), so the recipe can be deleted."""
+        ...
+
+    async def sync_planned(
+        self,
+        household_id: str,
+        wanted: Mapping[date, PlannedBoxFields],
+        *,
+        from_day: date,
+        dropped: Collection[date] = (),
+    ) -> None:
+        """Make the household's planned boxes from `from_day` on exactly `wanted`, by cooking day. A box on a day in
+        `dropped` is deleted first, so it comes back as a new box with a new id, without its reservations. Any other
+        box on a wanted day keeps its id and its reservations, and takes the wanted recipe and servings."""
         ...
 
     async def create(self, household_id: str, fields: FreezerMealFields) -> StoredFreezerMeal:
@@ -550,6 +775,9 @@ class PlanDinnerFields:
     recipe_name: str
     servings: int
     side: PreferredSideFields | None = None
+    # The extra servings that go to the freezer, as a planned box (#70). They are in `servings`' sense extra: the
+    # API adds them to the dinner's servings.
+    extra_freezer_servings: int | None = None
 
 
 @dataclass(frozen=True)
@@ -612,17 +840,42 @@ class PlanDayFields:
     no_suitable_option: tuple[SlotReason, ...] | None = None
     leftovers_servings: int | None = None
     emptied_by_hand: bool = False
+    # A leftovers day the planner made (#70) eats from this earlier day, and `leftovers_servings` are its own.
+    leftovers_of: date | None = None
+    # The ready-made meals the planner gave the day when no recipe fit it (#239), in the order they are shown: a freezer
+    # day with no event, which has no dinner of its own. Saving the day writes exactly these as its reservations.
+    meals: tuple[EventMeal, ...] = ()
+    # A draft's day copied from a hand-added day when the draft was started (#135); see 030-keep-hand-added-dinners.
+    from_hand: bool = False
+    # A copy that a draft operation changed since the draft started: at confirm the draft's day wins (#135).
+    copy_edited: bool = False
+
+
+# The plan statuses, as stored. The hand-added days (#135) are a plan with status `hand`; everything that reads "the
+# confirmed days" must read CONFIRMED_STATUSES, and everything that counts every day a plan can hold PLAN_STATUSES.
+# Never write `active` alone where a hand-added dinner must count too (claims, reminders, calendar entries, gaps,
+# shopping lists #76, stash deduction #20).
+DRAFT_STATUS = "draft"
+ACTIVE_STATUS = "active"
+HAND_STATUS = "hand"
+CONFIRMED_STATUSES = (ACTIVE_STATUS, HAND_STATUS)
+PLAN_STATUSES = (DRAFT_STATUS, ACTIVE_STATUS, HAND_STATUS)
 
 
 @dataclass(frozen=True)
 class StoredPlan:
-    """A plan with every day of its period, in date order. `status` is the API's value, `draft` or `active`."""
+    """A plan with every day of its period, in date order. `status` is the API's value, `draft` or `active`, or `hand`
+    for the household's hand-added days (#135), which has a day only where there is a dinner."""
 
     id: UUID
     status: str
     first_day: date
     last_day: date
     days: tuple[PlanDayFields, ...]
+    # A draft's choice for the active plan's days after its last day: kept, or deleted when it is confirmed (#84).
+    keep_later_dinners: bool = True
+    # A draft's choice for the hand-added dinners in its period: kept, or replaced when it is confirmed (#135).
+    keep_hand_added_dinners: bool = True
 
 
 class PlanRepositoryProtocol(Protocol):
@@ -637,11 +890,31 @@ class PlanRepositoryProtocol(Protocol):
         ...
 
     async def get(self, household_id: str, plan_id: UUID) -> StoredPlan | None:
-        """One of the household's plans, or None if it has none with this id."""
+        """One of the household's draft or active plans, or None if it has none with this id (the hand-added days are
+        `get_hand`)."""
         ...
 
     async def find_current(self, household_id: str, status: str, today: date) -> StoredPlan | None:
         """The household's plan with this status whose last day is today or later, or None."""
+        ...
+
+    async def get_hand(self, household_id: str) -> StoredPlan | None:
+        """The household's hand-added days (#135) as a plan with status `hand`, or None when it has none. It is not
+        contiguous: it has a row only for each day with a dinner, and its period is the earliest to the latest."""
+        ...
+
+    async def planned_days_between(self, household_id: str, since: date, until: date) -> list[StoredPlan]:
+        """The household's confirmed plans, expired ones too, and its hand-added days, that have a day from `since`
+        to `until`: each whole, earliest first."""
+        ...
+
+    async def save_hand_day(self, household_id: str, day: PlanDayFields) -> UUID:
+        """Save a hand-added day with a dinner, making the hand plan with it when there is none, and widening its
+        period. Returns the hand plan's id."""
+        ...
+
+    async def delete_hand_day(self, household_id: str, day: date) -> bool:
+        """Delete a hand-added day (the hand plan goes with its last day). False when there is none on that date."""
         ...
 
     async def last_planned(self, household_id: str, since: date, before: date) -> dict[UUID, date]:
@@ -649,13 +922,37 @@ class PlanRepositoryProtocol(Protocol):
         ...
 
     async def replace_draft(
-        self, household_id: str, first_day: date, last_day: date, days: Sequence[PlanDayFields]
+        self,
+        household_id: str,
+        first_day: date,
+        last_day: date,
+        days: Sequence[PlanDayFields],
+        keep_later_dinners: bool = True,
+        keep_hand_added_dinners: bool = True,
     ) -> StoredPlan:
         """Delete the household's draft, if any, and save a new one with these days."""
         ...
 
-    async def activate(self, household_id: str, plan_id: UUID) -> StoredPlan:
-        """Make the household's draft with this id active."""
+    async def merge_draft(
+        self,
+        household_id: str,
+        active_id: UUID,
+        draft_id: UUID,
+        *,
+        start: date,
+        drop_through: date | None,
+        gaps: Sequence[PlanDayFields],
+        first_day: date,
+        last_day: date,
+    ) -> StoredPlan:
+        """Merge the draft into the active plan, which keeps its id: delete the active plan's days from `start` to
+        `drop_through` (to its end when None), move the draft's days from `start` on into it, add the empty `gaps`,
+        delete the draft and give the active plan its new period. Returns the merged plan."""
+        ...
+
+    async def activate(self, household_id: str, plan_id: UUID, today: date) -> StoredPlan:
+        """Make the household's draft with this id active. It replaces the hand-added days in its period from `today`
+        on."""
         ...
 
     async def delete(self, household_id: str, plan_id: UUID) -> bool:
@@ -749,6 +1046,11 @@ class EventRepositoryProtocol(Protocol):
 
     async def delete(self, household_id: str, event_id: UUID) -> bool:
         """Delete an event, which frees its meals. False if the household has none with this id."""
+        ...
+
+    async def delete_without_meals(self, household_id: str) -> list[date]:
+        """Delete the household's freezer events that have no meal left (their planned boxes were dropped), and
+        return their days."""
         ...
 
 

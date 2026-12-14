@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { problemCode } from '@/api/problem'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,7 +21,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { ingredientsQueryOptions } from '@/features/ingredients/api'
 import { FrozenIcon } from '@/features/ingredients/icons'
-import { formatDay, weekdayShort } from '@/features/plan/dates'
+import { formatDay, today, weekdayShort } from '@/features/plan/dates'
 import { recipesQueryOptions } from '@/features/recipes/api'
 import {
   type FreezerPack,
@@ -260,7 +261,17 @@ export function FreezerPage() {
         description={
           deleting?.kind === 'meal'
             ? t('freezer.confirmRemove.descriptionMeal')
-            : t('freezer.confirmRemove.descriptionPack')
+            : deleting?.kind === 'pack' && deleting.pack.heldAmount > 0
+              ? t('freezer.confirmRemove.descriptionPackHeld', {
+                  size: formatSize(
+                    deleting.pack.heldAmount,
+                    groups.find(
+                      (group) =>
+                        group.ingredientId === deleting.pack.ingredientId
+                    )?.ingredient
+                  )
+                })
+              : t('freezer.confirmRemove.descriptionPack')
         }
         confirmLabel={t('common.remove')}
         pendingLabel={t('freezer.confirmRemove.removing')}
@@ -269,7 +280,9 @@ export function FreezerPage() {
         error={
           remove.isError
             ? deleting?.kind === 'meal'
-              ? t('freezer.confirmRemove.failedMeal')
+              ? problemCode(remove.error) === 'plannedMeal'
+                ? t('freezer.confirmRemove.failedPlanned')
+                : t('freezer.confirmRemove.failedMeal')
               : t('freezer.confirmRemove.failedPack')
             : undefined
         }
@@ -362,17 +375,32 @@ function StashRow({
             name: lowerName
           })
           return (
-            <DropdownMenu key={chip.size}>
+            <DropdownMenu key={`${chip.size}:${chip.heldAmount}`}>
               <DropdownMenuTrigger
                 className={CHIP}
-                aria-label={t('freezer.stashRow.chipLabel', {
-                  chip: chipLabel(chip, ingredient),
-                  name: lowerName
-                })}
+                aria-label={
+                  t('freezer.stashRow.chipLabel', {
+                    chip: chipLabel(chip, ingredient),
+                    name: lowerName
+                  }) +
+                  (chip.heldAmount > 0
+                    ? `, ${t('freezer.stashRow.inPlan')}`
+                    : '')
+                }
               >
                 <span className="tabular-nums">
                   {chipLabel(chip, ingredient)}
                 </span>
+                {chip.heldAmount > 0 ? (
+                  <span
+                    className="text-muted-foreground"
+                    title={t('freezer.stashRow.inPlanTitle', {
+                      size: formatSize(chip.heldAmount, ingredient)
+                    })}
+                  >
+                    {t('freezer.stashRow.inPlan')}
+                  </span>
+                ) : null}
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <DropdownMenuItem onSelect={() => onEdit(pack)}>
@@ -534,31 +562,54 @@ function MealRow({
           const servings = formatServings(meal.servings)
           if (meal.plannedFrom) {
             const frozenOn = dayLabel(meal.plannedFrom)
+            // A box of a day that has passed stays listed until the
+            // dinner is booked (#20): it isn't "freezing" any more.
+            const cooked = meal.plannedFrom < today()
             const text = meal.plannedFor
-              ? t('freezer.mealRow.boxFreezingPlanned', {
-                  servings,
-                  name: lowerName,
-                  frozenOn,
-                  plannedFor: dayLabel(meal.plannedFor)
-                })
-              : t('freezer.mealRow.boxFreezing', {
-                  servings,
-                  name: lowerName,
-                  frozenOn
-                })
+              ? t(
+                  cooked
+                    ? 'freezer.mealRow.boxCookedPlanned'
+                    : 'freezer.mealRow.boxFreezingPlanned',
+                  {
+                    servings,
+                    name: lowerName,
+                    frozenOn,
+                    plannedFor: dayLabel(meal.plannedFor)
+                  }
+                )
+              : t(
+                  cooked
+                    ? 'freezer.mealRow.boxCooked'
+                    : 'freezer.mealRow.boxFreezing',
+                  {
+                    servings,
+                    name: lowerName,
+                    frozenOn
+                  }
+                )
             return (
               <span
                 key={meal.id}
                 className={`${CHIP} border-dashed`}
                 title={
                   meal.plannedFor
-                    ? t('freezer.mealRow.boxFreezingPlannedTitle', {
-                        frozenOn,
-                        plannedFor: dayLabel(meal.plannedFor)
-                      })
-                    : t('freezer.mealRow.boxFreezingTitle', {
-                        frozenOn
-                      })
+                    ? t(
+                        cooked
+                          ? 'freezer.mealRow.boxCookedPlannedTitle'
+                          : 'freezer.mealRow.boxFreezingPlannedTitle',
+                        {
+                          frozenOn,
+                          plannedFor: dayLabel(meal.plannedFor)
+                        }
+                      )
+                    : t(
+                        cooked
+                          ? 'freezer.mealRow.boxCookedTitle'
+                          : 'freezer.mealRow.boxFreezingTitle',
+                        {
+                          frozenOn
+                        }
+                      )
                 }
               >
                 <SnowflakeIcon className="text-sky-600 dark:text-sky-400" />
@@ -581,24 +632,36 @@ function MealRow({
                 servings,
                 name: lowerName
               })
+          // A reserved box follows the day that eats it, so it can't be
+          // edited or removed here: take it off the day first (#240).
+          if (plannedFor) {
+            return (
+              <span
+                key={meal.id}
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-sky-500/50 bg-sky-500/10 px-3 text-sky-800 text-sm dark:text-sky-200 [&_svg]:size-3.5"
+                title={t('freezer.mealRow.boxPlannedTitle', {
+                  plannedFor
+                })}
+              >
+                <CalendarCheckIcon className="text-sky-700 dark:text-sky-300" />
+                <span className="tabular-nums">{meal.servings}</span>
+                <span
+                  aria-hidden="true"
+                  className="tabular-nums"
+                >
+                  · {plannedFor}
+                </span>
+                <span className="sr-only">{label}</span>
+              </span>
+            )
+          }
           return (
             <DropdownMenu key={meal.id}>
               <DropdownMenuTrigger
                 className={CHIP}
                 aria-label={label}
-                title={
-                  plannedFor
-                    ? t('freezer.mealRow.boxPlannedTitle', {
-                        plannedFor
-                      })
-                    : undefined
-                }
               >
-                {plannedFor ? (
-                  <CalendarCheckIcon className="text-primary" />
-                ) : (
-                  <BoxIcon className="text-muted-foreground" />
-                )}
+                <BoxIcon className="text-muted-foreground" />
                 <span className="tabular-nums">{meal.servings}</span>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">

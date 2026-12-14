@@ -65,10 +65,12 @@ function plan(firstDay = '2026-12-20', lastDay = '2027-01-01'): Plan {
     firstDay,
     lastDay,
     status: 'active',
+    keepLaterDinners: null,
     days: daysOf(firstDay, lastDay).map((date, i) => ({
       date,
       dinner: {
         recipeId: i % 2 === 0 ? 'tacos' : 'soup',
+        recipeName: 'Recept',
         servings: i === 0 ? 8 : 4,
         leftoversOf: null,
         fromFreezer: [],

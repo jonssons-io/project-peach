@@ -304,5 +304,7 @@ its own stack on every pull request.
 | `APP_URL` | api | The frontend's origin, for the links back from calendar entries. `https://` outside local; production uses `https://peach.jonssons.io`. Set by compose to `http://localhost:5173` |
 | `GOOGLE_CALENDAR_API_URL` | api | Local only; production uses the default, `https://www.googleapis.com/calendar/v3`. Set by compose to the fake Google |
 | `CALENDAR_SYNC_ENABLED` | api | Local only, `false` turns the background calendar sync off (the unit tests do) |
+| `THAW_REMINDERS_ENABLED` | api | Local only, `false` turns the background thaw reminders off (the unit tests do) |
+| `STASH_WORKER_ENABLED` | api | Local only, `false` turns the background stash pass off (it deducts the active plan's packs and eats what has passed; the unit tests turn it off) |
 
 The container's health check is `python /app/scripts/healthcheck.py`, which calls `GET /health` on `PORT`.

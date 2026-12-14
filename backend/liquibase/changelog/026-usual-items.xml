@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="026-usual-items" author="project-peach">
+        <comment>
+            Issue #242: the household's usual items, the things it buys again and again that aren't part of a recipe.
+
+            The id is chosen by the client (so an item added offline can be sent twice), which makes the primary key
+            (household_id, id): ids are scoped to the household, so one household can never clash with, or learn of,
+            another's. Names are unique within the household, ignoring case, with Swedish rules (swedish_ci, as for
+            store categories). store_category_id is optional; its composite foreign key with household_id keeps an
+            item from pointing at another household's category, and is not checked while it is NULL (MATCH SIMPLE).
+            Nothing refers to a usual item, so it can always be deleted.
+        </comment>
+        <sql>
+            CREATE TABLE usual_items (
+                id UUID NOT NULL,
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
+                store_category_id UUID,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY (household_id, id),
+                CONSTRAINT usual_items_store_category_fkey FOREIGN KEY (store_category_id, household_id)
+                    REFERENCES store_categories (id, household_id)
+            );
+            CREATE UNIQUE INDEX usual_items_household_name_key
+                ON usual_items (household_id, name COLLATE swedish_ci);
+            CREATE INDEX usual_items_store_category_idx ON usual_items (store_category_id, household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

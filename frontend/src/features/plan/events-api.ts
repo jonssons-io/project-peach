@@ -27,6 +27,7 @@ import type {
   PlanEvent,
   PlanEventInput
 } from '@/api/generated/types.gen'
+import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import {
   SHOPPING_QUEUE,
@@ -134,6 +135,10 @@ function useRefresh() {
       }),
       queryClient.invalidateQueries({
         queryKey: freezerMealsQueryOptions().queryKey
+      }),
+      // A day of the active plan holds its packs (#20).
+      queryClient.invalidateQueries({
+        queryKey: freezerPacksQueryOptions().queryKey
       }),
       queryClient.invalidateQueries({
         queryKey: shoppingListsQueryOptions().queryKey
