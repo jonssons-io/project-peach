@@ -566,7 +566,8 @@ def test_a_merge_that_replaces_the_day_frees_its_boxes_and_a_draft_day_keeps_its
 
     assert merged.status_code == 200, merged.text
     assert [p["mealId"] for p in _dinner(merged.json(), day)["fromFreezer"]] == [second_box]
-    assert _planned_for(client, headers) == {first_box: None, second_box: day.isoformat()}
+    # The merged day is in the active plan, which has deducted its box (#20): out of the list, not free.
+    assert _planned_for(client, headers) == {first_box: None}
 
 
 def test_a_merge_that_deletes_the_days_after_the_draft_frees_their_boxes(client, household, today):

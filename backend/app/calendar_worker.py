@@ -8,6 +8,7 @@ which catches what no request woke it for: a new day, a restart, a run Google st
 doesn't wake it. Households are synced one at a time, so two runs for one household never overlap. The API runs as a
 single container; a second one would only repeat writes, which the entry ids make harmless.
 
+The stash worker (`PlanService.settle`) runs every minute over the households that may have something to settle.
 The thaw reminder worker is the same, woken by the same trigger and by its own sweep, every minute because a reminder
 should come at its moment, not up to five minutes after it. A second container would be harmless too: a reminder
 moment is claimed with one UPDATE that only one of them wins.
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 SWEEP_SECONDS = 300.0
 THAW_SWEEP_SECONDS = 60.0
+STASH_SWEEP_SECONDS = 60.0
 
 
 class CalendarWorker:
@@ -99,7 +101,7 @@ async def _sync_household(household_id: str) -> None:
     from app.repositories.recipes import RecipeRepository
     from app.repositories.settings import SettingsRepository
     from app.services.calendar_sync import CalendarSyncService
-    from app.services.deps import get_clerk_client, get_google_calendar_client
+    from app.services.deps import get_clerk_client, get_google_calendar_client, thaw_moments_for
 
     async with async_session_factory() as session:
         service = CalendarSyncService(
@@ -111,6 +113,7 @@ async def _sync_household(household_id: str) -> None:
             get_clerk_client(),
             get_google_calendar_client(),
             app_url=settings.app_url,
+            thaw=thaw_moments_for(session),
         )
         await service.sync(household_id)
         await session.commit()
@@ -150,6 +153,29 @@ async def _households_to_remind() -> list[str]:
 
 thaw_worker = CalendarWorker(
     _remind_household, _households_to_remind, sweep_seconds=THAW_SWEEP_SECONDS, name="thaw-reminders"
+)
+
+
+async def _settle_household(household_id: str) -> None:
+    from app.services.deps import plan_service_for
+
+    async with async_session_factory() as session:
+        await plan_service_for(session).settle(household_id)
+        await session.commit()
+
+
+async def _households_to_settle() -> list[str]:
+    from app.repositories.freezer_packs import FreezerPackRepository
+    from app.repositories.plans import PlanRepository
+
+    async with async_session_factory() as session:
+        return await FreezerPackRepository(session).households_to_settle(await PlanRepository(session).today())
+
+
+# The stash pass (#20): every household that may have something to settle, once a minute. Changes from requests settle
+# in the request itself, so there is no wake.
+stash_worker = CalendarWorker(
+    _settle_household, _households_to_settle, sweep_seconds=STASH_SWEEP_SECONDS, name="stash-settle"
 )
 
 

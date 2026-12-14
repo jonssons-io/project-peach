@@ -38,4 +38,5 @@
     <include file="changelog/028-usual-item-unit.xml" relativeToChangelogFile="true"/>
     <include file="changelog/029-hand-added-days.xml" relativeToChangelogFile="true"/>
     <include file="changelog/030-keep-hand-added-dinners.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/031-stash-deduction.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

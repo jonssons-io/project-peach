@@ -4534,6 +4534,40 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/plans/current/clear:
+    post:
+      operationId: clearCurrentPlans
+      summary: Clear all planned dinners, from today on.
+      description: |-
+        Removes the household's planned dinners from today on (#138). No body. "Today" is the household's today, as in
+        the other plan endpoints.
+
+        - The active plan: every day from today on is removed, and days before today stay (what has passed is history).
+          The plan keeps its id and its `lastDay` becomes yesterday. A plan with no day before today is deleted.
+        - The draft, if any, is deleted whole: it only exists to be confirmed into the plan that was just cleared.
+        - The removed days put their packs back in the Freezer Stash and lose their calendar entries. Their planned
+          freezer boxes and reservations go too.
+        - Dinners added by hand on days outside the plan are not plan days and are never touched.
+
+        It always answers `200` with the plans as they are afterwards: after clearing, `active` is null (a plan with
+        only past days is no longer current) and `draft` is null. Clearing when there is nothing to clear is not an
+        error and gives the same body. There is no `409` and no `422`: the action has no preconditions. The response
+        carries no `unusedBought` for now; it comes with the changes after shopping (#80).
+      tags: [Plans]
+      responses:
+        '200':
+          description: The plans after clearing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentPlans'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/plans/length-suggestion:
     get:
       operationId: getPlanLengthSuggestion

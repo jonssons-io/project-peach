@@ -33,6 +33,7 @@ def _settings(**overrides) -> Settings:
         "google_calendar_api_url": DEFAULT_GOOGLE_CALENDAR_API_URL,
         "calendar_sync_enabled": True,
         "thaw_reminders_enabled": True,
+        "stash_worker_enabled": True,
     }
     return Settings(_env_file=None, **(REQUIRED | local_only | overrides))
 
@@ -248,3 +249,9 @@ def test_thaw_reminders_can_only_be_turned_off_locally():
     with pytest.raises(ValidationError, match="THAW_REMINDERS_ENABLED=false is only allowed when APP_ENV=local"):
         _settings(app_env="prod", thaw_reminders_enabled=False)
     assert _settings(app_env="local", thaw_reminders_enabled=False).thaw_reminders_enabled is False
+
+
+def test_the_stash_worker_can_only_be_turned_off_locally():
+    with pytest.raises(ValidationError, match="STASH_WORKER_ENABLED=false is only allowed when APP_ENV=local"):
+        _settings(app_env="prod", stash_worker_enabled=False)
+    assert _settings(app_env="local", stash_worker_enabled=False).stash_worker_enabled is False

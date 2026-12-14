@@ -196,6 +196,35 @@ class FreezerPack(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class FreezerPackDeduction(Base):
+    """What a day of the active plan took of a freezer pack (031-stash-deduction). The pack's size is what it was when
+    added; what is left of it is the size minus its rows."""
+
+    __tablename__ = "freezer_pack_deductions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_id", "household_id"],
+            ["plans.id", "plans.household_id"],
+            name="freezer_pack_deductions_plan_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["pack_id", "household_id"],
+            ["freezer_packs.id", "freezer_packs.household_id"],
+            name="freezer_pack_deductions_pack_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+
+    plan_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    pack_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    # The dinner the rows were taken for (recipe, servings and side): a day whose dinner changed puts them back.
+    signature: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class Recipe(Base):
     """A household's recipe (007-recipes). Names are unique per household (swedish_ci)."""
 
@@ -317,6 +346,8 @@ class FreezerMeal(Base):
     added_on: Mapped[date] = mapped_column(Date, nullable=False)
     # A planned box: the plan day that cooks and freezes it, which is also its added_on (024-leftover-days).
     planned_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # The day the box was eaten (031-stash-deduction): the row stays so the day that ate it keeps its meals.
+    eaten_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 

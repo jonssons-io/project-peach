@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -316,6 +317,56 @@ def test_confirmed_dinners_become_all_day_entries_that_follow_the_plan(client, l
     # Deleting a recipe empties its days from today on, and their entries go.
     assert request(client, "DELETE", f"/api/v1/recipes/{recipes['Tacos']}", headers=headers).status_code == 204
     _wait_shown(calendar_id, {d: "🐖 Fläskfilé med gratäng" for d, n in days.items() if n == "Fläskfilé"})
+
+
+def test_the_thaw_line_is_in_the_entry_of_the_reminder_day_and_follows_the_ingredient(client, local_jwt_secret, today):
+    _, headers = _member(local_jwt_secret)
+    _kitchen(client, headers)
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    ingredients = request(client, "GET", "/api/v1/ingredients", headers=headers).json()
+    beef = next(i for i in ingredients if i["name"] == "Nötfärs")
+    body = {k: v for k, v in beef.items() if k != "id"}
+    freezable = body | {"fresh": False, "canBeFrozen": True, "freezerMode": "loose", "thawDaysAhead": 0}  # "Samma dag"
+
+    def save(fields: dict) -> None:
+        resp = request(client, "PUT", f"/api/v1/ingredients/{beef['id']}", headers=headers, json=fields)
+        assert resp.status_code == 200, resp.text
+
+    def descriptions() -> dict[str, str]:
+        return {
+            e["start"]["date"]: e["description"]
+            for e in _events(calendar_id).values()
+            if e.get("status") != "cancelled"
+        }
+
+    def lines() -> dict[str, str]:
+        """Day → the thaw line (the description's first paragraph), for the entries that have one."""
+        return {
+            day: text.split("\n\n")[0] for day, text in descriptions().items() if text.startswith("Kom ihåg att tina")
+        }
+
+    save(freezable)
+    days = _confirmed_plan(client, headers, today + timedelta(days=3), today + timedelta(days=5))
+    tacos_day = next(day for day, name in days.items() if name == "Tacos")
+    _wait_shown(calendar_id, _titles(days))
+
+    # "Samma dag": the cooking day's own entry, and no other. The amount is the recipe's at the plan's servings.
+    _wait_for(lambda: tacos_day in lines(), f"the thaw line on the Tacos entry, now {descriptions()}")
+    assert list(lines()) == [tacos_day]
+    assert re.fullmatch(r"Kom ihåg att tina \d+ g nötfärs", lines()[tacos_day])
+    assert descriptions()[tacos_day].endswith(f"\n\n{APP_URL}/?day={tacos_day}")
+
+    # Thaw days ahead 1: the reminder is the evening before, so the line moves to that day's entry if it has one.
+    save(freezable | {"thawDaysAhead": 1})
+    day_before = (date.fromisoformat(tacos_day) - timedelta(days=1)).isoformat()
+    has_entry = day_before in descriptions()
+    _wait_for(lambda: list(lines()) == ([day_before] if has_entry else []), f"the thaw line to move, now {lines()}")
+
+    # No thaw days: no line at all.
+    save(freezable | {"thawDaysAhead": None})
+    _wait_for(lambda: not lines(), "the thaw line to be removed")
+    assert descriptions()[tacos_day] == f"{APP_URL}/?day={tacos_day}"
 
 
 def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local_jwt_secret, today):
