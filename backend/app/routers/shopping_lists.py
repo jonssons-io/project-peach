@@ -6,7 +6,7 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Path, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Response
 
 from app.generated.models import (
     ShoppingItem,
@@ -17,7 +17,6 @@ from app.generated.models import (
 )
 from app.household import CurrentHousehold
 from app.services.deps import get_shopping_service
-from app.services.errors import not_implemented
 from app.services.shopping import ShoppingService
 
 logger = logging.getLogger(__name__)
@@ -56,9 +55,7 @@ async def list_shopping_lists(
 @router.get("/live", operation_id="openLiveShopping")
 async def open_live_shopping(household: CurrentHousehold) -> None:
     """The plain-HTTP side of the live WebSocket (shopping_live.py): 426 for a request without an upgrade."""
-    # TODO(#237): answer 426 Upgrade Required with `Upgrade: websocket`. This stub keeps the operation answering 401
-    # without a token (scripts/check_release.sh) until the implementation lands. No release before it does.
-    raise not_implemented()
+    raise HTTPException(status_code=426, detail="Use a WebSocket.", headers={"Upgrade": "websocket"})
 
 
 @router.post("/confirm-inventory", operation_id="confirmShoppingInventory", response_model=list[ShoppingList])
