@@ -20,6 +20,7 @@ from app.repositories.deps import (
     get_push_subscription_repository,
     get_recipe_repository,
     get_settings_repository,
+    get_shopping_repository,
     get_status_repository,
     get_store_category_repository,
     get_thaw_reminder_repository,
@@ -166,6 +167,23 @@ def mock_recipe_repository() -> MagicMock:
 
 
 @pytest.fixture
+def mock_shopping_repository() -> MagicMock:
+    """A mock that implements ShoppingRepositoryProtocol, with no lists stored."""
+    repo = MagicMock()
+    repo.lock_lists = AsyncMock(return_value=[])
+    repo.lists = AsyncMock(return_value=[])
+    repo.items = AsyncMock(return_value=[])
+    repo.create_lists = AsyncMock()
+    repo.update_list = AsyncMock()
+    repo.delete_lists = AsyncMock()
+    repo.insert_items = AsyncMock()
+    repo.update_item = AsyncMock()
+    repo.delete_items = AsyncMock()
+    repo.households_to_rebuild = AsyncMock(return_value=[])
+    return repo
+
+
+@pytest.fixture
 def mock_freezer_meal_repository() -> MagicMock:
     """A mock that implements FreezerMealRepositoryProtocol, with no meals stored."""
     repo = MagicMock()
@@ -294,6 +312,7 @@ def client(
     mock_freezer_pack_repository: MagicMock,
     mock_recipe_repository: MagicMock,
     mock_freezer_meal_repository: MagicMock,
+    mock_shopping_repository: MagicMock,
     mock_join_link_repository: MagicMock,
     fake_clerk: FakeClerk,
     mock_plan_repository: MagicMock,
@@ -317,6 +336,7 @@ def client(
         get_freezer_pack_repository: lambda: mock_freezer_pack_repository,
         get_recipe_repository: lambda: mock_recipe_repository,
         get_freezer_meal_repository: lambda: mock_freezer_meal_repository,
+        get_shopping_repository: lambda: mock_shopping_repository,
         get_join_link_repository: lambda: mock_join_link_repository,
         get_clerk_client: lambda: fake_clerk,
         get_plan_repository: lambda: mock_plan_repository,

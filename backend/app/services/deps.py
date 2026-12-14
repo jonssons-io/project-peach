@@ -24,6 +24,7 @@ from app.repositories.deps import (
     get_push_subscription_repository,
     get_recipe_repository,
     get_settings_repository,
+    get_shopping_repository,
     get_status_repository,
     get_store_category_repository,
     get_thaw_reminder_repository,
@@ -46,6 +47,7 @@ from app.repositories.protocols import (
     PushSubscriptionRepositoryProtocol,
     RecipeRepositoryProtocol,
     SettingsRepositoryProtocol,
+    ShoppingRepositoryProtocol,
     StatusRepositoryProtocol,
     StoreCategoryRepositoryProtocol,
     ThawReminderRepositoryProtocol,
@@ -54,6 +56,7 @@ from app.repositories.protocols import (
 from app.repositories.push_subscriptions import PushSubscriptionRepository
 from app.repositories.recipes import RecipeRepository
 from app.repositories.settings import SettingsRepository
+from app.repositories.shopping import ShoppingRepository
 from app.repositories.thaw_reminders import ThawReminderRepository
 from app.services.calendar import CalendarService
 from app.services.calendar_trigger import CalendarSyncTriggerProtocol
@@ -72,6 +75,7 @@ from app.services.push import PushService
 from app.services.recipe_import import RecipeImportService
 from app.services.recipes import RecipeService
 from app.services.settings import SettingsService
+from app.services.shopping import ShoppingService
 from app.services.status import StatusService
 from app.services.store_categories import StoreCategoryService
 from app.services.thaw_reminders import ThawMoments, ThawPreferenceService, ThawReminderService
@@ -249,6 +253,7 @@ def get_plan_service(
     event_repo: Annotated[EventRepositoryProtocol, Depends(get_event_repository)],
     freezer_meal_repo: Annotated[FreezerMealRepositoryProtocol, Depends(get_freezer_meal_repository)],
     calendar_sync: Annotated[CalendarSyncTriggerProtocol, Depends(get_calendar_sync_trigger)],
+    shopping_repo: Annotated[ShoppingRepositoryProtocol, Depends(get_shopping_repository)],
 ) -> PlanService:
     """Return PlanService with its repositories bound to the request session."""
     return PlanService(
@@ -261,7 +266,15 @@ def get_plan_service(
         freezer_meal_repo,
         calendar_sync=calendar_sync,
         freshness=Freshness(early_max_days=settings.fresh_early_max_days, late_min_days=settings.fresh_late_min_days),
+        shopping=ShoppingService(shopping_repo),
     )
+
+
+def get_shopping_service(
+    shopping_repo: Annotated[ShoppingRepositoryProtocol, Depends(get_shopping_repository)],
+) -> ShoppingService:
+    """Return ShoppingService with its repository bound to the request session."""
+    return ShoppingService(shopping_repo)
 
 
 def get_event_service(
@@ -295,6 +308,7 @@ def plan_service_for(session: AsyncSession) -> PlanService:
         FreezerPackRepository(session),
         EventRepository(session),
         FreezerMealRepository(session),
+        shopping=ShoppingService(ShoppingRepository(session)),
     )
 
 

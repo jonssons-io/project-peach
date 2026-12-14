@@ -225,6 +225,63 @@ class FreezerPackDeduction(Base):
     signature: Mapped[str] = mapped_column(Text, nullable=False)
 
 
+class ShoppingList(Base):
+    """One shopping day's list of the household's active plan (032-shopping-lists)."""
+
+    __tablename__ = "shopping_lists"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_id", "household_id"],
+            ["plans.id", "plans.household_id"],
+            name="shopping_lists_plan_fkey",
+            ondelete="SET NULL",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    plan_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)  # NULL: not the plan's own (hand-added dinners)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)  # big or perishables
+    shopping_day: Mapped[date] = mapped_column(Date, nullable=False)
+    first_day: Mapped[date] = mapped_column(Date, nullable=False)  # the first dinner day the list buys for
+    last_day: Mapped[date] = mapped_column(Date, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ShoppingItem(Base):
+    """A row of a shopping list (032-shopping-lists). What it shows is planned + adjust - settled."""
+
+    __tablename__ = "shopping_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["list_id", "household_id"],
+            ["shopping_lists.id", "shopping_lists.household_id"],
+            name="shopping_items_list_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["ingredient_id", "household_id"],
+            ["ingredients.id", "ingredients.household_id"],
+            name="shopping_items_ingredient_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    list_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    ingredient_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    unit: Mapped[str | None] = mapped_column(Text, nullable=True)
+    store_category_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    planned: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, server_default=text("0"))
+    adjust: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, server_default=text("0"))
+    settled: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, server_default=text("0"))
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="toBuy")
+    at_home_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    origin: Mapped[str] = mapped_column(Text, nullable=False, server_default="recipe")
+
+
 class Recipe(Base):
     """A household's recipe (007-recipes). Names are unique per household (swedish_ci)."""
 

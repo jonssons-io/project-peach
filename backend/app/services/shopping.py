@@ -1,0 +1,409 @@
+"""Shopping lists — the lists of the active plan and what the household does to them (#76).
+
+What the lists hold comes from the plan: `PlanService.shopping_wanted` works out the lists and lines (app/services/
+shopping_build.py), and `sync` reconciles the stored lists with it. A rebuild must never undo what the household did, so
+a row keeps three numbers (032-shopping-lists): `planned`, the only one a rebuild writes; `adjust`, what moves and extra
+items add or take away; and `settled`, what was bought or found at home for good. A row shows `planned + adjust -
+settled` when that is above 0 and is kept when it is not, so what was bought doesn't come back.
+
+Locks: `sync` runs under the plans lock and then locks every list of the household; an item write locks only the list
+or lists it touches, in id order (a move locks two), so the two never wait for each other in a circle. Rows are read
+after the locks are taken.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from decimal import Decimal
+from typing import Protocol
+from uuid import UUID, uuid4
+
+from app.generated.models import (
+    ProblemCode,
+    ShoppingItem,
+    ShoppingItemStatus,
+    ShoppingList,
+)
+from app.repositories.protocols import ShoppingRepositoryProtocol, StoredShoppingItem, StoredShoppingList
+from app.services.errors import not_found, unprocessable
+from app.services.household import Household
+from app.services.shopping_build import BIG, PLAIN_AMOUNT, QUANTUM, Wanted
+
+NOT_FOUND = "Shopping list or item not found."
+TO_BUY = ShoppingItemStatus.TO_BUY.value
+IN_BASKET = ShoppingItemStatus.IN_BASKET.value
+HAVE_AT_HOME = ShoppingItemStatus.HAVE_AT_HOME.value
+NEXT_TIME = ShoppingItemStatus.NEXT_TIME.value
+ZERO = Decimal(0)
+SIDE = "side"
+
+
+class ShoppingChangesProtocol(Protocol):
+    """Told when a household's shopping lists changed, for a push to the phones (#237). Nothing listens yet."""
+
+    def changed(self, household_id: str) -> None: ...
+
+
+class NoShoppingChanges:
+    def changed(self, household_id: str) -> None:
+        pass
+
+
+def _shown(item: StoredShoppingItem) -> bool:
+    return item.amount > 0
+
+
+def _item_model(item: StoredShoppingItem) -> ShoppingItem:
+    # A plain ingredient side has no amount, no unit and nothing at home.
+    plain = item.origin == SIDE
+    amount = item.amount
+    at_home = None if plain or item.at_home_amount is None else min(item.at_home_amount, amount)
+    return ShoppingItem.model_validate(
+        {
+            "id": item.id,
+            "ingredientId": item.ingredient_id,
+            "name": item.name,
+            "amount": None if plain else float(amount),
+            "unit": None if plain else item.unit,
+            "storeCategoryId": item.store_category_id,
+            "status": item.status,
+            "atHomeAmount": None if at_home is None else float(at_home),
+        }
+    )
+
+
+def _list_model(stored: StoredShoppingList, items: Sequence[StoredShoppingItem]) -> ShoppingList:
+    shown = [item for item in items if _shown(item)]
+    return ShoppingList.model_validate(
+        {
+            "id": stored.id,
+            "planId": stored.plan_id,
+            "kind": stored.kind,
+            "shoppingDay": stored.shopping_day,
+            "firstDay": stored.first_day,
+            "lastDay": stored.last_day,
+            "items": [_item_model(item) for item in shown],
+            # Nothing left, and something on the list was bought or found at home for good.
+            "finished": not shown and any(item.settled > 0 for item in items),
+        }
+    )
+
+
+def _clamped(item: StoredShoppingItem, planned: Decimal) -> Decimal | None:
+    """The row's at-home amount once its planned amount is `planned`: never more than what is left."""
+    if item.at_home_amount is None:
+        return None
+    left = planned + item.adjust - item.settled
+    if left <= 0:
+        return None
+    return min(item.at_home_amount, left)
+
+
+class ShoppingService:
+    def __init__(self, repo: ShoppingRepositoryProtocol, changes: ShoppingChangesProtocol | None = None) -> None:
+        self._repo = repo
+        self._changes = changes or NoShoppingChanges()
+
+    # ───────── Rebuild ─────────
+
+    async def sync(self, household_id: str, wanted: Wanted) -> bool:
+        """Make the stored lists match `wanted`, writing only what differs. True when something changed. The caller
+        holds the household's plans lock."""
+        lists = await self._repo.lock_lists(household_id)
+        by_key = {(BIG if stored.kind == BIG else stored.shopping_day): stored for stored in lists}
+        ids: dict[object, UUID] = {}
+        create: list[tuple[UUID, UUID | None, str, object, object, object]] = []
+        changed = False
+        for spec in wanted.lists:
+            existing = by_key.get(spec.key)
+            # A big list belongs to one plan: another plan gets a list of its own.
+            if existing is not None and existing.kind == BIG and existing.plan_id != spec.plan_id:
+                existing = None
+            if existing is None:
+                ids[spec.key] = uuid4()
+                create.append(
+                    (ids[spec.key], spec.plan_id, spec.kind, spec.shopping_day, spec.first_day, spec.last_day)
+                )
+                continue
+            ids[spec.key] = existing.id
+            if (existing.plan_id, existing.shopping_day, existing.first_day, existing.last_day) != (
+                spec.plan_id,
+                spec.shopping_day,
+                spec.first_day,
+                spec.last_day,
+            ):
+                await self._repo.update_list(
+                    household_id, existing.id, spec.plan_id, spec.shopping_day, spec.first_day, spec.last_day
+                )
+                changed = True
+        kept = set(ids.values())
+        stale = [stored.id for stored in lists if stored.id not in kept]
+        if stale:
+            await self._repo.delete_lists(household_id, stale)
+            changed = True
+        if create:
+            await self._repo.create_lists(household_id, create)  # type: ignore[arg-type]
+            changed = True
+        changed = await self._sync_items(household_id, wanted, ids) or changed
+        if changed:
+            self._changes.changed(household_id)
+        return changed
+
+    async def _sync_items(self, household_id: str, wanted: Wanted, ids: dict[object, UUID]) -> bool:
+        listed = set(ids.values())
+        rows = [row for row in await self._repo.items(household_id) if row.list_id in listed] if listed else []
+        existing = {
+            (row.list_id, row.ingredient_id, row.origin == SIDE): row for row in rows if row.ingredient_id is not None
+        }
+        wanted_keys = {
+            (ids[list_key], ingredient_id, plain): line
+            for (list_key, ingredient_id, plain), line in wanted.lines.items()
+        }
+        changed = False
+        for key, line in wanted_keys.items():
+            planned = PLAIN_AMOUNT if line.plain else line.amount
+            row = existing.get(key)
+            if row is None:
+                await self._repo.insert_items(
+                    household_id,
+                    [
+                        StoredShoppingItem(
+                            id=uuid4(),
+                            list_id=key[0],
+                            ingredient_id=key[1],
+                            name=line.name,
+                            unit=line.unit,
+                            store_category_id=line.store_category_id,
+                            planned=planned,
+                            adjust=ZERO,
+                            settled=ZERO,
+                            status=TO_BUY,
+                            at_home_amount=None,
+                            origin=SIDE if line.plain else "recipe",
+                        )
+                    ],
+                )
+                changed = True
+                continue
+            fields: dict[str, object] = {}
+            if row.planned != planned:
+                fields["planned"] = planned
+            if row.name != line.name:
+                fields["name"] = line.name
+            if row.unit != line.unit:
+                fields["unit"] = line.unit
+            if row.store_category_id != line.store_category_id:
+                fields["store_category_id"] = line.store_category_id
+            # What is at home is never more than what is left; the status stays as it is.
+            at_home = _clamped(row, planned)
+            if at_home != row.at_home_amount:
+                fields["at_home_amount"] = at_home
+            if fields:
+                await self._repo.update_item(household_id, row.id, **fields)
+                changed = True
+        for key, row in existing.items():
+            if key in wanted_keys:
+                continue
+            if row.planned == 0 and row.adjust == 0 and row.settled == 0:
+                # Nothing is left of it: neither the plan, a move nor a purchase refers to it.
+                await self._repo.delete_items(household_id, [row.id])
+                changed = True
+                continue
+            fields = {}
+            if row.planned != 0:
+                fields["planned"] = ZERO
+            at_home = _clamped(row, ZERO)
+            if at_home != row.at_home_amount:
+                fields["at_home_amount"] = at_home
+            if fields:
+                await self._repo.update_item(household_id, row.id, **fields)
+                changed = True
+        return changed
+
+    # ───────── Reading ─────────
+
+    async def list(self, household: Household) -> list[ShoppingList]:
+        return await self._models(household.id)
+
+    async def _models(self, household_id: str, list_ids: Sequence[UUID] | None = None) -> list[ShoppingList]:
+        lists = await self._repo.lists(household_id, list_ids)
+        items: dict[UUID, list[StoredShoppingItem]] = {stored.id: [] for stored in lists}
+        for item in await self._repo.items(household_id, list(items)):
+            items[item.list_id].append(item)
+        return [_list_model(stored, items[stored.id]) for stored in lists]
+
+    # ───────── Changes ─────────
+
+    async def _locked(
+        self, household_id: str, list_id: UUID, item_id: UUID | None = None, *, also: UUID | None = None
+    ) -> tuple[list[StoredShoppingList], list[StoredShoppingItem], StoredShoppingItem | None]:
+        """Lock the list (and `also`), and read its rows and the row `item_id`, which must be shown: 404 if the list or
+        the row isn't there."""
+        wanted = {list_id} if also is None else {list_id, also}
+        lists = await self._repo.lock_lists(household_id, wanted)
+        if not any(stored.id == list_id for stored in lists):
+            raise not_found(NOT_FOUND)
+        items = await self._repo.items(household_id, [stored.id for stored in lists])
+        item = None
+        if item_id is not None:
+            item = next((row for row in items if row.id == item_id and row.list_id == list_id and _shown(row)), None)
+            if item is None:
+                raise not_found(NOT_FOUND)
+        return lists, items, item
+
+    async def _item(self, household_id: str, item_id: UUID) -> ShoppingItem:
+        row = next(row for row in await self._repo.items(household_id) if row.id == item_id)
+        return _item_model(row)
+
+    async def set_status(
+        self, household: Household, list_id: UUID, item_id: UUID, status: ShoppingItemStatus
+    ) -> ShoppingItem:
+        _, _, item = await self._locked(household.id, list_id, item_id)
+        if item.status != status.value:
+            await self._repo.update_item(household.id, item_id, status=status.value)
+            self._changes.changed(household.id)
+        return await self._item(household.id, item_id)
+
+    async def set_at_home(
+        self, household: Household, list_id: UUID, item_id: UUID, amount: float | None
+    ) -> ShoppingItem:
+        _, _, item = await self._locked(household.id, list_id, item_id)
+        value = None if amount is None else Decimal(str(amount)).quantize(QUANTUM)
+        if value is not None and value < 0:
+            raise unprocessable(f"amount can't be below 0: {amount}.")
+        value = value or None
+        if value is not None and item.origin == SIDE:
+            raise unprocessable(
+                "An item with no amount (a plain ingredient side) can't have an amount at home.",
+                code=ProblemCode.AT_HOME_NOT_APPLICABLE,
+            )
+        if value is not None and value > item.amount:
+            raise unprocessable(
+                f"amount is more than the item's amount ({float(item.amount)}): {amount}.",
+                code=ProblemCode.AT_HOME_TOO_LARGE,
+            )
+        if value != item.at_home_amount:
+            await self._repo.update_item(household.id, item_id, at_home_amount=value)
+            self._changes.changed(household.id)
+        return await self._item(household.id, item_id)
+
+    async def finish(self, household: Household, list_id: UUID) -> ShoppingList:
+        """What is in the basket is bought for good, and what was left for next time is to buy again. `haveAtHome`
+        waits for the inventory."""
+        _, items, _ = await self._locked(household.id, list_id)
+        changed = False
+        for item in items:
+            if not _shown(item):
+                continue
+            if item.status == IN_BASKET:
+                await self._repo.update_item(
+                    household.id, item.id, settled=item.settled + item.amount, status=TO_BUY, at_home_amount=None
+                )
+            elif item.status == NEXT_TIME:
+                await self._repo.update_item(household.id, item.id, status=TO_BUY)
+            else:
+                continue
+            changed = True
+        if changed:
+            self._changes.changed(household.id)
+        return (await self._models(household.id, [list_id]))[0]
+
+    async def confirm_inventory(self, household: Household) -> list[ShoppingList]:
+        """On every list: what is at home leaves for good, a part at home is taken off the amount for good."""
+        lists = await self._repo.lock_lists(household.id)
+        changed = False
+        for item in await self._repo.items(household.id, [stored.id for stored in lists]):
+            if not _shown(item):
+                continue
+            if item.status == HAVE_AT_HOME:
+                await self._repo.update_item(
+                    household.id, item.id, settled=item.settled + item.amount, status=TO_BUY, at_home_amount=None
+                )
+            elif item.at_home_amount is not None:
+                await self._repo.update_item(
+                    household.id,
+                    item.id,
+                    settled=item.settled + min(item.at_home_amount, item.amount),
+                    at_home_amount=None,
+                )
+            else:
+                continue
+            changed = True
+        if changed:
+            self._changes.changed(household.id)
+        return await self._models(household.id)
+
+    async def move(self, household: Household, list_id: UUID, item_id: UUID, to_list_id: UUID) -> ShoppingList:
+        """Take an item to another list: into the same ingredient's row there when it has one (that row keeps its id,
+        the amounts added, the status `toBuy`), else the row itself goes there, with its id. What leaves the source
+        stays away when it is rebuilt."""
+        lists, items, item = await self._locked(household.id, list_id, item_id, also=to_list_id)
+        if to_list_id == list_id:
+            raise unprocessable("toListId is the item's own list.", code=ProblemCode.MOVE_TO_SAME_LIST)
+        if not any(stored.id == to_list_id for stored in lists):
+            raise not_found(NOT_FOUND)
+        amount = item.amount
+        plain = item.origin == SIDE
+        same = (
+            None
+            if item.ingredient_id is None
+            else next(
+                (
+                    row
+                    for row in items
+                    if row.list_id == to_list_id
+                    and row.ingredient_id == item.ingredient_id
+                    and (row.origin == SIDE) == plain
+                ),
+                None,
+            )
+        )
+        if item.ingredient_id is None:
+            await self._repo.update_item(household.id, item.id, list_id=to_list_id, status=TO_BUY)
+        elif same is not None:
+            await self._repo.update_item(
+                household.id, item.id, adjust=item.adjust - amount, status=TO_BUY, at_home_amount=None
+            )
+            home = None
+            if same.at_home_amount is not None or item.at_home_amount is not None:
+                home = (same.at_home_amount or ZERO) + (item.at_home_amount or ZERO)
+            await self._repo.update_item(
+                household.id,
+                same.id,
+                adjust=same.adjust + amount,
+                status=TO_BUY,
+                at_home_amount=None if plain else home,
+            )
+        else:
+            # The row itself goes to the target with its id, so a change queued for it still finds it. What the plan
+            # needs on the source list stays behind as a row of its own that shows nothing.
+            await self._repo.update_item(
+                household.id,
+                item.id,
+                list_id=to_list_id,
+                planned=ZERO,
+                adjust=amount,
+                settled=ZERO,
+                status=TO_BUY,
+            )
+            await self._repo.insert_items(
+                household.id,
+                [
+                    StoredShoppingItem(
+                        id=uuid4(),
+                        list_id=list_id,
+                        ingredient_id=item.ingredient_id,
+                        name=item.name,
+                        unit=item.unit,
+                        store_category_id=item.store_category_id,
+                        planned=item.planned,
+                        adjust=item.adjust - amount,
+                        settled=item.settled,
+                        status=TO_BUY,
+                        at_home_amount=None,
+                        origin=item.origin,
+                    )
+                ],
+            )
+        self._changes.changed(household.id)
+        return (await self._models(household.id, [to_list_id]))[0]
