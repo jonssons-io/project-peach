@@ -66,6 +66,7 @@ function plan(firstDay = '2026-12-20', lastDay = '2027-01-01'): Plan {
     lastDay,
     status: 'active',
     keepLaterDinners: null,
+    keepHandAddedDinners: null,
     days: daysOf(firstDay, lastDay).map((date, i) => ({
       date,
       dinner: {

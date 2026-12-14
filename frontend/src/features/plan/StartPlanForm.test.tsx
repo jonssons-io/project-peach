@@ -47,7 +47,8 @@ describe('StartPlanForm', () => {
     expect(defaultPeriod(TODAY)).toEqual({
       firstDay: '2026-12-09',
       lastDay: '2026-12-22',
-      keepLaterDinners: true
+      keepLaterDinners: true,
+      keepHandAddedDinners: true
     })
   })
 
@@ -110,7 +111,8 @@ describe('StartPlanForm', () => {
       expect(onSubmit).toHaveBeenCalledWith({
         firstDay: '2026-12-09',
         lastDay: '2026-12-15',
-        keepLaterDinners: true
+        keepLaterDinners: true,
+        keepHandAddedDinners: true
       })
     )
   })
@@ -119,7 +121,8 @@ describe('StartPlanForm', () => {
     renderForm({
       firstDay: '2026-12-09',
       lastDay: '2026-12-10',
-      keepLaterDinners: true
+      keepLaterDinners: true,
+      keepHandAddedDinners: true
     })
     fireEvent.change(
       screen.getByLabelText(tk('planForms.startPlanForm.firstDayLabel'), {
@@ -209,7 +212,8 @@ describe('StartPlanForm', () => {
         expect(onSubmit).toHaveBeenCalledWith({
           firstDay: '2026-12-09',
           lastDay: '2026-12-18',
-          keepLaterDinners: true
+          keepLaterDinners: true,
+          keepHandAddedDinners: true
         })
       )
     })
@@ -269,7 +273,8 @@ describe('StartPlanForm', () => {
         {
           firstDay: '2026-12-09',
           lastDay: '2026-12-10',
-          keepLaterDinners: true
+          keepLaterDinners: true,
+          keepHandAddedDinners: true
         },
         null,
         {
@@ -289,6 +294,7 @@ describe('StartPlanForm', () => {
       lastDay: '2026-12-22',
       status: 'active',
       keepLaterDinners: null,
+      keepHandAddedDinners: null,
       days: daysOf('2026-12-01', '2026-12-22').map((date) => ({
         date,
         dinner: null,
@@ -375,5 +381,111 @@ describe('StartPlanForm', () => {
         })
       )
     })
+  })
+})
+
+describe('StartPlanForm hand-added dinners (#136)', () => {
+  const planned = daysOf('2026-12-20', '2026-12-21').map((date) => ({
+    date,
+    dinner: {
+      recipeId: 'r',
+      recipeName: 'Recept',
+      servings: 4,
+      leftoversOf: null,
+      fromFreezer: [],
+      packs: [],
+      side: null,
+      extra: null
+    },
+    noSuitableOption: null,
+    brokenRules: []
+  }))
+  const period = {
+    firstDay: '2026-12-09',
+    lastDay: '2026-12-20',
+    keepLaterDinners: true
+  }
+  const keepLabel = tk('planForms.startPlanForm.keepHandAdded', {
+    count: 1
+  })
+  const replaces = tk('planForms.startPlanForm.replacesHandAdded', {
+    count: 1
+  })
+
+  function renderWith(inPeriod: typeof planned) {
+    const onSubmit = vi
+      .fn<(value: StartPlanBody) => Promise<void>>()
+      .mockResolvedValue()
+    render(
+      <StartPlanForm
+        today={TODAY}
+        period={period}
+        planned={inPeriod}
+        onSubmit={onSubmit}
+        onCancel={() => {}}
+      />
+    )
+    return onSubmit
+  }
+
+  it('asks to keep the dinners added by hand inside the period, checked by default', async () => {
+    const onSubmit = renderWith(planned)
+    const box = screen.getByRole('checkbox', {
+      name: keepLabel
+    }) as HTMLInputElement
+    expect(box.checked).toBe(true)
+    expect(screen.queryByText(replaces)).toBeNull()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('planForms.startPlanForm.submit')
+      })
+    )
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        ...period,
+        keepHandAddedDinners: true
+      })
+    )
+  })
+
+  it('warns that unchecked dinners are replaced, and sends the choice', async () => {
+    const onSubmit = renderWith(planned)
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: keepLabel
+      })
+    )
+    expect(screen.getByText(replaces)).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('planForms.startPlanForm.submit')
+      })
+    )
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        ...period,
+        keepHandAddedDinners: false
+      })
+    )
+  })
+
+  it('asks nothing and keeps them (true) when no dinner was added by hand', async () => {
+    const onSubmit = renderWith([])
+    expect(
+      screen.queryByRole('checkbox', {
+        name: keepLabel
+      })
+    ).toBeNull()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('planForms.startPlanForm.submit')
+      })
+    )
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        ...period,
+        keepHandAddedDinners: true
+      })
+    )
   })
 })

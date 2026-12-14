@@ -227,3 +227,36 @@ export function eventsPeriodOf(plan: { firstDay: string; lastDay: string }): {
     to
   }
 }
+
+/** The month a day is in, as `YYYY-MM`. */
+export function monthOf(day: string): string {
+  return day.slice(0, 7)
+}
+
+/** The month `count` months after `month` (`YYYY-MM`); negative goes back. */
+export function addMonths(month: string, count: number): string {
+  const [year, index] = month.split('-').map(Number)
+  const total = year * 12 + (index - 1) + count
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
+}
+
+/** The first and last day of a month (`YYYY-MM`). */
+export function monthRange(month: string): {
+  first: string
+  last: string
+} {
+  const first = `${month}-01`
+  return {
+    first,
+    last: addDays(`${addMonths(month, 1)}-01`, -1)
+  }
+}
+
+/** "december 2026" */
+export function formatMonth(month: string): string {
+  const [year, index] = month.split('-').map(Number)
+  return t('plan.dates.monthAndYear', {
+    month: t(`plan.dates.monthLong.${MONTH_KEYS[index - 1]}`),
+    year
+  })
+}

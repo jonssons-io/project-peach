@@ -875,6 +875,7 @@ describe('createPlanMockHandler', () => {
       lastDay: addDays(today(), 3),
       status: 'draft',
       keepLaterDinners: true,
+      keepHandAddedDinners: true,
       days: [
         day(0, REC_FLASKFILE),
         day(1, REC_KOTTFARSSAS),
