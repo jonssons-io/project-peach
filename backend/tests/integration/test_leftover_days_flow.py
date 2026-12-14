@@ -498,7 +498,8 @@ def test_a_planned_box_cant_be_edited_or_removed_and_can_be_eaten_on_a_later_day
     # The eating day eats the box, and it is the same box after a draft is confirmed.
     active = _confirm(client, headers, plan)
     assert _dinner(active, first + timedelta(days=1))["fromFreezer"][0]["mealId"] == box["id"]
-    assert box["id"] in [meal["id"] for meal in _boxes(client, headers)]
+    # The confirmed plan has deducted the box its day eats (#20): it is out of the list, the day still shows it.
+    assert box["id"] not in [meal["id"] for meal in _boxes(client, headers)]
     # Clearing the cooking day drops the box. The reservation goes with it, and an event left with no meal is deleted:
     # the day it was on is planned as usual again.
     cleared = request(

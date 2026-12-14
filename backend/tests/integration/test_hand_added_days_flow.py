@@ -645,22 +645,22 @@ def _packs_of(client, headers, day: date) -> list[tuple[str, int, int]]:
     return [(p["packId"], p["size"], p["amount"]) for p in shown["dinner"]["packs"]]
 
 
-def test_a_hand_added_dinner_claims_packs_in_date_order_and_gives_them_back(client, household, freezer, today):
+def test_a_hand_added_dinner_holds_its_pack_and_gives_it_back_when_it_goes(client, household, freezer, today):
     _, headers = household
     pack = freezer.pack("filé", "Fläskfilé", 600)
     early, late = today + timedelta(days=30), today + timedelta(days=45)
     assert _put(client, headers, late, freezer.recipes["Filépanna"]).status_code == 200
     assert _packs_of(client, headers, late) == [(pack, 600, 600)]
 
+    # The later day holds the pack since it was placed (#20): a day placed after it doesn't take it, whatever the dates.
     placed = _put(client, headers, early, freezer.recipes["Filégryta"]).json()
 
-    assert [(p["packId"]) for p in placed["dinner"]["packs"]] == [pack]
-    assert _packs_of(client, headers, late) == []
-    # Removing or replacing the earlier one gives the pack back to the later one.
-    assert _put(client, headers, early, freezer.recipes["Filépanna"]).status_code == 200
+    assert placed["dinner"]["packs"] == []
+    assert _packs_of(client, headers, late) == [(pack, 600, 600)]
+    # The day that holds it going gives the pack back, and the next pass hands it to the earlier day.
+    assert _delete(client, headers, late).status_code == 204
     assert _packs_of(client, headers, early) == [(pack, 600, 600)]
     assert _delete(client, headers, early).status_code == 204
-    assert _packs_of(client, headers, late) == [(pack, 600, 600)]
 
 
 def test_a_draft_over_a_hand_added_day_claims_its_pack_until_the_draft_is_discarded(client, household, freezer, today):
