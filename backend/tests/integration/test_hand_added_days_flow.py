@@ -790,6 +790,53 @@ def test_a_hand_added_dinner_gets_thaw_reminders_like_any_cooking_day(client, lo
     _wait_for(lambda: _armed(org_id) == [], f"no moments, armed: {_armed(org_id)}")
 
 
+def test_a_hand_added_dinner_gets_the_thaw_line_in_its_calendar_entry(client, local_jwt_secret, today):
+    _, headers = _member(local_jwt_secret)
+    recipes = _calendar_kitchen(client, headers)
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    beef = next(
+        i for i in request(client, "GET", "/api/v1/ingredients", headers=headers).json() if i["name"] == "Nötfärs"
+    )
+    fields = {k: v for k, v in beef.items() if k != "id"} | {
+        "fresh": False,
+        "canBeFrozen": True,
+        "freezerMode": "loose",
+        "thawDaysAhead": 1,
+    }
+    saved = request(client, "PUT", f"/api/v1/ingredients/{beef['id']}", headers=headers, json=fields)
+    assert saved.status_code == 200, saved.text
+    day, evening_before = today + timedelta(days=45), today + timedelta(days=44)
+
+    def descriptions() -> dict[str, str]:
+        events = httpx.get(
+            f"{os.environ['LIVE_FAKE_GOOGLE_URL']}/test/calendars/{calendar_id}/events", timeout=10.0
+        ).json()["items"]
+        return {e["start"]["date"]: e["description"] for e in events if e.get("status") != "cancelled"}
+
+    # The Tacos day is hand-added; its reminder is the evening before, which has no dinner entry yet: no line.
+    assert _put(client, headers, day, recipes["Tacos"]).status_code == 200
+    _wait_shown(calendar_id, {day.isoformat(): "🌮 Tacos"})
+    assert descriptions() == {day.isoformat(): f"http://localhost:5173/?day={day}"}
+
+    # A dinner, hand-added too, on the evening before gets the line: the reminder's day has an entry now.
+    assert _put(client, headers, evening_before, recipes["Fläskfilé"]).status_code == 200
+    _wait_shown(calendar_id, {evening_before.isoformat(): "🐷 Fläskfilé", day.isoformat(): "🌮 Tacos"})
+    _wait_for(
+        lambda: descriptions().get(evening_before.isoformat(), "").startswith("Kom ihåg att tina "),
+        f"the thaw line on the day before, now {descriptions()}",
+    )
+    assert descriptions()[day.isoformat()] == f"http://localhost:5173/?day={day}"
+
+    # Removing the Tacos day removes the line with it.
+    assert _delete(client, headers, day).status_code == 204
+    _wait_shown(calendar_id, {evening_before.isoformat(): "🐷 Fläskfilé"})
+    _wait_for(
+        lambda: descriptions() == {evening_before.isoformat(): f"http://localhost:5173/?day={evening_before}"},
+        f"the line to go, now {descriptions()}",
+    )
+
+
 # ───────── Races ─────────
 
 

@@ -74,7 +74,7 @@ from app.services.recipes import RecipeService
 from app.services.settings import SettingsService
 from app.services.status import StatusService
 from app.services.store_categories import StoreCategoryService
-from app.services.thaw_reminders import ThawPreferenceService, ThawReminderService
+from app.services.thaw_reminders import ThawMoments, ThawPreferenceService, ThawReminderService
 from app.services.usual_items import UsualItemService
 from app.services.web_push import PushSenderProtocol, WebPushSender
 
@@ -296,6 +296,11 @@ def plan_service_for(session: AsyncSession) -> PlanService:
         EventRepository(session),
         FreezerMealRepository(session),
     )
+
+
+def thaw_moments_for(session: AsyncSession) -> ThawMoments:
+    """What the active plan wants thawed and when, on the worker's own session. Not a FastAPI dependency."""
+    return ThawMoments(plan_service_for(session), RecipeRepository(session), IngredientRepository(session))
 
 
 def thaw_reminder_service_for(session: AsyncSession) -> ThawReminderService:

@@ -128,24 +128,20 @@ class ThawPreferenceService:
         return ThawReminders(enabled=body.enabled)
 
 
-class ThawReminderService:
+class ThawMoments:
+    """What the active plan wants to take out of the freezer, and when: the one place the moments, their items and
+    their amounts are worked out. The push (ThawReminderService) and the calendar line (app/services/calendar_sync.py)
+    both read it, so they always agree."""
+
     def __init__(
         self,
-        repo: ThawReminderRepositoryProtocol,
-        push_repo: PushSubscriptionRepositoryProtocol,
         plans: PlanService,
         recipe_repo: RecipeRepositoryProtocol,
         ingredient_repo: IngredientRepositoryProtocol,
-        clerk: ClerkClientProtocol,
-        sender: PushSenderProtocol,
     ) -> None:
-        self._repo = repo
-        self._push = push_repo
         self._plans = plans
         self._recipes = recipe_repo
         self._ingredients = ingredient_repo
-        self._clerk = clerk
-        self._sender = sender
 
     async def wanted(self, household_id: str, today: date) -> dict[datetime, ThawReminder]:
         """What the household's active plan wants reminders for, by moment, for the dinners from `today` on."""
@@ -188,6 +184,37 @@ class ThawReminderService:
             key=lambda item: (item.day, _alphabetical(item.name)),
         )
         return ThawReminder(moment=moment, items=tuple(items))
+
+    async def calendar_lines(self, household_id: str, today: date) -> dict[date, str]:
+        """The thaw line for each day's calendar entry, from `today` on: the push's text for each moment that falls on
+        the day (Stockholm time), the morning's before the evening's, one per line. A day with no moment has none."""
+        wanted = await self.wanted(household_id, today)
+        lines: dict[date, list[str]] = defaultdict(list)
+        for moment in sorted(wanted):
+            lines[moment.astimezone(STOCKHOLM).date()].append(wanted[moment].message().body)
+        return {day: "\n".join(texts) for day, texts in lines.items()}
+
+
+class ThawReminderService:
+    def __init__(
+        self,
+        repo: ThawReminderRepositoryProtocol,
+        push_repo: PushSubscriptionRepositoryProtocol,
+        plans: PlanService,
+        recipe_repo: RecipeRepositoryProtocol,
+        ingredient_repo: IngredientRepositoryProtocol,
+        clerk: ClerkClientProtocol,
+        sender: PushSenderProtocol,
+    ) -> None:
+        self._repo = repo
+        self._push = push_repo
+        self._moments = ThawMoments(plans, recipe_repo, ingredient_repo)
+        self._clerk = clerk
+        self._sender = sender
+
+    async def wanted(self, household_id: str, today: date) -> dict[datetime, ThawReminder]:
+        """What the household's active plan wants reminders for, by moment, for the dinners from `today` on."""
+        return await self._moments.wanted(household_id, today)
 
     async def prepare(self, household_id: str) -> list[ThawReminder]:
         """Reconcile the armed moments with the plan, and claim the ones that are due. The caller commits before it
