@@ -10,7 +10,12 @@ import {
   DEFAULT_SETTINGS,
   settingsQueryOptions
 } from '@/features/settings/settings'
-import { type Recipe, recipesQueryOptions, useSaveRecipe } from './api'
+import {
+  type Recipe,
+  type RecipeDraft,
+  recipesQueryOptions,
+  useSaveRecipe
+} from './api'
 import { recipeSaveErrorMessage } from './labels'
 import { allSpecialTags } from './protein'
 import { RecipeForm } from './RecipeForm'
@@ -18,6 +23,8 @@ import { RecipeForm } from './RecipeForm'
 type RecipeEditorProps = {
   /** The recipe to edit. Leave out to add a new one. */
   recipe?: Recipe
+  /** A recipe read from a link, to review as a new recipe (#249). */
+  draft?: RecipeDraft
   onCancel: () => void
   /** Called with the saved recipe. */
   onSaved: (recipe: Recipe) => void
@@ -30,7 +37,12 @@ type RecipeEditorProps = {
  * It fills its container: the fields scroll and the buttons stay at the
  * bottom.
  */
-export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
+export function RecipeEditor({
+  recipe,
+  draft,
+  onCancel,
+  onSaved
+}: RecipeEditorProps) {
   const { t } = useTranslation()
   const ingredients = useQuery(ingredientsQueryOptions())
   // Optional extras: the form works without them.
@@ -75,6 +87,7 @@ export function RecipeEditor({ recipe, onCancel, onSaved }: RecipeEditorProps) {
   return (
     <RecipeForm
       recipe={recipe}
+      draft={draft}
       ingredients={ingredients.data}
       recipes={recipes.data ?? []}
       families={families.data ?? []}

@@ -62,6 +62,7 @@ from app.services.events import EventService
 from app.services.freezer_meals import FreezerMealService
 from app.services.freezer_packs import FreezerPackService
 from app.services.household import HouseholdService
+from app.services.ingredient_lines import IngredientLineService
 from app.services.ingredients import IngredientService
 from app.services.join_links import JoinLinkService
 from app.services.planner import Freshness
@@ -113,9 +114,17 @@ def get_push_service(
     return PushService(push_repo, sender, extra_origins=settings.local_push_service_origins_list)
 
 
-def get_recipe_import_service() -> RecipeImportService:
+def get_ingredient_line_service(
+    ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
+) -> IngredientLineService:
+    return IngredientLineService(ingredient_repo)
+
+
+def get_recipe_import_service(
+    lines: Annotated[IngredientLineService, Depends(get_ingredient_line_service)],
+) -> RecipeImportService:
     """RecipeImportService with a page fetcher that may also reach the local fake recipe site (APP_ENV=local)."""
-    return RecipeImportService(PageFetcher(allowed_origins=settings.local_import_fetch_origins_list))
+    return RecipeImportService(PageFetcher(allowed_origins=settings.local_import_fetch_origins_list), lines)
 
 
 @lru_cache(maxsize=1)
