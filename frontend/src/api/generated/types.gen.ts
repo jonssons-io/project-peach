@@ -3855,6 +3855,39 @@ export type GetCurrentPlansResponses = {
 
 export type GetCurrentPlansResponse = GetCurrentPlansResponses[keyof GetCurrentPlansResponses];
 
+export type ClearCurrentPlansData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/plans/current/clear';
+};
+
+export type ClearCurrentPlansErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ClearCurrentPlansError = ClearCurrentPlansErrors[keyof ClearCurrentPlansErrors];
+
+export type ClearCurrentPlansResponses = {
+    /**
+     * The plans after clearing.
+     */
+    200: CurrentPlans;
+};
+
+export type ClearCurrentPlansResponse = ClearCurrentPlansResponses[keyof ClearCurrentPlansResponses];
+
 export type GetPlanLengthSuggestionData = {
     body?: never;
     path?: never;
