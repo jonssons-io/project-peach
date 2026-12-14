@@ -10,6 +10,8 @@ function plan(firstDay: string, lastDay: string, status: Plan['status']): Plan {
     firstDay,
     lastDay,
     status,
+    keepLaterDinners: status === 'draft' ? true : null,
+    keepHandAddedDinners: status === 'draft' ? true : null,
     days: daysOf(firstDay, lastDay).map((date) => ({
       date,
       dinner: null,

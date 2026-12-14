@@ -47,7 +47,8 @@ describe('StartPlanForm', () => {
     expect(defaultPeriod(TODAY)).toEqual({
       firstDay: '2026-12-09',
       lastDay: '2026-12-22',
-      keepLaterDinners: true
+      keepLaterDinners: true,
+      keepHandAddedDinners: true
     })
   })
 
@@ -110,7 +111,8 @@ describe('StartPlanForm', () => {
       expect(onSubmit).toHaveBeenCalledWith({
         firstDay: '2026-12-09',
         lastDay: '2026-12-15',
-        keepLaterDinners: true
+        keepLaterDinners: true,
+        keepHandAddedDinners: true
       })
     )
   })
@@ -119,7 +121,8 @@ describe('StartPlanForm', () => {
     renderForm({
       firstDay: '2026-12-09',
       lastDay: '2026-12-10',
-      keepLaterDinners: true
+      keepLaterDinners: true,
+      keepHandAddedDinners: true
     })
     fireEvent.change(
       screen.getByLabelText(tk('planForms.startPlanForm.firstDayLabel'), {
@@ -209,7 +212,8 @@ describe('StartPlanForm', () => {
         expect(onSubmit).toHaveBeenCalledWith({
           firstDay: '2026-12-09',
           lastDay: '2026-12-18',
-          keepLaterDinners: true
+          keepLaterDinners: true,
+          keepHandAddedDinners: true
         })
       )
     })
@@ -269,7 +273,8 @@ describe('StartPlanForm', () => {
         {
           firstDay: '2026-12-09',
           lastDay: '2026-12-10',
-          keepLaterDinners: true
+          keepLaterDinners: true,
+          keepHandAddedDinners: true
         },
         null,
         {
@@ -289,6 +294,7 @@ describe('StartPlanForm', () => {
       lastDay: '2026-12-22',
       status: 'active',
       keepLaterDinners: null,
+      keepHandAddedDinners: null,
       days: daysOf('2026-12-01', '2026-12-22').map((date) => ({
         date,
         dinner: null,

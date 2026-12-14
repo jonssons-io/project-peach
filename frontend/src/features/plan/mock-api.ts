@@ -1450,7 +1450,7 @@ export function createPlanMockHandler({
       } satisfies CurrentPlans)
     }
 
-    // TODO(#138): clearing all planned dinners (#139), see clear-mock-api.ts.
+    // Clearing all planned dinners (#139), see clear-mock-api.ts.
     if (pathname === '/api/v1/plans/current/clear' && method === 'POST') {
       ;({ active, draft } = clearedPlans(active, today()))
       return Response.json({
@@ -1640,7 +1640,8 @@ export function createPlanMockHandler({
         lastDay: body.lastDay,
         status: 'draft',
         days: generate(body),
-        keepLaterDinners: body.keepLaterDinners ?? true
+        keepLaterDinners: body.keepLaterDinners ?? true,
+        keepHandAddedDinners: body.keepHandAddedDinners ?? true
       }
       return Response.json(presented(draft), {
         status: 201

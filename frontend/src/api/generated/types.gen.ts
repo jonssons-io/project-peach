@@ -1056,6 +1056,10 @@ export type PlanInput = {
      * Only matters while the household has an active plan with days after `lastDay`. When the draft is confirmed, true keeps those days and false deletes them (see `confirmPlan`). The draft stores it and `Plan.keepLaterDinners` returns it. The draft's own gaps look at the later days only while they are kept. Left out, it is true.
      */
     keepLaterDinners?: boolean;
+    /**
+     * Only matters while the household has hand-added dinners (see **Hand-added days** in `Plan`) inside the period from today on. True keeps them: they become days of the draft with their recipe, servings and side, the other days are proposed around them (their recipe, main protein and protein family count for the gaps, and no leftovers day is made on them), and confirming keeps them as days of the plan, except a copy the draft's operations changed, where the draft's day wins. False replaces them: confirming deletes them, and they don't count for the draft's gaps. The draft stores it and `Plan.keepHandAddedDinners` returns it. `keepLaterDinners` doesn't affect them. Left out, it is true.
+     */
+    keepHandAddedDinners?: boolean;
 };
 
 /**
@@ -1538,6 +1542,60 @@ export type RecipeGapRule = {
  * then kept towards the days on both sides. A cooking day's servings follow its leftovers days, and a
  * leftovers day eats whatever its cooking day cooks, as the plan is read.
  *
+ * **Hand-added days** (#135): a dinner can also be put on any day from today on without starting a plan, with
+ * the day-level operations `listPlanDays`, `listDayCandidates`, `setDayDinner` and `clearDayDinner`, which take
+ * a date and no plan id. A date inside the active plan's span (its first to its last day, gaps included) is a
+ * day of that plan, and the day-level operations edit it exactly as `setPlanDayDinner` and
+ * `clearPlanDayDinner` would. A date outside the span is a hand-added day: it belongs to the household and
+ * no plan, it exists only while it has a dinner, and it looks like any other `PlanDay`. A hand-added dinner
+ * gets what any planned dinner gets: servings, a side, freezer packs (claimed like an active plan's cooking
+ * day, see **Freezer packs**), a Google Calendar entry and thaw reminders, and removing or replacing it gives
+ * the packs back and removes the entry. Its extra is always `none`: no leftovers day and no ready-made box is
+ * made around it, and a surplus from an oversized pack becomes its own servings, as for a recipe that is not
+ * **Shopping lists** (#76, not built yet): a hand-added dinner is a plan day like any other for them. Which list it
+ * lands on is decided by the shopping-list contract, which must read the hand-added days next to the active
+ * plan's; nothing in #135 builds it. **`brokenRules`** look at hand-added days both ways: a hand-added day's
+ * look at the active plan's days and the other hand-added days before and after it, and an active plan day's
+ * (and a draft day's, outside the draft's own period) look at the hand-added days next to it. **Past
+ * hand-added days** are kept as history, with no clean-up: like the past days of a plan they count for the gaps
+ * that look back and claim nothing. **Clearing the plan** (#138) never touches hand-added days: only the active
+ * plan's days are the plan's days. The `422`s of the day-level operations have no problem code, like those of
+ * `setPlanDayDinner`.
+ *
+ * The hand-added days are never a plan to the API: `getCurrentPlans` never returns them as `active` or `draft`, they
+ * have no plan id, every operation that takes a `planId` answers `404` for the one that holds them, and they never
+ * make a plan "active" for any rule about the active plan (`confirmPlan` starts the household's plan, or merges,
+ * as if they weren't there). What reads them, besides the day-level operations: the freezer packs a dinner claims
+ * (including the plan length suggestion's), the planner's gaps and the candidates, the calendar entries and the
+ * thaw reminders. Those read the confirmed days, the active plan's and the hand-added ones, from today on, so
+ * a hand-added day before today claims no pack, sends no reminder and gets no entry, like a past day of a plan.
+ * leftover friendly (see **Extra servings and packs**). Its events apply as on any day, except that a day
+ * with a `noDinner` or `needLeftovers` event takes no dinner. A draft never lists or changes a hand-added
+ * day, and a hand-added day is no `PlanDay` of a draft until the draft is started with it kept (below).
+ * Starting a plan with `keepHandAddedDinners` true (the default) copies the hand-added days of its period from
+ * today on into the draft as ordinary days, with their recipe, servings and side (an extra is always `none`),
+ * and proposes the other days around them. The hand-added days themselves stay as they are, so discarding
+ * the draft changes nothing. A copy that no draft operation has touched is still the hand-added day: at
+ * confirm it takes the hand-added day as it is then, so one changed since the start takes the draft's day on
+ * its date, and one taken away meanwhile becomes an empty day, never a dinner again. **Any edit of a copy
+ * through the draft's operations** (`clearPlanDayDinner`, `rerollPlanDay`, `swapPlanDays`, `setPlanDayDinner`,
+ * `setPlanDaySide`, `setPlanDayExtra`, and the planner proposing the day again for an event) makes it an
+ * ordinary draft day: at confirm the draft's day wins on that date and the hand-added day there is replaced,
+ * whatever it has become since. A hand-added day added after the draft started, on a date where the draft
+ * has an unedited (proposed) day, replaces that day at confirm with `true`, and is replaced by the draft's day
+ * with `false`, which is intended. While the draft exists its copy claims the packs on its date and the
+ * hand-added day claims none (the draft first, as for a draft's days over the active plan's), so no pack is
+ * claimed twice, and the days read the packs in date order. With `keepHandAddedDinners` false, confirming
+ * deletes the hand-added days inside the draft's period (the new plan replaces everything there). Either way
+ * the hand-added days outside the period are never touched, and `keepLaterDinners` decides only about the
+ * active plan's own days after the period. `keepHandAddedDinners` and the replacing only concern hand-added
+ * days from today on: past ones stay as history in every case. A hand-added day that ends up between the
+ * merged plan's
+ * first and last day becomes an ordinary day of it, in place of an empty gap day. The gap rules look at
+ * hand-added days both ways, like at an active plan's days: a draft's gaps look back at them before its
+ * period and forward at them after it, and `listSlotCandidates` and `listDayCandidates` count them next to
+ * the plan's other days.
+ *
  * **Editing by hand**, on the draft and the active plan, from today on: `swapPlanDays` swaps two days'
  * dinners or moves one to an empty day, `rerollPlanDay` gives a day another recipe that passes its rules,
  * `setPlanDayDinner` places any main, `clearPlanDayDinner` takes a dinner away, and `setPlanDaySide` changes
@@ -1639,6 +1697,10 @@ export type Plan = {
      * A draft's `keepLaterDinners` from `createPlan`: what confirming does with the active plan's days after the draft's last day. Null on an active plan.
      */
     keepLaterDinners: boolean | null;
+    /**
+     * A draft's `keepHandAddedDinners` from `createPlan`: whether the hand-added dinners inside its period are kept (true) or replaced (false) when it is confirmed. Null on an active plan.
+     */
+    keepHandAddedDinners: boolean | null;
     /**
      * Every day from `firstDay` to `lastDay`, in date order, one entry per day.
      */
@@ -3793,6 +3855,39 @@ export type GetCurrentPlansResponses = {
 
 export type GetCurrentPlansResponse = GetCurrentPlansResponses[keyof GetCurrentPlansResponses];
 
+export type ClearCurrentPlansData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/plans/current/clear';
+};
+
+export type ClearCurrentPlansErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ClearCurrentPlansError = ClearCurrentPlansErrors[keyof ClearCurrentPlansErrors];
+
+export type ClearCurrentPlansResponses = {
+    /**
+     * The plans after clearing.
+     */
+    200: CurrentPlans;
+};
+
+export type ClearCurrentPlansResponse = ClearCurrentPlansResponses[keyof ClearCurrentPlansResponses];
+
 export type GetPlanLengthSuggestionData = {
     body?: never;
     path?: never;
@@ -4434,3 +4529,180 @@ export type RerollPlanDayResponses = {
 };
 
 export type RerollPlanDayResponse = RerollPlanDayResponses[keyof RerollPlanDayResponses];
+
+export type ListPlanDaysData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The first day, as `YYYY-MM-DD`.
+         */
+        from: string;
+        /**
+         * The last day, as `YYYY-MM-DD`. At most 99 days after `from`.
+         */
+        to: string;
+    };
+    url: '/api/v1/plans/days';
+};
+
+export type ListPlanDaysErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListPlanDaysError = ListPlanDaysErrors[keyof ListPlanDaysErrors];
+
+export type ListPlanDaysResponses = {
+    /**
+     * The planned days in the range, earliest first. Empty when there are none.
+     */
+    200: Array<PlanDay>;
+};
+
+export type ListPlanDaysResponse = ListPlanDaysResponses[keyof ListPlanDaysResponses];
+
+export type ListDayCandidatesData = {
+    body?: never;
+    path: {
+        /**
+         * The day, as `YYYY-MM-DD`.
+         */
+        date: string;
+    };
+    query?: {
+        /**
+         * As for `listSlotCandidates`: an ingredient id, `none` or `unclaimed`.
+         */
+        protein?: string;
+    };
+    url: '/api/v1/plans/days/{date}/candidates';
+};
+
+export type ListDayCandidatesErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ListDayCandidatesError = ListDayCandidatesErrors[keyof ListDayCandidatesErrors];
+
+export type ListDayCandidatesResponses = {
+    /**
+     * The day's candidates, fewest broken rules first.
+     */
+    200: Array<SlotCandidate>;
+};
+
+export type ListDayCandidatesResponse = ListDayCandidatesResponses[keyof ListDayCandidatesResponses];
+
+export type ClearDayDinnerData = {
+    body?: never;
+    path: {
+        /**
+         * The day, as `YYYY-MM-DD`.
+         */
+        date: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/days/{date}/dinner';
+};
+
+export type ClearDayDinnerErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type ClearDayDinnerError = ClearDayDinnerErrors[keyof ClearDayDinnerErrors];
+
+export type ClearDayDinnerResponses = {
+    /**
+     * The day has no dinner any more.
+     */
+    204: void;
+};
+
+export type ClearDayDinnerResponse = ClearDayDinnerResponses[keyof ClearDayDinnerResponses];
+
+export type SetDayDinnerData = {
+    body: PlanDayDinnerInput;
+    path: {
+        /**
+         * The day, as `YYYY-MM-DD`.
+         */
+        date: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/days/{date}/dinner';
+};
+
+export type SetDayDinnerErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type SetDayDinnerError = SetDayDinnerErrors[keyof SetDayDinnerErrors];
+
+export type SetDayDinnerResponses = {
+    /**
+     * The day, with its new dinner.
+     */
+    200: PlanDay;
+};
+
+export type SetDayDinnerResponse = SetDayDinnerResponses[keyof SetDayDinnerResponses];

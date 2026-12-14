@@ -118,6 +118,7 @@ const plan: Plan = {
   lastDay: '2026-12-15',
   status: 'draft',
   keepLaterDinners: true,
+  keepHandAddedDinners: true,
   days: [
     {
       date: '2026-12-15',

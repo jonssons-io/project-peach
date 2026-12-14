@@ -198,7 +198,8 @@ export function PlanPage() {
                 period: {
                   firstDay: plan.firstDay,
                   lastDay: plan.lastDay,
-                  keepLaterDinners: plan.keepLaterDinners ?? true
+                  keepLaterDinners: plan.keepLaterDinners ?? true,
+                  keepHandAddedDinners: plan.keepHandAddedDinners ?? true
                 }
               })
             }

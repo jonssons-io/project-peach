@@ -20,6 +20,7 @@ function plan(firstDay: string, lastDay: string): Plan {
     lastDay,
     status: 'active',
     keepLaterDinners: null,
+    keepHandAddedDinners: null,
     days: days(firstDay, lastDay)
   }
 }

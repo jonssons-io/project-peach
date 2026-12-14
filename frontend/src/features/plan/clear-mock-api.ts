@@ -1,5 +1,5 @@
 // The in-memory stand-in for POST /api/v1/plans/current/clear (#139), only
-// used with VITE_MOCK_API=true. TODO(#138): remove once the endpoint exists.
+// used with VITE_MOCK_API=true.
 import type { Plan } from './api'
 
 /**
