@@ -784,11 +784,27 @@ class PlanDayFields:
     # The ready-made meals the planner gave the day when no recipe fit it (#239), in the order they are shown: a freezer
     # day with no event, which has no dinner of its own. Saving the day writes exactly these as its reservations.
     meals: tuple[EventMeal, ...] = ()
+    # A draft's day copied from a hand-added day when the draft was started (#135); see 030-keep-hand-added-dinners.
+    from_hand: bool = False
+    # A copy that a draft operation changed since the draft started: at confirm the draft's day wins (#135).
+    copy_edited: bool = False
+
+
+# The plan statuses, as stored. The hand-added days (#135) are a plan with status `hand`; everything that reads "the
+# confirmed days" must read CONFIRMED_STATUSES, and everything that counts every day a plan can hold PLAN_STATUSES.
+# Never write `active` alone where a hand-added dinner must count too (claims, reminders, calendar entries, gaps,
+# shopping lists #76, stash deduction #20).
+DRAFT_STATUS = "draft"
+ACTIVE_STATUS = "active"
+HAND_STATUS = "hand"
+CONFIRMED_STATUSES = (ACTIVE_STATUS, HAND_STATUS)
+PLAN_STATUSES = (DRAFT_STATUS, ACTIVE_STATUS, HAND_STATUS)
 
 
 @dataclass(frozen=True)
 class StoredPlan:
-    """A plan with every day of its period, in date order. `status` is the API's value, `draft` or `active`."""
+    """A plan with every day of its period, in date order. `status` is the API's value, `draft` or `active`, or `hand`
+    for the household's hand-added days (#135), which has a day only where there is a dinner."""
 
     id: UUID
     status: str
@@ -797,6 +813,8 @@ class StoredPlan:
     days: tuple[PlanDayFields, ...]
     # A draft's choice for the active plan's days after its last day: kept, or deleted when it is confirmed (#84).
     keep_later_dinners: bool = True
+    # A draft's choice for the hand-added dinners in its period: kept, or replaced when it is confirmed (#135).
+    keep_hand_added_dinners: bool = True
 
 
 class PlanRepositoryProtocol(Protocol):
@@ -811,11 +829,31 @@ class PlanRepositoryProtocol(Protocol):
         ...
 
     async def get(self, household_id: str, plan_id: UUID) -> StoredPlan | None:
-        """One of the household's plans, or None if it has none with this id."""
+        """One of the household's draft or active plans, or None if it has none with this id (the hand-added days are
+        `get_hand`)."""
         ...
 
     async def find_current(self, household_id: str, status: str, today: date) -> StoredPlan | None:
         """The household's plan with this status whose last day is today or later, or None."""
+        ...
+
+    async def get_hand(self, household_id: str) -> StoredPlan | None:
+        """The household's hand-added days (#135) as a plan with status `hand`, or None when it has none. It is not
+        contiguous: it has a row only for each day with a dinner, and its period is the earliest to the latest."""
+        ...
+
+    async def planned_days_between(self, household_id: str, since: date, until: date) -> list[StoredPlan]:
+        """The household's confirmed plans, expired ones too, and its hand-added days, that have a day from `since`
+        to `until`: each whole, earliest first."""
+        ...
+
+    async def save_hand_day(self, household_id: str, day: PlanDayFields) -> UUID:
+        """Save a hand-added day with a dinner, making the hand plan with it when there is none, and widening its
+        period. Returns the hand plan's id."""
+        ...
+
+    async def delete_hand_day(self, household_id: str, day: date) -> bool:
+        """Delete a hand-added day (the hand plan goes with its last day). False when there is none on that date."""
         ...
 
     async def last_planned(self, household_id: str, since: date, before: date) -> dict[UUID, date]:
@@ -829,6 +867,7 @@ class PlanRepositoryProtocol(Protocol):
         last_day: date,
         days: Sequence[PlanDayFields],
         keep_later_dinners: bool = True,
+        keep_hand_added_dinners: bool = True,
     ) -> StoredPlan:
         """Delete the household's draft, if any, and save a new one with these days."""
         ...
@@ -850,8 +889,9 @@ class PlanRepositoryProtocol(Protocol):
         delete the draft and give the active plan its new period. Returns the merged plan."""
         ...
 
-    async def activate(self, household_id: str, plan_id: UUID) -> StoredPlan:
-        """Make the household's draft with this id active."""
+    async def activate(self, household_id: str, plan_id: UUID, today: date) -> StoredPlan:
+        """Make the household's draft with this id active. It replaces the hand-added days in its period from `today`
+        on."""
         ...
 
     async def delete(self, household_id: str, plan_id: UUID) -> bool:

@@ -153,7 +153,7 @@ def test_a_plan_is_started_and_confirmed(client, household, today):
 
     confirmed = request(client, "POST", f"/api/v1/plans/{plan['id']}/confirm", headers=headers)
     assert confirmed.status_code == 200, confirmed.text
-    assert confirmed.json() == {**plan, "status": "active", "keepLaterDinners": None}
+    assert confirmed.json() == {**plan, "status": "active", "keepLaterDinners": None, "keepHandAddedDinners": None}
     assert request(client, "GET", "/api/v1/plans/current", headers=headers).json() == {
         "active": confirmed.json(),
         "draft": None,

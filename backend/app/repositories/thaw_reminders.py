@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Plan, ThawReminder, ThawReminderPreference
+from app.repositories.protocols import CONFIRMED_STATUSES
 
 
 class ThawReminderRepository:
@@ -45,7 +46,7 @@ class ThawReminderRepository:
         return {row.user_id: row.enabled for row in rows}
 
     async def households_to_check(self, today: date) -> list[str]:
-        with_plan = select(Plan.household_id).where(Plan.status == "active", Plan.last_day >= today)
+        with_plan = select(Plan.household_id).where(Plan.status.in_(CONFIRMED_STATUSES), Plan.last_day >= today)
         with_reminders = select(ThawReminder.household_id).where(ThawReminder.sent_at.is_(None))
         return list(await self._session.scalars(union(with_plan, with_reminders)))
 

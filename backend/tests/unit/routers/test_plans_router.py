@@ -66,7 +66,7 @@ def plan(
 def save_draft(mock_plan_repository):
     """replace_draft returns what it was given, as the real one does."""
 
-    async def _replace(household_id, first_day, last_day, days, keep_later_dinners=True):
+    async def _replace(household_id, first_day, last_day, days, keep_later_dinners=True, keep_hand_added_dinners=True):
         return StoredPlan(
             id=PLAN_ID,
             status="draft",
@@ -74,6 +74,7 @@ def save_draft(mock_plan_repository):
             last_day=last_day,
             days=tuple(days),
             keep_later_dinners=keep_later_dinners,
+            keep_hand_added_dinners=keep_hand_added_dinners,
         )
 
     mock_plan_repository.replace_draft.side_effect = _replace
@@ -178,14 +179,14 @@ def test_create_plan_locks_the_plans_before_checking_and_replacing_the_draft(
     # Everything is read after the lock, and the draft is replaced last.
     assert calls.mock_calls[0] == call.lock_plans(local_org_id)
     replaced = next(index for index, mock in enumerate(calls.mock_calls) if mock[0] == "replace_draft")
-    assert all(
-        mock == call.find_current(local_org_id, "active", date(2026, 12, 14)) for mock in calls.mock_calls[1:replaced]
-    )
+    reads = [call.find_current(local_org_id, status, date(2026, 12, 14)) for status in ("active", "hand")]
+    assert all(mock in reads for mock in calls.mock_calls[1:replaced])
     assert calls.mock_calls[replaced] == call.replace_draft(
         local_org_id,
         date(2026, 12, 14),
         date(2026, 12, 14),
         [PlanDayFields(day=date(2026, 12, 14), dinner=None, no_suitable_option=())],
+        True,
         True,
     )
 
@@ -313,7 +314,7 @@ def test_create_plan_while_a_plan_is_active_makes_a_draft_that_remembers_keep_la
 
     assert resp.status_code == 201, resp.text
     assert resp.json()["keepLaterDinners"] is keep
-    assert mock_plan_repository.replace_draft.await_args.args[-1] is keep
+    assert mock_plan_repository.replace_draft.await_args.args[-2] is keep
 
 
 @pytest.mark.usefixtures("save_draft")
@@ -397,7 +398,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
             "lastDay": "2026-12-15",
             "status": "draft",
             "keepLaterDinners": True,
-            "keepHandAddedDinners": None,
+            "keepHandAddedDinners": True,
             "days": [
                 {
                     "date": "2026-12-14",
@@ -438,7 +439,7 @@ def test_confirm_plan_makes_the_draft_active(
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "active"
     mock_plan_repository.lock_plans.assert_awaited_once_with(local_org_id)
-    mock_plan_repository.activate.assert_awaited_once_with(local_org_id, PLAN_ID)
+    mock_plan_repository.activate.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14))
     calendar_sync.wake.assert_called_once_with(local_org_id)  # the new active plan's calendar entries
 
 
