@@ -26,6 +26,7 @@ from app.services.thaw_reminders import (
     GRACE,
     STOCKHOLM,
     ThawItem,
+    ThawMoments,
     ThawReminder,
     ThawReminderService,
     moment_of,
@@ -142,6 +143,15 @@ class World:
     clerk: FakeClerk = field(default_factory=FakeClerk)
     sender: MagicMock = field(default_factory=MagicMock)
     push_repo: MagicMock = field(default_factory=MagicMock)
+
+    def moments(self) -> ThawMoments:
+        plans = MagicMock()
+        plans.cooking_dinners = AsyncMock(side_effect=lambda household_id, today: list(self.dinners))
+        recipes = MagicMock()
+        recipes.list_for_household = AsyncMock(side_effect=lambda household_id: list(self.recipes))
+        ingredients = MagicMock()
+        ingredients.list_for_household = AsyncMock(side_effect=lambda household_id: list(self.ingredients))
+        return ThawMoments(plans, recipes, ingredients)
 
     def service(self) -> ThawReminderService:
         plans = MagicMock()
@@ -430,6 +440,29 @@ async def test_changing_an_ingredients_thaw_days_moves_the_reminder():
     await service.prepare(HOUSEHOLD)
 
     assert list(world.repo.rows) == [at(D - timedelta(days=3), 18)]
+
+
+async def test_the_calendar_lines_are_the_pushes_text_on_the_day_of_each_moment_morning_before_evening():
+    world = _world(at(D - timedelta(days=5), 12))
+    world.dinners = [_dinner(D, WRAPS, servings=6), _dinner(D + timedelta(days=1), TACOS)]
+
+    lines = await world.moments().calendar_lines(HOUSEHOLD, D - timedelta(days=5))
+
+    # Bacon and mince are due the evening before D; the tortillas on the morning of D + 1 ("Samma dag").
+    assert lines == {
+        D - timedelta(days=1): "Kom ihåg att tina 600 g bacon och 500 g köttfärs",
+        D + timedelta(days=1): "Kom ihåg att tina 8 st tortillas",
+    }
+
+
+async def test_the_calendar_lines_are_gone_without_thaw_days_or_dinners():
+    world = _world(at(D - timedelta(days=5), 12))
+    world.dinners = [_dinner(D, WRAPS)]
+    world.ingredients[0] = _ingredient(BACON, "Bacon", thaw=None)  # null gives no line
+    assert await world.moments().calendar_lines(HOUSEHOLD, D - timedelta(days=5)) == {}
+
+    world.dinners = []
+    assert await world.moments().calendar_lines(HOUSEHOLD, D - timedelta(days=5)) == {}
 
 
 async def test_a_sent_moment_is_not_sent_again_when_the_plan_changes_and_changes_back():

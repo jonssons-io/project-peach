@@ -13,6 +13,10 @@ on where it stopped. A problem only the household can fix is stored on the calen
 - `calendarUnavailable`: Google refuses the calendar (deleted, or the writer can no longer add events).
 While a calendar has a problem, its entries are left as they are. Saving a calendar again clears it.
 
+The thaw line of #244's reminders ("Kom ihåg att tina 600 g bacon") is part of the description of the dinner entry
+on the day each reminder is due, and not written when that day has no dinner entry. It is worked out by the same code
+as the push, so a swap, a re-roll, a changed thaw setting or a deleted plan changes or removes it in the next run.
+
 Entries in a calendar that is no longer the dinner calendar (changed, or the sync turned off) are deleted from today
 on, with the Google account that wrote them. If that account no longer works, they are forgotten and stay in Google.
 """
@@ -40,6 +44,7 @@ from app.repositories.protocols import (
 )
 from app.services.calendar import CalendarAccessMissing, google_token
 from app.services.recipes import main_protein
+from app.services.thaw_reminders import ThawMoments
 
 logger = logging.getLogger(__name__)
 
@@ -64,12 +69,13 @@ def entry_title(emoji: str | None, recipe: str, side: str | None) -> str:
     return title if emoji is None else f"{emoji} {title}"
 
 
-def entry_event(*, day: date, title: str, color_id: str, link: str) -> dict[str, Any]:
+def entry_event(*, day: date, title: str, color_id: str, link: str, thaw: str | None = None) -> dict[str, Any]:
     """The Google event for a dinner: all day, in the calendar's dinner colour, linking back to the day's plan.
-    Transparent, so it never shows the household as busy, and with no reminders."""
+    Transparent, so it never shows the household as busy, and with no reminders. The description is the link, with
+    the day's thaw line (#246) above it, if there is one."""
     return {
         "summary": title,
-        "description": link,
+        "description": link if thaw is None else f"{thaw}\n\n{link}",
         "source": {"title": "Foodie", "url": link},
         "start": {"date": day.isoformat()},
         "end": {"date": (day + timedelta(days=1)).isoformat()},
@@ -103,6 +109,7 @@ class CalendarSyncService:
         google: GoogleCalendarClientProtocol,
         *,
         app_url: str,
+        thaw: ThawMoments | None = None,
     ) -> None:
         self._calendar = calendar_repo
         self._settings = settings_repo
@@ -112,6 +119,7 @@ class CalendarSyncService:
         self._clerk = clerk
         self._google = google
         self._app_url = app_url.rstrip("/")
+        self._thaw = thaw
         self._tokens: dict[str, str | None] = {}
 
     async def sync(self, household_id: str) -> None:
@@ -224,12 +232,17 @@ class CalendarSyncService:
     async def _wanted(self, household_id: str, today: date, calendar: StoredDinnerCalendar) -> dict[date, _Wanted]:
         dinners = await self._calendar.planned_dinners(household_id, today)
         emojis = await self._emojis(household_id) if dinners else {}
+        # The line is for the whole household, whatever each member's own push switch says; it only goes on a day that
+        # has a dinner entry.
+        thaw = await self._thaw.calendar_lines(household_id, today) if self._thaw and dinners else {}
         wanted: dict[date, _Wanted] = {}
         for dinner in dinners:
             emoji = emojis.get(dinner.recipe_id) if dinner.recipe_id else None
             title = entry_title(emoji, dinner.recipe_name, dinner.side_name)
             link = f"{self._app_url}/?day={dinner.day.isoformat()}"
-            event = entry_event(day=dinner.day, title=title, color_id=calendar.color_id, link=link)
+            event = entry_event(
+                day=dinner.day, title=title, color_id=calendar.color_id, link=link, thaw=thaw.get(dinner.day)
+            )
             wanted[dinner.day] = _Wanted(day=dinner.day, event=event, content_hash=content_hash(event))
         return wanted
 

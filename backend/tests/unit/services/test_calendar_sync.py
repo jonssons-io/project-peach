@@ -149,6 +149,9 @@ class Setup:
         self.google = FakeGoogle()
         self.google.add_calendar(FAMILY_CAL, "Familjen")
         self.google.add_calendar(OTHER_CAL, "Annan")
+        self.thaw_lines: dict[date, str] = {}
+        thaw = MagicMock()
+        thaw.calendar_lines = AsyncMock(side_effect=lambda household_id, today: dict(self.thaw_lines))
         self.service = CalendarSyncService(
             self.repo,
             self.settings,
@@ -158,6 +161,7 @@ class Setup:
             self.clerk,
             self.google,
             app_url=APP_URL + "/",
+            thaw=thaw,
         )
 
     def plan(self, *dinners: tuple[int, uuid.UUID | None, str] | tuple[int, uuid.UUID | None, str, str]) -> None:
@@ -233,6 +237,65 @@ async def test_confirmed_dinners_get_one_entry_each_with_the_writers_account():
     assert events[event_id(HOUSEHOLD, TODAY)]["colorId"] == "6"
     assert {(cid, day) for cid, day in setup.repo.rows} == {(FAMILY_CAL, TODAY + timedelta(days=d)) for d in (0, 1, 3)}
     assert all(e.written_by == WRITER for e in setup.repo.rows.values())
+
+
+def test_the_thaw_line_comes_above_the_link_in_the_description():
+    event = entry_event(
+        day=date(2026, 12, 31),
+        title="x",
+        color_id="6",
+        link=f"{APP_URL}/?day=2026-12-31",
+        thaw="Kom ihåg att tina 600 g bacon",
+    )
+
+    assert event["description"] == f"Kom ihåg att tina 600 g bacon\n\n{APP_URL}/?day=2026-12-31"
+
+
+async def test_the_thaw_line_is_written_on_the_dinner_entry_of_the_reminder_day_only():
+    setup = Setup()
+    setup.plan((0, FLASKFILE, "Fläskfilé"), (1, TACOS, "Tacos"), (3, SOPPA, "Soppa"))
+    # A reminder for a day with no dinner entry (day 2) gets no line anywhere.
+    setup.thaw_lines = {TODAY + timedelta(days=1): "Kom ihåg att tina 600 g bacon", TODAY + timedelta(days=2): "Spöke"}
+
+    await setup.sync()
+
+    events = setup.google.in_calendar(FAMILY_CAL)
+    descriptions = {e["start"]["date"]: e["description"] for e in events.values()}
+    assert descriptions[_day(1)] == f"Kom ihåg att tina 600 g bacon\n\n{APP_URL}/?day={_day(1)}"
+    assert descriptions[_day(0)] == f"{APP_URL}/?day={_day(0)}"
+    assert descriptions[_day(3)] == f"{APP_URL}/?day={_day(3)}"
+    assert not any("Spöke" in d for d in descriptions.values())
+
+
+async def test_the_thaw_line_follows_changes_and_goes_when_the_reminder_does():
+    setup = Setup()
+    setup.plan((0, FLASKFILE, "Fläskfilé"), (1, TACOS, "Tacos"))
+    setup.thaw_lines = {TODAY + timedelta(days=1): "Kom ihåg att tina 600 g bacon"}
+    await setup.sync()
+
+    setup.thaw_lines = {TODAY: "Kom ihåg att tina 600 g bacon"}  # swapped, or its thaw days changed
+    setup.google.calls.clear()
+    await setup.sync()
+    descriptions = {e["start"]["date"]: e["description"] for e in setup.google.in_calendar(FAMILY_CAL).values()}
+    assert descriptions[_day(0)].startswith("Kom ihåg att tina 600 g bacon")
+    assert descriptions[_day(1)] == f"{APP_URL}/?day={_day(1)}"
+    assert len(setup.google.calls) == 2
+
+    setup.thaw_lines = {}  # no reminder any more
+    await setup.sync()
+    descriptions = {e["start"]["date"]: e["description"] for e in setup.google.in_calendar(FAMILY_CAL).values()}
+    assert descriptions == {_day(0): f"{APP_URL}/?day={_day(0)}", _day(1): f"{APP_URL}/?day={_day(1)}"}
+
+
+async def test_the_thaw_line_is_not_written_without_a_dinner_calendar():
+    setup = Setup(calendar=None)
+    setup.settings.get = AsyncMock(side_effect=lambda _: replace(DEFAULT_SETTINGS, dinner_calendar=None))
+    setup.plan((1, TACOS, "Tacos"))
+    setup.thaw_lines = {TODAY + timedelta(days=1): "Kom ihåg att tina 600 g bacon"}
+
+    await setup.sync()
+
+    assert setup.google.calls == []
 
 
 async def test_a_dinners_side_is_in_its_title_and_a_new_side_rewrites_the_entry():
