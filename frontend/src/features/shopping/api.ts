@@ -1,7 +1,6 @@
 // The shopping lists use the client generated from backend/openapi/peach.yaml
 // (#76, #286). What the contract doesn't have yet stays hand-written here and
 // is marked with its ticket:
-// - #78: adding and removing extra items (`add`/`remove` ops, `ExtraItemInput`).
 // - #80: `previouslyBought` rows.
 // - #167: the shared basket (`stillShopping`, `Shopper`, `FinishResult`, and
 //   Handla klart with a body). Until it is published, finish sends no body
@@ -24,11 +23,12 @@ import * as sdk from '@/api/generated/sdk.gen'
 import type {
   ShoppingItem as ApiShoppingItem,
   ShoppingList as ApiShoppingList,
+  ExtraItemInput,
   ShoppingItemStatus
 } from '@/api/generated/types.gen'
-import type { BaseUnit } from '@/features/ingredients/api'
 import { applyOp, applyOps } from './ops'
 
+export type { ExtraItemInput } from '@/api/generated/types.gen'
 export {
   ShoppingItemStatus,
   ShoppingListKind
@@ -71,19 +71,6 @@ export type FinishResult = {
   list: ShoppingList
 }
 
-/**
- * A free-text item to add, "Tandkräm" or "Kaffe 2 paket" (#78, not in the
- * contract yet). The id is made on the phone (a UUID), so the item can be
- * changed before it's been sent.
- */
-export type ExtraItemInput = {
-  id: string
-  name: string
-  amount: number | null
-  unit: BaseUnit | null
-  storeCategoryId: string | null
-}
-
 /** A free-text item: added by hand, not from a recipe. */
 export function isExtraItem(item: ShoppingItem): boolean {
   return item.ingredientId === null
@@ -119,13 +106,13 @@ export type ShoppingOp =
       type: 'confirmInventory'
     }
   | {
-      /** Adds a free-text item to a list, to buy (#78). */
+      /** Adds a free-text item to a list, to buy. */
       type: 'add'
       listId: string
       item: ExtraItemInput
     }
   | {
-      /** Removes a free-text item from its list (#78). */
+      /** Removes a free-text item from its list. */
       type: 'remove'
       listId: string
       itemId: string
@@ -244,37 +231,19 @@ export async function sendShoppingOp(op: ShoppingOp): Promise<Answer> {
         list: data
       }
     }
-    case 'add':
-      // TODO(#78): not in the contract yet.
-      await client.post<
-        {
-          200: ShoppingItem
-          201: ShoppingItem
-        },
-        unknown,
-        true
-      >({
-        security: bearer,
-        url: '/api/v1/shopping-lists/{listId}/items',
+    case 'add': {
+      // A replayed id answers 200 with the stored item: success like a 201.
+      await sdk.addShoppingItem({
         path: {
           listId: op.listId
         },
         body: op.item,
-        headers: jsonHeaders,
         throwOnError: true
       })
       return undefined
-    case 'remove':
-      // TODO(#78): not in the contract yet.
-      await client.delete<
-        {
-          204: undefined
-        },
-        unknown,
-        true
-      >({
-        security: bearer,
-        url: '/api/v1/shopping-lists/{listId}/items/{itemId}',
+    }
+    case 'remove': {
+      await sdk.removeShoppingItem({
         path: {
           listId: op.listId,
           itemId: op.itemId
@@ -282,6 +251,7 @@ export async function sendShoppingOp(op: ShoppingOp): Promise<Answer> {
         throwOnError: true
       })
       return undefined
+    }
     case 'move': {
       const { data } = await sdk.moveShoppingItem({
         path: {
