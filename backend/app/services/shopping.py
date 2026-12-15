@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -29,7 +30,8 @@ from app.generated.models import (
 from app.repositories.protocols import ShoppingRepositoryProtocol, StoredShoppingItem, StoredShoppingList
 from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
-from app.services.shopping_build import BIG, PLAIN_AMOUNT, QUANTUM, Wanted
+from app.services.shopping_build import BIG, PLAIN_AMOUNT, QUANTUM, Wanted, WantedLine
+from app.services.shopping_leftovers import plan_carry
 
 NOT_FOUND = "Shopping list or item not found."
 TO_BUY = ShoppingItemStatus.TO_BUY.value
@@ -78,8 +80,7 @@ def _item_model(item: StoredShoppingItem) -> ShoppingItem:
             "storeCategoryId": item.store_category_id,
             "status": item.status,
             "atHomeAmount": None if at_home is None else float(at_home),
-            # TODO(#80): no row is carried over from an earlier shop until the implementation.
-            "previouslyBought": False,
+            "previouslyBought": item.previously_bought,
         }
     )
 
@@ -172,7 +173,8 @@ class ShoppingService:
         if rehome:
             await self._repo.insert_items(household_id, [replace(row, list_id=ids[BIG]) for row in rehome])
             changed = True
-        changed = await self._sync_items(household_id, wanted, ids) or changed
+        list_days = {ids[spec.key]: spec.shopping_day for spec in wanted.lists}
+        changed = await self._sync_items(household_id, wanted, ids, list_days) or changed
         if changed:
             self._changes.changed(household_id)
         return changed
@@ -206,17 +208,37 @@ class ShoppingService:
                     keep.append(stored)
         return drop, keep, rehome, purge
 
-    async def _sync_items(self, household_id: str, wanted: Wanted, ids: dict[object, UUID]) -> bool:
+    async def _sync_items(
+        self, household_id: str, wanted: Wanted, ids: dict[object, UUID], list_days: dict[UUID, date]
+    ) -> bool:
         listed = set(ids.values())
         rows = [row for row in await self._repo.items(household_id) if row.list_id in listed] if listed else []
         existing = {
-            (row.list_id, row.ingredient_id, row.origin == SIDE): row for row in rows if row.ingredient_id is not None
+            (row.list_id, row.ingredient_id, row.origin == SIDE): row
+            for row in rows
+            if row.ingredient_id is not None and not row.previously_bought
         }
         wanted_keys = {
             (ids[list_key], ingredient_id, plain): line
             for (list_key, ingredient_id, plain), line in wanted.lines.items()
         }
-        changed = False
+        # Fresh goods bought for a dinner that went elsewhere are carried onto a later list that needs them (#80): they
+        # are that list's `previouslyBought` row, and its ordinary row asks for that much less.
+        carried = plan_carry(
+            rows,
+            list_days,
+            {(key[0], key[1]): line.amount for key, line in wanted_keys.items() if not line.plain and line.amount},
+            wanted.fresh,
+            wanted.today or date.min,
+        )
+        changed = await self._sync_carried(household_id, rows, carried, wanted_keys)
+        for key, amount in carried.items():
+            line_key = (key[0], key[1], False)
+            line = wanted_keys[line_key]
+            if line.amount is not None and line.amount - amount <= 0:
+                del wanted_keys[line_key]
+            else:
+                wanted_keys[line_key] = replace(line, amount=line.amount - amount)
         for key, line in wanted_keys.items():
             planned = PLAIN_AMOUNT if line.plain else line.amount
             row = existing.get(key)
@@ -261,8 +283,9 @@ class ShoppingService:
         for key, row in existing.items():
             if key in wanted_keys:
                 continue
-            if row.planned == 0 and row.adjust == 0 and row.settled == 0:
-                # Nothing is left of it: neither the plan, a move nor a purchase refers to it.
+            if row.adjust == 0 and row.settled == 0:
+                # Nothing is left of it: neither the plan nor a move nor a purchase refers to it, so it goes now and a
+                # late change for it is 404 (a second rebuild finds nothing more to do).
                 await self._repo.delete_items(household_id, [row.id])
                 changed = True
                 continue
@@ -276,6 +299,76 @@ class ShoppingService:
                 await self._repo.update_item(household_id, row.id, **fields)
                 changed = True
         return changed
+
+    async def _sync_carried(
+        self,
+        household_id: str,
+        rows: Sequence[StoredShoppingItem],
+        carried: dict[tuple[UUID, UUID], Decimal],
+        wanted_keys: dict[tuple[UUID, UUID, bool], WantedLine],
+    ) -> bool:
+        """Write the `previouslyBought` rows: one per list and ingredient holds the carried amount (the first by id when
+        a move left more), and one that carries nothing any more is zeroed, or deleted when nothing is left of it."""
+        held: dict[tuple[UUID, UUID], StoredShoppingItem] = {}
+        for row in sorted(rows, key=lambda row: row.id):
+            if row.previously_bought and row.ingredient_id is not None:
+                held.setdefault((row.list_id, row.ingredient_id), row)
+        changed = False
+        for key, amount in carried.items():
+            row = held.get(key)
+            if row is None:
+                line = wanted_keys[(key[0], key[1], False)]
+                await self._repo.insert_items(
+                    household_id,
+                    [
+                        StoredShoppingItem(
+                            id=uuid4(),
+                            list_id=key[0],
+                            ingredient_id=key[1],
+                            name=line.name,
+                            unit=line.unit,
+                            store_category_id=line.store_category_id,
+                            planned=amount,
+                            adjust=ZERO,
+                            settled=ZERO,
+                            status=TO_BUY,
+                            at_home_amount=None,
+                            origin="recipe",
+                            previously_bought=True,
+                        )
+                    ],
+                )
+                changed = True
+            elif row.planned != amount:
+                fields: dict[str, object] = {"planned": amount}
+                at_home = _clamped(row, amount)
+                if at_home != row.at_home_amount:
+                    fields["at_home_amount"] = at_home
+                await self._repo.update_item(household_id, row.id, **fields)
+                changed = True
+        for key, row in held.items():
+            if key in carried:
+                continue
+            if row.adjust == 0 and row.settled == 0:
+                await self._repo.delete_items(household_id, [row.id])
+                changed = True
+            elif row.planned != 0:
+                fields = {"planned": ZERO}
+                at_home = _clamped(row, ZERO)
+                if at_home != row.at_home_amount:
+                    fields["at_home_amount"] = at_home
+                await self._repo.update_item(household_id, row.id, **fields)
+                changed = True
+        return changed
+
+    async def standing(
+        self, household_id: str, *, lock: bool = True
+    ) -> tuple[dict[UUID, date], tuple[StoredShoppingItem, ...]]:
+        """The lists (id to shopping day) and all their rows, for what a plan change leaves over (#80). With `lock` the
+        lists are locked FOR UPDATE first, so a finish that runs at the same time is wholly before or after."""
+        lists = await (self._repo.lock_lists(household_id) if lock else self._repo.lists(household_id))
+        items = await self._repo.items(household_id)
+        return {stored.id: stored.shopping_day for stored in lists}, tuple(items)
 
     # ───────── Reading ─────────
 
@@ -353,8 +446,14 @@ class ShoppingService:
             if not _shown(item):
                 continue
             if item.status == IN_BASKET:
+                # What is in the basket is bought (#80): `bought` is the part of `settled` that was not found at home.
                 await self._repo.update_item(
-                    household.id, item.id, settled=item.settled + item.amount, status=TO_BUY, at_home_amount=None
+                    household.id,
+                    item.id,
+                    settled=item.settled + item.amount,
+                    bought=item.bought + item.amount,
+                    status=TO_BUY,
+                    at_home_amount=None,
                 )
             elif item.status == NEXT_TIME:
                 await self._repo.update_item(household.id, item.id, status=TO_BUY)
@@ -401,9 +500,10 @@ class ShoppingService:
             raise not_found(NOT_FOUND)
         amount = item.amount
         plain = item.origin == SIDE
+        # A previouslyBought row is never merged, and an ordinary row meets only ordinary rows (#80).
         same = (
             None
-            if item.ingredient_id is None
+            if item.ingredient_id is None or item.previously_bought
             else next(
                 (
                     row
@@ -411,6 +511,7 @@ class ShoppingService:
                     if row.list_id == to_list_id
                     and row.ingredient_id == item.ingredient_id
                     and (row.origin == SIDE) == plain
+                    and not row.previously_bought
                 ),
                 None,
             )
@@ -441,6 +542,7 @@ class ShoppingService:
                 planned=ZERO,
                 adjust=amount,
                 settled=ZERO,
+                bought=ZERO,
                 status=TO_BUY,
             )
             await self._repo.insert_items(
@@ -459,6 +561,8 @@ class ShoppingService:
                         status=TO_BUY,
                         at_home_amount=None,
                         origin=item.origin,
+                        bought=item.bought,
+                        previously_bought=item.previously_bought,
                     )
                 ],
             )

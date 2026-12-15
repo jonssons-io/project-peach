@@ -438,7 +438,7 @@ def test_confirm_plan_makes_the_draft_active(
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "active"
-    mock_plan_repository.lock_plans.assert_awaited_once_with(local_org_id)
+    mock_plan_repository.lock_plans.assert_awaited_with(local_org_id)
     mock_plan_repository.activate.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14))
     calendar_sync.wake.assert_called_once_with(local_org_id)  # the new active plan's calendar entries
 
@@ -649,6 +649,7 @@ def test_set_side_locks_the_plans_then_the_recipe_then_the_side_before_writing(
 
     assert resp.status_code == 200, resp.text
     assert calls.mock_calls == [
+        call.lock_plans(local_org_id),  # the one that reads what was bought first (#80)
         call.lock_plans(local_org_id),
         call.get_locked(local_org_id, PORK_ID, for_change=False),
         call.get_locked(local_org_id, COLESLAW_ID, for_change=False),
@@ -1220,6 +1221,7 @@ def test_set_dinner_locks_the_plans_then_the_recipe_then_the_side_before_writing
 
     assert resp.status_code == 200, resp.text
     assert calls.mock_calls == [
+        call.lock_plans(local_org_id),  # the one that reads what was bought first (#80)
         call.lock_plans(local_org_id),
         call.get_locked(local_org_id, SOUP_ID, for_change=False),
         call.get_locked(local_org_id, COLESLAW_ID, for_change=False),

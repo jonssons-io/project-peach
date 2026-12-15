@@ -40,4 +40,5 @@
     <include file="changelog/030-keep-hand-added-dinners.xml" relativeToChangelogFile="true"/>
     <include file="changelog/031-stash-deduction.xml" relativeToChangelogFile="true"/>
     <include file="changelog/032-shopping-lists.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/033-changes-after-shopping.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

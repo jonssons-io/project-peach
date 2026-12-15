@@ -74,6 +74,10 @@ class Wanted:
 
     lists: tuple[ListSpec, ...]
     lines: Mapping[LineKey, WantedLine]
+    # The household's fresh ingredients and today (#80): fresh goods bought for a dinner that went elsewhere are carried
+    # onto a later list that needs them.
+    fresh: frozenset[UUID] = frozenset()
+    today: date | None = None
 
 
 class DinnerLike(Protocol):
@@ -96,7 +100,9 @@ def weekly_day_of(day: date, weekly_weekday: int) -> date:
     return day - timedelta(days=(day.weekday() - weekly_weekday) % WEEK_DAYS)
 
 
-def _needs(recipes: Mapping[UUID, StoredRecipe], recipe_id: UUID, servings: int, side: object) -> dict[UUID, Fraction]:
+def dinner_lines(
+    recipes: Mapping[UUID, StoredRecipe], recipe_id: UUID, servings: int, side: object
+) -> dict[UUID, Fraction]:
     """What a dinner needs of every ingredient: its recipe's lines and its side recipe's, each scaled from the
     recipe's own servings. A plain ingredient side has no amount (see `build_wanted`)."""
     parts: list[StoredRecipe] = []
@@ -178,7 +184,7 @@ def build_wanted(
         covered: dict[UUID, int] = {}
         for pack in packs.get((dinner.plan_id, dinner.day), ()):
             covered[pack.ingredient_id] = covered.get(pack.ingredient_id, 0) + pack.amount
-        for ingredient_id, need in _needs(recipes, dinner.recipe_id, dinner.servings, dinner.side).items():
+        for ingredient_id, need in dinner_lines(recipes, dinner.recipe_id, dinner.servings, dinner.side).items():
             ingredient = ingredients.get(ingredient_id)
             left = need - covered.get(ingredient_id, 0)
             if ingredient is None or left <= 0:
@@ -215,4 +221,5 @@ def build_wanted(
     used = {line_key[0] for line_key in lines}
     wanted = [spec for key, spec in specs.items() if spec.plan_id is not None or key in used]
     ordered = sorted(wanted, key=lambda spec: (spec.shopping_day, spec.kind != BIG))
-    return Wanted(tuple(ordered), lines)
+    fresh = frozenset(ingredient_id for ingredient_id, ingredient in ingredients.items() if ingredient.fresh)
+    return Wanted(tuple(ordered), lines, fresh, today)

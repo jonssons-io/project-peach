@@ -144,7 +144,8 @@ def test_swap_locks_the_plans_then_the_recipes_then_the_sides_then_reads_again_b
     resp = client.post(SWAP_PATH, json={"from": "2026-12-14", "to": "2026-12-15"}, headers=local_auth_header)
 
     assert resp.status_code == 200, resp.text
-    assert calls.mock_calls[:7] == [
+    assert calls.mock_calls[:8] == [
+        call.lock_plans(local_org_id),  # the one that reads what was bought first (#80)
         call.lock_plans(local_org_id),
         call.get(local_org_id, PLAN_ID),
         call.get_recipe_locked(local_org_id, PORK_ID, for_change=False),
@@ -309,6 +310,7 @@ def test_reroll_locks_the_plans_then_the_recipe_then_the_side(
 
     assert resp.status_code == 200, resp.text
     assert calls.mock_calls == [
+        call.lock_plans(local_org_id),  # the one that reads what was bought first (#80)
         call.lock_plans(local_org_id),
         call.get_locked(local_org_id, SOUP_ID, for_change=False),
         call.get_locked(local_org_id, COLESLAW_ID, for_change=False),

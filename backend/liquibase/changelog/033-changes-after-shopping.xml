@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="033-changes-after-shopping" author="project-peach">
+        <comment>
+            Issue #80: changes after shopping. `bought` is the part of `settled` that was bought (in the basket when the
+            list was finished), as opposed to found at home in the inventory: only what was bought can be left unused
+            after a plan change. Rows settled before this changeset have an unknown split, so they get bought = 0: the
+            first plan change after the release gives no warning about goods bought before it. `previously_bought` marks
+            a row of fresh goods carried from an earlier shop onto a later list; it is its own row, so the unique
+            (list, ingredient) index leaves it out.
+        </comment>
+        <sql>
+            ALTER TABLE shopping_items
+                ADD COLUMN bought NUMERIC(14, 4) NOT NULL DEFAULT 0 CHECK (bought >= 0),
+                ADD COLUMN previously_bought BOOLEAN NOT NULL DEFAULT false;
+            DROP INDEX shopping_items_ingredient_key;
+            CREATE UNIQUE INDEX shopping_items_ingredient_key
+                ON shopping_items (list_id, ingredient_id)
+                WHERE ingredient_id IS NOT NULL AND origin != 'side' AND NOT previously_bought;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

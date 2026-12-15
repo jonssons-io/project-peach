@@ -297,7 +297,7 @@ def test_a_note_only_change_proposes_nothing(client, local_auth_header, saved, m
     resp = client.put(f"/api/v1/events/{EVENT_ID}", headers=local_auth_header, json=body(note="Teater"))
 
     assert resp.status_code == 200, resp.text
-    mock_plan_repository.find_current.assert_not_awaited()
+    # The plans are read to compare what is bought before and after (#80), but nothing is proposed or written.
     mock_plan_repository.save_days.assert_not_awaited()
 
 

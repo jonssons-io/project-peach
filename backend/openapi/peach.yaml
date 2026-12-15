@@ -3035,8 +3035,6 @@ components:
             $ref: '#/components/schemas/UnusedBoughtItem'
       required: [droppedDinners, items, movedDinners, mayGoStale]
 
-    # TODO(#80): `unusedBought` is optional in the contract PR so that the answers keep validating before the
-    # implementation lands; the implementation PR makes it required (always sent, null when nothing is left over).
     PlanWithUnusedBought:
       description: >-
         A `Plan` and what the change left over (`UnusedBought`). `unusedBought` is null when nothing bought is left
@@ -3049,6 +3047,7 @@ components:
               oneOf:
                 - $ref: '#/components/schemas/UnusedBought'
                 - type: 'null'
+          required: [unusedBought]
 
     CurrentPlansWithUnusedBought:
       description: >-
@@ -3061,6 +3060,7 @@ components:
               oneOf:
                 - $ref: '#/components/schemas/UnusedBought'
                 - type: 'null'
+          required: [unusedBought]
 
     PlanDayWithUnusedBought:
       description: A `PlanDay` and what the change left over (`UnusedBought`), null when nothing bought is left over.
@@ -3072,6 +3072,7 @@ components:
               oneOf:
                 - $ref: '#/components/schemas/UnusedBought'
                 - type: 'null'
+          required: [unusedBought]
 
     PlanEventWithUnusedBought:
       description: A `PlanEvent` and what the change left over (`UnusedBought`), null when nothing bought is left over.
@@ -3087,7 +3088,7 @@ components:
               oneOf:
                 - $ref: '#/components/schemas/UnusedBought'
                 - type: 'null'
-          required: [id]
+          required: [id, unusedBought]
         - $ref: '#/components/schemas/PlanEventInput'
 
     UnusedBoughtAnswer:
@@ -3108,6 +3109,7 @@ components:
         weekly list that is not the plan's own (`planId` null, made for hand-added dinners) is also `perishables`, but
         buys everything its dinners need, dry and freezable goods included, since no big shop covers them.
       enum: [big, perishables]
+      required: [unusedBought]
 
     ShoppingItemStatus:
       type: string

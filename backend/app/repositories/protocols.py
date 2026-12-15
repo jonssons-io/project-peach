@@ -1147,6 +1147,10 @@ class StoredShoppingItem:
     status: str
     at_home_amount: Decimal | None
     origin: str
+    # The part of `settled` that was bought (033): the rest of it was found at home. 0 for rows settled before 033.
+    bought: Decimal = Decimal(0)
+    # Fresh goods carried from an earlier shop onto this list (#80): its own row, never merged.
+    previously_bought: bool = False
 
     @property
     def amount(self) -> Decimal:

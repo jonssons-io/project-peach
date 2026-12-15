@@ -5,7 +5,7 @@ change."""
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Hashable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from random import Random
@@ -26,6 +26,7 @@ from app.generated.models import (
     ProblemCode,
     RecipeSide,
     SlotCandidate,
+    UnusedBought,
 )
 from app.repositories.protocols import (
     CONFIRMED_STATUSES,
@@ -107,7 +108,8 @@ from app.services.ready_meals import ReadyStock
 from app.services.recipes import main_protein
 from app.services.settings import DEFAULT_SETTINGS
 from app.services.shopping import ShoppingService
-from app.services.shopping_build import PlanSpan, Wanted, build_wanted
+from app.services.shopping_build import PlanSpan, Wanted, build_wanted, dinner_lines
+from app.services.shopping_leftovers import Standing, unused_bought, unused_ingredients
 from app.weekdays import WEEKDAYS
 
 DRAFT = "draft"
@@ -467,6 +469,11 @@ class _Claim:
     servings: int
     side: PreferredSideFields | None
     status: str = ACTIVE
+
+
+def _uses(recipe: StoredRecipe, ingredients: Collection[UUID]) -> bool:
+    """Whether a main recipe uses one of the ingredients (those that were bought and are left over, #80)."""
+    return any(line.ingredient_id in ingredients for line in recipe.lines)
 
 
 def _signature(claim: _Claim) -> str:
@@ -1321,6 +1328,7 @@ class PlanService:
         stored_by_id = {recipe.id: recipe for recipe in stored}
         free = self._free_days(plan, events, day, today, rules)
         shopping = await self._shopping(household.id, plan.first_day)
+        unused = await self._unused(household.id)
         ranked = []
         for recipe, broken in rank(mains, day_rules, rules=rules, nearby=nearby):
             # At the servings the dinner would be proposed at: its own, the leftovers days of events' and the extra the
@@ -1328,13 +1336,15 @@ class PlanService:
             settled = self._settled(stored_by_id[recipe.id], day_rules, plan, events, settings, free, freezer, left)
             coverage, taken = coverage_of(freezer.needs(recipe.id, settled.before), left)
             ranked.append((recipe, broken, coverage, taken, settled.stranded))
-        # Fewest broken rules, then better coverage, then a pack's surplus with somewhere to go, then the recipes the
-        # day's freshness preference favours; the sort is stable, so A–Ö is kept among equals.
+        # Fewest broken rules, then better coverage, then a pack's surplus with somewhere to go, then the recipes that
+        # use goods that were bought and are left over (#80), then the recipes the day's freshness preference favours;
+        # the sort is stable, so A–Ö is kept among equals.
         ranked.sort(
             key=lambda candidate: (
                 len(candidate[1]),
                 COVERAGE_RANK[candidate[2]],
                 candidate[4],
+                not _uses(stored_by_id[candidate[0].id], unused),
                 self._freshness.tier(candidate[0], day, shopping),
             )
         )
@@ -1587,6 +1597,41 @@ class PlanService:
         await self._plans.lock_plans(household_id)
         await self._sync_boxes(household_id)
 
+    async def _standing(self, household_id: str, *, lock: bool = True) -> Standing | None:
+        """What a change is compared by (#80): the confirmed dinners from today on with the ingredients they need, and
+        the shopping lists with every row. None when the service has no shopping lists. The caller holds
+        `lock_plans`; with `lock` the lists are locked too, in the order the rebuild takes them."""
+        if self._shopping_lists is None:
+            return None
+        lists, items = await self._shopping_lists.standing(household_id, lock=lock)
+        today = await self._plans.today()
+        recipes = {recipe.id: recipe for recipe in await self._recipes.list_for_household(household_id)}
+        dinners = tuple(
+            (dinner.day, dinner.recipe_id, frozenset(dinner_lines(recipes, dinner.recipe_id, 1, dinner.side)))
+            for dinner in await self.cooking_dinners(household_id, today)
+        )
+        return Standing(dinners, lists, items)
+
+    async def watched[T](self, household_id: str, edit: Callable[[], Awaitable[T]]) -> tuple[T, UnusedBought | None]:
+        """Run `edit`, a change to the active plan's dinners, and say what it left of what was bought (#80). Both
+        standings are read under `lock_plans` and the lists' locks, in the transaction of the edit, which rebuilds the
+        lists itself (`_hold`), so a read after the answer shows them."""
+        await self._plans.lock_plans(household_id)
+        before = await self._standing(household_id)
+        result = await edit()
+        if before is None:
+            return result, None
+        after = await self._standing(household_id, lock=False)
+        assert after is not None
+        found = unused_bought(before, after)
+        return result, None if found is None else UnusedBought.model_validate(found)
+
+    async def _unused(self, household_id: str) -> frozenset[UUID]:
+        """The ingredients that were bought and that no dinner needs any more: the re-roll and the candidates prefer
+        recipes that use them (#80)."""
+        standing = await self._standing(household_id, lock=False)
+        return frozenset() if standing is None else unused_ingredients(standing)
+
     async def shopping_wanted(self, household_id: str) -> Wanted:
         """The shopping lists the household should have and what each holds (#76). The dinners are the confirmed ones
         from today on (`cooking_dinners`: the active plan's and the hand-added ones, so hand-added days count with or
@@ -1706,12 +1751,16 @@ class PlanService:
         all_events = await self._events.list_between(household.id, plan.first_day, plan.last_day)
         free = self._free_days(plan, all_events, day, today, rules)
         # The best coverage at the servings the dinner would get, then a pack's surplus with somewhere to go.
+        unused = await self._unused(household.id)
+        by_stored = {recipe.id: recipe for recipe in stored}
         ranks = {}
         for recipe in passing:
             settled = self._settled(recipe, day_rules, plan, all_events, settings, free, freezer, left)
             ranks[recipe.id] = (
                 COVERAGE_RANK[coverage_of(freezer.needs(recipe.id, settled.before), left)[0]],
                 settled.stranded,
+                # Then the recipes that use goods that were bought and are left over (#80).
+                not _uses(by_stored[recipe.id], unused),
             )
         shopping = await self._shopping(household.id, plan.first_day)
         while passing:
