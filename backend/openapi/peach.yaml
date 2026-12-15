@@ -2973,7 +2973,18 @@ components:
         What a change to the active plan left of the shopping, shown once after the change (nothing is stored, and
         `getCurrentPlans` doesn't carry it). **Bought** means in the basket when `finishShoppingList` was pressed;
         what was found at home in the inventory was never bought. Only what this change left over counts, not what
-        earlier changes did. Dishes before today are never listed. A need is taken down by what the freezer covers
+        earlier changes did. Dishes before today are never listed.
+
+        **Which answers carry it.** Only the answers of the operations in this contract that change the active plan's
+        dinners or an event (`PlanWithUnusedBought`, `PlanDayWithUnusedBought`, `CurrentPlansWithUnusedBought`,
+        `PlanEventWithUnusedBought`, `UnusedBoughtAnswer`). Deleting a planned recipe and changes to the freezer, to
+        ingredients or to the settings rebuild the lists too, but give no warning.
+
+        **The lists are ready when it arrives.** The rebuild is part of the change, in the same transaction, so a
+        `listShoppingLists` sent after the answer already shows the rebuilt lists: the `previouslyBought` rows the
+        warning points at, and a reopened list.
+
+        It is `null` when nothing bought is left over, never an object with all four arrays empty. A need is taken down by what the freezer covers
         (`PlanDinner.packs`) before anything counts as left over.
 
 
@@ -3163,10 +3174,13 @@ components:
           type: boolean
           default: false
           description: >-
-            True for a row of fresh goods that were bought for a dinner and are still at home, because the dinner moved
-            to this list's period after the shopping (see `UnusedBought`). It is its own row, never merged with an
-            ordinary row of the same ingredient (not by a rebuild and not by `moveShoppingItem` either), and its
-            `amount` is what is still there. The household ticks it as at home in the inventory, or sets
+            True for a row of fresh goods that were bought for a dinner and are still at home: the dinner moved to
+            this list's period after the shopping, or a later dinner on this list now needs the same goods (see
+            `UnusedBought`, `mayGoStale`). It is its own row, never merged with an ordinary row of the same
+            ingredient (not by a rebuild and not by `moveShoppingItem` either), and its `amount` is what is still
+            there. `finishShoppingList` settles it like any row that is in the basket: it is bought again, hidden for
+            good, and no rebuild brings it back. `moveShoppingItem` can move it: it keeps its flag and its `id`
+            as its own row on the target list, whatever that list holds. The household ticks it as at home in the inventory, or sets
             `atHomeAmount`, like any row: confirming the inventory settles it, so it doesn't come back on the next
             rebuild. It can't be deleted (`removeShoppingItem` is for free-text items). The ordinary row of the same
             ingredient asks for that much less. Dry and frozen goods are never carried this way.
@@ -3220,6 +3234,21 @@ components:
         reads them again now and then, and a rebuild keeps every item's status and at-home amount (cut down to what
         is left) and never brings back what was bought or found at home for good.
 
+        **After shopping (#80).** What is bought (`finishShoppingList`) and found at home stays settled, so a change
+        to the plan after shopping works on what is left:
+        - *A need that grows or arrives late* (a dinner moved into a week that has been shopped, a bigger extra)
+          goes back on the dinner's own list as ordinary rows to buy, so it reopens that list (`finished` false
+          again). It never goes on the next weekly list.
+        - *A need that shrinks or goes away* comes off the rows that are still to buy first, and hides a row with
+          nothing left. What is left of what was bought counts as unused: `UnusedBought` reports it in the answer to
+          the change. Fresh goods that a later list needs go on that list as a `previouslyBought` row instead.
+        - *A shopped list that a change empties again* comes back as `finished` true.
+        - *A row that a rebuild removes* answers `404` to a late change for it; the client drops it and reads the
+          lists again. A row that was bought or found at home is kept hidden, so it never comes back.
+        The rebuild is part of the plan edit: it runs in the same transaction as the change, so `listShoppingLists`
+        right after the answer to an edit already shows the rebuilt lists, `previouslyBought` rows and reopened lists
+        included.
+
         **What keeps the ids.** A draft merged into the active plan by `confirmPlan` leaves the lists, their items
         and their statuses as they are, so a change queued before a confirm still finds its item. A changed
         `bigShoppingDay` moves the big list (same `id`). A changed `weeklyShoppingDay` dates the weekly lists anew:
@@ -3229,7 +3258,8 @@ components:
 
         **Size.** A plan is at most 42 days when it is made, and merging can make it longer; expect at most 100 days:
         a big list and up to 15 weekly lists, and a few more for hand-added dinners. A list has at most one item for
-        each of the household's ingredients, and one more for each ingredient served as a plain side, so a list is
+        each of the household's ingredients, one more for each ingredient served as a plain side, and one
+        `previouslyBought` row for each ingredient carried from an earlier shop, so a list is
         some tens of items and at most a few hundred. `listShoppingLists` answers `ETag` and `304` for a client that
         polls.
       properties:
@@ -5508,7 +5538,8 @@ paths:
         break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special
         tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then
         better freezer coverage (`full`, `partial`, `none`), then recipes whose oversized pack's surplus has
-        somewhere to go before those where it has none (see **Extra servings and packs** in `Plan`), then the
+        somewhere to go before those where it has none (see **Extra servings and packs** in `Plan`), then recipes
+        that use goods that were bought and are left over (see below) before those that don't, then the
         recipes the day's fresh-first ordering favours (see `Plan`: recipes with fresh ingredients just after a
         shopping day, ones without them late in the week), then the recipe's name A–Ö (Swedish order).
 
@@ -5520,6 +5551,12 @@ paths:
         N days when it, its main protein or that protein's family is planned fewer than N days before or after the
         day. Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a
         main protein skip both protein gaps.
+
+
+        **Bought goods (#80):** after a shop, a recipe that uses an ingredient that was bought and that no dinner
+        needs any more (what `UnusedBought` reports, as it stands now) ranks before one that doesn't. It only orders
+        the list: nothing is filtered out, and `setPlanDayDinner` accepts any recipe that is valid, as before.
+        `rerollPlanDay` ranks the same way.
 
 
         **Freezer coverage:** each recipe's `coverage` and `packs` come from the stock the plan's other days leave
@@ -5715,7 +5752,9 @@ paths:
         for its extra and its servings from the pack (see **Extra servings and packs** in `Plan`), and the day's
         `noSuitableOption` becomes null. The recipes are ranked after coverage and before the fresh-first ordering by
         whether a pack's surplus would have somewhere to go, so a recipe whose oversized pack would leave servings
-        with nowhere to go comes last.
+        with nowhere to go comes last. After a shop, recipes that use goods that were bought and are left over (see
+        `listSlotCandidates`, **Bought goods**) come next, after the pack ordering and before the fresh-first
+        ordering: coverage, pack surplus, bought goods, fresh-first.
         The extra of the dinner the day had is gone, as for `setPlanDayDinner`. Every other day keeps its dinner; a leftovers day that eats from this day
         follows it. Works on a day that cooks a recipe of its own, on an empty day (flagged, emptied by hand or
         emptied by deleting its recipe), and on a day that eats leftovers the planner made (#70, see `Plan`),
@@ -6140,7 +6179,8 @@ paths:
       operationId: finishShoppingList
       summary: Finish shopping a list.
       description: >-
-        Removes the items in the basket (`inBasket`) for good and sets the `nextTime` items back to `toBuy`. It leaves
+        Removes the items in the basket (`inBasket`) for good, a `previouslyBought` row too (it is bought again and
+        stays settled, so no rebuild brings it back), and sets the `nextTime` items back to `toBuy`. It leaves
         `haveAtHome` items alone: they wait for the inventory. A list left without items is `finished`. Sending it
         again changes nothing more. An unknown list is `404`. It has no body: the statuses are set by
         `setShoppingItemStatus` first (the extension for a shared basket comes with #167).
@@ -6376,10 +6416,13 @@ paths:
       operationId: moveShoppingItem
       summary: Move an item to another list.
       description: >-
-        If the other list has a row for the same ingredient and unit (a plain side, with no amount, only meets a plain
-        side), the amounts, and the at-home amounts, are added into that row, which keeps its `id`, and its status
+        If the other list has an ordinary row for the same ingredient and unit (a plain side, with no amount, only
+        meets a plain side), the amounts, and the at-home amounts, are added into that row, which keeps its `id`, and its status
         becomes `toBuy`. Otherwise the item moves there as its own row with the same `id`, with status `toBuy`. The
-        item's amount leaves the list it came from, and stays away when that list is rebuilt. The answer is the list
+        item's amount leaves the list it came from, and stays away when that list is rebuilt. A `previouslyBought` row
+        is never merged: it moves as its own row, with its `id` and its flag, whatever the target list holds, and an
+        ordinary row moved onto a list that has a `previouslyBought` row of the same ingredient merges only with an
+        ordinary row, or otherwise moves as its own row. The answer is the list
         the item went to. An unknown source list or item, or an unknown `toListId`, is `404`. A `toListId` that is the
         item's own list is `422` with `code` `moveToSameList`.
       tags: [ShoppingLists]
