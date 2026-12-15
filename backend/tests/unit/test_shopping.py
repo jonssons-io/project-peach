@@ -554,3 +554,53 @@ def test_a_plan_less_list_whose_dinner_went_keeps_its_extras_and_an_emptied_one_
     assert _sync(service, Wanted((), {})) is True
     assert repo.lists == [] and repo.rows == []
     assert _sync(service, Wanted((), {})) is False
+
+
+# ───────── Changes after shopping (#80) ─────────
+
+
+def _two_lists(*lines):
+    base = _build([], last=15)
+    week = FIRST + timedelta(days=7)
+    wanted = {
+        (BIG if where == "big" else week, ONION, False): WantedLine(Decimal(amount), "Lök", "g", UUID(int=7))
+        for where, amount in lines
+    }
+    return Wanted(base.lists, wanted, frozenset({ONION}), FIRST)
+
+
+def test_what_was_bought_for_a_dinner_that_went_is_carried_to_the_later_list_that_needs_it_and_nobody_hears_twice():
+    repo, listener = FakeRepo(), Listener()
+    service = ShoppingService(repo, listener)
+    _sync(service, _two_lists(("big", "200"), ("week", "200")))
+    big_row = next(row for row in repo.rows if row.list_id == repo.lists[0].id)
+    _set(repo, big_row, settled=Decimal(200), bought=Decimal(200))
+
+    assert _sync(service, _two_lists(("week", "200"))) is True
+
+    week = repo.lists[1].id
+    on_week = [row for row in repo.rows if row.list_id == week]
+    # The ordinary row it replaces is gone, not left at 0 for the next rebuild to delete.
+    assert [(row.previously_bought, row.planned) for row in on_week] == [(True, Decimal(200))]
+    heard = listener.heard
+    writes = repo.writes
+    # A second rebuild of the same plan changes nothing and doesn't call the hook.
+    assert _sync(service, _two_lists(("week", "200"))) is False
+    assert (repo.writes, listener.heard) == (writes, heard)
+
+
+def test_the_carried_row_asks_for_less_of_the_ordinary_row_and_is_zeroed_when_the_goods_are_needed_no_more():
+    repo = FakeRepo()
+    service = ShoppingService(repo, Listener())
+    _sync(service, _two_lists(("big", "300"), ("week", "500")))
+    big_row = next(row for row in repo.rows if row.list_id == repo.lists[0].id)
+    _set(repo, big_row, settled=Decimal(300), bought=Decimal(300))
+
+    _sync(service, _two_lists(("week", "500")))
+
+    week = repo.lists[1].id
+    on_week = {row.previously_bought: row for row in repo.rows if row.list_id == week}
+    assert on_week[True].planned == Decimal(300) and on_week[False].planned == Decimal(200)
+    # The week's own dinner goes: nothing needs the carried goods, which are unused again, and nothing is listed.
+    _sync(service, _two_lists())
+    assert [row for row in repo.rows if row.list_id == week and row.planned != 0] == []

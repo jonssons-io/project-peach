@@ -35,23 +35,22 @@ async def list_events(
     "", operation_id="createEvent", response_model=PlanEventWithUnusedBought, status_code=status.HTTP_201_CREATED
 )
 async def create_event(body: PlanEventBody, household: CurrentHousehold, service: Service) -> PlanEventWithUnusedBought:
-    event = await service.create(household, body)
+    event, unused = await service.watched(household.id, lambda: service.create(household, body))
     logger.info("createEvent | household=%s id=%s kind=%s", household.id, event.root.id, event.root.kind)
-    return attach(PlanEventWithUnusedBought, event)
+    return attach(PlanEventWithUnusedBought, event, unused)
 
 
 @router.put("/{eventId}", operation_id="updateEvent", response_model=PlanEventWithUnusedBought)
 async def update_event(
     event_id: EventId, body: PlanEventBody, household: CurrentHousehold, service: Service
 ) -> PlanEventWithUnusedBought:
-    event = await service.update(household, event_id, body)
+    event, unused = await service.watched(household.id, lambda: service.update(household, event_id, body))
     logger.info("updateEvent | household=%s id=%s kind=%s", household.id, event_id, event.root.kind)
-    return attach(PlanEventWithUnusedBought, event)
+    return attach(PlanEventWithUnusedBought, event, unused)
 
 
 @router.delete("/{eventId}", operation_id="deleteEvent", response_model=UnusedBoughtAnswer)
 async def delete_event(event_id: EventId, household: CurrentHousehold, service: Service) -> UnusedBoughtAnswer:
-    await service.delete(household, event_id)
+    _, unused = await service.watched(household.id, lambda: service.delete(household, event_id))
     logger.info("deleteEvent | household=%s id=%s", household.id, event_id)
-    # TODO(#80): the answer carries the warning (UnusedBought); null until the implementation.
-    return UnusedBoughtAnswer(unusedBought=None)
+    return UnusedBoughtAnswer(unusedBought=unused)

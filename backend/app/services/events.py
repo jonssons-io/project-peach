@@ -7,6 +7,7 @@ cook, a meal is reserved once) hold, and the plan days the change proposes again
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import date, timedelta
 from uuid import UUID
@@ -16,6 +17,7 @@ from app.generated.models import (
     PlanEvent,
     PlanEventInput,
     ProblemCode,
+    UnusedBought,
 )
 from app.repositories.protocols import (
     EventFields,
@@ -107,6 +109,11 @@ class EventService:
         self._plan_service = plan_service
         # An event can change its day's dinner, so every change wakes the calendar sync (#82).
         self._calendar_sync = calendar_sync or NoCalendarSync()
+
+    async def watched[T](self, household_id: str, change: Callable[[], Awaitable[T]]) -> tuple[T, UnusedBought | None]:
+        """`change`, and what it left of what was bought (#80): the plan service's `watched`, which reads the lists
+        before and after the change in its transaction."""
+        return await self._plan_service.watched(household_id, change)
 
     async def list(self, household: Household, first_day: date, last_day: date) -> list[PlanEvent]:
         if last_day < first_day:

@@ -28,6 +28,8 @@ _ITEM_COLUMNS = (
     ShoppingItem.status,
     ShoppingItem.at_home_amount,
     ShoppingItem.origin,
+    ShoppingItem.bought,
+    ShoppingItem.previously_bought,
 )
 _UPDATABLE = {column.key for column in _ITEM_COLUMNS} - {"id", "origin"}
 
@@ -121,6 +123,8 @@ class ShoppingRepository:
                 status=item.status,
                 at_home_amount=item.at_home_amount,
                 origin=item.origin,
+                bought=item.bought,
+                previously_bought=item.previously_bought,
             )
             for item in items
         )

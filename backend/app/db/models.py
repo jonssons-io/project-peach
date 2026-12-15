@@ -280,6 +280,9 @@ class ShoppingItem(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="toBuy")
     at_home_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
     origin: Mapped[str] = mapped_column(Text, nullable=False, server_default="recipe")
+    # The part of `settled` that was bought (basket at finish), not found at home; 033-changes-after-shopping.
+    bought: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, server_default=text("0"))
+    previously_bought: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
 
 class Recipe(Base):
