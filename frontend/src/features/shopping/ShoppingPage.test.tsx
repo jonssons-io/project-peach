@@ -14,6 +14,11 @@ import { tk } from '@/test/tk'
 import { ShoppingPage } from './ShoppingPage'
 
 vi.mock('@clerk/react', () => ({
+  // Signed out: no push connection in these tests (see useLiveShopping.test).
+  useAuth: () => ({
+    isSignedIn: false
+  }),
+  getToken: async () => undefined,
   useUser: () => ({
     user: {
       id: 'member-1'

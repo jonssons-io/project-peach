@@ -316,9 +316,9 @@ export const shoppingListsQueryOptions = () =>
       'shopping-lists'
     ],
     queryFn: listShoppingLists,
-    // The backend answers ETag and 304 while nothing changed. Polling stays
-    // until it pushes changes (#237): an open list (in a visible tab)
-    // refreshes itself, and again when the signal returns.
+    // The backend answers ETag and 304 while nothing changed. This is the
+    // fallback while there is no push connection; the page turns it off
+    // while a frame arrived in the last 60 s (useLiveShopping, #238).
     refetchInterval: LIVE_REFRESH_MS,
     // Kept on the phone for the offline cache.
     gcTime: OFFLINE_MAX_AGE_MS
@@ -385,7 +385,7 @@ function patchLists(
  * The changes in the queue that haven't settled yet: those waiting and the one
  * being settled, which is still pending while its callbacks run.
  */
-function queueLength(queryClient: QueryClient): number {
+export function queueLength(queryClient: QueryClient): number {
   return queryClient.getMutationCache().findAll({
     predicate: (mutation) =>
       mutation.options.scope?.id === SHOPPING_QUEUE.id &&
