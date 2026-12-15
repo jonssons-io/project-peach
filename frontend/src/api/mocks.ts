@@ -180,9 +180,15 @@ export async function enableApiMocks(): Promise<void> {
     createCalendarMockHandler(),
     createSettingsMockHandler()
   ]
+  const live = await import('@/features/shopping/live-mock')
+  live.enableMockLive()
   client.setConfig({
     fetch: async (input, init) => {
       const request = new Request(input, init)
+      // The mock answers in memory, so Network shows nothing: log instead.
+      if (request.url.includes('/shopping-lists')) {
+        console.debug('[mock]', request.method, new URL(request.url).pathname)
+      }
       const planChange = changesPlan(request)
       // The lists catch up with the plan as it was, so the answer names only
       // what this change left unused.
@@ -195,12 +201,23 @@ export async function enableApiMocks(): Promise<void> {
         if (mocked) {
           // A little latency, so loading states are visible.
           await new Promise((resolve) => setTimeout(resolve, 300))
+          // Like the backend, a saved change pushes to every open phone,
+          // the one that made it too (#238).
+          if (mocked.ok && changesShopping(request, planChange)) {
+            setTimeout(live.pushShoppingChanged, 0)
+          }
           return mocked
         }
       }
       return fetch(request)
     }
   })
+}
+
+/** A change that rebuilds or edits the shopping lists, so the mock pushes. */
+function changesShopping(request: Request, planChange: boolean): boolean {
+  if (request.method.toUpperCase() === 'GET') return false
+  return planChange || new URL(request.url).pathname.includes('/shopping-lists')
 }
 
 /**

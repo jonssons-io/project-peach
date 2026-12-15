@@ -44,6 +44,7 @@ import {
   droppedChangesCount,
   finishWasDropped,
   isExtraItem,
+  LIVE_REFRESH_MS,
   OFFLINE_MAX_AGE_MS,
   type Shopper,
   type ShoppingItem,
@@ -74,6 +75,7 @@ import {
 } from './labels'
 import { amountToBuy } from './ops'
 import { useStoreOrder } from './store-order'
+import { useLiveShopping } from './useLiveShopping'
 
 function useOnline() {
   return useSyncExternalStore(
@@ -122,7 +124,12 @@ export function ShoppingPage({
   onRetry
 }: ShoppingPageProps) {
   const { t } = useTranslation()
-  const lists = useQuery(shoppingListsQueryOptions())
+  // The push connection; the 10 s polling rests while it is live (#238).
+  const live = useLiveShopping()
+  const lists = useQuery({
+    ...shoppingListsQueryOptions(),
+    refetchInterval: live ? false : LIVE_REFRESH_MS
+  })
   const categories = useQuery({
     ...storeCategoriesQueryOptions(),
     // Kept with the lists for offline use.
