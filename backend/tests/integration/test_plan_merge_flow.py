@@ -61,7 +61,9 @@ def _start(client, headers, first: date, last: date, **body) -> dict:
 def _confirm(client, headers, plan: dict) -> dict:
     resp = request(client, "POST", f"{PLANS}/{plan['id']}/confirm", headers=headers)
     assert resp.status_code == 200, resp.text
-    return resp.json()
+    body = resp.json()
+    assert body.pop("unusedBought") is None
+    return body
 
 
 def _active(client, headers, first: date, last: date) -> dict:

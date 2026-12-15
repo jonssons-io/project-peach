@@ -2949,6 +2949,156 @@ components:
           required: [id]
         - $ref: '#/components/schemas/PlanEventInput'
 
+    UnusedBoughtItem:
+      type: object
+      description: An ingredient that was bought and is left over.
+      properties:
+        ingredientId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          examples: [Spinach]
+        amount:
+          type: number
+          description: What is left over, in `unit`, not rounded.
+          examples: [200]
+        unit:
+          $ref: '#/components/schemas/BaseUnit'
+      required: [ingredientId, name, amount, unit]
+
+    UnusedBought:
+      type: object
+      description: >-
+        What a change to the active plan left of the shopping, shown once after the change (nothing is stored, and
+        `getCurrentPlans` doesn't carry it). **Bought** means in the basket when `finishShoppingList` was pressed;
+        what was found at home in the inventory was never bought. Only what this change left over counts, not what
+        earlier changes did. Dishes before today are never listed.
+
+        **Which answers carry it.** Only the answers of the operations in this contract that change the active plan's
+        dinners or an event (`PlanWithUnusedBought`, `PlanDayWithUnusedBought`, `CurrentPlansWithUnusedBought`,
+        `PlanEventWithUnusedBought`, `UnusedBoughtAnswer`). Deleting a planned recipe and changes to the freezer, to
+        ingredients or to the settings rebuild the lists too, but give no warning.
+
+        **The lists are ready when it arrives.** The rebuild is part of the change, in the same transaction, so a
+        `listShoppingLists` sent after the answer already shows the rebuilt lists: the `previouslyBought` rows the
+        warning points at, and a reopened list.
+
+        It is `null` when nothing bought is left over, never an object with all four arrays empty. A need is taken down by what the freezer covers
+        (`PlanDinner.packs`) before anything counts as left over.
+
+
+        - `droppedDinners`: dinners from today on that the change dropped (replaced, emptied or moved away with
+          nothing in their place), where something bought for them is now left over.
+        - `items`: the bought ingredients no dinner needs any more, dry goods too, for a dropped dinner. A moved
+          dinner is still planned, so it lists none, and dry and frozen goods of a moved dinner keep and are
+          neither listed nor put on a list.
+        - `movedDinners`: dinners that moved to another day after the shopping and use an item in `mayGoStale`.
+        - `mayGoStale`: bought **fresh** goods that a later list now needs (their dinner moved there, or a later
+          dinner needs the same goods). They are on that list as a row with `previouslyBought` true, so the
+          household can check whether they have gone stale. They are not in `items`.
+      properties:
+        droppedDinners:
+          type: array
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+                format: date
+              recipeId:
+                type: string
+                format: uuid
+            required: [date, recipeId]
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnusedBoughtItem'
+        movedDinners:
+          type: array
+          items:
+            type: object
+            properties:
+              recipeId:
+                type: string
+                format: uuid
+              from:
+                type: string
+                format: date
+              to:
+                type: string
+                format: date
+            required: [recipeId, from, to]
+        mayGoStale:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnusedBoughtItem'
+      required: [droppedDinners, items, movedDinners, mayGoStale]
+
+    # TODO(#80): `unusedBought` is optional in the contract PR so that the answers keep validating before the
+    # implementation lands; the implementation PR makes it required (always sent, null when nothing is left over).
+    PlanWithUnusedBought:
+      description: >-
+        A `Plan` and what the change left over (`UnusedBought`). `unusedBought` is null when nothing bought is left
+        over, and for the edit of a draft, which has no lists.
+      allOf:
+        - $ref: '#/components/schemas/Plan'
+        - type: object
+          properties:
+            unusedBought:
+              oneOf:
+                - $ref: '#/components/schemas/UnusedBought'
+                - type: 'null'
+
+    CurrentPlansWithUnusedBought:
+      description: >-
+        `CurrentPlans` and what clearing left over (`UnusedBought`), null when nothing bought is left over.
+      allOf:
+        - $ref: '#/components/schemas/CurrentPlans'
+        - type: object
+          properties:
+            unusedBought:
+              oneOf:
+                - $ref: '#/components/schemas/UnusedBought'
+                - type: 'null'
+
+    PlanDayWithUnusedBought:
+      description: A `PlanDay` and what the change left over (`UnusedBought`), null when nothing bought is left over.
+      allOf:
+        - $ref: '#/components/schemas/PlanDay'
+        - type: object
+          properties:
+            unusedBought:
+              oneOf:
+                - $ref: '#/components/schemas/UnusedBought'
+                - type: 'null'
+
+    PlanEventWithUnusedBought:
+      description: A `PlanEvent` and what the change left over (`UnusedBought`), null when nothing bought is left over.
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Assigned by the backend.
+              examples: [3c9e2a7d-5b1f-4d8e-a2c6-9f0b7e1d4a58]
+            unusedBought:
+              oneOf:
+                - $ref: '#/components/schemas/UnusedBought'
+                - type: 'null'
+          required: [id]
+        - $ref: '#/components/schemas/PlanEventInput'
+
+    UnusedBoughtAnswer:
+      type: object
+      description: The answer of a change with nothing else to return (`deleteEvent`, `clearDayDinner`).
+      properties:
+        unusedBought:
+          oneOf:
+            - $ref: '#/components/schemas/UnusedBought'
+            - type: 'null'
+
   # ───────── Shopping lists ─────────
     ShoppingListKind:
       type: string
@@ -3020,7 +3170,21 @@ components:
             as it is, `haveAtHome` too. It is not taken off `amount` until the inventory is confirmed
             (`confirmShoppingInventory`). Always null when `amount` is null.
           examples: [800]
-      required: [id, ingredientId, name, amount, unit, storeCategoryId, status, atHomeAmount]
+        previouslyBought:
+          type: boolean
+          default: false
+          description: >-
+            True for a row of fresh goods that were bought for a dinner and are still at home: the dinner moved to
+            this list's period after the shopping, or a later dinner on this list now needs the same goods (see
+            `UnusedBought`, `mayGoStale`). It is its own row, never merged with an ordinary row of the same
+            ingredient (not by a rebuild and not by `moveShoppingItem` either), and its `amount` is what is still
+            there. `finishShoppingList` settles it like any row that is in the basket: it is bought again, hidden for
+            good, and no rebuild brings it back. `moveShoppingItem` can move it: it keeps its flag and its `id`
+            as its own row on the target list, whatever that list holds. The household ticks it as at home in the inventory, or sets
+            `atHomeAmount`, like any row: confirming the inventory settles it, so it doesn't come back on the next
+            rebuild. It can't be deleted (`removeShoppingItem` is for free-text items). The ordinary row of the same
+            ingredient asks for that much less. Dry and frozen goods are never carried this way.
+      required: [id, ingredientId, name, amount, unit, storeCategoryId, status, atHomeAmount, previouslyBought]
 
     ShoppingList:
       type: object
@@ -3070,6 +3234,21 @@ components:
         reads them again now and then, and a rebuild keeps every item's status and at-home amount (cut down to what
         is left) and never brings back what was bought or found at home for good.
 
+        **After shopping (#80).** What is bought (`finishShoppingList`) and found at home stays settled, so a change
+        to the plan after shopping works on what is left:
+        - *A need that grows or arrives late* (a dinner moved into a week that has been shopped, a bigger extra)
+          goes back on the dinner's own list as ordinary rows to buy, so it reopens that list (`finished` false
+          again). It never goes on the next weekly list.
+        - *A need that shrinks or goes away* comes off the rows that are still to buy first, and hides a row with
+          nothing left. What is left of what was bought counts as unused: `UnusedBought` reports it in the answer to
+          the change. Fresh goods that a later list needs go on that list as a `previouslyBought` row instead.
+        - *A shopped list that a change empties again* comes back as `finished` true.
+        - *A row that a rebuild removes* answers `404` to a late change for it; the client drops it and reads the
+          lists again. A row that was bought or found at home is kept hidden, so it never comes back.
+        The rebuild is part of the plan edit: it runs in the same transaction as the change, so `listShoppingLists`
+        right after the answer to an edit already shows the rebuilt lists, `previouslyBought` rows and reopened lists
+        included.
+
         **What keeps the ids.** A draft merged into the active plan by `confirmPlan` leaves the lists, their items
         and their statuses as they are, so a change queued before a confirm still finds its item. A changed
         `bigShoppingDay` moves the big list (same `id`). A changed `weeklyShoppingDay` dates the weekly lists anew:
@@ -3079,7 +3258,8 @@ components:
 
         **Size.** A plan is at most 42 days when it is made, and merging can make it longer; expect at most 100 days:
         a big list and up to 15 weekly lists, and a few more for hand-added dinners. A list has at most one item for
-        each of the household's ingredients, and one more for each ingredient served as a plain side, so a list is
+        each of the household's ingredients, one more for each ingredient served as a plain side, and one
+        `previouslyBought` row for each ingredient carried from an earlier shop, so a list is
         some tens of items and at most a few hundred. `listShoppingLists` answers `ETag` and `304` for a client that
         polls.
       properties:
@@ -4853,7 +5033,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CurrentPlans'
+                $ref: '#/components/schemas/CurrentPlansWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4967,7 +5147,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5048,7 +5228,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5100,7 +5280,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5168,7 +5348,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5257,7 +5437,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PlanEvent'
+                $ref: '#/components/schemas/PlanEventWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5297,7 +5477,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PlanEvent'
+                $ref: '#/components/schemas/PlanEventWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5318,8 +5498,12 @@ paths:
         ready-made meals.
       tags: [Events]
       responses:
-        '204':
-          description: Removed
+        '200':
+          description: Removed. The body carries `unusedBought` (before this change the status was `204` with no body).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnusedBoughtAnswer'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5354,7 +5538,8 @@ paths:
         break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special
         tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then
         better freezer coverage (`full`, `partial`, `none`), then recipes whose oversized pack's surplus has
-        somewhere to go before those where it has none (see **Extra servings and packs** in `Plan`), then the
+        somewhere to go before those where it has none (see **Extra servings and packs** in `Plan`), then recipes
+        that use goods that were bought and are left over (see below) before those that don't, then the
         recipes the day's fresh-first ordering favours (see `Plan`: recipes with fresh ingredients just after a
         shopping day, ones without them late in the week), then the recipe's name A–Ö (Swedish order).
 
@@ -5366,6 +5551,12 @@ paths:
         N days when it, its main protein or that protein's family is planned fewer than N days before or after the
         day. Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a
         main protein skip both protein gaps.
+
+
+        **Bought goods (#80):** after a shop, a recipe that uses an ingredient that was bought and that no dinner
+        needs any more (what `UnusedBought` reports, as it stands now) ranks before one that doesn't. It only orders
+        the list: nothing is filtered out, and `setPlanDayDinner` accepts any recipe that is valid, as before.
+        `rerollPlanDay` ranks the same way.
 
 
         **Freezer coverage:** each recipe's `coverage` and `packs` come from the stock the plan's other days leave
@@ -5478,7 +5669,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5516,7 +5707,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5561,7 +5752,9 @@ paths:
         for its extra and its servings from the pack (see **Extra servings and packs** in `Plan`), and the day's
         `noSuitableOption` becomes null. The recipes are ranked after coverage and before the fresh-first ordering by
         whether a pack's surplus would have somewhere to go, so a recipe whose oversized pack would leave servings
-        with nowhere to go comes last.
+        with nowhere to go comes last. After a shop, recipes that use goods that were bought and are left over (see
+        `listSlotCandidates`, **Bought goods**) come next, after the pack ordering and before the fresh-first
+        ordering: coverage, pack surplus, bought goods, fresh-first.
         The extra of the dinner the day had is gone, as for `setPlanDayDinner`. Every other day keeps its dinner; a leftovers day that eats from this day
         follows it. Works on a day that cooks a recipe of its own, on an empty day (flagged, emptied by hand or
         emptied by deleting its recipe), and on a day that eats leftovers the planner made (#70, see `Plan`),
@@ -5584,7 +5777,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Plan'
+                $ref: '#/components/schemas/PlanWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5736,7 +5929,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PlanDay'
+                $ref: '#/components/schemas/PlanDayWithUnusedBought'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5755,12 +5948,16 @@ paths:
         removed. A date that has neither (no plan day and no hand-added dinner) is a no-op.
 
 
-        `204` with no body. `422` for a day before today, and a day with a `noDinner` or `needLeftovers` event.
+        `200` with `{ unusedBought }` (it was `204` with no body; a client that ignores the body works as before). `422` for a day before today, and a day with a `noDinner` or `needLeftovers` event.
         Never `404` for a date.
       tags: [Plans]
       responses:
-        '204':
-          description: The day has no dinner any more.
+        '200':
+          description: The day has no dinner any more. The body carries `unusedBought` (before this change the status was `204` with no body).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnusedBoughtAnswer'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5982,7 +6179,8 @@ paths:
       operationId: finishShoppingList
       summary: Finish shopping a list.
       description: >-
-        Removes the items in the basket (`inBasket`) for good and sets the `nextTime` items back to `toBuy`. It leaves
+        Removes the items in the basket (`inBasket`) for good, a `previouslyBought` row too (it is bought again and
+        stays settled, so no rebuild brings it back), and sets the `nextTime` items back to `toBuy`. It leaves
         `haveAtHome` items alone: they wait for the inventory. A list left without items is `finished`. Sending it
         again changes nothing more. An unknown list is `404`. It has no body: the statuses are set by
         `setShoppingItemStatus` first (the extension for a shared basket comes with #167).
@@ -6218,10 +6416,13 @@ paths:
       operationId: moveShoppingItem
       summary: Move an item to another list.
       description: >-
-        If the other list has a row for the same ingredient and unit (a plain side, with no amount, only meets a plain
-        side), the amounts, and the at-home amounts, are added into that row, which keeps its `id`, and its status
+        If the other list has an ordinary row for the same ingredient and unit (a plain side, with no amount, only
+        meets a plain side), the amounts, and the at-home amounts, are added into that row, which keeps its `id`, and its status
         becomes `toBuy`. Otherwise the item moves there as its own row with the same `id`, with status `toBuy`. The
-        item's amount leaves the list it came from, and stays away when that list is rebuilt. The answer is the list
+        item's amount leaves the list it came from, and stays away when that list is rebuilt. A `previouslyBought` row
+        is never merged: it moves as its own row, with its `id` and its flag, whatever the target list holds, and an
+        ordinary row moved onto a list that has a `previouslyBought` row of the same ingredient merges only with an
+        ordinary row, or otherwise moves as its own row. The answer is the list
         the item went to. An unknown source list or item, or an unknown `toListId`, is `404`. A `toListId` that is the
         item's own list is `422` with `code` `moveToSameList`.
       tags: [ShoppingLists]

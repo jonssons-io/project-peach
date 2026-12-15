@@ -463,7 +463,7 @@ def test_removing_the_limited_time_event_proposes_the_day_again_and_frees_the_bo
 
     resp = request(client, "DELETE", f"{EVENTS}/{events[0]['id']}", headers=headers)
 
-    assert resp.status_code == 204, resp.text
+    assert resp.status_code == 200, resp.text
     draft = _current(client, headers)
     assert _dinner(draft, days[1])["fromFreezer"] == []
     assert _dinner(draft, days[1])["recipeId"] == kitchen.recipes["Lasagne"]

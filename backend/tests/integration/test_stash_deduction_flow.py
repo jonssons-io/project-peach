@@ -776,7 +776,7 @@ def test_a_hand_added_dinner_deducts_its_pack_and_gives_it_back(client, househol
     _settle(org_id)
     assert _hand_rows(org_id) == [("hand", day, pack, 600)]
     resp = request(client, "DELETE", f"/api/v1/plans/days/{day.isoformat()}/dinner", headers=headers)
-    assert resp.status_code == 204, resp.text
+    assert resp.status_code == 200, resp.text
     assert _listed(client, headers) == {pack: 600, spare: 600}
     assert _hand_rows(org_id) == []
 

@@ -79,6 +79,7 @@ def test_an_extra_item_is_added_with_the_clients_id_and_a_replay_changes_nothing
         "storeCategoryId": kitchen.category,
         "status": "toBuy",
         "atHomeAmount": None,
+        "previouslyBought": False,
     }
     assert _lists(client, headers)[1]["items"] == [created.json()]
     before = _xmin(org_id)
@@ -288,7 +289,7 @@ def test_a_hand_added_dinners_list_keeps_its_extra_items_when_the_dinner_is_remo
     (hand,) = _lists(client, headers)
     extra = _add(client, headers, hand, "Tvål").json()
 
-    assert request(client, "DELETE", path, headers=headers).status_code == 204
+    assert request(client, "DELETE", path, headers=headers).status_code == 200
     _settle(org_id)
 
     (kept,) = _lists(client, headers)

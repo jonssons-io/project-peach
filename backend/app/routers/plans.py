@@ -9,19 +9,24 @@ from fastapi import APIRouter, Depends, Path, Query, Response, status
 from app.api_types import ApiDate
 from app.generated.models import (
     CurrentPlans,
+    CurrentPlansWithUnusedBought,
     Plan,
     PlanDay,
     PlanDayDinnerInput,
     PlanDayExtraInput,
     PlanDaySideInput,
+    PlanDayWithUnusedBought,
     PlanInput,
     PlanLengthSuggestion,
     PlanSwap,
+    PlanWithUnusedBought,
     SlotCandidate,
+    UnusedBoughtAnswer,
 )
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
 from app.services.plans import PlanService
+from app.unused_bought import attach
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/plans", tags=["Plans"])
@@ -43,11 +48,11 @@ async def get_current_plans(household: CurrentHousehold, service: Service) -> Cu
     return await service.current(household)
 
 
-@router.post("/current/clear", operation_id="clearCurrentPlans", response_model=CurrentPlans)
-async def clear_current_plans(household: CurrentHousehold, service: Service) -> CurrentPlans:
+@router.post("/current/clear", operation_id="clearCurrentPlans", response_model=CurrentPlansWithUnusedBought)
+async def clear_current_plans(household: CurrentHousehold, service: Service) -> CurrentPlansWithUnusedBought:
     plans = await service.clear(household)
     logger.info("clearCurrentPlans | household=%s", household.id)
-    return plans
+    return attach(CurrentPlansWithUnusedBought, plans)
 
 
 @router.get("/length-suggestion", operation_id="getPlanLengthSuggestion", response_model=PlanLengthSuggestion)
@@ -67,24 +72,26 @@ async def delete_plan(plan_id: PlanId, household: CurrentHousehold, service: Ser
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/{planId}/confirm", operation_id="confirmPlan", response_model=Plan)
-async def confirm_plan(plan_id: PlanId, household: CurrentHousehold, service: Service) -> Plan:
+@router.post("/{planId}/confirm", operation_id="confirmPlan", response_model=PlanWithUnusedBought)
+async def confirm_plan(plan_id: PlanId, household: CurrentHousehold, service: Service) -> PlanWithUnusedBought:
     plan = await service.confirm(household, plan_id)
     logger.info("confirmPlan | household=%s id=%s", household.id, plan_id)
-    return plan
+    return attach(PlanWithUnusedBought, plan)
 
 
-@router.put("/{planId}/days/{date}/side", operation_id="setPlanDaySide", response_model=Plan)
+@router.put("/{planId}/days/{date}/side", operation_id="setPlanDaySide", response_model=PlanWithUnusedBought)
 async def set_plan_day_side(
     plan_id: PlanId, day: PlanDate, body: PlanDaySideInput, household: CurrentHousehold, service: Service
-) -> Plan:
+) -> PlanWithUnusedBought:
     plan = await service.set_side(household, plan_id, day, body)
     logger.info("setPlanDaySide | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
-    return plan
+    return attach(PlanWithUnusedBought, plan)
 
 
-@router.post("/{planId}/swap", operation_id="swapPlanDays", response_model=Plan)
-async def swap_plan_days(plan_id: PlanId, body: PlanSwap, household: CurrentHousehold, service: Service) -> Plan:
+@router.post("/{planId}/swap", operation_id="swapPlanDays", response_model=PlanWithUnusedBought)
+async def swap_plan_days(
+    plan_id: PlanId, body: PlanSwap, household: CurrentHousehold, service: Service
+) -> PlanWithUnusedBought:
     plan = await service.swap(household, plan_id, body)
     logger.info(
         "swapPlanDays | household=%s id=%s from=%s to=%s",
@@ -93,21 +100,25 @@ async def swap_plan_days(plan_id: PlanId, body: PlanSwap, household: CurrentHous
         body.from_.isoformat(),
         body.to.isoformat(),
     )
-    return plan
+    return attach(PlanWithUnusedBought, plan)
 
 
-@router.post("/{planId}/days/{date}/reroll", operation_id="rerollPlanDay", response_model=Plan)
-async def reroll_plan_day(plan_id: PlanId, day: PlanDate, household: CurrentHousehold, service: Service) -> Plan:
+@router.post("/{planId}/days/{date}/reroll", operation_id="rerollPlanDay", response_model=PlanWithUnusedBought)
+async def reroll_plan_day(
+    plan_id: PlanId, day: PlanDate, household: CurrentHousehold, service: Service
+) -> PlanWithUnusedBought:
     plan = await service.reroll(household, plan_id, day)
     logger.info("rerollPlanDay | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
-    return plan
+    return attach(PlanWithUnusedBought, plan)
 
 
-@router.delete("/{planId}/days/{date}/dinner", operation_id="clearPlanDayDinner", response_model=Plan)
-async def clear_plan_day_dinner(plan_id: PlanId, day: PlanDate, household: CurrentHousehold, service: Service) -> Plan:
+@router.delete("/{planId}/days/{date}/dinner", operation_id="clearPlanDayDinner", response_model=PlanWithUnusedBought)
+async def clear_plan_day_dinner(
+    plan_id: PlanId, day: PlanDate, household: CurrentHousehold, service: Service
+) -> PlanWithUnusedBought:
     plan = await service.clear_dinner(household, plan_id, day)
     logger.info("clearPlanDayDinner | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
-    return plan
+    return attach(PlanWithUnusedBought, plan)
 
 
 @router.get("/{planId}/days/{date}/candidates", operation_id="listSlotCandidates", response_model=list[SlotCandidate])
@@ -121,24 +132,24 @@ async def list_slot_candidates(
     return await service.candidates(household, plan_id, day, protein)
 
 
-@router.put("/{planId}/days/{date}/dinner", operation_id="setPlanDayDinner", response_model=Plan)
+@router.put("/{planId}/days/{date}/dinner", operation_id="setPlanDayDinner", response_model=PlanWithUnusedBought)
 async def set_plan_day_dinner(
     plan_id: PlanId, day: PlanDate, body: PlanDayDinnerInput, household: CurrentHousehold, service: Service
-) -> Plan:
+) -> PlanWithUnusedBought:
     plan = await service.set_dinner(household, plan_id, day, body)
     logger.info("setPlanDayDinner | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
-    return plan
+    return attach(PlanWithUnusedBought, plan)
 
 
-@router.put("/{planId}/days/{date}/extra", operation_id="setPlanDayExtra", response_model=Plan)
+@router.put("/{planId}/days/{date}/extra", operation_id="setPlanDayExtra", response_model=PlanWithUnusedBought)
 async def set_plan_day_extra(
     plan_id: PlanId, day: PlanDate, body: PlanDayExtraInput, household: CurrentHousehold, service: Service
-) -> Plan:
+) -> PlanWithUnusedBought:
     plan = await service.set_extra(household, plan_id, day, body)
     logger.info(
         "setPlanDayExtra | household=%s id=%s date=%s use=%s", household.id, plan_id, day.isoformat(), body.root.use
     )
-    return plan
+    return attach(PlanWithUnusedBought, plan)
 
 
 @router.get("/days", operation_id="listPlanDays", response_model=list[PlanDay])
@@ -158,22 +169,18 @@ async def list_day_candidates(
     return await service.day_candidates(household, day, protein)
 
 
-@router.put("/days/{date}/dinner", operation_id="setDayDinner", response_model=PlanDay)
+@router.put("/days/{date}/dinner", operation_id="setDayDinner", response_model=PlanDayWithUnusedBought)
 async def set_day_dinner(
     day: PlanDate, body: PlanDayDinnerInput, household: CurrentHousehold, service: Service
-) -> PlanDay:
+) -> PlanDayWithUnusedBought:
     planned = await service.set_day_dinner(household, day, body)
     logger.info("setDayDinner | household=%s date=%s", household.id, day.isoformat())
-    return planned
+    return attach(PlanDayWithUnusedBought, planned)
 
 
-@router.delete(
-    "/days/{date}/dinner",
-    operation_id="clearDayDinner",
-    status_code=status.HTTP_204_NO_CONTENT,
-    response_class=Response,
-)
-async def clear_day_dinner(day: PlanDate, household: CurrentHousehold, service: Service) -> Response:
+@router.delete("/days/{date}/dinner", operation_id="clearDayDinner", response_model=UnusedBoughtAnswer)
+async def clear_day_dinner(day: PlanDate, household: CurrentHousehold, service: Service) -> UnusedBoughtAnswer:
     await service.clear_day_dinner(household, day)
     logger.info("clearDayDinner | household=%s date=%s", household.id, day.isoformat())
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    # TODO(#80): the answer carries the warning (UnusedBought); null until the implementation.
+    return UnusedBoughtAnswer(unusedBought=None)

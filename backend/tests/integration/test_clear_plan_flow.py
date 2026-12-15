@@ -41,7 +41,7 @@ from tests.integration.test_stash_deduction_flow import (
 )
 
 CLEAR = "/api/v1/plans/current/clear"
-NOTHING = {"active": None, "draft": None}
+NOTHING = {"active": None, "draft": None, "unusedBought": None}
 
 
 def _clear_all(client, headers) -> dict:
@@ -89,7 +89,7 @@ def test_clearing_removes_the_days_from_today_on_returns_the_packs_and_keeps_the
     assert _days_of(plan_id) == [yesterday]
     assert _rows(plan_id) == []
     assert _listed(client, headers) == {filet: 600, spare: 600, tortillas: 12}
-    assert request(client, "GET", CURRENT, headers=headers).json() == NOTHING
+    assert request(client, "GET", CURRENT, headers=headers).json() == {"active": None, "draft": None}
     # A stash pass finds nothing to change, and clearing again is not an error.
     _settle(org_id)
     assert _listed(client, headers) == {filet: 600, spare: 600, tortillas: 12}
