@@ -295,6 +295,12 @@ def _fill(client, headers, org_id: str) -> None:
         "INSERT INTO thaw_reminders (household_id, moment, sent_at) VALUES ($1, now() + interval '1 day', now())",
         org_id,
     )
+    # A member who is shopping a list (#167): the API writes it when a status is set, which needs a row to set it on.
+    _query(
+        "INSERT INTO shopping_shoppers (household_id, list_id, member_id, name)"
+        " SELECT household_id, id, 'user_member_anna', 'Anna' FROM shopping_lists WHERE household_id = $1 LIMIT 1",
+        org_id,
+    )
 
 
 def test_every_household_table_is_deleted_with_its_household():

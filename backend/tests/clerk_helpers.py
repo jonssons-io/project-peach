@@ -24,6 +24,8 @@ class FakeClerk:
     added: list[tuple[str, str]] = field(default_factory=list)
     # user id → their Google token's scopes. A user not here has no Google account in Clerk.
     google_scopes: dict[str, frozenset[str]] = field(default_factory=dict)
+    first_names: dict[str, str] = field(default_factory=dict)  # user id → first name
+    first_name_calls: int = 0
 
     def connect_google(self, user_id: str, scopes: frozenset[str] = CALENDAR_SCOPES) -> str:
         """Give the user a Google account with these scopes; returns their token, `gtoken:<user id>`."""
@@ -42,6 +44,11 @@ class FakeClerk:
     async def is_member(self, organization_id: str, user_id: str) -> bool:
         self._check()
         return (organization_id, user_id) in self.members
+
+    async def first_name(self, organization_id: str, user_id: str) -> str | None:
+        self._check()
+        self.first_name_calls += 1
+        return self.first_names.get(user_id) if (organization_id, user_id) in self.members else None
 
     async def add_admin(self, organization_id: str, user_id: str) -> None:
         self._check()

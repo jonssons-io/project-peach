@@ -69,6 +69,7 @@ from app.services.household import HouseholdService
 from app.services.ingredient_lines import IngredientLineService
 from app.services.ingredients import IngredientService
 from app.services.join_links import JoinLinkService
+from app.services.member_names import MemberNames
 from app.services.planner import Freshness
 from app.services.plans import PlanService
 from app.services.protein_families import ProteinFamilyService
@@ -279,12 +280,19 @@ def get_plan_service(
     )
 
 
+@lru_cache(maxsize=1)
+def get_member_names() -> MemberNames:
+    """Members' first names from Clerk, remembered for an hour. One for the whole app."""
+    return MemberNames(get_clerk_client())
+
+
 def get_shopping_service(
     shopping_repo: Annotated[ShoppingRepositoryProtocol, Depends(get_shopping_repository)],
     shopping_changes: Annotated[ShoppingChangesProtocol, Depends(get_shopping_changes)],
+    names: Annotated[MemberNames, Depends(get_member_names)],
 ) -> ShoppingService:
     """Return ShoppingService with its repository bound to the request session."""
-    return ShoppingService(shopping_repo, shopping_changes)
+    return ShoppingService(shopping_repo, shopping_changes, names)
 
 
 def get_event_service(

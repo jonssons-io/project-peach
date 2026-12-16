@@ -83,7 +83,8 @@ def _membership(org_id: str, user_id: str, role: str = "org:admin") -> dict:
         "object": "organization_membership",
         "role": role,
         "organization": {"object": "organization", "id": org_id},
-        "public_user_data": {"user_id": user_id},
+        # The first name is the part of the id after the last "_" (user_anna → Anna), so a test picks it by user id.
+        "public_user_data": {"user_id": user_id, "first_name": user_id.rsplit("_", 1)[-1].capitalize()},
     }
 
 

@@ -71,10 +71,14 @@ async def confirm_shopping_inventory(household: CurrentHousehold, service: Servi
 async def finish_shopping_list(
     list_id: ListId, household: CurrentHousehold, service: Service, body: ShoppingFinishInput | None = None
 ) -> ShoppingList:
-    # TODO(#167): the body (`inBasket`, `forEveryone`) is accepted and ignored until the shared basket is built;
-    # finishing still settles the basket as it is. No release before it is built.
-    shopping_list = await service.finish(household, list_id)
-    logger.info("finishShoppingList | household=%s list=%s", household.id, list_id)
+    shopping_list = await service.finish(household, list_id, body)
+    logger.info(
+        "finishShoppingList | household=%s list=%s settled=%s still=%d",
+        household.id,
+        list_id,
+        not shopping_list.still_shopping,
+        len(shopping_list.still_shopping),
+    )
     return shopping_list
 
 
