@@ -3307,7 +3307,55 @@ components:
             True when the list has no items and something on it was bought or found at home for good. Empty and
             false means it never had anything. It is worked out when read: a rebuild that puts items back on a
             finished list (a dinner moved into its week) makes it false again.
-      required: [id, planId, kind, shoppingDay, firstDay, lastDay, items, finished]
+        stillShopping:
+          type: array
+          description: >-
+            The members who are still shopping this list: those who set an item's status (`setShoppingItemStatus`)
+            or finished it (`finishShoppingList`) since it was last settled, and have not finished it since, in the
+            order they started. Empty when nobody is. A client shows "Handla klart för alla" when someone other than
+            the signed-in member is in it. The list is the household's, so every member and phone sees the same.
+            There is no timeout: a member who never finishes stays here until the list is settled, which anyone can
+            do with `forEveryone`. A rebuild or a move does not change it, and it is gone with the list.
+          items:
+            $ref: '#/components/schemas/Shopper'
+      required: [id, planId, kind, shoppingDay, firstDay, lastDay, items, finished, stillShopping]
+
+    Shopper:
+      type: object
+      description: A member who is shopping a list (`ShoppingList.stillShopping`).
+      properties:
+        memberId:
+          type: string
+          description: The member's Clerk user id, to compare with the signed-in user's own id.
+          examples: [user_2abcDEF]
+        name:
+          type: string
+          description: >-
+            The member's first name, for "Anna handlar fortfarande". Always present and empty when it isn't known
+            (the app shows "Någon").
+          examples: [Anna]
+      required: [memberId, name]
+
+    ShoppingFinishInput:
+      type: object
+      description: The body of `finishShoppingList`, which may also be left out altogether (see there).
+      properties:
+        inBasket:
+          type: array
+          description: >-
+            The caller's basket: items to set to `inBasket` before finishing. Unknown items are ignored; it never
+            takes an item out of the basket.
+          items:
+            type: string
+            format: uuid
+          maxItems: 1000
+          default: []
+        forEveryone:
+          type: boolean
+          description: >-
+            True settles the basket even though other members are still shopping (they are done too, so the list
+            has no shoppers left). Use it for "Handla klart för alla", and to get out when a member never finishes.
+          default: false
 
     ShoppingItemStatusInput:
       type: object
@@ -6179,17 +6227,42 @@ paths:
           format: uuid
     post:
       operationId: finishShoppingList
-      summary: Finish shopping a list.
-      description: >-
-        Removes the items in the basket (`inBasket`) for good, a `previouslyBought` row too (it is bought again and
-        stays settled, so no rebuild brings it back), and sets the `nextTime` items back to `toBuy`. It leaves
-        `haveAtHome` items alone: they wait for the inventory. A list left without items is `finished`. Sending it
-        again changes nothing more. An unknown list is `404`. It has no body: the statuses are set by
-        `setShoppingItemStatus` first (the extension for a shared basket comes with #167).
+      summary: Finish shopping a list, for yourself or for everyone.
+      description: |-
+        The caller is done shopping. The basket is shared: every item's status is the household's, so what any phone
+        ticked is in it. The caller's own basket may be sent in the body (`inBasket`), for a phone that ticked
+        offline.
+
+        1. The items named in `inBasket` are set to `inBasket`. An id that is not a shown item of this list (gone,
+           bought, found at home, or never on it) is ignored. The body only adds: it never takes an item out of the
+           basket, and an item another member put in stays. Unticks are sent one at a time with `setShoppingItemStatus`.
+        2. The caller is marked done (`stillShopping` loses them).
+        3. When nobody on the list is still shopping, or `forEveryone` is true, the whole basket is **settled**:
+           the items in the basket are removed for good, a `previouslyBought` row too (it is bought again and stays
+           settled, so no rebuild brings it back), and the `nextTime` items are set back to `toBuy`. `haveAtHome`
+           items are left alone: they wait for the inventory. A list left without items is `finished`. What was
+           bought is recorded then, once, for the rules of the changes after shopping (#80); settling is the only
+           thing that records it. The list's `stillShopping` is then empty.
+        4. Otherwise nothing else changes: the basket stays, and the other members still see it and can finish it.
+
+        **Replay.** Sending it again, also from a phone that was offline, adds nothing: only items that are in the
+        basket are bought, and once settled they are gone. A second finish at the same moment waits for the first.
+
+        **No body at all** is what this operation did before: `inBasket` empty and `forEveryone` true, so what is in
+        the basket now is settled and every shopper is done.
+
+        An unknown list is `404`. The answer is the list as it is now; `finished` is true when it is settled and
+        empty, and `stillShopping` says who is left when it was not settled.
       tags: [ShoppingLists]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShoppingFinishInput'
       responses:
         '200':
-          description: The list as it is now.
+          description: The list as it is now, settled or not (see above).
           content:
             application/json:
               schema:
@@ -6200,6 +6273,8 @@ paths:
           $ref: '#/components/responses/NoActiveHousehold'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -6327,6 +6402,9 @@ paths:
         made them. It changes only the status: an `atHomeAmount` stays. An unknown list, or an item the list doesn't
         have, is `404`, for example after the lists were rebuilt for a new shopping day; the client drops the change
         and reads the lists again.
+
+        Setting a status also makes the caller one of the list's shoppers (`ShoppingList.stillShopping`), and one
+        who was done is still shopping again. Sending the same status again changes nothing.
       tags: [ShoppingLists]
       requestBody:
         required: true
