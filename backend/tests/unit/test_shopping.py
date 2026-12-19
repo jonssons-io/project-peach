@@ -13,7 +13,13 @@ import pytest
 from fastapi import HTTPException
 
 from app.generated.models import ExtraItemInput
-from app.repositories.protocols import IngredientSideFields, RecipeSideFields, StoredShoppingItem, StoredShoppingList
+from app.repositories.protocols import (
+    IngredientSideFields,
+    RecipeSideFields,
+    StoredShopper,
+    StoredShoppingItem,
+    StoredShoppingList,
+)
 from app.services.household import Household
 from app.services.packs import Taken
 from app.services.shopping import ShoppingService
@@ -206,6 +212,7 @@ class FakeRepo:
         self.rows: list[StoredShoppingItem] = []
         self.writes = 0
         self.categories: set[UUID] = set()
+        self.shopper_rows: list[StoredShopper] = []
 
     async def lock_lists(self, household_id, list_ids=None):
         return [s for s in self.lists if list_ids is None or s.id in list_ids]
@@ -252,6 +259,26 @@ class FakeRepo:
     async def delete_items(self, household_id, item_ids):
         self.writes += 1
         self.rows = [r for r in self.rows if r.id not in item_ids]
+
+    async def shoppers(self, household_id, list_ids=None):
+        return [s for s in self.shopper_rows if list_ids is None or s.list_id in list_ids]
+
+    async def add_shopper(self, household_id, list_id, member_id, name):
+        self.writes += 1
+        self.shopper_rows.append(StoredShopper(list_id, member_id, name, False))
+
+    async def set_shopper_done(self, household_id, list_id, member_id, done):
+        self.writes += 1
+        self.shopper_rows = [
+            StoredShopper(s.list_id, s.member_id, s.name, done)
+            if (s.list_id, s.member_id) == (list_id, member_id)
+            else s
+            for s in self.shopper_rows
+        ]
+
+    async def delete_shoppers(self, household_id, list_id):
+        self.writes += 1
+        self.shopper_rows = [s for s in self.shopper_rows if s.list_id != list_id]
 
 
 class Listener:

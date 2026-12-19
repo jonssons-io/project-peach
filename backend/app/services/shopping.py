@@ -23,13 +23,21 @@ from uuid import UUID, uuid4
 from app.generated.models import (
     ExtraItemInput,
     ProblemCode,
+    Shopper,
+    ShoppingFinishInput,
     ShoppingItem,
     ShoppingItemStatus,
     ShoppingList,
 )
-from app.repositories.protocols import ShoppingRepositoryProtocol, StoredShoppingItem, StoredShoppingList
+from app.repositories.protocols import (
+    ShoppingRepositoryProtocol,
+    StoredShopper,
+    StoredShoppingItem,
+    StoredShoppingList,
+)
 from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
+from app.services.member_names import MemberNames
 from app.services.shopping_build import BIG, PLAIN_AMOUNT, QUANTUM, Wanted, WantedLine
 from app.services.shopping_leftovers import plan_carry
 
@@ -38,6 +46,7 @@ TO_BUY = ShoppingItemStatus.TO_BUY.value
 IN_BASKET = ShoppingItemStatus.IN_BASKET.value
 HAVE_AT_HOME = ShoppingItemStatus.HAVE_AT_HOME.value
 NEXT_TIME = ShoppingItemStatus.NEXT_TIME.value
+SHOPPING_STATUSES = frozenset({IN_BASKET, NEXT_TIME})
 ZERO = Decimal(0)
 SIDE = "side"
 EXTRA = "extra"
@@ -85,7 +94,9 @@ def _item_model(item: StoredShoppingItem) -> ShoppingItem:
     )
 
 
-def _list_model(stored: StoredShoppingList, items: Sequence[StoredShoppingItem]) -> ShoppingList:
+def _list_model(
+    stored: StoredShoppingList, items: Sequence[StoredShoppingItem], shoppers: Sequence[StoredShopper] = ()
+) -> ShoppingList:
     shown = [item for item in items if _shown(item)]
     return ShoppingList.model_validate(
         {
@@ -98,7 +109,9 @@ def _list_model(stored: StoredShoppingList, items: Sequence[StoredShoppingItem])
             "items": [_item_model(item) for item in shown],
             # Nothing left, and something on the list was bought or found at home for good.
             "finished": not shown and any(item.settled > 0 for item in items),
-            "stillShopping": [],  # TODO(#167): the list's shoppers who are not done; no release before it is built.
+            "stillShopping": [
+                Shopper.model_validate({"memberId": s.member_id, "name": s.name}) for s in shoppers if not s.done
+            ],
         }
     )
 
@@ -114,7 +127,13 @@ def _clamped(item: StoredShoppingItem, planned: Decimal) -> Decimal | None:
 
 
 class ShoppingService:
-    def __init__(self, repo: ShoppingRepositoryProtocol, changes: ShoppingChangesProtocol | None = None) -> None:
+    def __init__(
+        self,
+        repo: ShoppingRepositoryProtocol,
+        changes: ShoppingChangesProtocol | None = None,
+        names: MemberNames | None = None,
+    ) -> None:
+        self._names = names
         self._repo = repo
         self._changes = changes or NoShoppingChanges()
 
@@ -381,7 +400,10 @@ class ShoppingService:
         items: dict[UUID, list[StoredShoppingItem]] = {stored.id: [] for stored in lists}
         for item in await self._repo.items(household_id, list(items)):
             items[item.list_id].append(item)
-        return [_list_model(stored, items[stored.id]) for stored in lists]
+        shoppers: dict[UUID, list[StoredShopper]] = {stored.id: [] for stored in lists}
+        for shopper in await self._repo.shoppers(household_id, list(shoppers)):
+            shoppers[shopper.list_id].append(shopper)
+        return [_list_model(stored, items[stored.id], shoppers[stored.id]) for stored in lists]
 
     # ───────── Changes ─────────
 
@@ -409,11 +431,43 @@ class ShoppingService:
     async def set_status(
         self, household: Household, list_id: UUID, item_id: UUID, status: ShoppingItemStatus
     ) -> ShoppingItem:
+        # Only the two things done while shopping make a shopper; `haveAtHome` and `toBuy` are inventory work (#167).
+        shopping = status.value in SHOPPING_STATUSES
+        # Clerk is asked before the list is locked, and only for a member who is not a shopper of the list yet.
+        name = await self._name_to_store(household, list_id) if shopping else ""
         _, _, item = await self._locked(household.id, list_id, item_id)
+        changed = False
         if item.status != status.value:
             await self._repo.update_item(household.id, item_id, status=status.value)
+            changed = True
+        # Putting something in the basket makes the caller a shopper again; this is what "still shopping" means (#167).
+        if shopping and await self._start_shopping(household, list_id, name):
+            changed = True
+        if changed:
             self._changes.changed(household.id)
         return await self._item(household.id, item_id)
+
+    async def _name_to_store(self, household: Household, list_id: UUID) -> str:
+        """The caller's first name, when they are no shopper of the list yet (so nothing is stored for them)."""
+        if self._names is None:
+            return ""
+        mine = [s for s in await self._repo.shoppers(household.id, [list_id]) if s.member_id == household.user_id]
+        if mine:
+            return ""
+        return await self._names.first_name(household.id, household.user_id)
+
+    async def _start_shopping(self, household: Household, list_id: UUID, name: str) -> bool:
+        """The caller is a shopper still shopping (the list is locked). Whether the list's `stillShopping` grew."""
+        mine = next(
+            (s for s in await self._repo.shoppers(household.id, [list_id]) if s.member_id == household.user_id), None
+        )
+        if mine is None:
+            await self._repo.add_shopper(household.id, list_id, household.user_id, name)
+            return True
+        if mine.done:
+            await self._repo.set_shopper_done(household.id, list_id, household.user_id, False)
+            return True
+        return False
 
     async def set_at_home(
         self, household: Household, list_id: UUID, item_id: UUID, amount: float | None
@@ -438,13 +492,52 @@ class ShoppingService:
             self._changes.changed(household.id)
         return await self._item(household.id, item_id)
 
-    async def finish(self, household: Household, list_id: UUID) -> ShoppingList:
-        """What is in the basket is bought for good, and what was left for next time is to buy again. `haveAtHome`
-        waits for the inventory."""
+    async def finish(
+        self, household: Household, list_id: UUID, body: ShoppingFinishInput | None = None
+    ) -> ShoppingList:
+        """The caller is done (#167). What they put in `inBasket` goes in the shared basket; when nobody is still
+        shopping, or `forEveryone`, the basket is settled; otherwise nothing else changes. No body at all settles, as
+        finish did before there were shoppers."""
+        in_basket = [] if body is None else list(dict.fromkeys(body.in_basket or []))
+        everyone = True if body is None else bool(body.for_everyone)
         _, items, _ = await self._locked(household.id, list_id)
         changed = False
+        # The body only adds to the basket: an id that isn't a shown row of this list is ignored, and a row that is in
+        # it already is left as it is, so a replay does nothing.
+        shown = {item.id: item for item in items if _shown(item)}
+        for item_id in in_basket:
+            item = shown.get(item_id)
+            if item is not None and item.status != IN_BASKET:
+                await self._repo.update_item(household.id, item.id, status=IN_BASKET)
+                shown[item_id] = replace(item, status=IN_BASKET)
+                changed = True
+        shoppers = await self._repo.shoppers(household.id, [list_id])
+        pending = [s for s in shoppers if not s.done and s.member_id != household.user_id]
+        if everyone or not pending:
+            if await self._settle(household, items, shown):
+                changed = True
+            if shoppers:
+                await self._repo.delete_shoppers(household.id, list_id)
+                changed = changed or any(not s.done for s in shoppers)
+        else:
+            mine = next((s for s in shoppers if s.member_id == household.user_id), None)
+            if mine is not None and not mine.done:
+                await self._repo.set_shopper_done(household.id, list_id, household.user_id, True)
+                changed = True
+        if changed:
+            self._changes.changed(household.id)
+        return (await self._models(household.id, [list_id]))[0]
+
+    async def _settle(
+        self, household: Household, items: Sequence[StoredShoppingItem], shown: dict[UUID, StoredShoppingItem]
+    ) -> bool:
+        """What is in the basket is bought for good, and what was left for next time is to buy again. `haveAtHome`
+        waits for the inventory. The only write of `bought`; only rows in the basket add to it, so settling again
+        adds nothing."""
+        changed = False
         for item in items:
-            if not _shown(item):
+            item = shown.get(item.id)
+            if item is None:
                 continue
             if item.status == IN_BASKET:
                 # What is in the basket is bought (#80): `bought` is the part of `settled` that was not found at home.
@@ -461,9 +554,7 @@ class ShoppingService:
             else:
                 continue
             changed = True
-        if changed:
-            self._changes.changed(household.id)
-        return (await self._models(household.id, [list_id]))[0]
+        return changed
 
     async def confirm_inventory(self, household: Household) -> list[ShoppingList]:
         """On every list: what is at home leaves for good, a part at home is taken off the amount for good."""

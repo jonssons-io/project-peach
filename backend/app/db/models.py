@@ -285,6 +285,29 @@ class ShoppingItem(Base):
     previously_bought: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
 
+class ShoppingShopper(Base):
+    """A member who is shopping a list since it was last settled (034-shopping-shoppers)."""
+
+    __tablename__ = "shopping_shoppers"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["list_id", "household_id"],
+            ["shopping_lists.id", "shopping_lists.household_id"],
+            name="shopping_shoppers_list_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+
+    list_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    member_id: Mapped[str] = mapped_column(Text, primary_key=True)  # the Clerk user id
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    done: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")
+    )
+
+
 class Recipe(Base):
     """A household's recipe (007-recipes). Names are unique per household (swedish_ci)."""
 

@@ -58,6 +58,10 @@ class ClerkClientProtocol(Protocol):
         """Whether the user is a member of the organization, in any role."""
         ...
 
+    async def first_name(self, organization_id: str, user_id: str) -> str | None:
+        """The member's first name, or None when they are not a member or Clerk has none. Never logged."""
+        ...
+
     async def add_admin(self, organization_id: str, user_id: str) -> None:
         """Add the user to the organization as org:admin. Raises ClerkError if Clerk refuses, also for a member."""
         ...
@@ -144,6 +148,21 @@ class HttpClerkClient:
             and m["public_user_data"].get("user_id") == user_id
             for m in data
         )
+
+    async def first_name(self, organization_id: str, user_id: str) -> str | None:
+        path = f"/organizations/{organization_id}/memberships"
+        response = await self._request("GET", path, params={"user_id": user_id, "limit": 10})
+        if response.status_code != 200:
+            raise self._refused("GET", path, response)
+        data = self._json(response).get("data")
+        if not isinstance(data, list):
+            raise ClerkError("Clerk's membership list has no data")
+        for member in data:
+            user = member.get("public_user_data") if isinstance(member, dict) else None
+            if isinstance(user, dict) and user.get("user_id") == user_id:
+                name = user.get("first_name")
+                return name if isinstance(name, str) else None
+        return None
 
     async def add_admin(self, organization_id: str, user_id: str) -> None:
         path = f"/organizations/{organization_id}/memberships"
