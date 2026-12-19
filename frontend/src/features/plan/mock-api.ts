@@ -1126,6 +1126,9 @@ type CandidateOptions = {
 
 const collator = new Intl.Collator('sv')
 
+/** The id of the hand-added days when they claim packs as one plan. */
+const HAND_PLAN_ID = 'hand'
+
 /**
  * Every main recipe for a day of the plan with the rules it would break
  * there, fewest first, then the best freezer coverage (#69), then A–Ö
@@ -1373,16 +1376,35 @@ export function createPlanMockHandler({
       days: generate(plan, keepAll(plan), undefined, keepSides(plan))
     }
 
+  /** The hand-added days as one plan, so they claim packs too (#135). */
+  const handPlan = (): Plan => ({
+    id: HAND_PLAN_ID,
+    status: 'active',
+    firstDay: today(),
+    lastDay: today(),
+    keepLaterDinners: null,
+    keepHandAddedDinners: null,
+    days: [
+      ...handDays.values()
+    ].sort((a, b) => a.date.localeCompare(b.date))
+  })
+
   /**
    * The plans with each dinner's packs (#69): the active plan claims first,
-   * then the draft from what's left. Uses the stock up.
+   * then the hand-added days (#135), then the draft from what's left. Uses
+   * the stock up.
    */
   const withPacks = <P extends Plan>(
     list: (P | null)[],
     stock: Stock = stockOf(packs())
   ): (P | null)[] => {
-    const assigned = assignPacks(
-      list.filter((plan): plan is P => plan !== null),
+    const plans = list.filter((plan): plan is P => plan !== null)
+    const assigned = assignPacks<Plan>(
+      [
+        ...plans.filter((plan) => plan.status !== 'draft'),
+        handPlan(),
+        ...plans.filter((plan) => plan.status === 'draft')
+      ],
       stock,
       {
         recipes: recipes(),
@@ -1391,8 +1413,29 @@ export function createPlanMockHandler({
       }
     )
     return list.map(
-      (plan) => plan && (assigned.find((a) => a.id === plan.id) ?? plan)
+      (plan) => plan && ((assigned.find((a) => a.id === plan.id) as P) ?? plan)
     )
+  }
+
+  /** The hand-added days with the packs they hold, after the active plan's. */
+  const handWithPacks = (): PlanDay[] => {
+    const assigned = assignPacks<Plan>(
+      [
+        ...(active
+          ? [
+              current(active) as Plan
+            ]
+          : []),
+        handPlan()
+      ],
+      stockOf(packs()),
+      {
+        recipes: recipes(),
+        ingredients: ingredients(),
+        today: today()
+      }
+    )
+    return assigned[assigned.length - 1].days as PlanDay[]
   }
 
   /** A plan just edited, with its packs, as the edit requests answer. */
@@ -1783,7 +1826,7 @@ export function createPlanMockHandler({
         return Response.json(
           [
             ...(planned()?.days ?? []),
-            ...handDays.values()
+            ...handWithPacks()
           ]
             .filter((day) => day.date >= from && day.date <= to)
             .sort((a, b) => a.date.localeCompare(b.date))
@@ -1923,7 +1966,7 @@ export function createPlanMockHandler({
           )
           handDays.set(date, day)
           return Response.json({
-            ...day,
+            ...(handWithPacks().find((held) => held.date === date) ?? day),
             unusedBought: null
           } satisfies PlanDayWithUnusedBought)
         }
@@ -2296,7 +2339,11 @@ export function createPlanMockHandler({
       const [activeNow] = withPacks<Plan>([
         current(active)
       ])
-      for (const day of activeNow?.days ?? []) {
+      // The hand-added days hold theirs too (#135).
+      for (const day of [
+        ...(activeNow?.days ?? []),
+        ...handWithPacks()
+      ]) {
         if (day.date < today()) continue
         for (const pack of day.dinner?.packs ?? []) {
           held.set(pack.packId, (held.get(pack.packId) ?? 0) + pack.amount)

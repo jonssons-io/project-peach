@@ -10,11 +10,15 @@ name: frontend
     paths:
       - "frontend/**"
       - ".github/workflows/frontend.yaml"
+      # The mock is checked against the contract (src/api/contract).
+      - "backend/openapi/peach.yaml"
   push:
     branches: [main]
     paths:
       - "frontend/**"
       - ".github/workflows/frontend.yaml"
+      # The mock is checked against the contract (src/api/contract).
+      - "backend/openapi/peach.yaml"
   workflow_dispatch:
 
 permissions:

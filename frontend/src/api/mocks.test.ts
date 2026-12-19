@@ -1,23 +1,9 @@
 // The in-memory backend as a whole (#310): what it does around the feature
 // mocks, which their own tests don't see.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { REC_CHILI } from '@/api/mock-ids'
 import { addDays, today } from '@/features/plan/dates'
 import { createMockApi } from './mocks'
-
-beforeEach(() => {
-  // The pretend shopper who joins a list a few seconds later stays away.
-  vi.useFakeTimers({
-    toFake: [
-      'setTimeout',
-      'clearTimeout'
-    ]
-  })
-})
-
-afterEach(() => {
-  vi.useRealTimers()
-})
 
 async function setup() {
   const pushed = vi.fn()
@@ -56,65 +42,19 @@ describe('createMockApi', () => {
     ).toBeUndefined()
   })
 
-  it('a change to a dinner of the plan that was shopped for answers what it left over, and pushes', async () => {
+  // What a change answers, unusedBought included, is the contract
+  // scenarios' (src/api/contract). Pushing to open phones is the mock's own.
+  it('a change of a dinner pushes to open phones, and its answer gets unusedBought', async () => {
     const { send, pushed } = await setup()
-    const first = today()
-    const draft = await send('POST', '/api/v1/plans', {
-      firstDay: first,
-      lastDay: addDays(first, 6),
-      keepLaterDinners: true
-    })
-    expect(draft.status).toBe(201)
-    // Today's dinner is picked, not left to the proposal. A draft edit has
-    // the field, and leaves the active plan's lists alone.
-    const draftEdit = await send(
+    const placed = await send(
       'PUT',
-      `/api/v1/plans/${draft.body.id}/days/${first}/dinner`,
+      `/api/v1/plans/days/${addDays(today(), 1)}/dinner`,
       {
         recipeId: REC_CHILI
       }
     )
-    expect(draftEdit.status).toBe(200)
-    expect(draftEdit.body.unusedBought).toBeNull()
-
-    const confirmed = await send(
-      'POST',
-      `/api/v1/plans/${draft.body.id}/confirm`
-    )
-    expect(confirmed.status).toBe(200)
-    // Nothing was bought yet.
-    expect(confirmed.body.unusedBought).toBeNull()
-
-    const [big] = (await send('GET', '/api/v1/shopping-lists')).body
-    for (const item of big.items) {
-      await send(
-        'PUT',
-        `/api/v1/shopping-lists/${big.id}/items/${item.id}/status`,
-        {
-          status: 'inBasket'
-        }
-      )
-    }
-    const finished = await send(
-      'POST',
-      `/api/v1/shopping-lists/${big.id}/finish`,
-      {}
-    )
-    expect(finished.status).toBe(200)
-
-    pushed.mockClear()
-    const removed = await send(
-      'DELETE',
-      `/api/v1/plans/${draft.body.id}/days/${first}/dinner`
-    )
-    expect(removed.status).toBe(200)
-    expect(removed.body.unusedBought.droppedDinners).toEqual([
-      {
-        date: first,
-        recipeId: REC_CHILI
-      }
-    ])
-    expect(removed.body.unusedBought.items.length).toBeGreaterThan(0)
+    expect(placed.status).toBe(200)
+    expect(placed.body).toHaveProperty('unusedBought', null)
     expect(pushed).toHaveBeenCalledTimes(1)
   })
 

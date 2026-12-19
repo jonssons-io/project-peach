@@ -17,11 +17,14 @@ name: backend
     paths:
       - "backend/**"
       - ".github/workflows/backend.yaml"
+      # The contract scenarios also run against this backend (#310).
+      - "frontend/src/api/contract/**"
   push:
     branches: [main]
     paths:
       - "backend/**"
       - ".github/workflows/backend.yaml"
+      - "frontend/src/api/contract/**"
   workflow_dispatch:
 
 permissions: {}
@@ -118,6 +121,26 @@ jobs:
 
       - name: Integration tests
         run: ./scripts/run_integration_tests.sh
+
+      # The contract scenarios (frontend/src/api/contract, #310): the same requests the frontend's own CI sends
+      # to the in-memory mock, sent to this stack, so the mock and the backend can't drift apart unnoticed.
+      # Each scenario makes its own household through the API, with a token signed with LOCAL_JWT_SECRET.
+      # The same Node as frontend.yaml.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Contract scenarios
+        working-directory: frontend
+        run: |
+          npm ci
+          set -a
+          # shellcheck disable=SC1091
+          source ../backend/.env.test
+          set +a
+          npm run test:contract
 
       - name: Check the migrations image
         run: ./scripts/check_migrations_image.sh peach-migrations

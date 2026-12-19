@@ -224,7 +224,6 @@ export function createEventMockHandler({
   const events = [
     ...initial
   ]
-  let nextId = 1
 
   /** The body with only the fields its kind holds. */
   const clean = (body: PlanEventInput): PlanEventInput => {
@@ -301,7 +300,8 @@ export function createEventMockHandler({
         }
         const event = {
           ...clean(body),
-          id: `event-mock-${nextId++}`
+          // The contract's ids are UUIDs (#310).
+          id: crypto.randomUUID()
         } as PlanEvent
         events.push(event)
         onChange([

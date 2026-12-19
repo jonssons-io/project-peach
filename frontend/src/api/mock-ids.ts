@@ -120,3 +120,39 @@ export const REC_UGNSKYCKLING = 'b79e0ca2-30aa-4b32-8b44-1fe5778d3d53'
 export const REC_UGNSLAX = 'c602282b-7945-41f1-bced-ea65b3d33985'
 export const REC_WOK = 'fc6fdd39-37a6-47b2-9bb0-8fdf6b4035e1'
 export const REC_WRAPS = '2e026f99-a1dd-4845-aeac-5e21a9938e76'
+
+/**
+ * A UUID-shaped id that is always the same for the same key, for what the
+ * mock builds again on every change (shopping lists and their rows): the
+ * contract's ids are UUIDs (#310), and a rebuilt list must keep its id.
+ */
+export function stableId(key: string): string {
+  // cyrb128: four 32-bit hashes of the key.
+  let h1 = 1779033703
+  let h2 = 3144134277
+  let h3 = 1013904242
+  let h4 = 2773480762
+  for (let i = 0; i < key.length; i++) {
+    const k = key.charCodeAt(i)
+    h1 = h2 ^ Math.imul(h1 ^ k, 597399067)
+    h2 = h3 ^ Math.imul(h2 ^ k, 2869860233)
+    h3 = h4 ^ Math.imul(h3 ^ k, 951274213)
+    h4 = h1 ^ Math.imul(h4 ^ k, 2716044179)
+  }
+  h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067)
+  h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233)
+  h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213)
+  h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179)
+  const hex = [
+    h1 ^ h2 ^ h3 ^ h4,
+    h2 ^ h1,
+    h3 ^ h1,
+    h4 ^ h1
+  ]
+    .map((part) => (part >>> 0).toString(16).padStart(8, '0'))
+    .join('')
+  // Version 8 (custom), variant 10.
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${(
+    (Number.parseInt(hex[16], 16) & 0x3) | 0x8
+  ).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}

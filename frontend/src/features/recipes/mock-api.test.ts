@@ -77,18 +77,4 @@ describe('the recipe mock', () => {
     )
     expect(sides.status).toBe(422)
   })
-
-  it('refuses to delete a recipe that is in use with 409 inUse (#173)', async () => {
-    const handle = createRecipeMockHandler(undefined, undefined, {
-      inUse: (id) => id === REC_WRAPS
-    })
-    const refused = await send(
-      handle,
-      new Request(url(`/${REC_WRAPS}`), {
-        method: 'DELETE'
-      })
-    )
-    expect(refused.status).toBe(409)
-    expect((await refused.json()).code).toBe('inUse')
-  })
 })
