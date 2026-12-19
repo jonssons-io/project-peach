@@ -63,7 +63,6 @@ import {
   type SlotRule,
   type StartPlanBody
 } from './api'
-import { clearedPlans } from './clear-mock-api'
 import {
   addDays,
   daysBetween,
@@ -76,6 +75,7 @@ import {
 import { type DayKind, dayAllows, dayKind, decidingEvent } from './day-kind'
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { FRIDGE_DAYS, leftoversDaysFor } from './leftovers'
+import { clearedPlans } from './mock/clear'
 import { suggestPlanLength } from './mock/length-suggestion'
 import {
   assignPacks,
@@ -1535,7 +1535,7 @@ export function createPlanMockHandler({
       } satisfies CurrentPlans)
     }
 
-    // Clearing all planned dinners (#139), see clear-mock-api.ts.
+    // Clearing all planned dinners (#139), see mock/clear.ts.
     if (pathname === '/api/v1/plans/current/clear' && method === 'POST') {
       ;({ active, draft } = clearedPlans(active, today()))
       return Response.json({
