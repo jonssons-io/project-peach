@@ -6,12 +6,18 @@
 // nothing bought is left over. It's only in the answer to the change: GET
 // never has it. The lists are rebuilt in the same transaction, so reading
 // them right after the answer shows what the warning points at.
+//
+// Which requests those are is the contract's to say, so nothing in the app
+// lists them: the app's QueryClient hands every mutation's answer to
+// `afterChangeAnswer`, which acts on the field wherever it is (#310).
+import type { QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import type {
   UnusedBought,
   UnusedBoughtAnswer,
   UnusedBoughtItem
 } from '@/api/generated/types.gen'
+import { shoppingListsQueryOptions } from '@/features/shopping/api'
 import { formatAmount } from '@/features/shopping/labels'
 import { t } from '@/lib/i18n'
 import { formatWeekdayAndDay } from './dates'
@@ -33,10 +39,35 @@ function set(next: UnusedBought | null) {
 }
 
 /**
+ * What every change that answers with `unusedBought` is followed by: the
+ * warning it answered with is shown, and the shopping lists, which the change
+ * rebuilt, are read again. An answer without the field is left alone, and so
+ * is the edit of a draft: it has no lists, answers null and leaves the
+ * warning as it is.
+ */
+export function afterChangeAnswer(
+  queryClient: QueryClient,
+  answer: unknown
+): Promise<void> | undefined {
+  if (
+    typeof answer !== 'object' ||
+    answer === null ||
+    !('unusedBought' in answer)
+  ) {
+    return undefined
+  }
+  if ('status' in answer && answer.status === 'draft') return undefined
+  reportUnusedBought(answer as UnusedBoughtAnswer)
+  return queryClient.invalidateQueries({
+    queryKey: shoppingListsQueryOptions().queryKey
+  })
+}
+
+/**
  * Shows the warning a change answered with. A change of the active plan
  * without one (null, or no field) hides the last one, which may no longer be
- * true. Call it only for changes of the active plan: a draft edit leaves the
- * warning as it is.
+ * true. Only for changes of the active plan: a draft edit leaves the warning
+ * as it is.
  */
 export function reportUnusedBought(answer: UnusedBoughtAnswer | undefined) {
   const warning = answer?.unusedBought ?? null

@@ -6,14 +6,40 @@ import { addDays, today as todayDay } from '@/features/plan/dates'
 /** True when VITE_MOCK_API=true: endpoints the backend lacks are faked in memory. */
 export const MOCK_API = import.meta.env.VITE_MOCK_API === 'true'
 
+/** Who the mock takes the caller to be (the shopper on a list, #168). */
+export interface MockCaller {
+  memberId: string
+  name: string
+}
+
+export interface MockApiOptions {
+  /** The signed-in member. Defaults to "Du" (`MEMBER_YOU`). */
+  caller?: () => MockCaller
+}
+
 /**
- * With VITE_MOCK_API=true, answers the provisional endpoints from memory and
- * passes every other request to the real backend. The mock code is imported
- * dynamically, so it stays out of production bundles. Call after
- * configureApiClient().
+ * The in-memory backend: the contract's second adapter (#310). Answers a
+ * request the way the backend would, or undefined for a request it doesn't
+ * know, which the caller passes on. Each call starts a separate household,
+ * seeded with the demo data.
+ *
+ * It does what the backend does around the handlers, too: a change that
+ * answers with an `unusedBought` field (the plan and event mocks answer
+ * null) gets what the shopping mock worked out that the change left over
+ * (#80). It does not push or wait: `onShoppingChanged` is told about every
+ * saved change to the shopping lists, and the caller decides what to do.
  */
-export async function enableApiMocks(): Promise<void> {
-  if (!MOCK_API) return
+export async function createMockApi(
+  options: MockApiOptions & {
+    onShoppingChanged?: () => void
+  } = {}
+): Promise<(request: Request) => Promise<Response | undefined>> {
+  const caller =
+    options.caller ??
+    (() => ({
+      memberId: MEMBER_YOU,
+      name: 'Du'
+    }))
   const [
     { createMockHandler, seedData },
     { createFreezerMockHandler, seedPacks },
@@ -129,22 +155,7 @@ export async function enableApiMocks(): Promise<void> {
     recipes: () => recipes,
     ingredients: () => ingredientData.ingredients,
     // The signed-in member shops (#168).
-    caller: () => {
-      const user = (
-        window as {
-          Clerk?: {
-            user?: {
-              id: string
-              firstName: string | null
-            } | null
-          }
-        }
-      ).Clerk?.user
-      return {
-        memberId: user?.id ?? MEMBER_YOU,
-        name: user?.firstName ?? 'Du'
-      }
-    }
+    caller
   })
   const handlers = [
     createMockHandler(ingredientData, {
@@ -180,8 +191,46 @@ export async function enableApiMocks(): Promise<void> {
     createCalendarMockHandler(),
     createSettingsMockHandler()
   ]
+  return async (request) => {
+    const method = request.method.toUpperCase()
+    const change = method !== 'GET'
+    // The lists catch up with the plan as it was, so the answer names only
+    // what this change left unused. Nothing to catch up on is a no-op.
+    if (change) await shopping.sync()
+    for (const handle of handlers) {
+      const mocked = await handle(request.clone())
+      if (!mocked) continue
+      if (!change || !mocked.ok) return mocked
+      const answer = await withUnusedBought(mocked, shopping.sync)
+      // Like the backend, a saved change to the plan's dinners or to a list
+      // reaches every open phone (#238).
+      if (
+        answer.changedPlan ||
+        new URL(request.url).pathname.includes('/shopping-lists')
+      ) {
+        options.onShoppingChanged?.()
+      }
+      return answer.response
+    }
+    return undefined
+  }
+}
+
+/**
+ * With VITE_MOCK_API=true, answers the provisional endpoints from memory and
+ * passes every other request to the real backend. The mock code is imported
+ * dynamically, so it stays out of production bundles. Call after
+ * configureApiClient().
+ */
+export async function enableApiMocks(): Promise<void> {
+  if (!MOCK_API) return
   const live = await import('@/features/shopping/live-mock')
   live.enableMockLive()
+  const mockApi = await createMockApi({
+    caller: signedInMember,
+    // Pushed to this phone too, the one that made the change (#238).
+    onShoppingChanged: () => setTimeout(live.pushShoppingChanged, 0)
+  })
   client.setConfig({
     fetch: async (input, init) => {
       const request = new Request(input, init)
@@ -189,71 +238,71 @@ export async function enableApiMocks(): Promise<void> {
       if (request.url.includes('/shopping-lists')) {
         console.debug('[mock]', request.method, new URL(request.url).pathname)
       }
-      const planChange = changesPlan(request)
-      // The lists catch up with the plan as it was, so the answer names only
-      // what this change left unused.
-      if (planChange) await shopping.sync()
-      for (const handle of handlers) {
-        let mocked = await handle(request.clone())
-        if (mocked && planChange && mocked.ok) {
-          mocked = await withUnusedBought(mocked, await shopping.sync())
-        }
-        if (mocked) {
-          // A little latency, so loading states are visible.
-          await new Promise((resolve) => setTimeout(resolve, 300))
-          // Like the backend, a saved change pushes to every open phone,
-          // the one that made it too (#238).
-          if (mocked.ok && changesShopping(request, planChange)) {
-            setTimeout(live.pushShoppingChanged, 0)
-          }
-          return mocked
-        }
-      }
-      return fetch(request)
+      const mocked = await mockApi(request)
+      if (!mocked) return fetch(request)
+      // A little latency, so loading states are visible.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      return mocked
     }
   })
 }
 
-/** A change that rebuilds or edits the shopping lists, so the mock pushes. */
-function changesShopping(request: Request, planChange: boolean): boolean {
-  if (request.method.toUpperCase() === 'GET') return false
-  return planChange || new URL(request.url).pathname.includes('/shopping-lists')
-}
-
-/**
- * A change to plan days: editing a plan (taking a day's dinner away too),
- * confirming a draft into the active plan, or adding, changing or removing
- * an event. Starting or discarding a draft doesn't change the active plan.
- */
-function changesPlan(request: Request): boolean {
-  const method = request.method.toUpperCase()
-  if (method === 'GET') return false
-  const { pathname } = new URL(request.url)
-  if (pathname.startsWith('/api/v1/events')) return true
-  // Deleting a plan is discarding a draft, but taking away a day's dinner
-  // (of a plan, or a day added by hand) changes the plan.
-  if (method === 'DELETE') {
-    return /^\/api\/v1\/plans\/(?:[^/]+\/)?days\/[^/]+\/dinner$/.test(pathname)
+/** The member Clerk has signed in, or "Du" before Clerk has loaded. */
+function signedInMember(): MockCaller {
+  const user = (
+    window as {
+      Clerk?: {
+        user?: {
+          id: string
+          firstName: string | null
+        } | null
+      }
+    }
+  ).Clerk?.user
+  return {
+    memberId: user?.id ?? MEMBER_YOU,
+    name: user?.firstName ?? 'Du'
   }
-  return /^\/api\/v1\/plans\/[^/]+\/.+/.test(pathname)
 }
 
 /**
- * The answer with what the change left of the shopping (`unusedBought`, #80),
- * worked out by the shopping mock: the plan and event mocks answer null.
+ * The answer, with what the change left of the shopping (`unusedBought`, #80)
+ * when it has that field: the contract gives it to every change of the active
+ * plan's dinners or of an event, and the plan and event mocks answer null.
+ * Which requests those are is the contract's to say, so nothing here lists
+ * them. A draft edit has the field too, but it leaves the active plan's lists
+ * as they were, so the shopping mock finds nothing left over (null).
  */
 async function withUnusedBought(
   response: Response,
-  unusedBought: UnusedBought | null
-): Promise<Response> {
-  const body = await response.json()
-  return Response.json(
-    {
-      ...body,
-      unusedBought
-    },
-    {
-      status: response.status
+  sync: () => Promise<UnusedBought | null>
+): Promise<{
+  response: Response
+  changedPlan: boolean
+}> {
+  const text = await response.clone().text()
+  const body: unknown = text ? JSON.parse(text) : null
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    Array.isArray(body) ||
+    !('unusedBought' in body)
+  ) {
+    return {
+      response,
+      changedPlan: false
     }
-  )
+  }
+  return {
+    response: Response.json(
+      {
+        ...body,
+        unusedBought: await sync()
+      },
+      {
+        status: response.status
+      }
+    ),
+    changedPlan: true
+  }
 }

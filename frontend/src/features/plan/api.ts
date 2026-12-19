@@ -61,7 +61,6 @@ import {
   SHOPPING_QUEUE,
   shoppingListsQueryOptions
 } from '@/features/shopping/api'
-import { reportUnusedBought } from './unused-bought'
 
 export type {
   FreezerCoverage,
@@ -347,19 +346,14 @@ export function useStartPlan() {
 }
 
 /**
- * Puts an edited plan in the cache at once, then re-reads as above. An edit
- * of the confirmed plan may leave bought ingredients unused, which shows a
- * warning (#81).
+ * Puts an edited plan in the cache at once, then re-reads as above. The
+ * warning about bought ingredients an edit of the confirmed plan leaves
+ * unused (#81) is shown by the app's QueryClient (`afterChangeAnswer`).
  */
 export function useEditedPlan() {
   const queryClient = useQueryClient()
   const refresh = useRefreshPlans()
-  return ({ unusedBought, ...plan }: PlanWithUnusedBought) => {
-    if (plan.status === 'active') {
-      reportUnusedBought({
-        unusedBought
-      })
-    }
+  return ({ unusedBought: _, ...plan }: PlanWithUnusedBought) => {
     queryClient.setQueryData<CurrentPlans>(
       currentPlansQueryOptions().queryKey,
       (current) =>
@@ -457,11 +451,9 @@ export function useConfirmPlan() {
   return useMutation({
     mutationFn: (plan: Plan) => confirmPlan(plan.id),
     scope: SHOPPING_QUEUE,
-    onSuccess: (merged) => {
-      // Merging may drop confirmed dinners that were already shopped for.
-      reportUnusedBought(merged)
-      return refresh()
-    }
+    // Merging may drop confirmed dinners that were already shopped for: the
+    // app's QueryClient shows that warning (`afterChangeAnswer`).
+    onSuccess: () => refresh()
   })
 }
 

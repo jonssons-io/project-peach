@@ -6,7 +6,7 @@ import {
   screen,
   waitFor
 } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tk } from '@/test/tk'
 import type { Plan, PlanLengthSuggestion, StartPlanBody } from './api'
 import { daysOf, formatDay, formatPeriod } from './dates'
@@ -288,6 +288,21 @@ describe('StartPlanForm', () => {
   })
 
   describe('with a confirmed plan (#85)', () => {
+    // The dates below are fixed, and a period is counted from today, so the
+    // clock is held before them.
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: [
+          'Date'
+        ],
+        now: new Date('2026-12-17T12:00:00')
+      })
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
     const current: Plan = {
       id: 'current',
       firstDay: '2026-12-01',

@@ -28,12 +28,8 @@ import type {
 } from '@/api/generated/types.gen'
 import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
-import {
-  SHOPPING_QUEUE,
-  shoppingListsQueryOptions
-} from '@/features/shopping/api'
+import { SHOPPING_QUEUE } from '@/features/shopping/api'
 import { currentPlansQueryOptions } from './api'
-import { reportUnusedBought } from './unused-bought'
 
 export type { LeftoversSource, PlanEvent, PlanEventInput }
 
@@ -116,13 +112,13 @@ export const eventsQueryOptions = (from: string, to: string) =>
 /**
  * Events change the plan days they touch, and leftovers reserve freezer
  * meals, so they're fetched again. A changed day in the active plan changes
- * its shopping lists too (#81), and may leave bought ingredients unused.
+ * its shopping lists too (#81), and may leave bought ingredients unused: the
+ * app's QueryClient re-reads those and shows the warning (`afterChangeAnswer`).
  */
 function useRefresh() {
   const queryClient = useQueryClient()
-  return (answer: UnusedBoughtAnswer) => {
-    reportUnusedBought(answer)
-    return Promise.all([
+  return () =>
+    Promise.all([
       queryClient.invalidateQueries({
         queryKey: [
           'events'
@@ -137,12 +133,8 @@ function useRefresh() {
       // A day of the active plan holds its packs (#20).
       queryClient.invalidateQueries({
         queryKey: freezerPacksQueryOptions().queryKey
-      }),
-      queryClient.invalidateQueries({
-        queryKey: shoppingListsQueryOptions().queryKey
       })
     ])
-  }
 }
 
 /** Adds the event, or changes it when `id` is given. */

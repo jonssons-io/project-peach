@@ -25,11 +25,7 @@ import type {
 } from '@/api/generated/types.gen'
 import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
-import {
-  SHOPPING_QUEUE,
-  shoppingListsQueryOptions
-} from '@/features/shopping/api'
-import { reportUnusedBought } from './unused-bought'
+import { SHOPPING_QUEUE } from '@/features/shopping/api'
 
 /** The planned days from `from` to `to`, sorted: the confirmed plan's and the hand-added ones. */
 export async function listPlannedDays(
@@ -117,22 +113,18 @@ export const dayCandidatesQueryOptions = (date: string) =>
   })
 
 /**
- * After a change to a day: the warning about bought goods it left unused is
- * shown, and the calendar, the plan view, the shopping lists and the freezer
- * packs and boxes are read again.
+ * After a change to a day: the calendar, the plan view and the freezer packs
+ * and boxes are read again. The warning about bought goods it left unused,
+ * and the shopping lists, are the app's QueryClient's (`afterChangeAnswer`).
  */
 function useRefreshAfterDayChange() {
   const queryClient = useQueryClient()
-  return (answer: UnusedBoughtAnswer) => {
-    reportUnusedBought(answer)
-    return Promise.all([
+  return () =>
+    Promise.all([
       queryClient.invalidateQueries({
         queryKey: [
           'plans'
         ]
-      }),
-      queryClient.invalidateQueries({
-        queryKey: shoppingListsQueryOptions().queryKey
       }),
       queryClient.invalidateQueries({
         queryKey: freezerPacksQueryOptions().queryKey
@@ -141,7 +133,6 @@ function useRefreshAfterDayChange() {
         queryKey: freezerMealsQueryOptions().queryKey
       })
     ])
-  }
 }
 
 /** Adds or changes the dinner on a day. */

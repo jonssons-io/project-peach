@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 // Each change of the active plan's dinners shows the warning it answered
 // with, re-reads the shopping lists and goes through the shopping queue
-// (#80, #301).
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+// (#80, #301). The hooks don't do the first two themselves: the app's
+// QueryClient does, for any answer with `unusedBought` (#310), so these
+// tests use that QueryClient.
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -11,10 +13,12 @@ import {
   SHOPPING_QUEUE,
   shoppingListsQueryOptions
 } from '@/features/shopping/api'
+import { createQueryClient } from '@/integrations/tanstack-query/root-provider'
 import {
   type CurrentPlans,
   currentPlansQueryOptions,
   type Plan,
+  useStartPlan,
   useSwapPlanDays
 } from './api'
 import { useClearPlannedDinners } from './clear-api'
@@ -62,7 +66,7 @@ vi.mock('@/api/generated/client.gen', () => {
 afterEach(() => dismissUnusedBought())
 
 function setup<T>(hook: () => T) {
-  const queryClient = new QueryClient()
+  const queryClient = createQueryClient()
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -238,6 +242,50 @@ describe('changes that answer with unusedBought', () => {
       expect(result.current.mutation.swap.isSuccess).toBe(true)
     )
     expect(result.current.warning).toEqual(warning)
+  })
+
+  it('an answer without the field leaves the warning and the lists alone', async () => {
+    answer.body = {
+      unusedBought: warning
+    }
+    const { result, queryClient } = setup(() => ({
+      place: usePlaceDayDinner(),
+      start: useStartPlan()
+    }))
+    act(() =>
+      result.current.mutation.place.mutate({
+        date: '2026-12-21',
+        recipeId: 'r2'
+      })
+    )
+    await waitFor(() => expect(result.current.warning).toEqual(warning))
+    // Starting a draft answers with the draft alone.
+    answer.body = {
+      id: 'draft',
+      status: 'draft',
+      days: []
+    }
+    // The same spy as setup's: only what starting does counts.
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    invalidate.mockClear()
+    act(() =>
+      result.current.mutation.start.mutate({
+        firstDay: '2026-12-21',
+        lastDay: '2026-12-27',
+        keepLaterDinners: true
+      })
+    )
+    await waitFor(() =>
+      expect(result.current.mutation.start.isSuccess).toBe(true)
+    )
+    expect(result.current.warning).toEqual(warning)
+    // The refresh after starting re-reads the lists itself, once.
+    const listReads = invalidate.mock.calls.filter(
+      ([filters]) =>
+        JSON.stringify(filters?.queryKey) ===
+        JSON.stringify(shoppingListsQueryOptions().queryKey)
+    )
+    expect(listReads).toHaveLength(1)
   })
 
   it('every one of them goes through the shopping queue', async () => {
