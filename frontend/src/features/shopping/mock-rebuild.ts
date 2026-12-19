@@ -23,6 +23,7 @@
 // - Spare goods no list needs are bought and unused.
 // Finding a previously bought row at home, or buying it again, settles that
 // much of the spare.
+import { stableId } from '@/api/mock-ids'
 import type { BaseUnit } from '@/features/ingredients/api'
 import type { UnusedBoughtItem } from '@/features/plan/unused-bought'
 import type { ShoppingItem, ShoppingList, ShoppingOp } from './api'
@@ -166,7 +167,9 @@ function setRows(
       items: [
         ...list.items,
         {
-          id: `${list.id}-${ingredientId}${previouslyBought ? '-bought' : ''}`,
+          id: stableId(
+            `${list.id}-${ingredientId}${previouslyBought ? '-bought' : ''}`
+          ),
           ingredientId,
           ...meta,
           amount,

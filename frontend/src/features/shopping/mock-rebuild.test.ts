@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { stableId } from '@/api/mock-ids'
 import type { ShoppingItem, ShoppingList } from './api'
 import { newLedger, newlyAdded, rebuildLists, recordOp } from './mock-rebuild'
 import { applyOp } from './ops'
@@ -10,7 +11,8 @@ function item(
   extra: Partial<ShoppingItem> = {}
 ): ShoppingItem {
   return {
-    id: `${listId}-${ingredientId}`,
+    // The rebuild's ids are the mock's stable UUIDs (#310).
+    id: stableId(`${listId}-${ingredientId}`),
     ingredientId,
     name: ingredientId,
     amount,
@@ -236,7 +238,7 @@ describe('a dinner moved to a later week after the shop', () => {
     expect(rebuilt.lists[1].items).toEqual([
       {
         ...item('week', 'tomato', 400),
-        id: 'week-tomato-bought',
+        id: stableId('week-tomato-bought'),
         previouslyBought: true
       }
     ])
@@ -257,7 +259,7 @@ describe('a dinner moved to a later week after the shop', () => {
     let lists = applyOp(rebuilt.lists, {
       type: 'status',
       listId: 'week',
-      itemId: 'week-tomato-bought',
+      itemId: stableId('week-tomato-bought'),
       status: 'haveAtHome'
     })
     recordOp(ledger, lists, {
