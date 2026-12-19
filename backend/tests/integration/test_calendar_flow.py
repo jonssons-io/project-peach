@@ -95,6 +95,19 @@ def _wait_shown(calendar_id: str, expected: dict[str, str]) -> None:
     )
 
 
+def _entry_days(org_id: str) -> list[date]:
+    return [
+        row["day"] for row in _query("SELECT day FROM calendar_entries WHERE household_id = $1 ORDER BY day", org_id)
+    ]
+
+
+def _wait_entries(org_id: str, count: int) -> list[date]:
+    """The household's entry rows, once there are `count`. The sync writes an event to Google first and saves its row
+    with the run's commit at the end, so an event that shows can be a moment ahead of its row."""
+    _wait_for(lambda: len(_entry_days(org_id)) == count, f"{count} entry rows for {org_id}, now {_entry_days(org_id)}")
+    return _entry_days(org_id)
+
+
 def _pick(client, headers, calendar_id: str, color_id: str = "6") -> httpx.Response:
     body = settings_body(dinnerCalendar={"calendarId": calendar_id, "colorId": color_id})
     return request(client, "PUT", "/api/v1/settings", headers=headers, json=body)
@@ -292,7 +305,7 @@ def test_confirmed_dinners_become_all_day_entries_that_follow_the_plan(client, l
         assert event["source"] == {"title": "Foodie", "url": f"{APP_URL}/?day={day}"}
         assert event["transparency"] == "transparent"
         assert event["writtenBy"] == "user_member_it_cal"
-    assert len(_query("SELECT 1 FROM calendar_entries WHERE household_id = $1", org_id)) == 2
+    _wait_entries(org_id, 2)
 
     # A new colour and a renamed recipe rewrite the entries.
     _pick(client, headers, calendar_id, "11")
@@ -423,7 +436,7 @@ def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local
     _wait_shown(calendar_id, {})
     assert request(client, "DELETE", f"/api/v1/events/{event.json()['id']}", headers=headers).status_code == 200
     _wait_for(lambda: len(_shown(calendar_id)) == 1, f"{calendar_id} to show the day's dinner again")
-    assert len(_query("SELECT 1 FROM calendar_entries WHERE household_id = $1", org_id)) == 1
+    _wait_entries(org_id, 1)
 
 
 def test_another_calendar_moves_the_entries_and_no_sync_removes_them(client, local_jwt_secret, today):
@@ -519,7 +532,7 @@ def test_a_merge_replaces_the_entries_of_the_days_it_replaces_and_deletes_the_la
     now = {d["date"]: (d["dinner"]["recipeName"] if d["dinner"] else None) for d in merged.json()["days"]}
     assert sorted(now) == [(today + timedelta(days=n)).isoformat() for n in range(4)]
     _wait_shown(calendar_id, _titles(now))
-    assert len(_query("SELECT 1 FROM calendar_entries WHERE household_id = $1", org_id)) == 4
+    _wait_entries(org_id, 4)
 
 
 def test_clearing_the_plan_removes_the_entries_of_the_cleared_days_and_keeps_a_hand_added_dinner(
@@ -554,6 +567,4 @@ def test_clearing_the_plan_removes_the_entries_of_the_cleared_days_and_keeps_a_h
     assert cleared.json() == {"active": None, "draft": None, "unusedBought": None}
 
     _wait_shown(calendar_id, {hand_day.isoformat(): "🌮 Tacos"})
-    assert [row["day"] for row in _query("SELECT day FROM calendar_entries WHERE household_id = $1", org_id)] == [
-        hand_day
-    ]
+    assert _wait_entries(org_id, 1) == [hand_day]

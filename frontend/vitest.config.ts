@@ -13,6 +13,12 @@ export default defineConfig({
   test: {
     setupFiles: [
       './src/test/setup.ts'
+    ],
+    // The contract scenarios (src/api/contract) run here against the mock,
+    // and against the backend with vitest.contract.config.ts.
+    include: [
+      'src/**/*.{test,spec}.?(c|m)[jt]s?(x)',
+      'src/**/*.scenario.ts'
     ]
   },
   plugins: [

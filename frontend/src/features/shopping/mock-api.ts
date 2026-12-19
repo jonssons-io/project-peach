@@ -36,7 +36,7 @@
 // src/api/mocks.ts puts in the answer to the change. Clearing the plan takes
 // its lists away, so everything bought for its dinners from today on is left
 // over.
-import { MEMBER_ANNA, MEMBER_YOU } from '@/api/mock-ids'
+import { MEMBER_ANNA, MEMBER_YOU, stableId } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Plan } from '@/features/plan/api'
 import { addDays, today, weekdayIndex } from '@/features/plan/dates'
@@ -179,7 +179,7 @@ export function buildShoppingLists({
     for (const [ingredientId, amount] of amounts) {
       const ingredient = ingredientById.get(ingredientId)
       items.push({
-        id: `${id}-${ingredientId}`,
+        id: stableId(`${id}-${ingredientId}`),
         ingredientId,
         ...known(ingredientId),
         amount,
@@ -192,7 +192,7 @@ export function buildShoppingLists({
     // A plain ingredient side: one row per ingredient, never added to a sum.
     for (const ingredientId of plain) {
       items.push({
-        id: `${id}-${ingredientId}-plain`,
+        id: plainRowId(id, ingredientId),
         ingredientId,
         ...known(ingredientId),
         amount: null,
@@ -264,7 +264,7 @@ export function buildShoppingLists({
     lists.push(
       list(
         'big',
-        `${plan.id}-list-0`,
+        stableId(`${plan.id}-list-0`),
         plan.id,
         bigDay,
         plan.firstDay,
@@ -282,7 +282,7 @@ export function buildShoppingLists({
       lists.push(
         list(
           'perishables',
-          `${plan.id}-list-${i + 1}`,
+          stableId(`${plan.id}-list-${i + 1}`),
           plan.id,
           day,
           day,
@@ -314,7 +314,7 @@ export function buildShoppingLists({
     lists.push(
       list(
         'perishables',
-        `hand-list-${shoppingDay}`,
+        stableId(`hand-list-${shoppingDay}`),
         null,
         shoppingDay,
         shoppingDay,
@@ -420,6 +420,8 @@ export function createShoppingMockHandler({
     plan: Plan | null
     /** The plan's and the hand-added dinners, to tell when they change. */
     signature: string
+    /** Those dinners' days, to tell which a change dropped or moved. */
+    days: DinnerDay[]
     lists: ShoppingList[]
     ledger: Ledger
     /** Bought and unused, per ingredient, as of the last change. */
@@ -449,10 +451,23 @@ export function createShoppingMockHandler({
     const gone = !plan && target.length === 0
     if (!current && gone) return null
     const signature = dinnersOf(plan, hand)
+    // The planned days (hand) include the plan's own: one per date.
+    const days: DinnerDay[] = [
+      ...new Map(
+        [
+          ...(plan?.days ?? []),
+          ...hand
+        ].map((day) => [
+          day.date,
+          day
+        ])
+      ).values()
+    ]
     if (!current || (plan && current.plan?.id !== plan.id)) {
       current = {
         plan,
         signature,
+        days,
         lists: target,
         ledger: newLedger(),
         unused: new Map(),
@@ -486,7 +501,9 @@ export function createShoppingMockHandler({
     }
     const items = newlyAdded(current.unused, rebuilt.unused, meta)
     const mayGoStale = newlyAdded(current.mayGoStale, rebuilt.mayGoStale, meta)
-    const before = current.plan
+    // The hand-added dinners count as much as the plan's (#289): taking one
+    // away after shopping leaves what was bought for it over.
+    const before = current.days
     // The lists go with a cleared plan; what was bought for it is left over.
     current = gone
       ? null
@@ -494,13 +511,13 @@ export function createShoppingMockHandler({
           ...current,
           plan,
           signature,
+          days,
           lists: withPlainRows(rebuilt.lists, target),
           unused: rebuilt.unused,
           mayGoStale: rebuilt.mayGoStale
         }
     if (items.length === 0 && mayGoStale.length === 0) return null
-    if (!before) return null
-    const changed = changedDinners(before, plan)
+    const changed = changedDinners(before, days)
     const using = (
       ingredients: {
         ingredientId: string
@@ -830,6 +847,15 @@ function shopping(
   )
 }
 
+/** The ids of the plain-ingredient rows (#289) the mock has built. */
+const plainRowIds = new Set<string>()
+
+function plainRowId(listId: string, ingredientId: string): string {
+  const id = stableId(`${listId}-${ingredientId}-plain`)
+  plainRowIds.add(id)
+  return id
+}
+
 /**
  * Sets the plain-ingredient rows (no amount, #289) of each list to the
  * target's, keeping the status of a row that is still there. The rebuild
@@ -839,7 +865,7 @@ function withPlainRows(
   lists: ShoppingList[],
   target: ShoppingList[]
 ): ShoppingList[] {
-  const isPlain = (item: ShoppingItem) => item.id.endsWith('-plain')
+  const isPlain = (item: ShoppingItem) => plainRowIds.has(item.id)
   return lists.map((list) => {
     const built = target.find((candidate) => candidate.id === list.id)
     if (!built) return list
@@ -867,6 +893,9 @@ function withPlainRows(
 }
 
 /** The dinners, for telling when they've changed. */
+/** A day with its dinner: the active plan's, or one added by hand. */
+type DinnerDay = Pick<PlanDay, 'date' | 'dinner'>
+
 function dinnersOf(plan: Plan | null, hand: PlanDay[]): string {
   return JSON.stringify(
     [
@@ -890,25 +919,25 @@ function dinnersOf(plan: Plan | null, hand: PlanDay[]): string {
  * otherwise dropped.
  */
 function changedDinners(
-  before: Plan,
-  after: Plan | null
+  before: DinnerDay[],
+  after: DinnerDay[]
 ): {
   dropped: UnusedBought['droppedDinners']
   moved: UnusedBought['movedDinners']
 } {
-  const cooked = (plan: Plan | null, date: string) => {
-    const dinner = plan?.days.find((day) => day.date === date)?.dinner
+  const cooked = (days: DinnerDay[], date: string) => {
+    const dinner = days.find((day) => day.date === date)?.dinner
     return dinner && !dinner.leftoversOf && dinner.fromFreezer.length === 0
       ? dinner.recipeId
       : undefined
   }
   const dropped: UnusedBought['droppedDinners'] = []
   const moved: UnusedBought['movedDinners'] = []
-  for (const day of before.days) {
+  for (const day of before) {
     const recipeId = cooked(before, day.date)
     if (!recipeId || day.date < today()) continue
     if (cooked(after, day.date) === recipeId) continue
-    const to = after?.days.find(
+    const to = after.find(
       (other) =>
         other.date !== day.date &&
         cooked(after, other.date) === recipeId &&

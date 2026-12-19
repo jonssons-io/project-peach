@@ -15,13 +15,24 @@ export interface MockCaller {
 export interface MockApiOptions {
   /** The signed-in member. Defaults to "Du" (`MEMBER_YOU`). */
   caller?: () => MockCaller
+  /**
+   * `demo` (the default): each feature's small seed plus the demo data, so a
+   * plan fills up. `empty`: nothing, like a new household on the backend.
+   */
+  seed?: 'demo' | 'empty'
+  /**
+   * A pretend member, Anna, who joins a list a few seconds after your first
+   * tick (#168). On by default; off where only the contract's behaviour
+   * should show.
+   */
+  companion?: boolean
 }
 
 /**
  * The in-memory backend: the contract's second adapter (#310). Answers a
  * request the way the backend would, or undefined for a request it doesn't
  * know, which the caller passes on. Each call starts a separate household,
- * seeded with the demo data.
+ * seeded as `seed` says.
  *
  * It does what the backend does around the handlers, too: a change that
  * answers with an `unusedBought` field (the plan and event mocks answer
@@ -65,23 +76,36 @@ export async function createMockApi(
     import('@/features/calendar/mock-api'),
     import('@/features/settings/mock-api')
   ])
+  const seeded = (options.seed ?? 'demo') === 'demo'
   // Each feature's small seed, plus the demo data so a plan fills up.
-  const ingredientData = seedData()
-  ingredientData.storeCategories.push(...demo.demoStoreCategories)
-  // The store order starts A–Ö, as the backend's does (#169).
-  ingredientData.storeCategories.sort((a, b) =>
-    a.name.localeCompare(b.name, 'sv')
-  )
-  ingredientData.proteinFamilies.push(...demo.demoProteinFamilies)
-  ingredientData.ingredients.push(...demo.demoIngredients)
-  const recipes = [
-    ...seedRecipes(),
-    ...demo.demoRecipes
-  ]
-  const packs = [
-    ...seedPacks(),
-    ...demo.demoPacks()
-  ]
+  const ingredientData = seeded
+    ? seedData()
+    : {
+        storeCategories: [],
+        proteinFamilies: [],
+        ingredients: []
+      }
+  if (seeded) {
+    ingredientData.storeCategories.push(...demo.demoStoreCategories)
+    // The store order starts A–Ö, as the backend's does (#169).
+    ingredientData.storeCategories.sort((a, b) =>
+      a.name.localeCompare(b.name, 'sv')
+    )
+    ingredientData.proteinFamilies.push(...demo.demoProteinFamilies)
+    ingredientData.ingredients.push(...demo.demoIngredients)
+  }
+  const recipes = seeded
+    ? [
+        ...seedRecipes(),
+        ...demo.demoRecipes
+      ]
+    : []
+  const packs = seeded
+    ? [
+        ...seedPacks(),
+        ...demo.demoPacks()
+      ]
+    : []
   // Like the real API, an ingredient a recipe or a freezer pack uses can't
   // be removed (409).
   const ingredientInUse = (id: string) =>
@@ -113,29 +137,30 @@ export async function createMockApi(
   // Ready-made meals check against the recipes' current list.
   const meals = createFreezerMealMockHandler(
     () => recipes,
-    [
-      ...seedMeals(),
-      ...demo.demoMeals()
-    ],
+    seeded
+      ? [
+          ...seedMeals(),
+          ...demo.demoMeals()
+        ]
+      : [],
     {
       // Reserved by an event, or by a day the planner made (#240).
       plannedFor: (mealId) =>
         events.plannedFor(mealId) ?? planHandler.plannedBy(mealId),
       // The boxes the plans will freeze (#71).
       planned: () => planHandler.plannedMeals(),
-      // Taken out of the list while the active plan holds them (#20).
-      held: (mealId) => {
-        const eventDay = events.plannedFor(mealId)
-        return (
-          planHandler.holdsMeal(mealId) ||
-          (eventDay !== null && eventDay >= todayDay())
-        )
-      }
+      // Taken out of the list while a day of the active plan from today on
+      // holds them (#20), an event's day in the plan too. A meal an event
+      // reserves outside the plan is listed, with plannedFor (#310).
+      held: (mealId) => planHandler.holdsMeal(mealId)
     }
   )
   // The shopping lists are built from the active plan when first asked for,
   // and follow its changes (#81).
   const shopping = createShoppingMockHandler({
+    ...(options.companion === false && {
+      companion: null
+    }),
     activePlan: async () => {
       const response = await planHandler(
         new Request('http://mock/api/v1/plans/current')
@@ -185,7 +210,7 @@ export async function createMockApi(
     planHandler,
     events,
     shopping,
-    createUsualItemMockHandler(undefined, () =>
+    createUsualItemMockHandler(seeded ? undefined : [], () =>
       ingredientData.storeCategories.map((category) => category.id)
     ),
     createCalendarMockHandler(),

@@ -109,47 +109,6 @@ describe('the ready-made meals mock', () => {
   })
 })
 
-describe('a box a day has reserved (#240)', () => {
-  it('answers 409 mealReserved on edit and remove, like the backend', async () => {
-    const handle = createFreezerMealMockHandler(
-      () => recipes,
-      [
-        {
-          id: 'm1',
-          recipeId: REC_KOTTFARSSAS,
-          servings: 3,
-          addedOn: '2026-11-01',
-          plannedFor: null,
-          plannedFrom: null
-        }
-      ],
-      {
-        plannedFor: () => '2026-12-21'
-      }
-    )
-    const send = (method: string, body?: unknown) =>
-      handle(
-        new Request('http://localhost/api/v1/freezer-meals/m1', {
-          method,
-          body: body ? JSON.stringify(body) : undefined
-        })
-      )
-    for (const response of [
-      await send('DELETE'),
-      await send('PUT', {
-        recipeId: REC_KOTTFARSSAS,
-        servings: 2
-      })
-    ]) {
-      expect(response?.status).toBe(409)
-      const body = (await response?.json()) as {
-        code: string
-      }
-      expect(body.code).toBe('mealReserved')
-    }
-  })
-})
-
 describe('the ready-made meals mock with a plan holding boxes (#277)', () => {
   const day = (offset: number) => {
     const date = new Date()
