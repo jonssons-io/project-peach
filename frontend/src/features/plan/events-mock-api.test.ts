@@ -738,7 +738,10 @@ describe('event and plan mocks', () => {
     const removed = await events(
       new Request(`${base}/events/${saved.id}`, json('DELETE'))
     )
-    expect(removed?.status).toBe(204)
+    expect(removed?.status).toBe(200)
+    expect(await removed?.json()).toEqual({
+      unusedBought: null
+    })
     expect((await current()).draft.days[0].dinner).not.toBeNull()
 
     const listed = await events(

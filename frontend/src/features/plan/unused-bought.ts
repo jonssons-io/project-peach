@@ -1,50 +1,25 @@
-// PROVISIONAL (#81): the warning about bought ingredients a plan edit leaves
-// unused. #80 publishes it; until then it's assumed as posted on #80:
-// every request that changes the confirmed plan's dinners (swap, re-roll,
-// placing a dinner, confirming a draft into it, and adding, changing or
-// removing an event) answers with `unusedBought`, null when nothing bought
-// is left over. It's only in the answer to the change: GET never has it.
-// TODO(#80): use the generated type once the contract is merged.
+// The warning about bought ingredients a change of the active plan leaves
+// unused (#81, contract #80). Every request that changes the active plan's
+// dinners or an event (swap, re-roll, placing or clearing a dinner, extra,
+// side, confirming a draft into it, a hand-added day, clearing all, and adding,
+// changing or removing an event) answers with `unusedBought`, null when
+// nothing bought is left over. It's only in the answer to the change: GET
+// never has it. The lists are rebuilt in the same transaction, so reading
+// them right after the answer shows what the warning points at.
 import { useSyncExternalStore } from 'react'
-import type { BaseUnit } from '@/features/ingredients/api'
+import type {
+  UnusedBought,
+  UnusedBoughtAnswer,
+  UnusedBoughtItem
+} from '@/api/generated/types.gen'
 import { formatAmount } from '@/features/shopping/labels'
 import { t } from '@/lib/i18n'
 import { formatWeekdayAndDay } from './dates'
 
-/** An ingredient that was bought and that no planned dinner needs now. */
-export type UnusedBoughtItem = {
-  ingredientId: string
-  name: string
-  /** How much of what was bought is left over, in `unit`. */
-  amount: number
-  unit: BaseUnit
-}
+export type { UnusedBought, UnusedBoughtItem }
 
-/**
- * What a change left over: the bought ingredients no dinner needs any more,
- * and the dinners the change dropped that they were bought for. And, from
- * #81's review, bought fresh goods a moved dinner now needs later, which may
- * go stale before then: they're back on that week's list, marked as bought
- * before. Dry and frozen goods keep, so a moved dinner never lists them.
- */
-export type UnusedBought = {
-  droppedDinners: {
-    date: string
-    recipeId: string
-  }[]
-  items: UnusedBoughtItem[]
-  movedDinners: {
-    recipeId: string
-    from: string
-    to: string
-  }[]
-  mayGoStale: UnusedBoughtItem[]
-}
-
-/** The answer to a change, carrying the warning (#81). */
-export type WithUnusedBought<T> = T & {
-  unusedBought?: UnusedBought | null
-}
+/** More dropped dinners than this are counted, not named (decided 19 Dec 2026). */
+export const MAX_NAMED_DINNERS = 3
 
 // The warning is shown once, after the change, until it's closed (decided
 // with the user, 12 Dec 2026). It lives in memory only: a reload or another
@@ -58,20 +33,19 @@ function set(next: UnusedBought | null) {
 }
 
 /**
- * Shows the warning a change answered with. A change of the confirmed plan
- * without a warning hides the last one, which may no longer be true. An
- * answer without the field (a draft edit, an older backend) changes nothing.
+ * Shows the warning a change answered with. A change of the active plan
+ * without one (null, or no field) hides the last one, which may no longer be
+ * true. Call it only for changes of the active plan: a draft edit leaves the
+ * warning as it is.
  */
-export function reportUnusedBought(
-  answer: WithUnusedBought<object> | undefined | null
-) {
-  if (!answer || !('unusedBought' in answer)) return
-  const warning = answer.unusedBought ?? null
+export function reportUnusedBought(answer: UnusedBoughtAnswer | undefined) {
+  const warning = answer?.unusedBought ?? null
   set(warning && hasWarning(warning) ? warning : null)
 }
 
+/** Something to list: the contract never sends four empty arrays, but a warning with no goods says nothing. */
 function hasWarning(warning: UnusedBought): boolean {
-  return warning.items.length > 0 || (warning.mayGoStale ?? []).length > 0
+  return warning.items.length > 0 || warning.mayGoStale.length > 0
 }
 
 export function dismissUnusedBought() {
@@ -109,6 +83,11 @@ export function unusedBoughtLead(
   if (dinners.length === 0) {
     return t('plan.unusedBought.leadNoDinner')
   }
+  if (dinners.length > MAX_NAMED_DINNERS) {
+    return t('plan.unusedBought.leadManyDinners', {
+      number: dinners.length
+    })
+  }
   return t('plan.unusedBought.lead', {
     count: dinners.length,
     dinners: joinSwedish(dinners)
@@ -126,7 +105,7 @@ export function mayGoStaleLead(
   warning: UnusedBought,
   recipeName: (recipeId: string) => string
 ): string {
-  const moved = warning.movedDinners ?? []
+  const moved = warning.movedDinners
   if (moved.length === 0) {
     return t('plan.unusedBought.staleLeadNoDinner')
   }

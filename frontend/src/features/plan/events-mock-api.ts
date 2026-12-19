@@ -3,7 +3,11 @@
 // like the contract: each 409 has its own `code`, checked in the backend's
 // order. It is loaded only when VITE_MOCK_API=true (see src/api/mocks.ts).
 // Events live for the page's lifetime and reset on reload.
-import { ProblemCode } from '@/api/generated/types.gen'
+import {
+  type PlanEventWithUnusedBought,
+  ProblemCode,
+  type UnusedBoughtAnswer
+} from '@/api/generated/types.gen'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Recipe } from '@/features/recipes/api'
 import { sameTag } from '@/features/recipes/protein'
@@ -303,9 +307,17 @@ export function createEventMockHandler({
         onChange([
           event.date
         ])
-        return Response.json(event, {
-          status: 201
-        })
+        // The mock doesn't work out what a change leaves of the shopping
+        // (#80), so `unusedBought` is always null.
+        return Response.json(
+          {
+            ...event,
+            unusedBought: null
+          } satisfies PlanEventWithUnusedBought,
+          {
+            status: 201
+          }
+        )
       }
       return undefined
     }
@@ -343,7 +355,10 @@ export function createEventMockHandler({
           event.date
         ])
       ])
-      return Response.json(event)
+      return Response.json({
+        ...event,
+        unusedBought: null
+      } satisfies PlanEventWithUnusedBought)
     }
 
     if (method === 'DELETE') {
@@ -354,9 +369,9 @@ export function createEventMockHandler({
       onChange([
         current.date
       ])
-      return new Response(null, {
-        status: 204
-      })
+      return Response.json({
+        unusedBought: null
+      } satisfies UnusedBoughtAnswer)
     }
     return undefined
   }

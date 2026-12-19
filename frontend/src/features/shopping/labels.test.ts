@@ -128,6 +128,7 @@ function item(overrides: Partial<ShoppingItem>): ShoppingItem {
     storeCategoryId: null,
     status: 'toBuy',
     atHomeAmount: null,
+    previouslyBought: false,
     ...overrides
   }
 }

@@ -1,6 +1,6 @@
-// PROVISIONAL (#81): how the mock updates the shopping lists when the active
-// plan changes, a stand-in for the backend's rules in #80. TODO(#80): delete
-// with the rest of the mock.
+// How the mock updates the shopping lists when the plan changes: the
+// contract's "After shopping" rules (`ShoppingList`, `ShoppingItem`,
+// `UnusedBought` in backend/openapi/peach.yaml, #80), done in memory.
 //
 // The mock keeps a ledger per list and ingredient: what was bought (in the
 // basket when the shop was finished), what the inventory took off as at
@@ -149,7 +149,7 @@ function setRows(
 ): ShoppingList {
   const matches = (item: ShoppingItem) =>
     item.ingredientId === ingredientId &&
-    (item.previouslyBought ?? false) === previouslyBought
+    item.previouslyBought === previouslyBought
   const rows = list.items.filter(matches)
   if (amount <= EPSILON) {
     if (rows.length === 0) return list
@@ -172,11 +172,7 @@ function setRows(
           amount,
           status: 'toBuy',
           atHomeAmount: null,
-          ...(previouslyBought
-            ? {
-                previouslyBought
-              }
-            : {})
+          previouslyBought
         }
       ]
     }

@@ -45,6 +45,31 @@ const dinnerOnDay = (recipe: string, date: string) =>
 afterEach(() => dismissUnusedBought())
 
 describe('unused bought texts', () => {
+  it('counts the dinners instead of naming them when there are more than three', () => {
+    const dates = [
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-17',
+      '2026-12-18'
+    ]
+    expect(
+      unusedBoughtLead(
+        {
+          ...warning,
+          droppedDinners: dates.map((date) => ({
+            date,
+            recipeId: 'r1'
+          }))
+        },
+        (id) => names[id]
+      )
+    ).toBe(
+      tk('plan.unusedBought.leadManyDinners', {
+        number: 4
+      })
+    )
+  })
+
   it('names the dropped dinner with its day', () => {
     expect(unusedBoughtLead(warning, (id) => names[id])).toBe(
       tk('plan.unusedBought.lead', {
@@ -179,7 +204,7 @@ describe('reportUnusedBought', () => {
     expect(result.current).toEqual(stale)
   })
 
-  it('shows a warning, and a later change without one hides it', () => {
+  it('shows a warning, and a later change with null hides it', () => {
     const { result } = renderHook(() => useUnusedBought())
     act(() =>
       reportUnusedBought({
@@ -187,11 +212,33 @@ describe('reportUnusedBought', () => {
       })
     )
     expect(result.current).toEqual(warning)
-    act(() => reportUnusedBought({}))
-    expect(result.current).toEqual(warning)
     act(() =>
       reportUnusedBought({
         unusedBought: null
+      })
+    )
+    expect(result.current).toBeNull()
+  })
+
+  it('shows nothing for an answer without the field', () => {
+    const { result } = renderHook(() => useUnusedBought())
+    act(() =>
+      reportUnusedBought({
+        unusedBought: warning
+      })
+    )
+    act(() => reportUnusedBought({}))
+    expect(result.current).toBeNull()
+  })
+
+  it('shows nothing for a warning with no goods to list', () => {
+    const { result } = renderHook(() => useUnusedBought())
+    act(() =>
+      reportUnusedBought({
+        unusedBought: {
+          ...warning,
+          items: []
+        }
       })
     )
     expect(result.current).toBeNull()

@@ -2025,6 +2025,87 @@ export type PlanEvent = {
 } & PlanEventInput;
 
 /**
+ * An ingredient that was bought and is left over.
+ */
+export type UnusedBoughtItem = {
+    ingredientId: string;
+    name: string;
+    /**
+     * What is left over, in `unit`, not rounded.
+     */
+    amount: number;
+    unit: BaseUnit;
+};
+
+/**
+ * What a change to the active plan left of the shopping, shown once after the change (nothing is stored, and `getCurrentPlans` doesn't carry it). **Bought** means in the basket when `finishShoppingList` was pressed; what was found at home in the inventory was never bought. Only what this change left over counts, not what earlier changes did. Dishes before today are never listed.
+ * **Which answers carry it.** Only the answers of the operations in this contract that change the active plan's dinners or an event (`PlanWithUnusedBought`, `PlanDayWithUnusedBought`, `CurrentPlansWithUnusedBought`, `PlanEventWithUnusedBought`, `UnusedBoughtAnswer`). Deleting a planned recipe and changes to the freezer, to ingredients or to the settings rebuild the lists too, but give no warning.
+ * **The lists are ready when it arrives.** The rebuild is part of the change, in the same transaction, so a `listShoppingLists` sent after the answer already shows the rebuilt lists: the `previouslyBought` rows the warning points at, and a reopened list.
+ * It is `null` when nothing bought is left over, never an object with all four arrays empty. A need is taken down by what the freezer covers (`PlanDinner.packs`) before anything counts as left over.
+ *
+ * - `droppedDinners`: dinners from today on that the change dropped (replaced, emptied or moved away with
+ * nothing in their place), where something bought for them is now left over.
+ * - `items`: the bought ingredients no dinner needs any more, dry goods too, for a dropped dinner. A moved
+ * dinner is still planned, so it lists none, and dry and frozen goods of a moved dinner keep and are
+ * neither listed nor put on a list.
+ * - `movedDinners`: dinners that moved to another day after the shopping and use an item in `mayGoStale`. - `mayGoStale`: bought **fresh** goods that a later list now needs (their dinner moved there, or a later
+ * dinner needs the same goods). They are on that list as a row with `previouslyBought` true, so the
+ * household can check whether they have gone stale. They are not in `items`.
+ */
+export type UnusedBought = {
+    droppedDinners: Array<{
+        date: string;
+        recipeId: string;
+    }>;
+    items: Array<UnusedBoughtItem>;
+    movedDinners: Array<{
+        recipeId: string;
+        from: string;
+        to: string;
+    }>;
+    mayGoStale: Array<UnusedBoughtItem>;
+};
+
+/**
+ * A `Plan` and what the change left over (`UnusedBought`). `unusedBought` is null when nothing bought is left over, and for the edit of a draft, which has no lists.
+ */
+export type PlanWithUnusedBought = Plan & {
+    unusedBought: UnusedBought | null;
+};
+
+/**
+ * `CurrentPlans` and what clearing left over (`UnusedBought`), null when nothing bought is left over.
+ */
+export type CurrentPlansWithUnusedBought = CurrentPlans & {
+    unusedBought: UnusedBought | null;
+};
+
+/**
+ * A `PlanDay` and what the change left over (`UnusedBought`), null when nothing bought is left over.
+ */
+export type PlanDayWithUnusedBought = PlanDay & {
+    unusedBought: UnusedBought | null;
+};
+
+/**
+ * A `PlanEvent` and what the change left over (`UnusedBought`), null when nothing bought is left over.
+ */
+export type PlanEventWithUnusedBought = {
+    /**
+     * Assigned by the backend.
+     */
+    id: string;
+    unusedBought: UnusedBought | null;
+} & PlanEventInput;
+
+/**
+ * The answer of a change with nothing else to return (`deleteEvent`, `clearDayDinner`).
+ */
+export type UnusedBoughtAnswer = {
+    unusedBought?: UnusedBought | null;
+};
+
+/**
  * `big`: the active plan's first shop, which buys week 1 and every dry and freezable item of the whole plan. `perishables`: a weekly list. A weekly list of the plan buys the perishable (`fresh`) items of its own week. A weekly list that is not the plan's own (`planId` null, made for hand-added dinners) is also `perishables`, but buys everything its dinners need, dry and freezable goods included, since no big shop covers them.
  */
 export const ShoppingListKind = { BIG: 'big', PERISHABLES: 'perishables' } as const;
@@ -2088,6 +2169,10 @@ export type ShoppingItem = {
      * The part of `amount` found at home in the inventory (800 of 1000 g), or null. Never more than `amount`: when a rebuild lowers `amount` (a dinner changed) a larger `atHomeAmount` is cut down to it, and the `status` stays as it is, `haveAtHome` too. It is not taken off `amount` until the inventory is confirmed (`confirmShoppingInventory`). Always null when `amount` is null.
      */
     atHomeAmount: number | null;
+    /**
+     * True for a row of fresh goods that were bought for a dinner and are still at home: the dinner moved to this list's period after the shopping, or a later dinner on this list now needs the same goods (see `UnusedBought`, `mayGoStale`). It is its own row, never merged with an ordinary row of the same ingredient (not by a rebuild and not by `moveShoppingItem` either), and its `amount` is what is still there. `finishShoppingList` settles it like any row that is in the basket: it is bought again, hidden for good, and no rebuild brings it back. `moveShoppingItem` can move it: it keeps its flag and its `id` as its own row on the target list, whatever that list holds. The household ticks it as at home in the inventory, or sets `atHomeAmount`, like any row: confirming the inventory settles it, so it doesn't come back on the next rebuild. It can't be deleted (`removeShoppingItem` is for free-text items). The ordinary row of the same ingredient asks for that much less. Dry and frozen goods are never carried this way.
+     */
+    previouslyBought: boolean;
 };
 
 /**
@@ -2136,6 +2221,21 @@ export type ShoppingItem = {
  * reads them again now and then, and a rebuild keeps every item's status and at-home amount (cut down to what
  * is left) and never brings back what was bought or found at home for good.
  *
+ * **After shopping (#80).** What is bought (`finishShoppingList`) and found at home stays settled, so a change
+ * to the plan after shopping works on what is left:
+ * - *A need that grows or arrives late* (a dinner moved into a week that has been shopped, a bigger extra)
+ * goes back on the dinner's own list as ordinary rows to buy, so it reopens that list (`finished` false
+ * again). It never goes on the next weekly list.
+ * - *A need that shrinks or goes away* comes off the rows that are still to buy first, and hides a row with
+ * nothing left. What is left of what was bought counts as unused: `UnusedBought` reports it in the answer to
+ * the change. Fresh goods that a later list needs go on that list as a `previouslyBought` row instead.
+ * - *A shopped list that a change empties again* comes back as `finished` true.
+ * - *A row that a rebuild removes* answers `404` to a late change for it; the client drops it and reads the
+ * lists again. A row that was bought or found at home is kept hidden, so it never comes back.
+ * The rebuild is part of the plan edit: it runs in the same transaction as the change, so `listShoppingLists`
+ * right after the answer to an edit already shows the rebuilt lists, `previouslyBought` rows and reopened lists
+ * included.
+ *
  * **What keeps the ids.** A draft merged into the active plan by `confirmPlan` leaves the lists, their items
  * and their statuses as they are, so a change queued before a confirm still finds its item. A changed
  * `bigShoppingDay` moves the big list (same `id`). A changed `weeklyShoppingDay` dates the weekly lists anew:
@@ -2145,7 +2245,8 @@ export type ShoppingItem = {
  *
  * **Size.** A plan is at most 42 days when it is made, and merging can make it longer; expect at most 100 days:
  * a big list and up to 15 weekly lists, and a few more for hand-added dinners. A list has at most one item for
- * each of the household's ingredients, and one more for each ingredient served as a plain side, so a list is
+ * each of the household's ingredients, one more for each ingredient served as a plain side, and one
+ * `previouslyBought` row for each ingredient carried from an earlier shop, so a list is
  * some tens of items and at most a few hundred. `listShoppingLists` answers `ETag` and `304` for a client that
  * polls.
  */
@@ -2226,6 +2327,29 @@ export type ShoppingItemMoveInput = {
      * Another list of the household.
      */
     toListId: string;
+};
+
+/**
+ * A message the server sends on the `openLiveShopping` WebSocket, as one JSON text frame. Tell them apart by `type`; a client ignores a `type` it does not know, because types may be added without a new version. No operation answers with this schema, since OpenAPI has no way to describe a WebSocket's frames.
+ */
+export type LiveShoppingMessage = ({
+    type: 'shoppingListsChanged';
+} & ShoppingListsChangedMessage) | ({
+    type: 'heartbeat';
+} & HeartbeatMessage);
+
+/**
+ * The household's shopping lists changed and the change is saved. Read `listShoppingLists` again. It holds no list content and no id, and several changes close together may give one message.
+ */
+export type ShoppingListsChangedMessage = {
+    type: 'shoppingListsChanged';
+};
+
+/**
+ * Sent every 25 seconds, so an idle connection stays open and the client sees that it is alive.
+ */
+export type HeartbeatMessage = {
+    type: 'heartbeat';
 };
 
 export type GetHealthData = {
@@ -4105,7 +4229,7 @@ export type ClearCurrentPlansResponses = {
     /**
      * The plans after clearing.
      */
-    200: CurrentPlans;
+    200: CurrentPlansWithUnusedBought;
 };
 
 export type ClearCurrentPlansResponse = ClearCurrentPlansResponses[keyof ClearCurrentPlansResponses];
@@ -4232,7 +4356,7 @@ export type ConfirmPlanResponses = {
     /**
      * The active plan, which is the draft itself or the active plan with the draft merged into it.
      */
-    200: Plan;
+    200: PlanWithUnusedBought;
 };
 
 export type ConfirmPlanResponse = ConfirmPlanResponses[keyof ConfirmPlanResponses];
@@ -4275,7 +4399,7 @@ export type SwapPlanDaysResponses = {
     /**
      * The whole plan, with the two days changed.
      */
-    200: Plan;
+    200: PlanWithUnusedBought;
 };
 
 export type SwapPlanDaysResponse = SwapPlanDaysResponses[keyof SwapPlanDaysResponses];
@@ -4322,7 +4446,7 @@ export type SetPlanDaySideResponses = {
     /**
      * The whole plan, with the day's new side.
      */
-    200: Plan;
+    200: PlanWithUnusedBought;
 };
 
 export type SetPlanDaySideResponse = SetPlanDaySideResponses[keyof SetPlanDaySideResponses];
@@ -4373,7 +4497,7 @@ export type SetPlanDayExtraResponses = {
     /**
      * The whole plan, with the dinner's new extra.
      */
-    200: Plan;
+    200: PlanWithUnusedBought;
 };
 
 export type SetPlanDayExtraResponse = SetPlanDayExtraResponses[keyof SetPlanDayExtraResponses];
@@ -4460,7 +4584,7 @@ export type CreateEventResponses = {
     /**
      * Created
      */
-    201: PlanEvent;
+    201: PlanEventWithUnusedBought;
 };
 
 export type CreateEventResponse = CreateEventResponses[keyof CreateEventResponses];
@@ -4501,9 +4625,9 @@ export type DeleteEventError = DeleteEventErrors[keyof DeleteEventErrors];
 
 export type DeleteEventResponses = {
     /**
-     * Removed
+     * Removed. The body carries `unusedBought` (before this change the status was `204` with no body).
      */
-    204: void;
+    200: UnusedBoughtAnswer;
 };
 
 export type DeleteEventResponse = DeleteEventResponses[keyof DeleteEventResponses];
@@ -4550,7 +4674,7 @@ export type UpdateEventResponses = {
     /**
      * Updated
      */
-    200: PlanEvent;
+    200: PlanEventWithUnusedBought;
 };
 
 export type UpdateEventResponse = UpdateEventResponses[keyof UpdateEventResponses];
@@ -4649,7 +4773,7 @@ export type ClearPlanDayDinnerResponses = {
     /**
      * The whole plan, with the day empty.
      */
-    200: Plan;
+    200: PlanWithUnusedBought;
 };
 
 export type ClearPlanDayDinnerResponse = ClearPlanDayDinnerResponses[keyof ClearPlanDayDinnerResponses];
@@ -4696,7 +4820,7 @@ export type SetPlanDayDinnerResponses = {
     /**
      * The whole plan, with the day's new dinner.
      */
-    200: Plan;
+    200: PlanWithUnusedBought;
 };
 
 export type SetPlanDayDinnerResponse = SetPlanDayDinnerResponses[keyof SetPlanDayDinnerResponses];
@@ -4747,7 +4871,7 @@ export type RerollPlanDayResponses = {
     /**
      * The whole plan, with the day's new dinner.
      */
-    200: Plan;
+    200: PlanWithUnusedBought;
 };
 
 export type RerollPlanDayResponse = RerollPlanDayResponses[keyof RerollPlanDayResponses];
@@ -4880,9 +5004,9 @@ export type ClearDayDinnerError = ClearDayDinnerErrors[keyof ClearDayDinnerError
 
 export type ClearDayDinnerResponses = {
     /**
-     * The day has no dinner any more.
+     * The day has no dinner any more. The body carries `unusedBought` (before this change the status was `204` with no body).
      */
-    204: void;
+    200: UnusedBoughtAnswer;
 };
 
 export type ClearDayDinnerResponse = ClearDayDinnerResponses[keyof ClearDayDinnerResponses];
@@ -4924,7 +5048,7 @@ export type SetDayDinnerResponses = {
     /**
      * The day, with its new dinner.
      */
-    200: PlanDay;
+    200: PlanDayWithUnusedBought;
 };
 
 export type SetDayDinnerResponse = SetDayDinnerResponses[keyof SetDayDinnerResponses];
@@ -4967,6 +5091,44 @@ export type ListShoppingListsResponses = {
 };
 
 export type ListShoppingListsResponse = ListShoppingListsResponses[keyof ListShoppingListsResponses];
+
+export type OpenLiveShoppingData = {
+    body?: never;
+    headers?: {
+        /**
+         * `peach.v1, bearer.<token>`: the version of this protocol and the session token (see the operation's text). Set by the WebSocket API of the browser.
+         */
+        'Sec-WebSocket-Protocol'?: string;
+        /**
+         * `websocket`. Without it, and with a valid token, the answer is `426`.
+         */
+        Upgrade?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/shopping-lists/live';
+};
+
+export type OpenLiveShoppingErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * An ordinary request that asked for no upgrade. Use a WebSocket, or `listShoppingLists` to poll.
+     */
+    426: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type OpenLiveShoppingError = OpenLiveShoppingErrors[keyof OpenLiveShoppingErrors];
 
 export type ConfirmShoppingInventoryData = {
     body?: never;

@@ -1,10 +1,10 @@
 // An in-memory stand-in for the shopping list endpoints, loaded only when
 // VITE_MOCK_API=true (see src/api/mocks.ts). The backend serves the six
 // operations of the contract (#76) and the extra items (#78); the mock follows
-// its rules (#286, #294) and also answers what the contract lacks: previously
-// bought rows (#80) and the shared basket (#167). TODO(#80, #167): delete those parts
-// as the contract gets them. Lists live for the page's lifetime and reset on
-// reload.
+// its rules (#286, #294), including the changes after shopping (#80), and also
+// answers what the contract lacks: the shared basket (#167). TODO(#167): delete
+// that part as the contract gets it. Lists live for the page's lifetime and
+// reset on reload.
 //
 // The lists are built the first time they're asked for after a plan is
 // confirmed, by a simple stand-in for the backend's rules (#25):
@@ -31,9 +31,12 @@
 // its basket: she puts one more item in it and keeps shopping until someone
 // presses Handla klart för alla.
 //
-// When the active plan changes (#81), the lists are built again and matched
-// to the ones in use by the rules in mock-rebuild.ts, and `sync()` says what
-// bought ingredients the change left unused.
+// When the plan changes, the lists are built again and matched to the ones
+// in use by the contract's "After shopping" rules (#80, mock-rebuild.ts), and
+// `sync()` says what the change left of the shopping: the `unusedBought` that
+// src/api/mocks.ts puts in the answer to the change. Clearing the plan takes
+// its lists away, so everything bought for its dinners from today on is left
+// over.
 import { MEMBER_ANNA, MEMBER_YOU } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Plan } from '@/features/plan/api'
@@ -182,7 +185,8 @@ export function buildShoppingLists({
         amount,
         unit: ingredient?.baseUnit ?? null,
         status: 'toBuy',
-        atHomeAmount: null
+        atHomeAmount: null,
+        previouslyBought: false
       })
     }
     // A plain ingredient side: one row per ingredient, never added to a sum.
@@ -194,7 +198,8 @@ export function buildShoppingLists({
         amount: null,
         unit: null,
         status: 'toBuy',
-        atHomeAmount: null
+        atHomeAmount: null,
+        previouslyBought: false
       })
     }
     return {
@@ -440,12 +445,10 @@ export function createShoppingMockHandler({
     const plan = await activePlan()
     const hand = await handDays()
     const target = build(plan, hand)
-    if (!plan && target.length === 0) {
-      current = null
-      return null
-    }
+    const gone = !plan && target.length === 0
+    if (!current && gone) return null
     const signature = dinnersOf(plan, hand)
-    if (!current || current.plan?.id !== plan?.id) {
+    if (!current || (plan && current.plan?.id !== plan.id)) {
       current = {
         plan,
         signature,
@@ -483,16 +486,19 @@ export function createShoppingMockHandler({
     const items = newlyAdded(current.unused, rebuilt.unused, meta)
     const mayGoStale = newlyAdded(current.mayGoStale, rebuilt.mayGoStale, meta)
     const before = current.plan
-    current = {
-      ...current,
-      plan,
-      signature,
-      lists: withPlainRows(rebuilt.lists, target),
-      unused: rebuilt.unused,
-      mayGoStale: rebuilt.mayGoStale
-    }
+    // The lists go with a cleared plan; what was bought for it is left over.
+    current = gone
+      ? null
+      : {
+          ...current,
+          plan,
+          signature,
+          lists: withPlainRows(rebuilt.lists, target),
+          unused: rebuilt.unused,
+          mayGoStale: rebuilt.mayGoStale
+        }
     if (items.length === 0 && mayGoStale.length === 0) return null
-    if (!before || !plan) return null
+    if (!before) return null
     const changed = changedDinners(before, plan)
     const using = (
       ingredients: {
@@ -844,13 +850,13 @@ function dinnersOf(plan: Plan | null, hand: PlanDay[]): string {
  */
 function changedDinners(
   before: Plan,
-  after: Plan
+  after: Plan | null
 ): {
   dropped: UnusedBought['droppedDinners']
   moved: UnusedBought['movedDinners']
 } {
-  const cooked = (plan: Plan, date: string) => {
-    const dinner = plan.days.find((day) => day.date === date)?.dinner
+  const cooked = (plan: Plan | null, date: string) => {
+    const dinner = plan?.days.find((day) => day.date === date)?.dinner
     return dinner && !dinner.leftoversOf && dinner.fromFreezer.length === 0
       ? dinner.recipeId
       : undefined
@@ -861,7 +867,7 @@ function changedDinners(
     const recipeId = cooked(before, day.date)
     if (!recipeId || day.date < today()) continue
     if (cooked(after, day.date) === recipeId) continue
-    const to = after.days.find(
+    const to = after?.days.find(
       (other) =>
         other.date !== day.date &&
         cooked(after, other.date) === recipeId &&

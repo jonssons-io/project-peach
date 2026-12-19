@@ -18,6 +18,7 @@ function item(
     storeCategoryId: null,
     status: 'toBuy',
     atHomeAmount: null,
+    previouslyBought: false,
     ...extra
   }
 }

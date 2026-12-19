@@ -31,7 +31,13 @@
 // freezer for a freezable recipe, otherwise the first free day, otherwise
 // none; with it off, none. The choice is kept while the day keeps its
 // recipe. The backend's oversized-pack leftovers (#70) aren't mocked.
-import { ProblemCode } from '@/api/generated/types.gen'
+import {
+  type CurrentPlansWithUnusedBought,
+  type PlanDayWithUnusedBought,
+  type PlanWithUnusedBought,
+  ProblemCode,
+  type UnusedBoughtAnswer
+} from '@/api/generated/types.gen'
 import type { FreezerPack } from '@/features/freezer/api'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Ingredient } from '@/features/ingredients/api'
@@ -1446,9 +1452,11 @@ export function createPlanMockHandler({
    * Stores an edited plan and answers with it. Planned boxes the edit
    * dropped (a re-roll, a swap, a new recipe, the extra going elsewhere)
    * leave the events that reserved them, which re-plan their days (#254).
-   * A swap names the dates whose boxes are made anew, with new ids.
+   * A swap names the dates whose boxes are made anew, with new ids. The
+   * mock doesn't work out what a change leaves of the shopping (#80), so
+   * `unusedBought` is always null.
    */
-  const commit = (plan: Plan, remade: string[] = []): Plan => {
+  const commit = (plan: Plan, remade: string[] = []): PlanWithUnusedBought => {
     const before = plannedMealsOf().map((m) => m.id)
     save(plan)
     const after = plannedMealsOf().map((m) => m.id)
@@ -1459,12 +1467,15 @@ export function createPlanMockHandler({
         .filter((id) => before.includes(id) && after.includes(id))
     ]
     if (dropped.length > 0) onBoxesDropped(dropped)
-    return presented(
-      [
-        draft,
-        active
-      ].find((p) => p?.id === plan.id) ?? plan
-    )
+    return {
+      ...presented(
+        [
+          draft,
+          active
+        ].find((p) => p?.id === plan.id) ?? plan
+      ),
+      unusedBought: null
+    }
   }
 
   /** Why a day of the plan can't be edited, if it can't. */
@@ -1509,8 +1520,9 @@ export function createPlanMockHandler({
       ;({ active, draft } = clearedPlans(active, today()))
       return Response.json({
         active,
-        draft
-      } satisfies CurrentPlans)
+        draft,
+        unusedBought: null
+      } satisfies CurrentPlansWithUnusedBought)
     }
 
     // The plan length suggestion (#74). Packs the active plan's dinners from
@@ -1804,12 +1816,16 @@ export function createPlanMockHandler({
             )
           )
           if (!answer?.ok || dayLevel[2] === 'candidates') return answer
-          if (method === 'DELETE')
-            return new Response(null, {
-              status: 204
-            })
-          const plan = (await answer.json()) as Plan
-          return Response.json(plan.days.find((d) => d.date === date))
+          const plan = (await answer.json()) as PlanWithUnusedBought
+          if (method === 'DELETE') {
+            return Response.json({
+              unusedBought: plan.unusedBought
+            } satisfies UnusedBoughtAnswer)
+          }
+          return Response.json({
+            ...plan.days.find((d) => d.date === date),
+            unusedBought: plan.unusedBought
+          })
         }
         if (dayLevel[2] === 'candidates' && method === 'GET') {
           const stock = stockOf(packs())
@@ -1856,9 +1872,9 @@ export function createPlanMockHandler({
           }
           // A date with no day is a no-op.
           handDays.delete(date)
-          return new Response(null, {
-            status: 204
-          })
+          return Response.json({
+            unusedBought: null
+          } satisfies UnusedBoughtAnswer)
         }
         if (dayLevel[2] === 'dinner' && method === 'PUT') {
           const { recipeId } = (await request.json()) as {
@@ -1906,7 +1922,10 @@ export function createPlanMockHandler({
             ])
           )
           handDays.set(date, day)
-          return Response.json(day)
+          return Response.json({
+            ...day,
+            unusedBought: null
+          } satisfies PlanDayWithUnusedBought)
         }
       }
       return undefined
@@ -2135,7 +2154,10 @@ export function createPlanMockHandler({
           !current.leftoversOf &&
           current.fromFreezer.length === 0
         ) {
-          return Response.json(presented(plan))
+          return Response.json({
+            ...presented(plan),
+            unusedBought: null
+          } satisfies PlanWithUnusedBought)
         }
         // Every other day keeps its dinner; leftovers of this day follow.
         // A leftovers day the planner made becomes a cooking day (#71).
@@ -2219,7 +2241,10 @@ export function createPlanMockHandler({
       copied = new Set()
       proposed = new Map()
       draft = null
-      return Response.json(presented(active))
+      return Response.json({
+        ...presented(active),
+        unusedBought: null
+      } satisfies PlanWithUnusedBought)
     }
 
     if (!match[2] && method === 'DELETE') {
