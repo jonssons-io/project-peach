@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { usePendingChanges, useShown } from '@/api/change-queue'
+import { DroppedChangesNotice } from '@/api/DroppedChangesNotice'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { NumberField } from '@/components/form/NumberField'
 import { Button } from '@/components/ui/button'
@@ -40,9 +42,6 @@ import { formatPeriod, today } from '@/features/plan/dates'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import {
-  dismissDroppedChanges,
-  droppedChangesCount,
-  finishWasDropped,
   isExtraItem,
   LIVE_REFRESH_MS,
   OFFLINE_MAX_AGE_MS,
@@ -50,12 +49,10 @@ import {
   type ShoppingItem,
   type ShoppingItemStatus,
   type ShoppingList,
+  shoppingChanges,
   shoppingListsQueryOptions,
-  subscribeDroppedChanges,
   useFinishShop,
-  usePendingOps,
-  useShoppingOp,
-  withPendingOps
+  useShoppingOp
 } from './api'
 import { CategoryGroups } from './CategoryGroups'
 import { ExtraItemDrawer } from './ExtraItemDrawer'
@@ -137,24 +134,14 @@ export function ShoppingPage({
   })
   // The household's store order (#170), with a new order shown at once.
   const order = useStoreOrder(categories.data ?? [])
-  const pending = usePendingOps()
+  const pending = usePendingChanges(shoppingChanges)
   const online = useOnline()
   const me = useMemberId()
   // The page opens in Lista (#168).
   const [mode, setMode] = useState<Mode>('list')
   const [managingUsual, setManagingUsual] = useState(false)
-  // Changes the server turned down, such as ticks on a list that was re-dated.
-  const dropped = useSyncExternalStore(
-    subscribeDroppedChanges,
-    droppedChangesCount
-  )
-  // A dropped Handla klart is told apart: it's the one that loses a shop.
-  const finishDropped = useSyncExternalStore(
-    subscribeDroppedChanges,
-    finishWasDropped
-  )
 
-  const shown = lists.data ? withPendingOps(lists.data, pending) : []
+  const shown = useShown(shoppingChanges, lists.data ?? [])
   // Any day can be opened, empty ones too, to add extra items to it.
   const selected =
     shown.find((list) => list.id === listId) ?? defaultList(shown, today())
@@ -191,26 +178,9 @@ export function ShoppingPage({
         categories={order.categories}
       />
 
-      {dropped > 0 ? (
-        <p
-          role="status"
-          className="flex items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm"
-        >
-          <span className="flex-1">
-            {finishDropped
-              ? t('shopping.page.finishDropped')
-              : t('shopping.page.changesDropped')}
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            className="-my-1 shrink-0"
-            onClick={dismissDroppedChanges}
-          >
-            {t('common.close')}
-          </Button>
-        </p>
-      ) : null}
+      {/* Changes the server turned down, such as ticks on a list that was
+          re-dated, or that couldn't be sent (#314). */}
+      <DroppedChangesNotice />
 
       {!online ? (
         <p
@@ -237,23 +207,6 @@ export function ShoppingPage({
             </Button>
           ) : null}
         </p>
-      ) : null}
-
-      {order.failed ? (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg bg-destructive/10 px-4 py-3 text-destructive text-sm"
-        >
-          <span className="flex-1">{t('shopping.page.orderFailed')}</span>
-          <Button
-            size="sm"
-            variant="outline"
-            className="-my-1 shrink-0"
-            onClick={order.dismissError}
-          >
-            {t('shopping.page.ok')}
-          </Button>
-        </div>
       ) : null}
 
       {categories.isError && !categories.data && !lists.isError ? (

@@ -1,18 +1,32 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  waitFor
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerChangeQueues } from '@/api/change-queue'
+import { DroppedChangesNotice } from '@/api/DroppedChangesNotice'
 import { client } from '@/api/generated/client.gen'
 import type { StoreCategory } from '@/features/ingredients/api'
 import { storeCategoriesQueryOptions } from '@/features/ingredients/api'
 import { createMockHandler, seedData } from '@/features/ingredients/mock-api'
+import { tk } from '@/test/tk'
 import {
   applyStoreOrder,
   moveCategory,
-  registerStoreOrderMutations,
+  storeOrderChanges,
   useStoreOrder
 } from './store-order'
+
+afterEach(() => {
+  cleanup()
+})
 
 const cat = (id: string): StoreCategory => ({
   id,
@@ -98,7 +112,9 @@ function setup(answer: (ids: string[]) => Response) {
       }
     }
   })
-  registerStoreOrderMutations(queryClient)
+  registerChangeQueues(queryClient, [
+    storeOrderChanges
+  ])
   const categories = [
     cat('a'),
     cat('b'),
@@ -120,7 +136,8 @@ function setup(answer: (ids: string[]) => Response) {
   return {
     sent,
     hook,
-    queryClient
+    queryClient,
+    wrapper
   }
 }
 
@@ -158,11 +175,10 @@ describe('useStoreOrder', () => {
         'b'
       ])
     )
-    expect(hook.result.current.failed).toBe(false)
   })
 
   it('brings the old order back, and says so, when saving fails', async () => {
-    const { hook } = setup(() =>
+    const { hook, wrapper } = setup(() =>
       Response.json(
         {
           status: 422,
@@ -174,17 +190,20 @@ describe('useStoreOrder', () => {
       )
     )
 
+    render(<DroppedChangesNotice />, {
+      wrapper
+    })
+
     act(() => hook.result.current.move('a', 'c'))
 
-    await waitFor(() => expect(hook.result.current.failed).toBe(true))
+    expect((await screen.findByRole('status')).textContent).toBe(
+      `${tk('shopping.page.orderFailed')}${tk('common.close')}`
+    )
     expect(ids(hook.result.current.categories)).toEqual([
       'a',
       'b',
       'c'
     ])
-
-    act(() => hook.result.current.dismissError())
-    await waitFor(() => expect(hook.result.current.failed).toBe(false))
   })
 })
 

@@ -1,98 +1,31 @@
 // @vitest-environment jsdom
+// What the shopping queue adds to the change queue (src/api/change-queue.ts,
+// tested there): how answers patch the lists, Handla klart, and what a
+// dropped change says.
 import {
   onlineManager,
   QueryClient,
   QueryClientProvider,
   QueryObserver
 } from '@tanstack/react-query'
-import { renderHook } from '@testing-library/react'
+import { cleanup, render, renderHook, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerChangeQueues } from '@/api/change-queue'
+import { DroppedChangesNotice } from '@/api/DroppedChangesNotice'
 import { client } from '@/api/generated/client.gen'
+import { tk } from '@/test/tk'
 import {
-  dismissDroppedChanges,
-  droppedChangesCount,
-  finishWasDropped,
-  registerShoppingMutations,
-  SHOPPING_OP_KEY,
   type ShoppingList,
   type ShoppingOp,
+  shoppingChanges,
   shoppingListsQueryOptions,
-  useFinishShop,
-  withPendingOps
+  useFinishShop
 } from './api'
+import { applyOps } from './ops'
 
-describe('changes made offline', () => {
-  afterEach(() => {
-    onlineManager.setOnline(true)
-  })
-
-  it('wait while offline and are sent in order when back online', async () => {
-    const sent: string[] = []
-    client.setConfig({
-      baseUrl: 'https://api.test',
-      fetch: vi.fn<typeof fetch>(async (input) => {
-        const request = input as Request
-        const body = request.body ? await request.json() : {}
-        sent.push(
-          `${request.method} ${new URL(request.url).pathname} ${body.status ?? ''}`.trim()
-        )
-        return Response.json({})
-      })
-    })
-    const queryClient = new QueryClient()
-    // As the provider does: resumes paused mutations when back online.
-    queryClient.mount()
-    registerShoppingMutations(queryClient)
-    onlineManager.setOnline(false)
-
-    const send = (op: ShoppingOp) =>
-      queryClient
-        .getMutationCache()
-        .build(queryClient, {
-          mutationKey: SHOPPING_OP_KEY
-        })
-        .execute(op)
-
-    const done = [
-      send({
-        type: 'status',
-        listId: 'l1',
-        itemId: 'i1',
-        status: 'inBasket'
-      }),
-      send({
-        type: 'move',
-        listId: 'l1',
-        itemId: 'i2',
-        toListId: 'l2'
-      }),
-      send({
-        type: 'finish',
-        listId: 'l1',
-        inBasket: [],
-        forEveryone: false
-      })
-    ]
-    await vi.waitFor(() =>
-      expect(
-        queryClient
-          .getMutationCache()
-          .getAll()
-          .filter((mutation) => mutation.state.isPaused)
-      ).toHaveLength(3)
-    )
-    expect(sent).toEqual([])
-
-    onlineManager.setOnline(true)
-    await Promise.all(done)
-    expect(sent).toEqual([
-      'PUT /api/v1/shopping-lists/l1/items/i1/status inBasket',
-      'POST /api/v1/shopping-lists/l1/items/i2/move',
-      'POST /api/v1/shopping-lists/l1/finish'
-    ])
-    queryClient.unmount()
-  })
+afterEach(() => {
+  cleanup()
 })
 
 function setup(answer: (request: Request) => Response | Promise<Response>) {
@@ -110,24 +43,32 @@ function setup(answer: (request: Request) => Response | Promise<Response>) {
   })
   const queryClient = new QueryClient()
   queryClient.mount()
-  registerShoppingMutations(queryClient)
-  const send = (op: ShoppingOp) =>
-    queryClient
-      .getMutationCache()
-      .build(queryClient, {
-        mutationKey: SHOPPING_OP_KEY
-      })
-      .execute(op)
+  registerChangeQueues(queryClient, [
+    shoppingChanges
+  ])
+  const send = (op: ShoppingOp) => shoppingChanges.add(queryClient, op)
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  )
+  /** The dropped-changes notice's text, or null when there is none. */
+  const notice = () => {
+    render(<DroppedChangesNotice />, {
+      wrapper
+    })
+    return screen.queryByRole('status')?.textContent ?? null
+  }
   return {
     sent,
     queryClient,
-    send
+    send,
+    wrapper,
+    notice
   }
 }
 
 /** Ticks and a Handla klart made offline, then sent through `useFinishShop`. */
 async function finishOffline() {
-  const { sent, queryClient, send } = setup(() => Response.json({}))
+  const { sent, queryClient, send, wrapper } = setup(() => Response.json({}))
   onlineManager.setOnline(false)
   const queue = (op: ShoppingOp) => {
     void send(op).catch(() => undefined)
@@ -153,9 +94,7 @@ async function finishOffline() {
     ).toHaveLength(2)
   )
   const { result } = renderHook(() => useFinishShop(), {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    )
+    wrapper
   })
   result.current({
     type: 'finish',
@@ -267,48 +206,8 @@ describe('reading the lists again (#286)', () => {
     queryClient.unmount()
   })
 
-  it('reads the lists at once after an error, and says the change was dropped', async () => {
-    let reads = 0
-    const { queryClient, send } = setup((request) => {
-      if (request.method === 'GET') {
-        reads += 1
-        return Response.json([
-          list('l1')
-        ])
-      }
-      return Response.json(
-        {
-          status: 404,
-          title: 'Not Found',
-          detail: 'No item.'
-        },
-        {
-          status: 404
-        }
-      )
-    })
-    queryClient.setQueryData(shoppingListsQueryOptions().queryKey, [
-      list('l1')
-    ])
-    new QueryObserver(queryClient, {
-      ...shoppingListsQueryOptions(),
-      staleTime: Number.POSITIVE_INFINITY
-    }).subscribe(() => undefined)
-    dismissDroppedChanges()
-    await send({
-      type: 'status',
-      listId: 'l1',
-      itemId: 'gone',
-      status: 'inBasket'
-    }).catch(() => undefined)
-    await vi.waitFor(() => expect(reads).toBe(1))
-    expect(droppedChangesCount()).toBe(1)
-    dismissDroppedChanges()
-    queryClient.unmount()
-  })
-
-  it('makes one notice of several dropped changes in one read', async () => {
-    const { queryClient, send } = setup((request) =>
+  it('says the list has changed when the server turns a change down', async () => {
+    const { queryClient, send, notice } = setup((request) =>
       request.method === 'GET'
         ? Response.json([
             list('l1')
@@ -326,25 +225,40 @@ describe('reading the lists again (#286)', () => {
     queryClient.setQueryData(shoppingListsQueryOptions().queryKey, [
       list('l1')
     ])
-    dismissDroppedChanges()
-    await Promise.all(
-      [
-        'a',
-        'b'
-      ].map((itemId) =>
-        send({
-          type: 'status',
-          listId: 'l1',
-          itemId,
-          status: 'inBasket'
-        }).catch(() => undefined)
-      )
+    await send({
+      type: 'status',
+      listId: 'l1',
+      itemId: 'gone',
+      status: 'inBasket'
+    })
+    expect(notice()).toBe(
+      `${tk('shopping.page.changesDropped')}${tk('common.close')}`
     )
-    // One notice (a flag the page shows once), and it isn't the finish one.
-    expect(droppedChangesCount()).toBeGreaterThan(0)
-    expect(finishWasDropped()).toBe(false)
-    dismissDroppedChanges()
-    expect(droppedChangesCount()).toBe(0)
+    queryClient.unmount()
+  })
+
+  it('counts removing an item that is already gone as done', async () => {
+    const { queryClient, send, notice } = setup((request) =>
+      request.method === 'GET'
+        ? Response.json([
+            list('l1')
+          ])
+        : Response.json(
+            {
+              status: 404,
+              title: 'Not Found'
+            },
+            {
+              status: 404
+            }
+          )
+    )
+    await send({
+      type: 'remove',
+      listId: 'l1',
+      itemId: 'gone'
+    })
+    expect(notice()).toBeNull()
     queryClient.unmount()
   })
 
@@ -357,7 +271,7 @@ describe('reading the lists again (#286)', () => {
         item('b', 'inBasket')
       ]
     }
-    const { queryClient, send } = setup((request) => {
+    const { queryClient, send, notice } = setup((request) => {
       const { pathname } = new URL(request.url)
       calls.push(`${request.method} ${pathname}`)
       if (request.method === 'GET')
@@ -383,7 +297,6 @@ describe('reading the lists again (#286)', () => {
       ...shoppingListsQueryOptions(),
       staleTime: Number.POSITIVE_INFINITY
     }).subscribe(() => undefined)
-    dismissDroppedChanges()
     await send({
       type: 'finish',
       listId: 'l1',
@@ -402,9 +315,9 @@ describe('reading the lists again (#286)', () => {
         'GET /api/v1/shopping-lists'
       ])
     )
-    expect(finishWasDropped()).toBe(true)
-    dismissDroppedChanges()
-    expect(finishWasDropped()).toBe(false)
+    expect(notice()).toBe(
+      `${tk('shopping.page.finishDropped')}${tk('common.close')}`
+    )
     queryClient.unmount()
   })
 })
@@ -417,7 +330,7 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
   it('sends the ticks in order, then finish, and reads the lists once; nothing is dropped', async () => {
     const calls: string[] = []
     let server = list('l1')
-    const { queryClient, send } = setup((request) => {
+    const { queryClient, send, wrapper, notice } = setup((request) => {
       const { pathname } = new URL(request.url)
       calls.push(`${request.method} ${pathname}`)
       if (request.method === 'GET')
@@ -454,7 +367,6 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
       ...shoppingListsQueryOptions(),
       staleTime: Number.POSITIVE_INFINITY
     }).subscribe(() => undefined)
-    dismissDroppedChanges()
     onlineManager.setOnline(false)
 
     const ops: ShoppingOp[] = [
@@ -473,11 +385,7 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
     ]
     const done = ops.map((op) => send(op))
     const { result } = renderHook(() => useFinishShop(), {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <QueryClientProvider client={queryClient}>
-          {children}
-        </QueryClientProvider>
-      )
+      wrapper
     })
     result.current({
       type: 'finish',
@@ -503,7 +411,7 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
       .getMutationCache()
       .getAll()
       .map((mutation) => mutation.state.variables as ShoppingOp)
-    const shownWhileQueued = withPendingOps(
+    const shownWhileQueued = applyOps(
       queryClient.getQueryData<ShoppingList[]>(key) ?? [],
       pending
     )
@@ -519,7 +427,7 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
         'GET /api/v1/shopping-lists'
       ])
     )
-    expect(droppedChangesCount()).toBe(0)
+    expect(notice()).toBeNull()
     expect(queryClient.getQueryData<ShoppingList[]>(key)?.[0].items).toEqual([])
     queryClient.unmount()
   })
