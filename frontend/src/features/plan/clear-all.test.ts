@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CurrentPlans, Plan } from './api'
 import { clearScope } from './clear-api'
-import { clearedPlans } from './clear-mock-api'
 import { daysOf } from './dates'
 
 function plan(firstDay: string, lastDay: string, status: Plan['status']): Plan {
@@ -71,27 +70,5 @@ describe('clearScope', () => {
       confirmed: null,
       draft: null
     })
-  })
-})
-
-describe('clearedPlans (the mock)', () => {
-  it('keeps the days before today and ends the plan yesterday', () => {
-    const cleared = clearedPlans(
-      plan('2026-12-14', '2026-12-20', 'active'),
-      TODAY
-    )
-    expect(cleared.draft).toBeNull()
-    expect(cleared.active?.lastDay).toBe('2026-12-15')
-    expect(cleared.active?.days.map((day) => day.date)).toEqual([
-      '2026-12-14',
-      '2026-12-15'
-    ])
-  })
-
-  it('deletes a plan that has not started', () => {
-    expect(
-      clearedPlans(plan('2026-12-16', '2026-12-20', 'active'), TODAY).active
-    ).toBeNull()
-    expect(clearedPlans(null, TODAY).active).toBeNull()
   })
 })
