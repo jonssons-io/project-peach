@@ -162,6 +162,8 @@ describe('leftover days on the contract (#254)', () => {
       })
     ).json()) as Plan
     expect(day(swapped, eater)?.dinner?.leftoversOf).toBeNull()
+    // The day the dinner left is empty: leftovers don't move back (#315).
+    expect(day(swapped, from)?.dinner).toBeNull()
     expect(day(swapped, first)?.dinner?.extra).toMatchObject({
       use: 'none',
       servings: 0

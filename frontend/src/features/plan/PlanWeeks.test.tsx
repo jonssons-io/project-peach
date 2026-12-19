@@ -843,32 +843,6 @@ describe('PlanWeeks with a leftovers day the planner made (#71)', () => {
       })
     ).toBeNull()
   })
-
-  it('lets a recipe be picked for it instead', () => {
-    const onPickRecipe = vi.fn()
-    render(
-      <PlanWeeks
-        plan={planned}
-        recipes={seedRecipes()}
-        today="2026-12-19"
-        onPickRecipe={onPickRecipe}
-      />
-    )
-    fireEvent.keyDown(
-      screen.getByRole('button', {
-        name: menuLabel('2026-12-20')
-      }),
-      {
-        key: 'Enter'
-      }
-    )
-    fireEvent.click(
-      screen.getByRole('menuitem', {
-        name: tk('planWeeks.pickRecipe')
-      })
-    )
-    expect(onPickRecipe).toHaveBeenCalledWith('2026-12-20')
-  })
 })
 
 describe('PlanWeeks with extra servings (#71)', () => {

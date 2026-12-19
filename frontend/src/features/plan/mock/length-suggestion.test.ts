@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { FreezerPack } from '@/features/freezer/api'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
-import { suggestPlanLength } from './length-suggestion-mock'
+import { suggestPlanLength } from './length-suggestion'
 import { stockOf } from './pack-assignment'
 
 const ingredient = (id: string, isProtein: boolean) =>

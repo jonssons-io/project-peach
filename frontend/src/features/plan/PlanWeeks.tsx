@@ -75,6 +75,7 @@ import {
   weekdayShortLower,
   weeksOf
 } from './dates'
+import { dayAllows, dayKind } from './day-kind'
 import { dayName, eventKindLabel, eventSummary, sortEvents } from './events'
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { packsSummary, plannedPackLines } from './freezer-packs'
@@ -133,45 +134,6 @@ type PlanWeeksProps = {
    * days before today: a month of the calendar (#136).
    */
   showPast?: boolean
-}
-
-/** A day an event decides: no dinner, or leftovers. */
-function lockedByEvents(events: PlanEvent[]): boolean {
-  return events.some((e) => e.kind === 'noDinner' || e.kind === 'needLeftovers')
-}
-
-/** Whether the day cooks a recipe of its own, so it can be swapped. */
-function cooksOwn(day: PlanDay, events: PlanEvent[]): boolean {
-  return (
-    !!day.dinner &&
-    !day.dinner.leftoversOf &&
-    day.dinner.fromFreezer.length === 0 &&
-    !lockedByEvents(events)
-  )
-}
-
-/**
- * Whether a day eats a cooking day's extra servings (#71), chosen under
- * Rester on that day or proposed by the planner, not from a Rester
- * condition. Picking or re-rolling a recipe makes it a cooking day again.
- */
-function plannedLeftovers(day: PlanDay, events: PlanEvent[]): boolean {
-  return (
-    !!day.dinner?.leftoversOf && !events.some((e) => e.kind === 'needLeftovers')
-  )
-}
-
-/**
- * Whether a day eats ready-made meals the planner chose (#240), not a
- * Rester condition. Picking or re-rolling a recipe makes it a cooking day
- * again and frees the boxes.
- */
-function plannedFreezer(day: PlanDay, events: PlanEvent[]): boolean {
-  return (
-    !!day.dinner &&
-    day.dinner.fromFreezer.length > 0 &&
-    !events.some((e) => e.kind === 'needLeftovers')
-  )
 }
 
 /** A day as a leftovers line names it, e.g. "tis 15" (#71). */
@@ -253,6 +215,8 @@ export function PlanWeeks({
   )
   const eventsOn = (date: string) =>
     sortEvents(events.filter((e) => e.date === date))
+  const kindOf = (day: PlanDay) => dayKind(day.dinner, eventsOn(day.date))
+  const allows = (day: PlanDay) => dayAllows(kindOf(day))
   // The days that eat a cooking day's leftovers (#71): the day its extra
   // names, or the days a Rester condition takes from it (the extra is null
   // there, as the condition decides).
@@ -265,7 +229,7 @@ export function PlanWeeks({
       ])
     } else if (
       day.dinner?.leftoversOf &&
-      eventsOn(day.date).some((e) => e.kind === 'needLeftovers')
+      kindOf(day) === 'conditionLeftovers'
     ) {
       const source = day.dinner.leftoversOf
       leftoversTo.set(source, [
@@ -275,11 +239,15 @@ export function PlanWeeks({
     }
   }
 
-  // Editing (#67): a day from today that cooks its own recipe can be moved
-  // to another such day, which swaps them, or to an empty day.
-  const canEdit = (day: PlanDay) =>
-    !busy && day.date >= today && cooksOwn(day, eventsOn(day.date))
-  const canMove = (day: PlanDay) => !!onSwap && canEdit(day)
+  // Editing (#67): only days from today on, and not while an edit is saved.
+  const editable = (day: PlanDay) => !busy && day.date >= today
+  // A day that cooks its own recipe can be moved to another day that takes
+  // one (#67, #315): it swaps with a cooking day, and replaces an empty day
+  // or the planner's leftovers or ready-made meals.
+  const canMove = (day: PlanDay) =>
+    !!onSwap && editable(day) && allows(day).swapFrom
+  const canReceive = (day: PlanDay) =>
+    !!onSwap && day.date >= today && allows(day).swapTo
   // The day that eats the box a day's dinner will freeze, if any (#71).
   const eatenOn = (date: string) =>
     plannedMeals.find((meal) => meal.plannedFrom === date)?.plannedFor ??
@@ -288,7 +256,8 @@ export function PlanWeeks({
   const extraChangeFor = (date: string): ExtraChange | undefined => {
     const day = byDate.get(date)
     const extra = day?.dinner?.extra
-    if (!onSetExtra || !day || !canEdit(day) || !extra) return undefined
+    if (!onSetExtra || !day || !editable(day) || !allows(day).extra || !extra)
+      return undefined
     return {
       days: leftoversDaysFor(plan.days, date, events, today).map((other) => ({
         date: other.date,
@@ -305,18 +274,11 @@ export function PlanWeeks({
       onChange: (choice) => onSetExtra(date, choice)
     }
   }
-  // A leftovers day the planner made can get a new recipe instead (#71).
-  const canReroll = (day: PlanDay) =>
-    canMove(day) ||
-    (!busy &&
-      day.date >= today &&
-      (plannedLeftovers(day, eventsOn(day.date)) ||
-        plannedFreezer(day, eventsOn(day.date))))
-  const canReceive = (day: PlanDay) =>
-    !!onSwap &&
-    day.date >= today &&
-    !lockedByEvents(eventsOn(day.date)) &&
-    (day.dinner === null || cooksOwn(day, eventsOn(day.date)))
+  // A day with a dinner the planner or the household can replace gets a new
+  // recipe, or none (#67, #71, #240). An empty day is filled from the picker
+  // instead: there is nothing to re-roll or take away (#315).
+  const replaceable = (day: PlanDay) =>
+    editable(day) && allows(day).reroll && kindOf(day) !== 'empty'
 
   const [dragging, setDragging] = useState<string>()
   const sensors = useSensors(
@@ -428,17 +390,17 @@ export function PlanWeeks({
                         : undefined
                     }
                     onReroll={
-                      onReroll && canReroll(day)
+                      onReroll && replaceable(day)
                         ? () => onReroll(date)
                         : undefined
                     }
                     onClear={
-                      onClear && (canReroll(day) || canEdit(day))
+                      onClear && replaceable(day)
                         ? () => onClear(date)
                         : undefined
                     }
                     onSetSide={
-                      onSetSide && canEdit(day)
+                      onSetSide && editable(day) && allows(day).side
                         ? (side) => onSetSide(date, side)
                         : undefined
                     }
@@ -1209,7 +1171,8 @@ function DayCell({
   const recipe = day.dinner
     ? recipes.find((r) => r.id === day.dinner?.recipeId)
     : undefined
-  const noDinner = events.some((e) => e.kind === 'noDinner')
+  const kind = dayKind(day.dinner, events)
+  const noDinner = kind === 'noDinner'
   const leftoversOf = day.dinner?.leftoversOf
   const fromFreezer = day.dinner?.fromFreezer ?? []
   // The freezer packs the dinner uses (#69); a plan cached before has none.
@@ -1220,7 +1183,7 @@ function DayCell({
     ...new Set(fromFreezer.map((portion) => portion.recipeId))
   ]
   // The planner found no recipe for the day (#63).
-  const flagged = !noDinner && day.dinner === null && !!day.noSuitableOption
+  const flagged = kind === 'empty' && !!day.noSuitableOption
   const dayLabel = t('planWeeks.dayLabel', {
     weekday: weekdayShort(day.date),
     day: formatDay(day.date)
@@ -1253,17 +1216,10 @@ function DayCell({
         }
       : undefined
   // The picker (#65) fills an empty day, or replaces the dinner of a day
-  // that cooks its own recipe (#67). Leftovers and no-dinner days change
-  // through their condition.
-  const emptyDay = day.dinner === null && !noDinner && !leftovers
-  const pick =
-    onPickRecipe &&
-    (emptyDay ||
-      cooksOwn(day, events) ||
-      plannedLeftovers(day, events) ||
-      plannedFreezer(day, events))
-      ? onPickRecipe
-      : undefined
+  // that cooks its own recipe (#67) or that the planner filled. Days a
+  // condition decides change through their condition.
+  const emptyDay = kind === 'empty'
+  const pick = onPickRecipe && dayAllows(kind).pick ? onPickRecipe : undefined
   const addEvent = noDinner ? undefined : onAddEvent
   // A confirmed plan's conditions are edited from the menu (#67).
   const editEvents =
@@ -1378,7 +1334,7 @@ function DayCell({
           </p>
         )
       })()
-    ) : plannedFreezer(day, events) ? (
+    ) : kind === 'plannerFreezer' ? (
       // The planner found no recipe that fits, so it uses ready-made meals
       // (#240). No condition, so nothing to open.
       <p
