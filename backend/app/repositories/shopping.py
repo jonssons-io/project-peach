@@ -11,9 +11,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.expression import collate
 
-from app.db.models import Plan, PlanDay, ShoppingItem, ShoppingList, StoreCategory
+from app.db.models import Plan, PlanDay, ShoppingItem, ShoppingList, ShoppingShopper, StoreCategory
 from app.repositories.names import SORT_COLLATION
-from app.repositories.protocols import ACTIVE_STATUS, HAND_STATUS, StoredShoppingItem, StoredShoppingList
+from app.repositories.protocols import (
+    ACTIVE_STATUS,
+    HAND_STATUS,
+    StoredShopper,
+    StoredShoppingItem,
+    StoredShoppingList,
+)
 
 _ITEM_COLUMNS = (
     ShoppingItem.id,
@@ -176,6 +182,41 @@ class ShoppingRepository:
             await self._session.execute(
                 delete(ShoppingItem).where(ShoppingItem.household_id == household_id, ShoppingItem.id.in_(item_ids))
             )
+
+    async def shoppers(self, household_id: str, list_ids: Collection[UUID] | None = None) -> list[StoredShopper]:
+        query = select(
+            ShoppingShopper.list_id, ShoppingShopper.member_id, ShoppingShopper.name, ShoppingShopper.done
+        ).where(ShoppingShopper.household_id == household_id)
+        if list_ids is not None:
+            query = query.where(ShoppingShopper.list_id.in_(list_ids))
+        result = await self._session.execute(query.order_by(ShoppingShopper.started_at, ShoppingShopper.member_id))
+        return [StoredShopper(*row) for row in result]
+
+    async def add_shopper(self, household_id: str, list_id: UUID, member_id: str, name: str) -> None:
+        # ON CONFLICT: the list is locked, so a row is not expected; this keeps a stray one from poisoning the request.
+        await self._session.execute(
+            insert(ShoppingShopper)
+            .values(household_id=household_id, list_id=list_id, member_id=member_id, name=name, done=False)
+            .on_conflict_do_nothing(index_elements=[ShoppingShopper.list_id, ShoppingShopper.member_id])
+        )
+
+    async def set_shopper_done(self, household_id: str, list_id: UUID, member_id: str, done: bool) -> None:
+        await self._session.execute(
+            update(ShoppingShopper)
+            .where(
+                ShoppingShopper.household_id == household_id,
+                ShoppingShopper.list_id == list_id,
+                ShoppingShopper.member_id == member_id,
+            )
+            .values(done=done)
+        )
+
+    async def delete_shoppers(self, household_id: str, list_id: UUID) -> None:
+        await self._session.execute(
+            delete(ShoppingShopper).where(
+                ShoppingShopper.household_id == household_id, ShoppingShopper.list_id == list_id
+            )
+        )
 
     async def households_to_rebuild(self, today: date) -> list[str]:
         active = select(Plan.household_id).where(Plan.status == ACTIVE_STATUS, Plan.last_day >= today)

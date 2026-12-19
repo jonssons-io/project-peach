@@ -1157,6 +1157,17 @@ class StoredShoppingItem:
         return self.planned + self.adjust - self.settled
 
 
+@dataclass(frozen=True)
+class StoredShopper:
+    """A member shopping a list since it was last settled (034). `done` once they finished it while others were
+    still shopping; `name` is their first name (maybe empty)."""
+
+    list_id: UUID
+    member_id: str
+    name: str
+    done: bool
+
+
 class ShoppingRepositoryProtocol(Protocol):
     """Protocol for shopping list data access — implement or mock in tests. Every call is scoped to one household.
 
@@ -1219,6 +1230,22 @@ class ShoppingRepositoryProtocol(Protocol):
 
     async def delete_items(self, household_id: str, item_ids: Collection[UUID]) -> None:
         """Delete rows."""
+        ...
+
+    async def shoppers(self, household_id: str, list_ids: Collection[UUID] | None = None) -> list[StoredShopper]:
+        """The shoppers of the household's lists (or of `list_ids`), in the order they started."""
+        ...
+
+    async def add_shopper(self, household_id: str, list_id: UUID, member_id: str, name: str) -> None:
+        """Add the member as a shopper who is still shopping. The caller holds the list's lock and has seen no row."""
+        ...
+
+    async def set_shopper_done(self, household_id: str, list_id: UUID, member_id: str, done: bool) -> None:
+        """Mark a shopper done or still shopping."""
+        ...
+
+    async def delete_shoppers(self, household_id: str, list_id: UUID) -> None:
+        """Remove every shopper of the list (it was settled)."""
         ...
 
     async def households_to_rebuild(self, today: date) -> list[str]:

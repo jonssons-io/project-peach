@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="034-shopping-shoppers" author="project-peach">
+        <comment>
+            Issue #167: shopping together. The basket is already the household's (an item's status is shared), so the only
+            new state is who is shopping a list: a row for each member who set an item's status on it since it was last
+            settled. done is false while the member is still shopping and true once they pressed Handla klart (and others
+            were still shopping). The list's stillShopping is its rows with done = false, in the order they started
+            (started_at, never rewritten). Settling the list (finish with nobody left, or for everyone) deletes its rows,
+            and a deleted list takes them with it. name is the member's first name from Clerk, kept so reading the lists
+            never calls Clerk; it may be empty.
+        </comment>
+        <sql>
+            CREATE TABLE shopping_shoppers (
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                list_id UUID NOT NULL,
+                member_id TEXT NOT NULL,
+                name TEXT NOT NULL DEFAULT '',
+                done BOOLEAN NOT NULL DEFAULT false,
+                started_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+                PRIMARY KEY (list_id, member_id),
+                CONSTRAINT shopping_shoppers_list_fkey
+                    FOREIGN KEY (list_id, household_id) REFERENCES shopping_lists (id, household_id) ON DELETE CASCADE
+            );
+            CREATE INDEX shopping_shoppers_household_id_idx ON shopping_shoppers (household_id);
+        </sql>
+    </changeSet>
+</databaseChangeLog>
