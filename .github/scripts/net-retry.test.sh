@@ -97,6 +97,79 @@ check curl-404 22 1 22 'curl: (22) The requested URL returned error: 404'
 check compose-unhealthy 1 1 1 'container peach-api-1 is unhealthy
 dependency failed to start: container peach-api-1 is unhealthy'
 
+# npm (issue jonssons-io/project-peach#322). The outputs are npm 11's, taken
+# from real npm ci and npm install runs against a closed port, an unresolvable
+# host, a blackholed address and a server that drops the connection.
+npm_hangup='npm error code ECONNRESET
+npm error errno ECONNRESET
+npm error network request to https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz failed, reason: socket hang up
+npm error network This is a problem related to network connectivity.
+npm error network In most cases you are behind a proxy or have bad network settings.
+npm error A complete log of this run can be found in: /home/runner/.npm/_logs/2026-12-19T13_02_07_386Z-debug-0.log'
+npm_refused='npm error code ECONNREFUSED
+npm error syscall connect
+npm error errno ECONNREFUSED
+npm error FetchError: request to https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz failed, reason: connect ECONNREFUSED 104.16.0.35:443
+npm error     at ClientRequest.<anonymous> (/usr/lib/node_modules/npm/node_modules/minipass-fetch/lib/index.js:130:14)
+npm error   code: '"'ECONNREFUSED'"','
+npm_timeout='npm error code ETIMEDOUT
+npm error syscall connect
+npm error errno ETIMEDOUT
+npm error network request to https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz failed, reason: connect ETIMEDOUT 104.16.0.35:443'
+npm_eai_again='npm error code EAI_AGAIN
+npm error syscall getaddrinfo
+npm error errno EAI_AGAIN
+npm error request to https://registry.npmjs.org/is-number failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org'
+npm_enotfound='npm error code ENOTFOUND
+npm error syscall getaddrinfo
+npm error errno ENOTFOUND
+npm error network request to https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org'
+npm_503='npm error code E503
+npm error 503 Service Unavailable - GET https://registry.npmjs.org/is-number'
+npm6_hangup='npm ERR! code ECONNRESET
+npm ERR! network request to https://registry.npmjs.org/is-number failed, reason: socket hang up'
+
+check npm-socket-hang-up-then-ok 0 2 1 "$npm_hangup"
+check npm-econnrefused-then-ok 0 2 1 "$npm_refused"
+check npm-etimedout-then-ok 0 2 1 "$npm_timeout"
+check npm-eai-again-twice-then-ok 0 3 1 "$npm_eai_again" "$npm_eai_again"
+check npm-enotfound-then-ok 0 2 1 "$npm_enotfound"
+check npm-503-then-ok 0 2 1 "$npm_503"
+check npm-err-old-prefix-then-ok 0 2 1 "$npm6_hangup"
+check npm-hang-up-every-time 1 4 1 "$npm_hangup" "$npm_hangup" "$npm_hangup" "$npm_hangup"
+
+check npm-e404 1 1 1 'npm error code E404
+npm error 404 Not Found - GET https://registry.npmjs.org/does-not-exist-pkg-322zz - Not found
+npm error 404
+npm error 404  The requested resource '"'does-not-exist-pkg-322zz@*'"' could not be found or you do not have permission to access it.'
+check npm-etarget 1 1 1 'npm error code ETARGET
+npm error notarget No matching version found for is-number@99.0.0.
+npm error notarget In most cases you or one of your dependencies are requesting a package version that doesn'"'"'t exist.'
+# shellcheck disable=SC2016 # the backticks are npm's own text, not a command
+check npm-lockfile-out-of-sync 1 1 1 'npm error code EUSAGE
+npm error
+npm error `npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync. Please update your lock file with `npm install` before continuing.
+npm error
+npm error Missing: is-odd@3.0.1 from lock file
+npm error
+npm error   --fetch-timeout
+npm error     Clean install a project'
+# A failing lifecycle script: its own output is not an npm error line, but npm
+# quotes its command line in the summary, so a script that names a network
+# error must not be retried (found by the proof run of #322).
+check npm-lifecycle-script-fails 7 1 7 'fetch failed: connect ECONNRESET socket hang up
+npm error code 7
+npm error path /home/runner/work/project-peach/project-peach/frontend
+npm error command failed
+npm error command sh -c echo '"'fetch failed: connect ECONNRESET socket hang up'"' >&2; exit 7'
+# shellcheck disable=SC2016 # the backticks are npm's own text, not a command
+check npm-test-prints-network-error 1 1 1 'FAIL src/api/client.test.ts > retries on ECONNRESET
+Error: socket hang up
+npm error Lifecycle script `test` failed with error:
+npm error code 1
+npm error command failed
+npm error command sh -c vitest run'
+
 if (( failures > 0 )); then
   echo "::error::net-retry self-test: $failures case(s) failed"
   exit 1
