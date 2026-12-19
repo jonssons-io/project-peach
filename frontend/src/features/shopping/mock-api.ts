@@ -41,6 +41,7 @@ import { MEMBER_ANNA, MEMBER_YOU, stableId } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Plan } from '@/features/plan/api'
 import { addDays, today, weekdayIndex } from '@/features/plan/dates'
+import { dayKind } from '@/features/plan/day-kind'
 import type { UnusedBought } from '@/features/plan/unused-bought'
 import type { Recipe } from '@/features/recipes/api'
 import { readMockSettings } from '@/features/settings/mock-api'
@@ -133,8 +134,9 @@ export function buildShoppingLists({
     for (const day of days) {
       if (day.date < firstDay || day.date > lastDay || !day.dinner) continue
       // Leftovers are bought on their cooking day, and freezer meals not at
-      // all (#61).
-      if (day.dinner.leftoversOf || day.dinner.fromFreezer.length > 0) continue
+      // all (#61). Only a cooking day is bought for; the day's events can't
+      // make it one, since a day they decide cooks nothing (#315).
+      if (dayKind(day.dinner, []) !== 'cooking') continue
       const side = day.dinner.side
       if (side?.kind === 'ingredient') plain.add(side.ingredientId)
       const cooked = [

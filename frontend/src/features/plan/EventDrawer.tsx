@@ -20,6 +20,7 @@ import {
   weekdayIndex,
   weekdayShort
 } from './dates'
+import { decidingEvent } from './day-kind'
 import { EventForm } from './EventForm'
 import { type PlanEvent, useDeleteEvent, useSaveEvent } from './events-api'
 import { FRIDGE_DAYS } from './leftovers'
@@ -113,11 +114,7 @@ export function EventDrawer({
             (d.date >= today() &&
               d.date < target.date &&
               daysBetween(d.date, target.date) <= FRIDGE_DAYS &&
-              !events.some(
-                (e) =>
-                  e.date === d.date &&
-                  (e.kind === 'noDinner' || e.kind === 'needLeftovers')
-              )) ||
+              !decidingEvent(events.filter((e) => e.date === d.date))) ||
             (leftovers?.from === 'day' && leftovers.date === d.date)
         )
         .map((d) => ({

@@ -11,7 +11,7 @@ import {
 import type { FreezerPack } from '@/features/freezer/api'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
-import type { Plan, PlanDay } from './api'
+import type { Plan, PlanDay } from '../api'
 import { assignPacks, coverageOf, stockOf } from './pack-assignment'
 
 const { ingredients } = seedData()
