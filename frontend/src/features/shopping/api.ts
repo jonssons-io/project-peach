@@ -1,7 +1,6 @@
 // The shopping lists use the client generated from backend/openapi/peach.yaml
 // (#76, #286). What the contract doesn't have yet stays hand-written here and
 // is marked with its ticket:
-// - #80: `previouslyBought` rows.
 // - #167: the shared basket (`stillShopping`, `Shopper`, `FinishResult`, and
 //   Handla klart with a body). Until it is published, finish sends no body
 //   and the queued ticks are kept (see `useFinishShop`).
@@ -36,14 +35,13 @@ export {
 } from '@/api/generated/types.gen'
 
 /**
- * A row on a list. `previouslyBought` is PROVISIONAL (#80, mock only): bought
- * before for a dinner that has since moved to a later week, so it may have
- * gone stale. It's its own row, which the inventory ticks as at home if what's
- * at home keeps. Missing means false.
+ * A row on a list. A `previouslyBought` row holds fresh goods bought before
+ * for a dinner that has since moved to this list's week (or that a later
+ * dinner needs), so they may have gone stale (#80). It's its own row: never
+ * merged, moved as itself, ticked as at home in the inventory if what's at
+ * home keeps, and bought again by Handla klart.
  */
-export type ShoppingItem = ApiShoppingItem & {
-  previouslyBought?: boolean
-}
+export type ShoppingItem = ApiShoppingItem
 
 /**
  * A shopping day's list. `stillShopping` is PROVISIONAL (#167, mock only):

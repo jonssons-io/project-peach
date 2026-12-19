@@ -3,6 +3,9 @@
 // starting a plan. The endpoints are #135's (listPlanDays, listDayCandidates,
 // setDayDinner, clearDayDinner); a day added by hand is a `PlanDay` like any
 // other. With VITE_MOCK_API=true the plan mock answers them (mock-api.ts).
+// Changing or removing a dinner answers with `unusedBought` (#80): a day of
+// the active plan, or a hand-added day already shopped for, may leave bought
+// goods unused (see unused-bought.ts).
 import {
   queryOptions,
   useMutation,
@@ -14,13 +17,19 @@ import {
   listPlanDays,
   setDayDinner
 } from '@/api/generated/sdk.gen'
-import type { PlanDay, SlotCandidate } from '@/api/generated/types.gen'
+import type {
+  PlanDay,
+  PlanDayWithUnusedBought,
+  SlotCandidate,
+  UnusedBoughtAnswer
+} from '@/api/generated/types.gen'
 import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import {
   SHOPPING_QUEUE,
   shoppingListsQueryOptions
 } from '@/features/shopping/api'
+import { reportUnusedBought } from './unused-bought'
 
 /** The planned days from `from` to `to`, sorted: the confirmed plan's and the hand-added ones. */
 export async function listPlannedDays(
@@ -54,7 +63,7 @@ export async function listDayCandidates(
 export async function putDayDinner(
   date: string,
   recipeId: string
-): Promise<PlanDay> {
+): Promise<PlanDayWithUnusedBought> {
   const { data } = await setDayDinner({
     path: {
       date
@@ -68,13 +77,16 @@ export async function putDayDinner(
 }
 
 /** Removes a day's dinner. A day added by hand is gone afterwards. */
-export async function deleteDayDinner(date: string): Promise<void> {
-  await clearDayDinner({
+export async function deleteDayDinner(
+  date: string
+): Promise<UnusedBoughtAnswer> {
+  const { data } = await clearDayDinner({
     path: {
       date
     },
     throwOnError: true
   })
+  return data
 }
 
 export const plannedDaysQueryOptions = (from: string, to: string) =>
@@ -105,13 +117,15 @@ export const dayCandidatesQueryOptions = (date: string) =>
   })
 
 /**
- * After a change to a day: the calendar, the plan view, the shopping lists
- * and the freezer packs and boxes are read again.
+ * After a change to a day: the warning about bought goods it left unused is
+ * shown, and the calendar, the plan view, the shopping lists and the freezer
+ * packs and boxes are read again.
  */
 function useRefreshAfterDayChange() {
   const queryClient = useQueryClient()
-  return () =>
-    Promise.all([
+  return (answer: UnusedBoughtAnswer) => {
+    reportUnusedBought(answer)
+    return Promise.all([
       queryClient.invalidateQueries({
         queryKey: [
           'plans'
@@ -127,6 +141,7 @@ function useRefreshAfterDayChange() {
         queryKey: freezerMealsQueryOptions().queryKey
       })
     ])
+  }
 }
 
 /** Adds or changes the dinner on a day. */

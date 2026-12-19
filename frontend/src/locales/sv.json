@@ -726,6 +726,7 @@
       "leadNoDinner": "Efter ändringen behövs inte allt som redan är köpt:",
       "lead_one": "{{dinners}} är inte längre planerad, men det som köptes till den behövs inte nu:",
       "lead_other": "{{dinners}} är inte längre planerade, men det som köptes till dem behövs inte nu:",
+      "leadManyDinners": "{{number}} middagar är inte längre planerade, men det som köptes till dem behövs inte nu:",
       "staleLeadNoDinner": "Det här är redan köpt men behövs först senare, och kan hinna bli dåligt:",
       "staleLeadOneDinner": "{{recipe}} flyttades från {{from}} till {{to}}. Färskvarorna till den är redan köpta och kan hinna bli dåliga:",
       "staleLeadManyDinners": "{{dinners}} flyttades. Färskvarorna till dem är redan köpta och kan hinna bli dåliga:"

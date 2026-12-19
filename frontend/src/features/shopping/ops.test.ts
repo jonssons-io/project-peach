@@ -17,7 +17,8 @@ function item(
     unit: 'g',
     storeCategoryId: null,
     status,
-    atHomeAmount
+    atHomeAmount,
+    previouslyBought: false
   }
 }
 
@@ -178,6 +179,67 @@ describe('applyOp', () => {
     expect(after[1].items.at(-1)).toEqual(item('cream'))
   })
 
+  const bought = (id: string, amount = 100): ShoppingItem => ({
+    ...item(id, 'toBuy', amount),
+    previouslyBought: true
+  })
+
+  it('moves a previously bought row as its own row, with its id, never merged', () => {
+    const withBought = [
+      list('big', [
+        {
+          ...bought('bacon', 30),
+          id: 'bacon-bought'
+        }
+      ]),
+      list('week2', [
+        item('bacon', 'toBuy', 50),
+        {
+          ...bought('bacon', 20),
+          id: 'other-bought'
+        }
+      ])
+    ]
+    const after = applyOp(withBought, {
+      type: 'move',
+      listId: 'big',
+      itemId: 'bacon-bought',
+      toListId: 'week2'
+    })
+    expect(after[1].items).toEqual([
+      item('bacon', 'toBuy', 50),
+      {
+        ...bought('bacon', 20),
+        id: 'other-bought'
+      },
+      {
+        ...bought('bacon', 30),
+        id: 'bacon-bought'
+      }
+    ])
+  })
+
+  it('never merges an ordinary row into a previously bought row', () => {
+    const withBought = [
+      list('big', [
+        item('bacon', 'toBuy', 50)
+      ]),
+      list('week2', [
+        bought('bacon', 20)
+      ])
+    ]
+    const after = applyOp(withBought, {
+      type: 'move',
+      listId: 'big',
+      itemId: 'bacon',
+      toListId: 'week2'
+    })
+    expect(after[1].items).toEqual([
+      bought('bacon', 20),
+      item('bacon', 'toBuy', 50)
+    ])
+  })
+
   const extra = {
     id: 'x1',
     name: 'Tandkräm',
@@ -201,7 +263,8 @@ describe('applyOp', () => {
         ...extra,
         ingredientId: null,
         status: 'toBuy',
-        atHomeAmount: null
+        atHomeAmount: null,
+        previouslyBought: false
       }
     ])
   })
