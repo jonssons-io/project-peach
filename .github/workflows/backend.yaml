@@ -182,7 +182,8 @@ jobs:
       - name: Contract scenarios
         working-directory: frontend
         run: |
-          npm ci
+          # Only the install is retried on a network failure; the scenarios themselves never are.
+          "$NET_RETRY" npm ci
           set -a
           # shellcheck disable=SC1091
           source ../backend/.env.test
