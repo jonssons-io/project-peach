@@ -1,5 +1,6 @@
 import { t } from '@/lib/i18n'
 import { formatWeekdayAndDay, weekdayShortLower } from './dates'
+import { decidingEvent } from './day-kind'
 import type { LeftoversSource, PlanEvent, PlanEventKind } from './events-api'
 
 /** "ons 16 dec" */
@@ -115,11 +116,7 @@ export function sourceBlockedBy(
 ): string | undefined {
   const others = events.filter((e) => e.id !== exceptId)
   if (source.from === 'day') {
-    const there = others.find(
-      (e) =>
-        e.date === source.date &&
-        (e.kind === 'noDinner' || e.kind === 'needLeftovers')
-    )
+    const there = decidingEvent(others.filter((e) => e.date === source.date))
     return there
       ? t('plan.events.blocked.sourceDayHas', {
           day: dayName(source.date),

@@ -223,28 +223,22 @@ describe('PlanWeeks sides (#73)', () => {
     expect(onSetSide).toHaveBeenCalledWith('2026-12-22', null)
   })
 
-  it('offers no side change on a leftovers day or a recipe without sides', () => {
+  // Which kinds of day have a side to change is the day-kind table's (#315).
+  it('offers no side change for a recipe without sides', () => {
     renderPlan({
       onSetSide: vi.fn(),
-      onReroll: vi.fn()
+      onPickRecipe: vi.fn()
     })
-    for (const date of [
-      '2026-12-23',
-      '2026-12-24'
-    ]) {
-      const button = screen.queryByRole('button', {
-        name: menuLabel(date)
+    openMenu('2026-12-24')
+    expect(
+      screen.getByRole('menuitem', {
+        name: tk('planWeeks.pickRecipe')
       })
-      if (!button) continue
-      openMenu(date)
-      expect(
-        screen.queryByRole('menuitem', {
-          name: tk('planWeeks.menu.changeSide')
-        })
-      ).toBeNull()
-      fireEvent.keyDown(document.activeElement ?? document.body, {
-        key: 'Escape'
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('menuitem', {
+        name: tk('planWeeks.menu.changeSide')
       })
-    }
+    ).toBeNull()
   })
 })

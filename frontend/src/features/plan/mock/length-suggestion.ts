@@ -1,12 +1,12 @@
 // A stand-in for the backend's plan length suggestion (#74), used only by
-// the plan mock (mock-api.ts) when VITE_MOCK_API=true. It follows the
+// the plan mock (../mock-api.ts) when VITE_MOCK_API=true. It follows the
 // contract's `PlanLengthSuggestion`: quantities only, no rules.
 // TODO(#174): delete with the plan mock.
 import type { PlanLengthSuggestion } from '@/api/generated/types.gen'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
 import { pickMainProtein, proteinIngredients } from '@/features/recipes/protein'
-import { MAX_PLAN_DAYS } from './api'
+import { MAX_PLAN_DAYS } from '../api'
 import type { Stock } from './pack-assignment'
 
 function median(values: number[]): number {

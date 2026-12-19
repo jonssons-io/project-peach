@@ -22,6 +22,7 @@ import { recipeEmoji, recipeProtein } from '@/features/recipes/protein'
 import { cn } from '@/lib/utils'
 import type { Plan, PlanDay } from './api'
 import { eventsPeriodOf, formatDay, weekdayShort } from './dates'
+import { decidingEvent } from './day-kind'
 import { dayCandidatesQueryOptions, usePlaceDayDinner } from './days-api'
 import { eventKindLabel, kindBlockedOn } from './events'
 import { eventsQueryOptions, useSaveEvent } from './events-api'
@@ -363,11 +364,7 @@ function CandidateList({
   // dinner (422); it doesn't even show as planned, so say why (#136).
   const blockingEvent = plan
     ? undefined
-    : events.data?.find(
-        (e) =>
-          e.date === date &&
-          (e.kind === 'noDinner' || e.kind === 'needLeftovers')
-      )
+    : decidingEvent(events.data?.filter((e) => e.date === date) ?? [])
   const blockedReason = blockingEvent
     ? t('planForms.slotPicker.dayBlocked', {
         kind: eventKindLabel(blockingEvent.kind)
