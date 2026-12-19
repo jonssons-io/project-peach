@@ -1,9 +1,8 @@
 // An in-memory stand-in for the shopping list endpoints, loaded only when
 // VITE_MOCK_API=true (see src/api/mocks.ts). The backend serves the six
 // operations of the contract (#76) and the extra items (#78); the mock follows
-// its rules (#286, #294), including the changes after shopping (#80), and also
-// answers what the contract lacks: the shared basket (#167). TODO(#167): delete
-// that part as the contract gets it. Lists live for the page's lifetime and
+// its rules (#286, #294), including the changes after shopping (#80) and the
+// shared basket (#167, #311). Lists live for the page's lifetime and
 // reset on reload.
 //
 // The lists are built the first time they're asked for after a plan is
@@ -52,7 +51,6 @@ import {
 import { t } from '@/lib/i18n'
 import type {
   ExtraItemInput,
-  FinishResult,
   Shopper,
   ShoppingItem,
   ShoppingItemStatus,
@@ -210,7 +208,8 @@ export function buildShoppingLists({
       firstDay,
       lastDay,
       items,
-      finished: false
+      finished: false,
+      stillShopping: []
     }
   }
 
@@ -674,31 +673,34 @@ export function createShoppingMockHandler({
       return notFound('No shopping list item with that id.')
     }
     if (type === 'finish') {
-      const body = (await request.json()) as {
-        inBasket?: string[]
-        forEveryone?: boolean
+      // No body at all is what finish did before the shared basket: what is
+      // in the basket is settled, and every shopper is done.
+      const text = await request.text()
+      const body = text.trim() === '' ? undefined : parseFinishBody(text)
+      if (body === null) {
+        return problem(
+          422,
+          'Unprocessable Content',
+          'The body must be {inBasket: string[], forEveryone: boolean}.'
+        )
       }
       const op: ShoppingOp = {
         type: 'finish',
         listId,
         // Ids no longer on the list are ignored.
-        inBasket: Array.isArray(body.inBasket) ? body.inBasket : [],
-        forEveryone: body.forEveryone === true,
+        inBasket: body?.inBasket ?? [],
+        forEveryone: body ? body.forEveryone === true : true,
         by: caller().memberId
       }
-      const finished = completesShop(list, op)
+      const settled = completesShop(list, op)
+      // Sending it again changes nothing: what was settled is gone.
       const updated = apply(before, op)
       if (current) current.lists = updated
-      if (finished) {
+      if (settled) {
         clearTimeout(joined.get(listId))
         joined.delete(listId)
       }
-      const after = updated.find((candidate) => candidate.id === listId)
-      return Response.json({
-        finished,
-        stillShopping: after?.stillShopping ?? [],
-        list: after
-      } satisfies Partial<FinishResult>)
+      return Response.json(updated.find((candidate) => candidate.id === listId))
     }
     const body = (await request.json()) as {
       status?: ShoppingItemStatus
@@ -755,8 +757,12 @@ export function createShoppingMockHandler({
     } as ShoppingOp
     let updated = apply(before, op)
     if (type === 'status') {
-      // Setting a status makes the caller one of the list's shoppers.
-      updated = shopping(updated, listId, caller())
+      // Only what is done while shopping makes the caller one of the list's
+      // shoppers. Inventory work (haveAtHome, toBuy) neither adds them nor
+      // changes whether they are shopping.
+      if (body.status === 'inBasket' || body.status === 'nextTime') {
+        updated = shopping(updated, listId, caller())
+      }
       if (body.status === 'inBasket') joinLater(listId)
     }
     if (current) current.lists = updated
@@ -776,6 +782,39 @@ export function createShoppingMockHandler({
   return Object.assign(handle, {
     sync
   })
+}
+
+/**
+ * A finish body, or null when it isn't one: `inBasket` is a list of ids and
+ * `forEveryone` a boolean, both optional.
+ */
+function parseFinishBody(text: string): {
+  inBasket?: string[]
+  forEveryone?: boolean
+} | null {
+  let body: unknown
+  try {
+    body = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return null
+  }
+  const { inBasket, forEveryone } = body as Record<string, unknown>
+  if (
+    inBasket !== undefined &&
+    !(Array.isArray(inBasket) && inBasket.every((id) => typeof id === 'string'))
+  ) {
+    return null
+  }
+  if (forEveryone !== undefined && typeof forEveryone !== 'boolean') {
+    return null
+  }
+  return body as {
+    inBasket?: string[]
+    forEveryone?: boolean
+  }
 }
 
 /** The lists with `shopper` shopping one of them. */

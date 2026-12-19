@@ -500,21 +500,20 @@ describe('shopping together in the mock (#168)', () => {
         })
       )
     const waiting = await finish(false)
-    expect(waiting.finished).toBe(false)
     expect(waiting.stillShopping).toEqual([
       MOCK_ANNA
     ])
     expect(
-      waiting.list.items.filter(
+      waiting.items.filter(
         (item: { status: string }) => item.status === 'inBasket'
       )
     ).toHaveLength(2)
 
     const done = await finish(true)
-    expect(done.finished).toBe(true)
+    expect(done.finished).toBe(false)
     expect(done.stillShopping).toEqual([])
     expect(
-      done.list.items.some((item: { id: string }) =>
+      done.items.some((item: { id: string }) =>
         [
           mine.id,
           annas.id
@@ -553,14 +552,14 @@ describe('shopping together in the mock (#168)', () => {
         })
       })
     )
-    expect(result.finished).toBe(true)
-    expect(result.list.items).toHaveLength(big.items.length - 1)
+    expect(result.stillShopping).toEqual([])
+    expect(result.items).toHaveLength(big.items.length - 1)
     await vi.advanceTimersByTimeAsync(1_000)
     const [after] = await answer(
       handle,
       new Request('https://api.test/api/v1/shopping-lists')
     )
-    expect(after.stillShopping ?? []).toEqual([])
+    expect(after.stillShopping).toEqual([])
   })
 })
 
@@ -785,5 +784,213 @@ describe('changes after shopping (#80)', () => {
         new Request('https://api.test/api/v1/shopping-lists')
       )
     ).toEqual([])
+  })
+})
+
+describe('the shared basket as the contract has it (#167, #311)', () => {
+  const anna = {
+    memberId: 'anna',
+    name: 'Anna'
+  }
+  const me = {
+    memberId: 'me',
+    name: 'Gabrielle'
+  }
+
+  /** A shop with two members who each call the mock as themselves. */
+  async function shop() {
+    let caller = me
+    const handle = createShoppingMockHandler({
+      activePlan: async () => plan(),
+      recipes: () => recipes,
+      ingredients: () => ingredients,
+      settings: () => DEFAULT_SETTINGS,
+      caller: () => caller,
+      companion: null
+    })
+    const [big] = await answer(
+      handle,
+      new Request('https://api.test/api/v1/shopping-lists')
+    )
+    const base = `https://api.test/api/v1/shopping-lists/${big.id}`
+    return {
+      big,
+      as: (member: typeof me) => {
+        caller = member
+      },
+      read: async () =>
+        (
+          await answer(
+            handle,
+            new Request('https://api.test/api/v1/shopping-lists')
+          )
+        )[0],
+      status: (itemId: string, status: string) =>
+        handle(
+          new Request(`${base}/items/${itemId}/status`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              status
+            })
+          })
+        ),
+      finish: (body?: unknown) =>
+        handle(
+          new Request(`${base}/finish`, {
+            method: 'POST',
+            ...(body === undefined
+              ? {}
+              : {
+                  body: typeof body === 'string' ? body : JSON.stringify(body)
+                })
+          })
+        )
+    }
+  }
+
+  it('only inBasket and nextTime make the caller a shopper; inventory work never does', async () => {
+    const { big, status, read, as } = await shop()
+    const [first, second, third] = big.items
+    await status(first.id, 'haveAtHome')
+    await status(first.id, 'toBuy')
+    expect((await read()).stillShopping).toEqual([])
+
+    await status(second.id, 'nextTime')
+    expect((await read()).stillShopping).toEqual([
+      me
+    ])
+    // Inventory work neither ends nor restarts a shopper.
+    await status(second.id, 'haveAtHome')
+    expect((await read()).stillShopping).toEqual([
+      me
+    ])
+    as(anna)
+    await status(third.id, 'toBuy')
+    expect((await read()).stillShopping).toEqual([
+      me
+    ])
+  })
+
+  it('a finish with no body settles for everyone', async () => {
+    const { big, status, read, finish, as } = await shop()
+    await status(big.items[0].id, 'inBasket')
+    as(anna)
+    await status(big.items[1].id, 'inBasket')
+    expect((await read()).stillShopping).toEqual([
+      me,
+      anna
+    ])
+    const settled = await (await finish())?.json()
+    expect(settled.stillShopping).toEqual([])
+    expect(settled.items).toHaveLength(big.items.length - 2)
+  })
+
+  it('a finish with a body leaves the basket while others are shopping, and a replay changes nothing', async () => {
+    const { big, status, read, finish, as } = await shop()
+    await status(big.items[0].id, 'inBasket')
+    as(anna)
+    await status(big.items[1].id, 'inBasket')
+    as(me)
+    const body = {
+      inBasket: [
+        big.items[0].id
+      ],
+      forEveryone: false
+    }
+    const waiting = await (await finish(body))?.json()
+    expect(waiting.stillShopping).toEqual([
+      anna
+    ])
+    expect(waiting.items).toHaveLength(big.items.length)
+    await finish(body)
+    expect(await read()).toEqual(waiting)
+
+    as(anna)
+    const last = await (
+      await finish({
+        inBasket: [],
+        forEveryone: false
+      })
+    )?.json()
+    expect(last.stillShopping).toEqual([])
+    expect(last.items).toHaveLength(big.items.length - 2)
+    // Sent again late, it buys nothing more.
+    const again = await (await finish(body))?.json()
+    expect(again).toEqual(last)
+  })
+
+  it('forEveryone settles the basket while others are still shopping', async () => {
+    const { big, status, finish, as } = await shop()
+    as(anna)
+    await status(big.items[1].id, 'inBasket')
+    as(me)
+    const settled = await (
+      await finish({
+        inBasket: [
+          big.items[0].id
+        ],
+        forEveryone: true
+      })
+    )?.json()
+    expect(settled.stillShopping).toEqual([])
+    expect(settled.items).toHaveLength(big.items.length - 2)
+  })
+
+  it('turns down a body that is not a finish body with 422', async () => {
+    const { finish } = await shop()
+    expect((await finish('not json'))?.status).toBe(422)
+    expect(
+      (
+        await finish({
+          inBasket: 'a'
+        })
+      )?.status
+    ).toBe(422)
+    expect(
+      (
+        await finish({
+          forEveryone: 'yes'
+        })
+      )?.status
+    ).toBe(422)
+  })
+
+  it('has a shopper whose name is not known as an empty name', async () => {
+    const handle = createShoppingMockHandler({
+      activePlan: async () => plan(),
+      recipes: () => recipes,
+      ingredients: () => ingredients,
+      settings: () => DEFAULT_SETTINGS,
+      caller: () => ({
+        memberId: 'nameless',
+        name: ''
+      }),
+      companion: null
+    })
+    const [big] = await answer(
+      handle,
+      new Request('https://api.test/api/v1/shopping-lists')
+    )
+    await handle(
+      new Request(
+        `https://api.test/api/v1/shopping-lists/${big.id}/items/${big.items[0].id}/status`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            status: 'inBasket'
+          })
+        }
+      )
+    )
+    const [after] = await answer(
+      handle,
+      new Request('https://api.test/api/v1/shopping-lists')
+    )
+    expect(after.stillShopping).toEqual([
+      {
+        memberId: 'nameless',
+        name: ''
+      }
+    ])
   })
 })

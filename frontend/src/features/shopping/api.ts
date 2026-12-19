@@ -1,11 +1,6 @@
 // The shopping lists use the client generated from backend/openapi/peach.yaml
-// (#76, #286). What the contract doesn't have yet stays hand-written here and
-// is marked with its ticket:
-// - #167: the shared basket (`stillShopping`, `Shopper`, `FinishResult`, and
-//   Handla klart with a body). Until it is published, finish sends no body
-//   and the queued ticks are kept (see `useFinishShop`).
-// Those parts are answered by the mock with VITE_MOCK_API=true (src/api/mocks.ts).
-// What each change does is in ops.ts. Setting a status or an amount sets it
+// (#76, #286, #311). With VITE_MOCK_API=true the mock answers them
+// (src/api/mocks.ts). What each change does is in ops.ts. Setting a status or an amount sets it
 // rather than toggling, so a change made offline can be sent again later
 // without undoing itself. The last write wins. An unknown list or item is
 // 404.
@@ -19,7 +14,6 @@ import {
   registerChangeQueues,
   useAddChange
 } from '@/api/change-queue'
-import { client } from '@/api/generated/client.gen'
 import * as sdk from '@/api/generated/sdk.gen'
 import type {
   ShoppingItem as ApiShoppingItem,
@@ -30,7 +24,7 @@ import type {
 import { problemStatus } from '@/api/problem'
 import { applyOp } from './ops'
 
-export type { ExtraItemInput } from '@/api/generated/types.gen'
+export type { ExtraItemInput, Shopper } from '@/api/generated/types.gen'
 export {
   ShoppingItemStatus,
   ShoppingListKind
@@ -46,31 +40,11 @@ export {
 export type ShoppingItem = ApiShoppingItem
 
 /**
- * A shopping day's list. `stillShopping` is PROVISIONAL (#167, mock only):
- * the members still shopping the list: they've ticked something on it since it
- * was last finished and haven't pressed Handla klart. Missing means nobody.
+ * A shopping day's list. `stillShopping` is who is shopping it: the members
+ * who put something in the basket or set it to next time since it was last
+ * settled, and haven't pressed Handla klart (#167).
  */
-export type ShoppingList = Omit<ApiShoppingList, 'items'> & {
-  items: ShoppingItem[]
-  stillShopping?: Shopper[]
-}
-
-/** A household member shopping a list (#167, mock only). */
-export type Shopper = {
-  /** The member's user id, as Clerk has it. */
-  memberId: string
-  /** First name, for "Anna handlar fortfarande". */
-  name: string
-}
-
-/** What a Handla klart did (#167, mock only). */
-export type FinishResult = {
-  /** True when the basket was bought and came off the list. */
-  finished: boolean
-  /** Who is still shopping, when it wasn't. */
-  stillShopping: Shopper[]
-  list: ShoppingList
-}
+export type ShoppingList = ApiShoppingList
 
 /** A free-text item: added by hand, not from a recipe. */
 export function isExtraItem(item: ShoppingItem): boolean {
@@ -121,11 +95,9 @@ export type ShoppingOp =
   | FinishOp
 
 /**
- * Handla klart. The contract's `finishShoppingList` has no body: the ticks
- * sent before it decide what's in the basket, and the basket is bought. The
- * rest is PROVISIONAL (#167, mock only): `inBasket` and `forEveryone` go in a
- * body to the mock, which puts the basket in a shared basket and marks the
- * caller done. Without #167, `inBasket` only serves the optimistic view.
+ * Handla klart. It is always sent with a body: `inBasket` is what this phone
+ * has ticked, and `forEveryone` settles the basket although others are still
+ * shopping. A finish with no body would settle for everyone (#167).
  */
 export type FinishOp = {
   type: 'finish'
@@ -138,25 +110,6 @@ export type FinishOp = {
    * Not sent: the server knows who calls.
    */
   by?: string
-}
-
-/**
- * True while the shared basket (#167) is only the mock's. TODO(#167): remove
- * when the contract has it. Read when used, so a test can change it.
- */
-export function sharedBasketIsMocked(): boolean {
-  return import.meta.env.VITE_MOCK_API === 'true'
-}
-
-const bearer = [
-  {
-    scheme: 'bearer',
-    type: 'http'
-  }
-] as const
-
-const jsonHeaders = {
-  'Content-Type': 'application/json'
 }
 
 export async function listShoppingLists(): Promise<ShoppingList[]> {
@@ -195,35 +148,13 @@ export async function sendShoppingOp(op: ShoppingOp): Promise<Answer> {
       }
     }
     case 'finish': {
-      if (sharedBasketIsMocked()) {
-        // TODO(#167): the basket body is only the mock's.
-        const { data } = await client.post<
-          {
-            200: FinishResult
-          },
-          unknown,
-          true
-        >({
-          security: bearer,
-          url: '/api/v1/shopping-lists/{listId}/finish',
-          path: {
-            listId: op.listId
-          },
-          body: {
-            inBasket: op.inBasket,
-            forEveryone: op.forEveryone
-          },
-          headers: jsonHeaders,
-          throwOnError: true
-        })
-        return {
-          kind: 'list',
-          list: data.list
-        }
-      }
       const { data } = await sdk.finishShoppingList({
         path: {
           listId: op.listId
+        },
+        body: {
+          inBasket: op.inBasket,
+          forEveryone: op.forEveryone
         },
         throwOnError: true
       })
@@ -448,27 +379,22 @@ export function useShoppingOp() {
 }
 
 /**
- * Handla klart. Without the shared basket (#167) in the contract, the ticks
- * still waiting to be sent are kept: `finishShoppingList` has no body, so
- * dropping them would lose them. Against the mock (#167) the basket goes in
- * one request, so the unsent ticks into the basket for that list are taken
- * out of the queue: the request covers them. Other waiting changes, such as
- * unticks, moves and amounts at home, are still sent, before it.
+ * Handla klart. The unsent ticks into the basket for that list are taken out
+ * of the queue, because the request's `inBasket` covers them. Other waiting
+ * changes, such as unticks, Nästa gång, moves and amounts at home, are still
+ * sent first, one at a time.
  */
 export function useFinishShop() {
   const queryClient = useQueryClient()
   const change = useShoppingOp()
   return (op: FinishOp) => {
-    // TODO(#167): drop this with the mock.
-    if (sharedBasketIsMocked()) {
-      shoppingChanges.withdraw(
-        queryClient,
-        (queued) =>
-          queued.type === 'status' &&
-          queued.listId === op.listId &&
-          queued.status === 'inBasket'
-      )
-    }
+    shoppingChanges.withdraw(
+      queryClient,
+      (queued) =>
+        queued.type === 'status' &&
+        queued.listId === op.listId &&
+        queued.status === 'inBasket'
+    )
     change.mutate(op)
   }
 }

@@ -36,7 +36,8 @@ function list(
     firstDay: shoppingDay,
     lastDay: shoppingDay,
     items,
-    finished: false
+    finished: false,
+    stillShopping: []
   }
 }
 

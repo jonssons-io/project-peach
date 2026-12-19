@@ -31,7 +31,8 @@ function list(id: string, items: ShoppingItem[]): ShoppingList {
     firstDay: '2026-12-20',
     lastDay: '2026-12-25',
     items,
-    finished: false
+    finished: false,
+    stillShopping: []
   }
 }
 

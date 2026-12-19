@@ -1550,7 +1550,7 @@ export const listShoppingListsQueryKey = (options?: Options<ListShoppingListsDat
  *
  * The plan's own lists and the lists for hand-added dinners; see `ShoppingList` for which lists there are, what they buy and how large the answer can be. Without an active plan the answer holds only the lists of hand-added dinners, and `[]` when there are none. A draft has no lists. The lists are rebuilt when a day settles, also without a request (for example when a freezer pack is deleted or added), so a client reads them again now and then.
  *
- * The answer carries an `ETag` that changes when any list, item, status or amount does. A client that polls sends it back as `If-None-Match` and gets `304` with no body while nothing changed.
+ * The answer carries an `ETag` that changes when any list, item, status or amount does, and when who is still shopping a list (`stillShopping`) does: it is part of the body, so a finish that only marks the caller done changes it. A client that polls sends it back as `If-None-Match` and gets `304` with no body while nothing changed.
  */
 export const listShoppingListsOptions = (options?: Options<ListShoppingListsData>) => queryOptions<ListShoppingListsResponse, ListShoppingListsError, ListShoppingListsResponse, ReturnType<typeof listShoppingListsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -1601,8 +1601,9 @@ export const openLiveShoppingQueryKey = (options?: Options<OpenLiveShoppingData>
  *
  * **What the server sends.** Text frames of JSON, nothing else:
  * - `{"type":"shoppingListsChanged"}` after every change to the household's shopping lists that has been
- * saved: a status, an amount at home, a move, finishing a list, confirming the inventory, an item added or
- * removed, and any plan, recipe, ingredient, freezer or setting change that rebuilds the lists, also when the
+ * saved: a status, a change of who is still shopping a list (`stillShopping`: a status that adds a shopper, a
+ * finish that only marks the caller done), an amount at home, a move, finishing a list, confirming the
+ * inventory, an item added or removed, and any plan, recipe, ingredient, freezer or setting change that rebuilds the lists, also when the
  * household's other phone or the backend itself made it. The connection of the client that made the change
  * gets it too, and cannot tell its own change from another's: there is no origin and no id on the message. It
  * carries no list, no id and no count, and is never sent to another household. Changes that come close
@@ -1672,9 +1673,37 @@ export const confirmShoppingInventoryMutation = (options?: Partial<Options<Confi
 };
 
 /**
- * Finish shopping a list.
+ * Finish shopping a list, for yourself or for everyone.
  *
- * Removes the items in the basket (`inBasket`) for good, a `previouslyBought` row too (it is bought again and stays settled, so no rebuild brings it back), and sets the `nextTime` items back to `toBuy`. It leaves `haveAtHome` items alone: they wait for the inventory. A list left without items is `finished`. Sending it again changes nothing more. An unknown list is `404`. It has no body: the statuses are set by `setShoppingItemStatus` first (the extension for a shared basket comes with #167).
+ * The caller is done shopping. The basket is shared: every item's status is the household's, so what any phone
+ * ticked is in it. The caller's own basket may be sent in the body (`inBasket`), for a phone that ticked
+ * offline.
+ *
+ * 1. The items named in `inBasket` are set to `inBasket`. An id that is not a shown item of this list (gone,
+ * bought, found at home, or never on it) is ignored. The body only adds: it never takes an item out of the
+ * basket, and an item another member put in stays. Unticks are sent one at a time with `setShoppingItemStatus`.
+ * 2. The caller is marked done (`stillShopping` loses them).
+ * 3. When nobody on the list is still shopping, or `forEveryone` is true, the whole basket is **settled**:
+ * the items in the basket are removed for good, a `previouslyBought` row too (it is bought again and stays
+ * settled, so no rebuild brings it back), and the `nextTime` items are set back to `toBuy`. `haveAtHome`
+ * items are left alone: they wait for the inventory. A list left without items is `finished`. What was
+ * bought is recorded then, once, for the rules of the changes after shopping (#80); settling is the only
+ * thing that records it. The list's `stillShopping` is then empty.
+ * 4. Otherwise nothing else changes: the basket stays, and the other members still see it and can finish it.
+ *
+ * **Replay.** Sending it again, also from a phone that was offline, adds nothing: only items that are in the
+ * basket are bought, and once settled they are gone. A second finish at the same moment waits for the first.
+ *
+ * **No body at all** is what this operation did before: `inBasket` empty and `forEveryone` true, so what is in
+ * the basket now is settled and every shopper is done. A client that has the shared basket must therefore
+ * always send a body, also `{"inBasket": [], "forEveryone": false}`, or a plain finish settles for everyone.
+ *
+ * **Telling the others.** `stillShopping` is part of the list, so when it changes (the caller leaves it without
+ * the list being settled), the `ETag` of `listShoppingLists` changes and `shoppingListsChanged` is sent, as for
+ * any other change. A finish that changes nothing (a replay) does neither.
+ *
+ * An unknown list is `404`. The answer is the list as it is now; `finished` is true when it is settled and
+ * empty, and `stillShopping` says who is left when it was not settled.
  */
 export const finishShoppingListMutation = (options?: Partial<Options<FinishShoppingListData>>): UseMutationOptions<FinishShoppingListResponse, FinishShoppingListError, Options<FinishShoppingListData>> => {
     const mutationOptions: UseMutationOptions<FinishShoppingListResponse, FinishShoppingListError, Options<FinishShoppingListData>> = {
@@ -1753,6 +1782,7 @@ export const removeShoppingItemMutation = (options?: Partial<Options<RemoveShopp
  * Set an item's status.
  *
  * The status is set, not toggled, and the last write wins, so a phone can send changes late and in the order it made them. It changes only the status: an `atHomeAmount` stays. An unknown list, or an item the list doesn't have, is `404`, for example after the lists were rebuilt for a new shopping day; the client drops the change and reads the lists again.
+ * Setting `inBasket` or `nextTime`, the two things done while shopping, also makes the caller one of the list's shoppers (`ShoppingList.stillShopping`), and one who was done is still shopping again. `toBuy` and `haveAtHome` are inventory work and do not: they never add a caller, and they do not make a caller who is already shopping done or still shopping. A status that adds a shopper changes the list's `ETag` and sends `shoppingListsChanged`. Sending the same status again changes nothing.
  */
 export const setShoppingItemStatusMutation = (options?: Partial<Options<SetShoppingItemStatusData>>): UseMutationOptions<SetShoppingItemStatusResponse, SetShoppingItemStatusError, Options<SetShoppingItemStatusData>> => {
     const mutationOptions: UseMutationOptions<SetShoppingItemStatusResponse, SetShoppingItemStatusError, Options<SetShoppingItemStatusData>> = {
