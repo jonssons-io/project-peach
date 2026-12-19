@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerChangeQueues } from '@/api/change-queue'
+import { DroppedChangesNotice } from '@/api/DroppedChangesNotice'
+import { client } from '@/api/generated/client.gen'
 import { CAT_1 } from '@/api/mock-ids'
+import { tk } from '@/test/tk'
 import type { ShoppingList } from './api'
 import {
   defaultUnit,
@@ -8,7 +16,13 @@ import {
   usualToExtraItem
 } from './ExtraItemDrawer'
 import { toUsualInput } from './UsualItemForm'
-import { applyUsualOps, sameUsualName, type UsualItem } from './usual-api'
+import {
+  applyUsualOps,
+  sameUsualName,
+  type UsualItem,
+  type UsualOp,
+  usualItemChanges
+} from './usual-api'
 
 const coffee: UsualItem = {
   id: 'u1',
@@ -205,5 +219,67 @@ describe('groupUsualItems', () => {
       'Kakao',
       'Kaffe'
     ])
+  })
+})
+
+describe('a usual-item change the server turns down (#314)', () => {
+  afterEach(() => {
+    cleanup()
+  })
+
+  /** Sends `op` to a server answering `status`; the notice's text after. */
+  async function sendAnswered(op: UsualOp, status: number) {
+    client.setConfig({
+      baseUrl: 'https://api.test',
+      fetch: vi.fn<typeof fetch>(async (input) =>
+        (input as Request).method === 'GET'
+          ? Response.json([])
+          : Response.json(
+              {
+                status,
+                title: 'Problem'
+              },
+              {
+                status
+              }
+            )
+      )
+    })
+    const queryClient = new QueryClient()
+    registerChangeQueues(queryClient, [
+      usualItemChanges
+    ])
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    render(<DroppedChangesNotice />, {
+      wrapper
+    })
+    await usualItemChanges.add(queryClient, op)
+    return screen.queryByRole('status')?.textContent ?? null
+  }
+
+  it('says someone else changed the items, for a name another member just took', async () => {
+    expect(
+      await sendAnswered(
+        {
+          type: 'create',
+          item: coffee
+        },
+        409
+      )
+    ).toBe(`${tk('shopping.usual.changeDropped')}${tk('common.close')}`)
+  })
+
+  it('counts removing an item that is already gone as done', async () => {
+    expect(
+      await sendAnswered(
+        {
+          type: 'delete',
+          id: 'u1'
+        },
+        404
+      )
+    ).toBeNull()
   })
 })

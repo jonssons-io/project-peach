@@ -7,6 +7,7 @@
     "creating": "Skapar…",
     "cancel": "Avbryt",
     "close": "Stäng",
+    "changesNotSaved": "Några ändringar kunde inte sparas. Försök igen.",
     "remove": "Ta bort",
     "add": "Lägg till",
     "edit": "Redigera"
@@ -1313,7 +1314,6 @@
       "changesDropped": "Några av dina ändringar kunde inte sparas eftersom listan har ändrats. Kontrollera listan.",
       "finishDropped": "Det gick inte att slutföra inköpet eftersom listan har ändrats. Varorna i korgen finns kvar att handla, kontrollera listan igen.",
       "orderFailed": "Det gick inte att spara ordningen på kategorierna, så den förra ordningen är tillbaka. Försök igen.",
-      "ok": "OK",
       "loading": "Laddar inköpslistorna…",
       "loadFailed": "Det gick inte att hämta inköpslistorna.",
       "categoriesFailed": "Det gick inte att hämta butikens kategorier, så varorna kan visas i fel ordning.",
@@ -1448,6 +1448,7 @@
       "loadFailed": "Det gick inte att hämta vanliga varor.",
       "empty": "Inga vanliga varor än",
       "emptyDescription": "Lägg till det ni ofta köper, som kaffe eller toalettpapper.",
+      "changeDropped": "En ändring av dina vanliga varor kunde inte sparas eftersom någon annan har ändrat dem. Kontrollera listan.",
       "emptyOnList": "Skriv en vara och spara den som vanlig vara, så finns den här nästa gång.",
       "noMatch": "Ingen vanlig vara heter så.",
       "removeTitle": "Ta bort {{name}}?",

@@ -10,14 +10,15 @@
 // without undoing itself. The last write wins. An unknown list or item is
 // 404.
 import {
-  MutationObserver,
-  type MutationOptions,
   type QueryClient,
   queryOptions,
-  useMutation,
-  useMutationState,
   useQueryClient
 } from '@tanstack/react-query'
+import {
+  defineChangeQueue,
+  registerChangeQueues,
+  useAddChange
+} from '@/api/change-queue'
 import { client } from '@/api/generated/client.gen'
 import * as sdk from '@/api/generated/sdk.gen'
 import type {
@@ -26,7 +27,8 @@ import type {
   ExtraItemInput,
   ShoppingItemStatus
 } from '@/api/generated/types.gen'
-import { applyOp, applyOps } from './ops'
+import { problemStatus } from '@/api/problem'
+import { applyOp } from './ops'
 
 export type { ExtraItemInput } from '@/api/generated/types.gen'
 export {
@@ -242,13 +244,18 @@ export async function sendShoppingOp(op: ShoppingOp): Promise<Answer> {
       return undefined
     }
     case 'remove': {
-      await sdk.removeShoppingItem({
-        path: {
-          listId: op.listId,
-          itemId: op.itemId
-        },
-        throwOnError: true
-      })
+      // An item that is already gone is what the change asked for.
+      await sdk
+        .removeShoppingItem({
+          path: {
+            listId: op.listId,
+            itemId: op.itemId
+          },
+          throwOnError: true
+        })
+        .catch((error: unknown) => {
+          if (problemStatus(error) !== 404) throw error
+        })
       return undefined
     }
     case 'move': {
@@ -322,13 +329,8 @@ export const shoppingListsQueryOptions = () =>
     gcTime: OFFLINE_MAX_AGE_MS
   })
 
-export const SHOPPING_OP_KEY = [
-  'shopping-lists',
-  'change'
-] as const
-
 /**
- * The queue shopping changes are sent in, one at a time. Edits of the plan
+ * The lane shopping changes are sent in, one at a time. Edits of the plan
  * join it too (#81 review): the server works out what was bought, and what a
  * plan edit leaves unused, from the changes it has, so an edit mustn't
  * overtake ticks or a Handla klart still waiting to be sent.
@@ -337,137 +339,90 @@ export const SHOPPING_QUEUE = {
   id: 'shopping'
 } as const
 
-/** Puts what the server answered in the cached lists, without a re-read. */
+/**
+ * The cached lists after the server answered a change, until they are read
+ * again once the queue is empty. A change with no answer (add, remove) is
+ * applied as it was shown.
+ */
 function patchLists(
-  queryClient: QueryClient,
+  lists: ShoppingList[],
   op: ShoppingOp,
   answer: Answer
-): void {
-  if (!answer) return
-  queryClient.setQueryData<ShoppingList[]>(
-    shoppingListsQueryOptions().queryKey,
-    (lists) => {
-      if (!lists) return lists
-      switch (answer.kind) {
-        case 'lists':
-          return answer.lists
-        case 'item':
-          return lists.map((list) =>
-            'listId' in op && list.id === op.listId
-              ? {
-                  ...list,
-                  items: list.items.map((item) =>
-                    item.id === answer.item.id
-                      ? {
-                          ...item,
-                          ...answer.item
-                        }
-                      : item
-                  )
-                }
-              : list
-          )
-        case 'list': {
-          // A move answers the list it went to; the row leaves the other.
-          const moved = op.type === 'move' ? applyOp(lists, op) : lists
-          return moved.map((list) =>
-            list.id === answer.list.id ? answer.list : list
-          )
-        }
-      }
+): ShoppingList[] {
+  if (!answer) return applyOp(lists, op)
+  switch (answer.kind) {
+    case 'lists':
+      return answer.lists
+    case 'item':
+      return lists.map((list) =>
+        'listId' in op && list.id === op.listId
+          ? {
+              ...list,
+              items: list.items.map((item) =>
+                item.id === answer.item.id
+                  ? {
+                      ...item,
+                      ...answer.item
+                    }
+                  : item
+              )
+            }
+          : list
+      )
+    case 'list': {
+      // A move answers the list it went to; the row leaves the other.
+      const moved = op.type === 'move' ? applyOp(lists, op) : lists
+      return moved.map((list) =>
+        list.id === answer.list.id ? answer.list : list
+      )
     }
-  )
+  }
 }
 
 /**
- * The changes in the queue that haven't settled yet: those waiting and the one
- * being settled, which is still pending while its callbacks run.
+ * Changes to the lists. They work offline: queued on the phone, sent in
+ * order when there is a signal, and shown on top of the server's lists until
+ * then (src/api/change-queue.ts). A change the server turns down (a list or
+ * item that is gone, an amount that is too large) is dropped and the user is
+ * told (#286); a dropped Handla klart has its own sentence (#288).
  */
-export function queueLength(queryClient: QueryClient): number {
-  return queryClient.getMutationCache().findAll({
-    predicate: (mutation) =>
-      mutation.options.scope?.id === SHOPPING_QUEUE.id &&
-      mutation.state.status === 'pending'
-  }).length
-}
+export const shoppingChanges = defineChangeQueue<
+  ShoppingOp,
+  Answer,
+  ShoppingList[]
+>({
+  key: [
+    'shopping-lists',
+    'change'
+  ],
+  lane: SHOPPING_QUEUE.id,
+  send: sendShoppingOp,
+  apply: applyOp,
+  data: shoppingListsQueryOptions().queryKey,
+  patch: patchLists,
+  rejected: (op) =>
+    op.type === 'finish'
+      ? 'shopping.page.finishDropped'
+      : 'shopping.page.changesDropped',
+  onDropped: (queryClient, op) => {
+    if (op.type === 'finish') returnBasketToBuy(queryClient, op)
+  }
+})
 
 /**
- * The server turned a change down (a list or item that is gone, an amount that
- * is too large): it is dropped and the user is told (#286). Count of changes
- * dropped since the notice was last dismissed.
- */
-let dropped = 0
-// True when one of the dropped changes was a Handla klart (#288).
-let finishDropped = false
-const droppedListeners = new Set<() => void>()
-
-export function droppedChangesCount(): number {
-  return dropped
-}
-
-export function subscribeDroppedChanges(listener: () => void): () => void {
-  droppedListeners.add(listener)
-  return () => droppedListeners.delete(listener)
-}
-
-/** True when a Handla klart was among the dropped changes (#288). */
-export function finishWasDropped(): boolean {
-  return finishDropped
-}
-
-export function dismissDroppedChanges(): void {
-  dropped = 0
-  finishDropped = false
-  for (const listener of droppedListeners) listener()
-}
-
-function noteDropped(op: ShoppingOp): void {
-  dropped += 1
-  if (op.type === 'finish') finishDropped = true
-  for (const listener of droppedListeners) listener()
-}
-
-/**
- * The change mutation's defaults, registered on the query client so a
- * change saved on the phone while offline can still be sent after a reload,
- * when the component that made it is gone.
+ * Registers only the shopping changes. TODO: the plan edit queue test
+ * (features/plan) uses it; main.tsx registers every queue at once.
  */
 export function registerShoppingMutations(queryClient: QueryClient) {
-  queryClient.setMutationDefaults(SHOPPING_OP_KEY, {
-    mutationFn: sendShoppingOp,
-    // One at a time, in the order they were made.
-    scope: SHOPPING_QUEUE,
-    // A dropped signal in the store shouldn't lose a change. While the phone
-    // is offline the mutation is paused rather than failed, and continues
-    // when the signal returns. Errors from the server (a 404 for an item
-    // that's gone) aren't retried; the lists are read again instead.
-    retry: (failureCount, error) => failureCount < 5 && !hasStatus(error),
-    // The answer is put in the cache, so a drained queue of 20 ticks is not
-    // 20 reads of every list.
-    onSuccess: (answer, op) => patchLists(queryClient, op, answer),
-    onError: (error, op) => {
-      // A 4xx says the change no longer fits the lists: tell the user.
-      if (rejectedByServer(error)) noteDropped(op)
-    },
-    onSettled: async (answer, error, op) => {
-      // Read the lists once the queue is empty, or at once after an error.
-      // A change with no answer to patch with (add, remove) reads them too.
-      if (error || !answer || queueLength(queryClient) <= 1) {
-        await queryClient.invalidateQueries({
-          queryKey: shoppingListsQueryOptions().queryKey
-        })
-      }
-      if (error && op.type === 'finish' && rejectedByServer(error)) {
-        returnBasketToBuy(queryClient, op)
-      }
-    }
-  } satisfies MutationOptions<Answer, Error, ShoppingOp>)
+  registerChangeQueues(queryClient, [
+    shoppingChanges
+  ])
 }
 
 /**
- * A Handla klart the server turned down leaves the ticks it was sent after
- * (#288): the items that are still in the basket on the freshly read list are
- * put back to buy, so they aren't left in a basket that was never bought.
+ * A dropped Handla klart leaves the ticks it was sent after (#288): the
+ * items that are still in the basket on the freshly read list are put back
+ * to buy, so they aren't left in a basket that was never bought.
  */
 function returnBasketToBuy(queryClient: QueryClient, op: FinishOp): void {
   const list = queryClient
@@ -476,100 +431,46 @@ function returnBasketToBuy(queryClient: QueryClient, op: FinishOp): void {
   if (!list) return
   for (const item of list.items) {
     if (item.status !== 'inBasket' || !op.inBasket.includes(item.id)) continue
-    new MutationObserver<Answer, Error, ShoppingOp>(queryClient, {
-      mutationKey: SHOPPING_OP_KEY
+    void shoppingChanges.add(queryClient, {
+      type: 'status',
+      listId: op.listId,
+      itemId: item.id,
+      status: 'toBuy'
     })
-      .mutate({
-        type: 'status',
-        listId: op.listId,
-        itemId: item.id,
-        status: 'toBuy'
-      } satisfies ShoppingOp)
-      .catch(() => undefined)
   }
-}
-
-function hasStatus(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'status' in error
-}
-
-function rejectedByServer(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null || !('status' in error)) {
-    return false
-  }
-  const status = (
-    error as {
-      status: unknown
-    }
-  ).status
-  return typeof status === 'number' && status >= 400 && status < 500
 }
 
 /** Changes a list. Works offline: see above. */
 export function useShoppingOp() {
-  return useMutation<Answer, Error, ShoppingOp>({
-    mutationKey: SHOPPING_OP_KEY
-  })
+  return {
+    mutate: useAddChange(shoppingChanges)
+  }
 }
 
 /**
  * Handla klart. Without the shared basket (#167) in the contract, the ticks
  * still waiting to be sent are kept: `finishShoppingList` has no body, so
  * dropping them would lose them. Against the mock (#167) the basket goes in
- * one request, so the unsent ticks into the basket for that list are dropped:
- * the request covers them. Other waiting changes, such as unticks, moves and
- * amounts at home, are still sent, before it.
+ * one request, so the unsent ticks into the basket for that list are taken
+ * out of the queue: the request covers them. Other waiting changes, such as
+ * unticks, moves and amounts at home, are still sent, before it.
  */
 export function useFinishShop() {
   const queryClient = useQueryClient()
   const change = useShoppingOp()
   return (op: FinishOp) => {
     // TODO(#167): drop this with the mock.
-    if (sharedBasketIsMocked()) dropQueuedTicks(queryClient, op.listId)
+    if (sharedBasketIsMocked()) {
+      shoppingChanges.withdraw(
+        queryClient,
+        (queued) =>
+          queued.type === 'status' &&
+          queued.listId === op.listId &&
+          queued.status === 'inBasket'
+      )
+    }
     change.mutate(op)
   }
-}
-
-/** Drops the unsent ticks into the basket for a list. */
-export function dropQueuedTicks(queryClient: QueryClient, listId: string) {
-  const cache = queryClient.getMutationCache()
-  for (const mutation of cache.findAll({
-    mutationKey: SHOPPING_OP_KEY,
-    status: 'pending'
-  })) {
-    const op = mutation.state.variables as ShoppingOp | undefined
-    // One being sent right now can't be stopped; it's harmless.
-    if (
-      mutation.state.isPaused &&
-      op?.type === 'status' &&
-      op.listId === listId &&
-      op.status === 'inBasket'
-    ) {
-      cache.remove(mutation)
-    }
-  }
-}
-
-/**
- * Changes not yet confirmed by the server, oldest first: still sending, or
- * waiting for the signal. They're shown on top of the server's lists.
- */
-export function usePendingOps(): ShoppingOp[] {
-  return useMutationState({
-    filters: {
-      mutationKey: SHOPPING_OP_KEY,
-      status: 'pending'
-    },
-    select: (mutation) => mutation.state.variables as ShoppingOp
-  })
-}
-
-/** The lists with the changes not yet confirmed applied. */
-export function withPendingOps(
-  lists: ShoppingList[],
-  pending: ShoppingOp[]
-): ShoppingList[] {
-  return applyOps(lists, pending)
 }
 
 /** Re-reads the lists, e.g. after confirming a plan. */

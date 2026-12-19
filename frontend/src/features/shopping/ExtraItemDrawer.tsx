@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DroppedChangesNotice } from '@/api/DroppedChangesNotice'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { CheckboxField } from '@/components/form/CheckboxField'
@@ -184,12 +185,19 @@ export function ExtraItemDrawer({
       }
     >
       {open ? (
-        <DrawerBody
-          list={list}
-          categories={categories}
-          onClose={() => onOpenChange(false)}
-          onAdd={onAdd}
-        />
+        <>
+          {/* A usual-item change someone else's change made impossible is
+              told here too, while the drawer covers the page (#314). */}
+          <div className="px-4 empty:hidden">
+            <DroppedChangesNotice />
+          </div>
+          <DrawerBody
+            list={list}
+            categories={categories}
+            onClose={() => onOpenChange(false)}
+            onAdd={onAdd}
+          />
+        </>
       ) : null}
     </DrawerShell>
   )
