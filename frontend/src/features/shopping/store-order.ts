@@ -5,28 +5,12 @@
 //   PUT /api/v1/store-categories/order { ids } -> the categories in the new
 //       order. Every category of the household, once each; a missing,
 //       unknown or repeated id is 422.
-import {
-  type MutationOptions,
-  type QueryClient,
-  useMutation,
-  useMutationState,
-  useQueryClient
-} from '@tanstack/react-query'
+import { defineChangeQueue, useAddChange, useShown } from '@/api/change-queue'
 import { updateStoreCategoryOrder } from '@/api/generated/sdk.gen'
 import {
   type StoreCategory,
   storeCategoriesQueryOptions
 } from '@/features/ingredients/api'
-
-export const STORE_ORDER_KEY = [
-  'store-categories',
-  'order'
-] as const
-
-/** New orders are sent one at a time, in the order they were made. */
-const STORE_ORDER_QUEUE = {
-  id: 'store-order'
-} as const
 
 export async function sendStoreOrder(ids: string[]): Promise<StoreCategory[]> {
   const { data } = await updateStoreCategoryOrder({
@@ -38,30 +22,29 @@ export async function sendStoreOrder(ids: string[]): Promise<StoreCategory[]> {
   return data
 }
 
-function hasStatus(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'status' in error
-}
-
 /**
- * The order mutation's defaults, registered on the query client like the
- * shopping changes: an order made offline is kept on the phone and sent
- * when the signal returns, also after a reload.
+ * New orders. They work offline like the shopping changes: kept on the
+ * phone, sent one at a time when there is a signal, and shown at once
+ * (src/api/change-queue.ts). An order the server turns down (a 422 when
+ * another member added a category meanwhile) is dropped, so the order the
+ * server has comes back, and the user is told.
  */
-export function registerStoreOrderMutations(queryClient: QueryClient) {
-  const { queryKey } = storeCategoriesQueryOptions()
-  queryClient.setMutationDefaults(STORE_ORDER_KEY, {
-    mutationFn: sendStoreOrder,
-    scope: STORE_ORDER_QUEUE,
-    // A dropped signal is retried; an answer from the server (a 422 when
-    // another member added a category meanwhile) isn't.
-    retry: (failureCount, error) => failureCount < 5 && !hasStatus(error),
-    onSuccess: (categories) => queryClient.setQueryData(queryKey, categories),
-    onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey
-      })
-  } satisfies MutationOptions<StoreCategory[], Error, string[]>)
-}
+export const storeOrderChanges = defineChangeQueue<
+  string[],
+  StoreCategory[],
+  StoreCategory[]
+>({
+  key: [
+    'store-categories',
+    'order'
+  ],
+  lane: 'store-order',
+  send: sendStoreOrder,
+  apply: applyStoreOrder,
+  data: storeCategoriesQueryOptions().queryKey,
+  patch: (_categories, _ids, answer) => answer,
+  rejected: () => 'shopping.page.orderFailed'
+})
 
 /**
  * The categories in `ids`' order. Any not in it (added since) go last, in
@@ -108,49 +91,15 @@ export function moveCategory(
 
 /**
  * The household's store order for the shopping page: the categories with
- * any order not yet confirmed by the server on top, a way to save a new
- * one, and whether the last save failed. A failed save drops out of the
- * pending orders, so the order the server has comes back by itself.
+ * any order not yet confirmed by the server on top, and a way to save a new
+ * one.
  */
 export function useStoreOrder(categories: StoreCategory[]) {
-  const queryClient = useQueryClient()
-  const save = useMutation<StoreCategory[], Error, string[]>({
-    mutationKey: STORE_ORDER_KEY
-  })
-  const pending = useMutationState({
-    filters: {
-      mutationKey: STORE_ORDER_KEY,
-      status: 'pending'
-    },
-    select: (mutation) => mutation.state.variables as string[]
-  })
-  const failed = useMutationState({
-    filters: {
-      mutationKey: STORE_ORDER_KEY,
-      status: 'error'
-    },
-    select: (mutation) => mutation.state.submittedAt
-  })
-  const latest = pending.at(-1)
-  const ordered = latest ? applyStoreOrder(categories, latest) : categories
-
-  const dismissError = () => {
-    const cache = queryClient.getMutationCache()
-    for (const mutation of cache.findAll({
-      mutationKey: STORE_ORDER_KEY,
-      status: 'error'
-    })) {
-      cache.remove(mutation)
-    }
-  }
-
+  const save = useAddChange(storeOrderChanges)
+  const ordered = useShown(storeOrderChanges, categories)
   return {
     categories: ordered,
-    move: (id: string, targetId: string) => {
-      dismissError()
-      save.mutate(moveCategory(ordered, id, targetId))
-    },
-    failed: failed.length > 0 && pending.length === 0,
-    dismissError
+    move: (id: string, targetId: string) =>
+      save(moveCategory(ordered, id, targetId))
   }
 }

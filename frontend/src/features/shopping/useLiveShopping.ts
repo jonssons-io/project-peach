@@ -1,7 +1,7 @@
 import { useAuth } from '@clerk/react'
 import { onlineManager, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { queueLength, shoppingListsQueryOptions } from './api'
+import { shoppingChanges, shoppingListsQueryOptions } from './api'
 import { LiveShopping } from './live'
 
 /**
@@ -24,7 +24,7 @@ export function useLiveShopping(): boolean {
     // Changes still waiting to be sent: the drain reads the lists once after,
     // and a read now would only show the server's older state.
     const refresh = () => {
-      if (queueLength(queryClient) > 0) return
+      if (!shoppingChanges.isIdle(queryClient)) return
       void queryClient.invalidateQueries({
         queryKey: shoppingListsQueryOptions().queryKey
       })

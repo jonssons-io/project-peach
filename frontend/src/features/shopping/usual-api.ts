@@ -5,17 +5,12 @@
 //
 // Offline: the phone makes the id (a UUID), so a usual item added offline
 // can be changed or removed before it is sent. Changes are queued like the
-// shopping changes, and shown on top of the server's list until sent.
-import {
-  type MutationOptions,
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useMutationState,
-  useQuery
-} from '@tanstack/react-query'
+// shopping changes (see `usualItemChanges`).
+import { queryOptions, useQuery } from '@tanstack/react-query'
+import { defineChangeQueue, useAddChange, useShown } from '@/api/change-queue'
 import * as sdk from '@/api/generated/sdk.gen'
 import type { UsualItem, UsualItemInput } from '@/api/generated/types.gen'
+import { problemStatus } from '@/api/problem'
 import { OFFLINE_MAX_AGE_MS } from './api'
 
 export type {
@@ -85,12 +80,17 @@ export async function sendUsualOp(op: UsualOp): Promise<void> {
       throwOnError: true
     })
   } else {
-    await sdk.deleteUsualItem({
-      path: {
-        usualItemId: op.id
-      },
-      throwOnError: true
-    })
+    // An item that is already gone is what the change asked for.
+    await sdk
+      .deleteUsualItem({
+        path: {
+          usualItemId: op.id
+        },
+        throwOnError: true
+      })
+      .catch((error: unknown) => {
+        if (problemStatus(error) !== 404) throw error
+      })
   }
 }
 
@@ -123,52 +123,38 @@ export function applyUsualOps(items: UsualItem[], ops: UsualOp[]): UsualItem[] {
   return sortUsualItems(ops.reduce(applyUsualOp, items))
 }
 
-export const USUAL_OP_KEY = [
-  'usual-items',
-  'change'
-] as const
-
 /**
- * Registered on the query client so a change saved while offline can still
- * be sent after a reload. One at a time, in the order they were made.
+ * Changes to the usual items. They work offline: queued on the phone, sent
+ * in order when there is a signal, and shown on top of the server's items
+ * until then (src/api/change-queue.ts). A change the server turns down (a 409
+ * for a name another member just took, a 404 for an item someone removed) is
+ * dropped and the user is told (#314).
  */
-export function registerUsualItemMutations(queryClient: QueryClient) {
-  queryClient.setMutationDefaults(USUAL_OP_KEY, {
-    mutationFn: sendUsualOp,
-    scope: {
-      id: 'usual-items'
-    },
-    // Errors from the server (a 409 for a name another member just took)
-    // aren't retried; the list is read again instead.
-    retry: (failureCount, error) =>
-      failureCount < 5 &&
-      !(typeof error === 'object' && error !== null && 'status' in error),
-    onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey: usualItemsQueryOptions().queryKey
-      })
-  } satisfies MutationOptions<void, Error, UsualOp>)
-}
+export const usualItemChanges = defineChangeQueue<UsualOp, void, UsualItem[]>({
+  key: [
+    'usual-items',
+    'change'
+  ],
+  lane: 'usual-items',
+  send: sendUsualOp,
+  apply: applyUsualOp,
+  data: usualItemsQueryOptions().queryKey,
+  rejected: () => 'shopping.usual.changeDropped'
+})
 
 /** Changes a usual item. Works offline: see above. */
 export function useUsualOp() {
-  return useMutation<void, Error, UsualOp>({
-    mutationKey: USUAL_OP_KEY
-  })
+  return {
+    mutate: useAddChange(usualItemChanges)
+  }
 }
 
 /** The household's usual items, A–Ö, with changes not yet sent applied. */
 export function useUsualItems() {
   const query = useQuery(usualItemsQueryOptions())
-  const pending = useMutationState({
-    filters: {
-      mutationKey: USUAL_OP_KEY,
-      status: 'pending'
-    },
-    select: (mutation) => mutation.state.variables as UsualOp
-  })
+  const shown = useShown(usualItemChanges, query.data ?? [])
   return {
     query,
-    items: query.data ? applyUsualOps(query.data, pending) : []
+    items: query.data ? sortUsualItems(shown) : []
   }
 }

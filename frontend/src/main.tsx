@@ -5,6 +5,7 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
+import { registerChangeQueues } from './api/change-queue'
 import { configureApiClient } from './api/client-config'
 import { enableApiMocks } from './api/mocks'
 import { StartScreen } from './components/layout/StartScreen'
@@ -16,9 +17,9 @@ import {
 } from './features/offline/OfflineStart'
 import { refreshAfterQueueDrain } from './features/plan/api'
 import { registerServiceWorker } from './features/push/push'
-import { registerShoppingMutations } from './features/shopping/api'
-import { registerStoreOrderMutations } from './features/shopping/store-order'
-import { registerUsualItemMutations } from './features/shopping/usual-api'
+import { shoppingChanges } from './features/shopping/api'
+import { storeOrderChanges } from './features/shopping/store-order'
+import { usualItemChanges } from './features/shopping/usual-api'
 import { ThemeProvider } from './features/theme/theme'
 import { persistOptions } from './integrations/tanstack-query/persist'
 import { getRouter } from './router'
@@ -31,9 +32,11 @@ registerServiceWorker()
 const router = getRouter()
 const { queryClient } = router.options.context
 // Before the cache is restored, so check-offs saved offline can be sent.
-registerShoppingMutations(queryClient)
-registerUsualItemMutations(queryClient)
-registerStoreOrderMutations(queryClient)
+registerChangeQueues(queryClient, [
+  shoppingChanges,
+  usualItemChanges,
+  storeOrderChanges
+])
 // When the signal returns the queue is sent; the stash is read again after (#277).
 onlineManager.subscribe((online) => {
   if (online) void refreshAfterQueueDrain(queryClient)
