@@ -210,7 +210,8 @@ const item = (id: string, status: 'toBuy' | 'inBasket') => ({
   unit: null,
   storeCategoryId: null,
   status,
-  atHomeAmount: null
+  atHomeAmount: null,
+  previouslyBought: false
 })
 
 const list = (id: string): ShoppingList => ({

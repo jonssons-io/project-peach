@@ -91,7 +91,10 @@ describe('day-level endpoints, assumed contract (#135, #136)', () => {
       REC_FLASKFILE
     ])
     const removed = await send(`/plans/days/${date}/dinner`, 'DELETE')
-    expect(removed.status).toBe(204)
+    expect(removed.status).toBe(200)
+    expect(await removed.json()).toEqual({
+      unusedBought: null
+    })
     expect(await (await send(range)).json()).toEqual([])
   })
 
@@ -156,7 +159,10 @@ describe('day-level endpoints, assumed contract (#135, #136)', () => {
     })
     expect(((await put.json()) as PlanDay).dinner?.recipeId).toBe(REC_FLASKFILE)
     const removed = await send(`/plans/days/${first}/dinner`, 'DELETE')
-    expect(removed.status).toBe(204)
+    expect(removed.status).toBe(200)
+    expect(await removed.json()).toEqual({
+      unusedBought: null
+    })
     const current = (await (await send('/plans/current')).json()) as {
       active: Plan
     }

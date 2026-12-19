@@ -1,7 +1,7 @@
 import { client } from '@/api/generated/client.gen'
+import type { UnusedBought } from '@/api/generated/types.gen'
 import { MEMBER_YOU } from '@/api/mock-ids'
 import { addDays, today as todayDay } from '@/features/plan/dates'
-import type { UnusedBought } from '@/features/plan/unused-bought'
 
 /** True when VITE_MOCK_API=true: endpoints the backend lacks are faked in memory. */
 export const MOCK_API = import.meta.env.VITE_MOCK_API === 'true'
@@ -231,26 +231,21 @@ function changesPlan(request: Request): boolean {
   const { pathname } = new URL(request.url)
   if (pathname.startsWith('/api/v1/events')) return true
   // Deleting a plan is discarding a draft, but taking away a day's dinner
-  // changes the plan.
+  // (of a plan, or a day added by hand) changes the plan.
   if (method === 'DELETE') {
-    return /^\/api\/v1\/plans\/[^/]+\/days\/[^/]+\/dinner$/.test(pathname)
+    return /^\/api\/v1\/plans\/(?:[^/]+\/)?days\/[^/]+\/dinner$/.test(pathname)
   }
   return /^\/api\/v1\/plans\/[^/]+\/.+/.test(pathname)
 }
 
 /**
- * The answer with the warning about bought ingredients the change left
- * unused (#81). A 204 becomes a 200 with only the warning.
+ * The answer with what the change left of the shopping (`unusedBought`, #80),
+ * worked out by the shopping mock: the plan and event mocks answer null.
  */
 async function withUnusedBought(
   response: Response,
   unusedBought: UnusedBought | null
 ): Promise<Response> {
-  if (response.status === 204) {
-    return Response.json({
-      unusedBought
-    })
-  }
   const body = await response.json()
   return Response.json(
     {

@@ -15,9 +15,7 @@
 // Leftover days (#70, #254): a dinner's `extra` says where its extra servings
 // go, and `setPlanDayExtra` changes it.
 //
-// Still hand-written, because the contract doesn't have it yet:
-//   - `unusedBought` on the answer to a change (#80, #81), see
-//     unused-bought.ts
+// Every edit answers with `unusedBought` (#80), see unused-bought.ts.
 import {
   type QueryClient,
   queryOptions,
@@ -51,6 +49,7 @@ import type {
   PlannedPack,
   PlanStatus,
   PlanSwap,
+  PlanWithUnusedBought,
   SlotRule
 } from '@/api/generated/types.gen'
 import {
@@ -62,7 +61,7 @@ import {
   SHOPPING_QUEUE,
   shoppingListsQueryOptions
 } from '@/features/shopping/api'
-import { reportUnusedBought, type WithUnusedBought } from './unused-bought'
+import { reportUnusedBought } from './unused-bought'
 
 export type {
   FreezerCoverage,
@@ -77,6 +76,7 @@ export type {
   PlannedPack,
   PlanStatus,
   PlanSwap,
+  PlanWithUnusedBought,
   SlotRule
 }
 
@@ -136,7 +136,7 @@ export async function startPlan(body: StartPlanBody): Promise<Plan> {
  */
 export async function confirmPlan(
   planId: string
-): Promise<WithUnusedBought<Plan>> {
+): Promise<PlanWithUnusedBought> {
   const { data } = await confirmPlanRequest({
     path: {
       planId
@@ -158,7 +158,7 @@ export async function discardPlan(planId: string): Promise<void> {
 export async function swapPlanDays(
   planId: string,
   body: PlanSwap
-): Promise<WithUnusedBought<Plan>> {
+): Promise<PlanWithUnusedBought> {
   const { data } = await swapPlanDaysRequest({
     path: {
       planId
@@ -172,7 +172,7 @@ export async function swapPlanDays(
 export async function rerollPlanDay(
   planId: string,
   date: string
-): Promise<WithUnusedBought<Plan>> {
+): Promise<PlanWithUnusedBought> {
   const { data } = await rerollPlanDayRequest({
     path: {
       planId,
@@ -192,7 +192,7 @@ export async function rerollPlanDay(
 export async function clearPlanDinner(
   planId: string,
   date: string
-): Promise<WithUnusedBought<Plan>> {
+): Promise<PlanWithUnusedBought> {
   const { data } = await clearPlanDayDinner({
     path: {
       planId,
@@ -213,7 +213,7 @@ export async function setPlanDayExtra(
   planId: string,
   date: string,
   body: PlanDayExtra
-): Promise<WithUnusedBought<Plan>> {
+): Promise<PlanWithUnusedBought> {
   const { data } = await setPlanDayExtraRequest({
     path: {
       planId,
@@ -229,7 +229,7 @@ export async function setPlanDaySide(
   planId: string,
   date: string,
   body: PlanDaySide
-): Promise<WithUnusedBought<Plan>> {
+): Promise<PlanWithUnusedBought> {
   const { data } = await setPlanDaySideRequest({
     path: {
       planId,
@@ -354,8 +354,12 @@ export function useStartPlan() {
 export function useEditedPlan() {
   const queryClient = useQueryClient()
   const refresh = useRefreshPlans()
-  return (plan: WithUnusedBought<Plan>) => {
-    if (plan.status === 'active') reportUnusedBought(plan)
+  return ({ unusedBought, ...plan }: PlanWithUnusedBought) => {
+    if (plan.status === 'active') {
+      reportUnusedBought({
+        unusedBought
+      })
+    }
     queryClient.setQueryData<CurrentPlans>(
       currentPlansQueryOptions().queryKey,
       (current) =>

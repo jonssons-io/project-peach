@@ -210,8 +210,8 @@ function rowsOf(entries: InventoryEntry[]): InventoryRow[] {
   const rows = new Map<string, InventoryEntry[]>()
   for (const entry of entries) {
     const { item } = entry
-    // A previously bought row stays apart, so it can be checked and
-    // removed on its own (#81).
+    // A previously bought row stays apart, so it can be checked and ticked
+    // as at home on its own (#80).
     const key = `${item.ingredientId ?? `text:${item.name}`}|${item.unit}${item.previouslyBought ? '|bought' : ''}`
     rows.set(key, [
       ...(rows.get(key) ?? []),

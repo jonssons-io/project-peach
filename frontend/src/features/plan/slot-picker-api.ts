@@ -1,13 +1,16 @@
 // The empty-slot picker's calls, from the contract (#64, #220):
 //   GET /api/v1/plans/{planId}/days/{date}/candidates  -> SlotCandidate[]
-//   PUT /api/v1/plans/{planId}/days/{date}/dinner      -> Plan
+//   PUT /api/v1/plans/{planId}/days/{date}/dinner      -> PlanWithUnusedBought
 // The frontend never sends `protein`: it filters the list itself.
 import { queryOptions, useMutation } from '@tanstack/react-query'
 import { listSlotCandidates, setPlanDayDinner } from '@/api/generated/sdk.gen'
-import type { CandidateRule, SlotCandidate } from '@/api/generated/types.gen'
+import type {
+  CandidateRule,
+  PlanWithUnusedBought,
+  SlotCandidate
+} from '@/api/generated/types.gen'
 import { SHOPPING_QUEUE } from '@/features/shopping/api'
 import { type Plan, useEditedPlan } from './api'
-import type { WithUnusedBought } from './unused-bought'
 
 export type { CandidateRule, SlotCandidate }
 
@@ -32,14 +35,13 @@ export async function getSlotCandidates(
 /**
  * Puts a main recipe on a day of the draft or active plan, at the day's
  * servings, replacing what the day had. Refused (422) for a day before
- * today, a no-dinner or leftovers day, and a side or unknown recipe. The
- * answer has no `unusedBought` until #80.
+ * today, a no-dinner or leftovers day, and a side or unknown recipe.
  */
 export async function placeDinner(
   planId: string,
   date: string,
   recipeId: string
-): Promise<WithUnusedBought<Plan>> {
+): Promise<PlanWithUnusedBought> {
   const { data } = await setPlanDayDinner({
     path: {
       planId,
@@ -50,7 +52,7 @@ export async function placeDinner(
     },
     throwOnError: true
   })
-  return data as unknown as WithUnusedBought<Plan>
+  return data
 }
 
 export const slotCandidatesQueryOptions = (planId: string, date: string) =>

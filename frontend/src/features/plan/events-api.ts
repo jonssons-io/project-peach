@@ -11,11 +11,8 @@
 // values. Every change re-proposes the plan days it touches, in the draft
 // and in the active plan.
 //
-// PROVISIONAL (#81, carried by #80): a change that touches the active plan
-// will answer with `unusedBought`. The contract has none yet (create and
-// update answer the event, delete answers 204), so the code below reads it
-// only when it's there (see unused-bought.ts). TODO(#80): use the generated
-// type once the contract has it.
+// Every change answers with `unusedBought` (#80), null when it leaves nothing
+// bought over (see unused-bought.ts). Delete answers 200 with only that.
 import {
   queryOptions,
   useMutation,
@@ -25,7 +22,9 @@ import * as sdk from '@/api/generated/sdk.gen'
 import type {
   LeftoversSource,
   PlanEvent,
-  PlanEventInput
+  PlanEventInput,
+  PlanEventWithUnusedBought,
+  UnusedBoughtAnswer
 } from '@/api/generated/types.gen'
 import { freezerPacksQueryOptions } from '@/features/freezer/api'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
@@ -34,7 +33,7 @@ import {
   shoppingListsQueryOptions
 } from '@/features/shopping/api'
 import { currentPlansQueryOptions } from './api'
-import { reportUnusedBought, type WithUnusedBought } from './unused-bought'
+import { reportUnusedBought } from './unused-bought'
 
 export type { LeftoversSource, PlanEvent, PlanEventInput }
 
@@ -70,7 +69,7 @@ export async function listEvents(from: string, to: string) {
 
 export async function createEvent(
   body: PlanEventInput
-): Promise<WithUnusedBought<PlanEvent>> {
+): Promise<PlanEventWithUnusedBought> {
   const { data } = await sdk.createEvent({
     body,
     throwOnError: true
@@ -81,7 +80,7 @@ export async function createEvent(
 export async function updateEvent(
   eventId: string,
   body: PlanEventInput
-): Promise<WithUnusedBought<PlanEvent>> {
+): Promise<PlanEventWithUnusedBought> {
   const { data } = await sdk.updateEvent({
     path: {
       eventId
@@ -94,15 +93,14 @@ export async function updateEvent(
 
 export async function deleteEvent(
   eventId: string
-): Promise<WithUnusedBought<object> | undefined> {
+): Promise<UnusedBoughtAnswer> {
   const { data } = await sdk.deleteEvent({
     path: {
       eventId
     },
     throwOnError: true
   })
-  // A 204 has no body; the client may give an empty object or string.
-  return typeof data === 'object' && data !== null ? data : undefined
+  return data
 }
 
 export const eventsQueryOptions = (from: string, to: string) =>
@@ -122,7 +120,7 @@ export const eventsQueryOptions = (from: string, to: string) =>
  */
 function useRefresh() {
   const queryClient = useQueryClient()
-  return (answer?: WithUnusedBought<object>) => {
+  return (answer: UnusedBoughtAnswer) => {
     reportUnusedBought(answer)
     return Promise.all([
       queryClient.invalidateQueries({

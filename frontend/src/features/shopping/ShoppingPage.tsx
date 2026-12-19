@@ -446,7 +446,7 @@ function ListView({
       readOnly={readOnly}
       name={item.name}
       extra={isExtraItem(item)}
-      boughtBefore={item.previouslyBought === true}
+      boughtBefore={item.previouslyBought}
       amount={formatAmount(amountToBuy(item), item.unit)}
       status={item.status}
       onToggle={onToggle}
@@ -652,9 +652,9 @@ function ListView({
   )
 }
 
-/** Bought before, back on the list in case it went stale (#81). */
+/** Bought before, back on the list in case it went stale (#80). */
 function boughtBefore(row: InventoryRow): boolean {
-  return row.entries.every(({ item }) => item.previouslyBought === true)
+  return row.entries.every(({ item }) => item.previouslyBought)
 }
 
 /** Lista's line about the shared basket (#168). */

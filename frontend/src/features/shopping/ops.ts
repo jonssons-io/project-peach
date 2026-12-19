@@ -33,18 +33,20 @@ export function amountToBuy(item: ShoppingItem): number | null {
   return Math.max(item.amount - (item.atHomeAmount ?? 0), 0)
 }
 
-/** Adds an item to a list, merging it into the same ingredient's row. */
+/**
+ * Adds an item to a list, merging it into the same ingredient's ordinary row.
+ * A previously bought row is never merged: it moves as its own row, with its
+ * id, and an ordinary row never merges into one (#80).
+ */
 function addTo(list: ShoppingList, moved: ShoppingItem): ShoppingList {
   const same =
-    moved.ingredientId === null
+    moved.ingredientId === null || moved.previouslyBought
       ? undefined
       : list.items.find(
           (item) =>
             item.ingredientId === moved.ingredientId &&
             item.unit === moved.unit &&
-            // A previously bought row stays its own row (#81).
-            (item.previouslyBought ?? false) ===
-              (moved.previouslyBought ?? false)
+            !item.previouslyBought
         )
   if (!same) {
     return {
@@ -205,7 +207,8 @@ function applyToList(list: ShoppingList, op: ShoppingOp): ShoppingList {
                 ...op.item,
                 ingredientId: null,
                 status: 'toBuy',
-                atHomeAmount: null
+                atHomeAmount: null,
+                previouslyBought: false
               }
             ]
           }
