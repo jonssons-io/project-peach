@@ -241,9 +241,6 @@ export async function sendShoppingOp(op: ShoppingOp): Promise<Answer> {
   }
 }
 
-/** How often an open list asks for the others' changes. */
-export const LIVE_REFRESH_MS = 10_000
-
 /** How long the lists are kept on the phone for offline use: a week. */
 export const OFFLINE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -251,10 +248,8 @@ export const shoppingListsQueryOptions = () =>
   queryOptions({
     queryKey: cachedKeys.shoppingLists,
     queryFn: listShoppingLists,
-    // The backend answers ETag and 304 while nothing changed. This is the
-    // fallback while there is no push connection; the page turns it off
-    // while a frame arrived in the last 60 s (useLiveShopping, #238).
-    refetchInterval: LIVE_REFRESH_MS,
+    // Read every 10 s, or kept in step by the push connection, only where
+    // useShoppingLists is mounted (#238).
     // Kept on the phone for the offline cache.
     gcTime: OFFLINE_MAX_AGE_MS
   })

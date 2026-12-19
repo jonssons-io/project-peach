@@ -1,6 +1,6 @@
 import { useUser } from '@clerk/react'
 import { useForm } from '@tanstack/react-form'
-import { onlineManager, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
   ArrowRightIcon,
@@ -19,9 +19,8 @@ import {
   Trash2Icon,
   UsersIcon
 } from 'lucide-react'
-import { type ReactNode, useState, useSyncExternalStore } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { usePendingChanges, useShown } from '@/api/change-queue'
 import { DroppedChangesNotice } from '@/api/DroppedChangesNotice'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { NumberField } from '@/components/form/NumberField'
@@ -43,14 +42,11 @@ import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import {
   isExtraItem,
-  LIVE_REFRESH_MS,
   OFFLINE_MAX_AGE_MS,
   type Shopper,
   type ShoppingItem,
   type ShoppingItemStatus,
   type ShoppingList,
-  shoppingChanges,
-  shoppingListsQueryOptions,
   useFinishShop,
   useShoppingOp
 } from './api'
@@ -72,14 +68,7 @@ import {
 } from './labels'
 import { amountToBuy } from './ops'
 import { useStoreOrder } from './store-order'
-import { useLiveShopping } from './useLiveShopping'
-
-function useOnline() {
-  return useSyncExternalStore(
-    (onChange) => onlineManager.subscribe(onChange),
-    () => onlineManager.isOnline()
-  )
-}
+import { useShoppingLists } from './useShoppingLists'
 
 /**
  * List: one list at a time, what's left to buy, nothing to tick (#168).
@@ -121,30 +110,24 @@ export function ShoppingPage({
   onRetry
 }: ShoppingPageProps) {
   const { t } = useTranslation()
-  // The push connection; the 10 s polling rests while it is live (#238).
-  const live = useLiveShopping()
-  const lists = useQuery({
-    ...shoppingListsQueryOptions(),
-    refetchInterval: live ? false : LIVE_REFRESH_MS
-  })
+  // The lists with queued changes applied, kept in step with the other
+  // phones (#238).
+  const { query, lists, queued, offline } = useShoppingLists()
   const categories = useQuery({
     ...storeCategoriesQueryOptions(),
     // Kept with the lists for offline use.
     gcTime: OFFLINE_MAX_AGE_MS
   })
-  // The household's store order (#170), with a new order shown at once.
+  // The household's store order (#170), with a new order lists at once.
   const order = useStoreOrder(categories.data ?? [])
-  const pending = usePendingChanges(shoppingChanges)
-  const online = useOnline()
   const me = useMemberId()
   // The page opens in Lista (#168).
   const [mode, setMode] = useState<Mode>('list')
   const [managingUsual, setManagingUsual] = useState(false)
 
-  const shown = useShown(shoppingChanges, lists.data ?? [])
   // Any day can be opened, empty ones too, to add extra items to it.
   const selected =
-    shown.find((list) => list.id === listId) ?? defaultList(shown, today())
+    lists.find((list) => list.id === listId) ?? defaultList(lists, today())
 
   return (
     <section className="grid gap-6">
@@ -163,7 +146,7 @@ export function ShoppingPage({
             <ListChecksIcon />
             {t('shopping.list.usualItems')}
           </Button>
-          {shown.length > 0 ? (
+          {lists.length > 0 ? (
             <ModeSwitch
               mode={mode}
               onChange={setMode}
@@ -182,16 +165,16 @@ export function ShoppingPage({
           re-dated, or that couldn't be sent (#314). */}
       <DroppedChangesNotice />
 
-      {!online ? (
+      {offline ? (
         <p
           role="status"
           className="flex items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm"
         >
           <CloudOffIcon className="mt-0.5 size-4 shrink-0" />
           <span className="flex-1">
-            {pending.length > 0
+            {queued > 0
               ? t('shopping.page.offlinePending', {
-                  count: pending.length
+                  count: queued
                 })
               : t('shopping.page.offline')}
           </span>
@@ -209,7 +192,7 @@ export function ShoppingPage({
         </p>
       ) : null}
 
-      {categories.isError && !categories.data && !lists.isError ? (
+      {categories.isError && !categories.data && !query.isError ? (
         <div
           role="alert"
           className="flex items-start gap-2 rounded-lg bg-destructive/10 px-4 py-3 text-destructive text-sm"
@@ -226,9 +209,9 @@ export function ShoppingPage({
         </div>
       ) : null}
 
-      {lists.isPending ? (
+      {query.isPending ? (
         <p className="text-muted-foreground">{t('shopping.page.loading')}</p>
-      ) : lists.isError && !lists.data ? (
+      ) : query.isError && !query.data ? (
         <div
           role="alert"
           className="grid justify-items-start gap-3"
@@ -236,7 +219,7 @@ export function ShoppingPage({
           <p>{t('shopping.page.loadFailed')}</p>
           <Button
             variant="outline"
-            onClick={() => void lists.refetch()}
+            onClick={() => void query.refetch()}
           >
             {t('common.retry')}
           </Button>
@@ -256,7 +239,7 @@ export function ShoppingPage({
         </div>
       ) : mode === 'inventory' ? (
         <InventoryView
-          lists={shown}
+          lists={lists}
           categories={order.categories}
           onMoveCategory={order.move}
           onDone={() => setMode('list')}
@@ -264,7 +247,7 @@ export function ShoppingPage({
       ) : (
         <>
           <DayCards
-            lists={shown}
+            lists={lists}
             selectedId={selected.id}
             onSelect={onSelectList}
           />
@@ -274,7 +257,7 @@ export function ShoppingPage({
             me={me}
             onFinished={() => setMode('list')}
             list={selected}
-            otherLists={shown.filter((list) => list.id !== selected.id)}
+            otherLists={lists.filter((list) => list.id !== selected.id)}
             categories={order.categories}
             onMoveCategory={mode === 'shop' ? order.move : undefined}
           />
