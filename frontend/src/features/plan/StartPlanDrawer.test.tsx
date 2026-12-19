@@ -1,36 +1,39 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createQueryClient } from '@/integrations/tanstack-query/root-provider'
+import { serveMockBackend } from '@/test/mock-backend'
 import { tk } from '@/test/tk'
 import type { PlanLengthSuggestion } from './api'
 import { StartPlanDrawer } from './StartPlanDrawer'
 
-// What the backend answers; null makes the request fail.
-const api = vi.hoisted(() => ({
-  suggestion: null as PlanLengthSuggestion | null
-}))
+// What the backend answers for the suggestion; null makes it fail.
+let suggestion: PlanLengthSuggestion | null = null
 
-vi.mock('./api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./api')>()),
-  planLengthSuggestionQueryOptions: () => ({
-    queryKey: [
-      'plans',
-      'length-suggestion'
-    ],
-    queryFn: async () => {
-      if (!api.suggestion) throw new Error('501')
-      return api.suggestion
-    },
-    retry: false
+beforeEach(async () => {
+  await serveMockBackend({
+    intercept: (request) => {
+      if (!request.url.includes('/plans/length-suggestion')) return undefined
+      return suggestion
+        ? Response.json(suggestion)
+        : Response.json(
+            {
+              status: 501
+            },
+            {
+              status: 501
+            }
+          )
+    }
   })
-}))
+})
 
 afterEach(cleanup)
 
 function renderDrawer() {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={createQueryClient()}>
       <StartPlanDrawer
         open
         onOpenChange={() => {}}
@@ -42,7 +45,7 @@ function renderDrawer() {
 
 describe('StartPlanDrawer (#75)', () => {
   it("waits for the freezer's suggestion, then prefills the period", async () => {
-    api.suggestion = {
+    suggestion = {
       freezerDinners: 9,
       days: 9
     }
@@ -58,7 +61,7 @@ describe('StartPlanDrawer (#75)', () => {
   })
 
   it('opens with two weeks when the suggestion fails', async () => {
-    api.suggestion = null
+    suggestion = null
     renderDrawer()
     expect(
       await screen.findByText(

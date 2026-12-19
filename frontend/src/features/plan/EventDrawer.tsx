@@ -2,7 +2,7 @@ import { useOrganization } from '@clerk/react'
 import { useQuery } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
-import { problemCode } from '@/api/problem'
+import type { ProblemCode } from '@/api/generated/types.gen'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
 import type { Recipe } from '@/features/recipes/api'
@@ -22,7 +22,8 @@ import {
 } from './dates'
 import { decidingEvent } from './day-kind'
 import { EventForm } from './EventForm'
-import { type PlanEvent, useDeleteEvent, useSaveEvent } from './events-api'
+import { usePlanEdit } from './edits'
+import type { PlanEvent } from './events-api'
 import { FRIDGE_DAYS } from './leftovers'
 
 /** Which day, and which event on it; kept while the drawer animates closed. */
@@ -56,8 +57,10 @@ const CONFLICT_CODES = [
  * What went wrong saving: a 409 says which rule the event broke (#207),
  * anything else is a plain failure.
  */
-export function conflictMessage(error: unknown, t: TFunction): string {
-  const code = problemCode(error)
+export function conflictMessage(
+  code: ProblemCode | undefined,
+  t: TFunction
+): string {
   return code && (CONFLICT_CODES as readonly string[]).includes(code)
     ? t(
         `planForms.eventDrawer.conflict.${code as (typeof CONFLICT_CODES)[number]}`
@@ -75,8 +78,8 @@ export function EventDrawer({
   recipes
 }: EventDrawerProps) {
   const { t } = useTranslation()
-  const save = useSaveEvent()
-  const remove = useDeleteEvent()
+  const edit = usePlanEdit()
+  const { state } = edit
   const { organization } = useOrganization()
   const settings = useQuery({
     ...settingsQueryOptions(organization?.id ?? ''),
@@ -88,10 +91,7 @@ export function EventDrawer({
   })
   const setOpen = (next: boolean) => {
     // A failed attempt isn't shown the next time the drawer opens.
-    if (!next) {
-      save.reset()
-      remove.reset()
-    }
+    if (!next) edit.reset()
     onOpenChange(next)
   }
   const event = target?.event
@@ -189,33 +189,38 @@ export function EventDrawer({
             ] ?? null
           }
           error={
-            save.isError
-              ? conflictMessage(save.error, t)
-              : remove.isError
+            state.status !== 'failed'
+              ? undefined
+              : state.edit.kind === 'deleteEvent'
                 ? t('planForms.eventDrawer.removeFailed')
-                : undefined
+                : conflictMessage(state.problem, t)
           }
-          deleting={remove.isPending}
+          deleting={
+            state.status === 'pending' && state.edit.kind === 'deleteEvent'
+          }
           onCancel={() => setOpen(false)}
           onDelete={
             event
-              ? () =>
-                  remove.mutate(event, {
-                    onSuccess: () => setOpen(false)
-                  })
+              ? async () => {
+                  if (
+                    await edit.run({
+                      kind: 'deleteEvent',
+                      eventId: event.id
+                    })
+                  )
+                    setOpen(false)
+                }
               : undefined
           }
           onSubmit={async (input) => {
-            remove.reset()
-            try {
-              await save.mutateAsync({
-                id: event?.id,
+            if (
+              await edit.run({
+                kind: 'saveEvent',
+                eventId: event?.id,
                 input
               })
+            )
               setOpen(false)
-            } catch {
-              // Shown through save.isError.
-            }
           }}
         />
       ) : null}

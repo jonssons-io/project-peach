@@ -1,61 +1,36 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { REC_KOTTFARSSAS } from '@/api/mock-ids'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
+import { createQueryClient } from '@/integrations/tanstack-query/root-provider'
+import { type MockBackend, serveMockBackend } from '@/test/mock-backend'
 import { tk } from '@/test/tk'
 import { eventKindLabel } from './events'
-import type { PlanEvent } from './events-api'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
 
-const mutate = vi.fn()
-let events: PlanEvent[] = []
+let backend: MockBackend
 
-vi.mock('./days-api', () => ({
-  dayCandidatesQueryOptions: (date: string) => ({
-    queryKey: [
-      'day-candidates',
-      date
-    ],
-    queryFn: async () => [
-      {
-        recipeId: REC_KOTTFARSSAS,
-        coverage: 'none',
-        packs: [],
-        brokenRules: []
-      }
+beforeEach(async () => {
+  vi.useFakeTimers({
+    toFake: [
+      'Date'
     ]
-  }),
-  usePlaceDayDinner: () => ({
-    mutate,
-    reset: vi.fn(),
-    isPending: false,
-    isError: false
   })
-}))
-
-vi.mock('./events-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./events-api')>()),
-  eventsQueryOptions: () => ({
-    queryKey: [
-      'events'
-    ],
-    queryFn: async () => events
-  })
-}))
+  vi.setSystemTime(new Date(2026, 11, 13, 12))
+  backend = await serveMockBackend()
+})
 
 afterEach(() => {
   cleanup()
-  mutate.mockReset()
-  events = []
+  vi.useRealTimers()
 })
 
 function renderDay() {
   const { ingredients, proteinFamilies } = seedData()
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={createQueryClient()}>
       <SlotPickerDrawer
         open
         onOpenChange={vi.fn()}
@@ -90,14 +65,11 @@ describe('SlotPickerDrawer on a day outside a plan (#136)', () => {
   })
 
   it('says why a no-dinner day takes no dinner, and disables picking', async () => {
-    events = [
-      {
-        id: 'e1',
-        date: '2026-12-15',
-        kind: 'noDinner',
-        note: null
-      } as PlanEvent
-    ]
+    await backend.send('POST', '/api/v1/events', {
+      date: '2026-12-15',
+      kind: 'noDinner',
+      note: null
+    })
     renderDay()
     expect(
       await screen.findByText(

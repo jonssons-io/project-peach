@@ -9,7 +9,8 @@ import {
 import type { Recipe } from '@/features/recipes/api'
 import type { Plan } from './api'
 import { daysOf, formatWeekdayAndDay, today as todayOf } from './dates'
-import { plannedDaysQueryOptions, useRemoveDayDinner } from './days-api'
+import { plannedDaysQueryOptions } from './days-api'
+import { usePlanEdit } from './edits'
 import { eventsQueryOptions } from './events-api'
 import { PlanWeeks } from './PlanWeeks'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
@@ -45,7 +46,9 @@ export function DaysWeeks({
   // A day's conditions: a no-dinner or leftovers day takes no dinner (422), and
   // isn't listed as planned outside a plan, so it'd look empty.
   const events = useQuery(eventsQueryOptions(from, to))
-  const remove = useRemoveDayDinner()
+  // A day here is the plan's or added by hand: with no plan id, edits.ts
+  // sends it to the day itself.
+  const edit = usePlanEdit()
   // The date stays set while the drawer animates closed.
   const [picker, setPicker] = useState<{
     open: boolean
@@ -105,7 +108,7 @@ export function DaysWeeks({
       {planned.data.every((day) => !day.dinner) ? (
         <p className="text-muted-foreground text-sm">{emptyText}</p>
       ) : null}
-      {remove.isError ? (
+      {edit.state.status === 'failed' ? (
         <p
           role="alert"
           className="text-destructive text-sm"
@@ -119,7 +122,7 @@ export function DaysWeeks({
         today={today}
         events={events.data}
         showPast={showPast}
-        busy={remove.isPending}
+        busy={edit.state.status === 'pending'}
         ingredients={ingredients.data}
         proteinFamilies={proteinFamilies.data}
         onPickRecipe={(date) =>
@@ -128,12 +131,12 @@ export function DaysWeeks({
             date
           })
         }
-        onClear={(date) => {
-          remove.reset()
-          remove.mutate({
+        onClear={(date) =>
+          edit.run({
+            kind: 'clear',
             date
           })
-        }}
+        }
       />
       <SlotPickerDrawer
         open={picker.open}

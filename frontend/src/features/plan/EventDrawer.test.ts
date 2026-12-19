@@ -5,66 +5,26 @@ import { conflictMessage } from './EventDrawer'
 
 describe('conflictMessage (#207)', () => {
   it('gives each 409 code its own message', () => {
-    expect(
-      conflictMessage(
-        {
-          code: 'eventKindTaken'
-        },
-        t
-      )
-    ).toBe(tk('planForms.eventDrawer.conflict.eventKindTaken'))
-    expect(
-      conflictMessage(
-        {
-          code: 'eventKindsClash'
-        },
-        t
-      )
-    ).toBe(tk('planForms.eventDrawer.conflict.eventKindsClash'))
-    expect(
-      conflictMessage(
-        {
-          code: 'leftoversSourceInUse'
-        },
-        t
-      )
-    ).toBe(tk('planForms.eventDrawer.conflict.leftoversSourceInUse'))
-    expect(
-      conflictMessage(
-        {
-          code: 'leftoversSourceNotCooking'
-        },
-        t
-      )
-    ).toBe(tk('planForms.eventDrawer.conflict.leftoversSourceNotCooking'))
-    expect(
-      conflictMessage(
-        {
-          code: 'mealReserved'
-        },
-        t
-      )
-    ).toBe(tk('planForms.eventDrawer.conflict.mealReserved'))
+    expect(conflictMessage('eventKindTaken', t)).toBe(
+      tk('planForms.eventDrawer.conflict.eventKindTaken')
+    )
+    expect(conflictMessage('eventKindsClash', t)).toBe(
+      tk('planForms.eventDrawer.conflict.eventKindsClash')
+    )
+    expect(conflictMessage('leftoversSourceInUse', t)).toBe(
+      tk('planForms.eventDrawer.conflict.leftoversSourceInUse')
+    )
+    expect(conflictMessage('leftoversSourceNotCooking', t)).toBe(
+      tk('planForms.eventDrawer.conflict.leftoversSourceNotCooking')
+    )
+    expect(conflictMessage('mealReserved', t)).toBe(
+      tk('planForms.eventDrawer.conflict.mealReserved')
+    )
   })
 
-  it('falls back to the plain message without a known code', () => {
+  it('falls back to the plain message without an event code', () => {
     const plain = tk('planForms.eventDrawer.saveFailed')
-    expect(
-      conflictMessage(
-        {
-          status: 422
-        },
-        t
-      )
-    ).toBe(plain)
-    expect(
-      conflictMessage(
-        {
-          code: 'somethingNew'
-        },
-        t
-      )
-    ).toBe(plain)
-    expect(conflictMessage(new Error('offline'), t)).toBe(plain)
+    expect(conflictMessage(undefined, t)).toBe(plain)
+    expect(conflictMessage('duplicateName', t)).toBe(plain)
   })
 })

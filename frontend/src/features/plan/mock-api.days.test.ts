@@ -4,8 +4,8 @@ import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
 import type { Plan, PlanDay } from './api'
 import { addDays, today } from './dates'
+import type { SlotCandidate } from './days-api'
 import { createPlanMockHandler } from './mock-api'
-import type { SlotCandidate } from './slot-picker-api'
 
 const base = 'http://api.test/api/v1'
 const json = (method: string, body?: unknown) => ({

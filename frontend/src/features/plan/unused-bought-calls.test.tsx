@@ -1,29 +1,18 @@
 // @vitest-environment jsdom
-// Each change of the active plan's dinners shows the warning it answered
-// with, re-reads the shopping lists and goes through the shopping queue
-// (#80, #301). The hooks don't do the first two themselves: the app's
-// QueryClient does, for any answer with `unusedBought` (#310), so these
-// tests use that QueryClient.
-import { QueryClientProvider } from '@tanstack/react-query'
+// A plan edit's answer carries the warning about bought goods it left unused
+// (#80, #301), and the app's QueryClient shows it and re-reads the shopping
+// lists, whichever edit it was (#310). Through the fetch seam, with the
+// answers set here: which edits answer with what is the contract's, checked
+// by the contract scenarios (change-after-shopping.scenario.ts).
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { client } from '@/api/generated/client.gen'
 import type { UnusedBought } from '@/api/generated/types.gen'
-import {
-  SHOPPING_QUEUE,
-  shoppingListsQueryOptions
-} from '@/features/shopping/api'
+import { shoppingListsQueryOptions } from '@/features/shopping/api'
 import { createQueryClient } from '@/integrations/tanstack-query/root-provider'
-import {
-  type CurrentPlans,
-  currentPlansQueryOptions,
-  type Plan,
-  useStartPlan,
-  useSwapPlanDays
-} from './api'
-import { useClearPlannedDinners } from './clear-api'
-import { usePlaceDayDinner, useRemoveDayDinner } from './days-api'
-import { useDeleteEvent } from './events-api'
+import { type PlanEdit, usePlanEdit } from './edits'
 import { dismissUnusedBought, useUnusedBought } from './unused-bought'
 
 const warning: UnusedBought = {
@@ -45,282 +34,132 @@ const warning: UnusedBought = {
   mayGoStale: []
 }
 
-const answer = vi.hoisted(() => ({
-  body: {} as Record<string, unknown>
-}))
+/** What the next change is answered with. Reads answer an empty list. */
+let answer: unknown
+let listReads = 0
 
-vi.mock('@/api/generated/client.gen', () => {
-  const send = async () => ({
-    data: answer.body
-  })
-  return {
-    client: {
-      get: send,
-      put: send,
-      post: send,
-      delete: send
+beforeEach(() => {
+  listReads = 0
+  client.setConfig({
+    baseUrl: 'http://backend.test',
+    fetch: async (input: RequestInfo | URL) => {
+      const request = input as Request
+      if (request.method === 'GET') {
+        if (new URL(request.url).pathname === '/api/v1/shopping-lists') {
+          listReads += 1
+        }
+        return Response.json([])
+      }
+      return Response.json(answer)
     }
-  }
+  })
 })
 
 afterEach(() => dismissUnusedBought())
 
-function setup<T>(hook: () => T) {
+function setup() {
   const queryClient = createQueryClient()
-  const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
-  const rendered = renderHook(
+  const { result } = renderHook(
     () => ({
-      mutation: hook(),
-      warning: useUnusedBought()
+      edit: usePlanEdit(),
+      warning: useUnusedBought(),
+      lists: useQuery(shoppingListsQueryOptions())
     }),
     {
       wrapper
     }
   )
-  const listsReread = () =>
-    invalidate.mock.calls.some(
-      ([filters]) =>
-        JSON.stringify(filters?.queryKey) ===
-        JSON.stringify(shoppingListsQueryOptions().queryKey)
-    )
+  const run = async (edit: PlanEdit, body: unknown) => {
+    answer = body
+    await act(() => result.current.edit.run(edit))
+  }
   return {
-    ...rendered,
-    queryClient,
-    listsReread
+    result,
+    run
   }
 }
 
-describe('changes that answer with unusedBought', () => {
-  it('a hand-added day: placing a dinner shows the warning and re-reads the lists', async () => {
-    answer.body = {
-      date: '2026-12-21',
-      dinner: null,
-      unusedBought: warning
-    }
-    const { result, listsReread } = setup(() => usePlaceDayDinner())
-    act(() =>
-      result.current.mutation.mutate({
-        date: '2026-12-21',
-        recipeId: 'r2'
-      })
-    )
-    await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true))
-    expect(result.current.warning).toEqual(warning)
-    expect(listsReread()).toBe(true)
-  })
+const place: PlanEdit = {
+  kind: 'place',
+  date: '2026-12-21',
+  recipeId: 'r2'
+}
 
-  it('a hand-added day: removing a dinner with null hides an earlier warning', async () => {
-    answer.body = {
-      unusedBought: warning
-    }
-    const { result } = setup(() => ({
-      place: usePlaceDayDinner(),
-      remove: useRemoveDayDinner()
-    }))
-    act(() =>
-      result.current.mutation.place.mutate({
-        date: '2026-12-21',
-        recipeId: 'r2'
-      })
-    )
-    await waitFor(() => expect(result.current.warning).toEqual(warning))
-    answer.body = {
+it('shows the warning an edit answered with, and re-reads the lists', async () => {
+  const { result, run } = setup()
+  await waitFor(() => expect(result.current.lists.isSuccess).toBe(true))
+  const before = listReads
+  await run(place, {
+    date: '2026-12-21',
+    dinner: null,
+    unusedBought: warning
+  })
+  expect(result.current.warning).toEqual(warning)
+  expect(listReads).toBeGreaterThan(before)
+})
+
+it('a later edit of the active plan that answers null hides it', async () => {
+  const { result, run } = setup()
+  await run(place, {
+    unusedBought: warning
+  })
+  await run(
+    {
+      kind: 'clear',
+      date: '2026-12-21'
+    },
+    {
       unusedBought: null
     }
-    act(() =>
-      result.current.mutation.remove.mutate({
-        date: '2026-12-21'
-      })
-    )
-    await waitFor(() =>
-      expect(result.current.mutation.remove.isSuccess).toBe(true)
-    )
-    expect(result.current.warning).toBeNull()
-  })
+  )
+  expect(result.current.warning).toBeNull()
+})
 
-  it('clearing all shows the warning and re-reads the lists', async () => {
-    answer.body = {
-      active: null,
-      draft: null,
-      unusedBought: warning
-    }
-    const { result, listsReread } = setup(() => useClearPlannedDinners())
-    act(() => result.current.mutation.mutate())
-    await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true))
-    expect(result.current.warning).toEqual(warning)
-    expect(listsReread()).toBe(true)
+it('an edit of a draft leaves the warning alone', async () => {
+  const { result, run } = setup()
+  await run(place, {
+    unusedBought: warning
   })
-
-  it('removing an event reads the warning from the 200 body', async () => {
-    answer.body = {
-      unusedBought: warning
-    }
-    const { result, listsReread } = setup(() => useDeleteEvent())
-    act(() =>
-      result.current.mutation.mutate({
-        id: 'e1',
-        date: '2026-12-21',
-        kind: 'noDinner',
-        note: null
-      })
-    )
-    await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true))
-    expect(result.current.warning).toEqual(warning)
-    expect(listsReread()).toBe(true)
-  })
-
-  it('an edit of the active plan shows the warning and keeps it out of the cached plan', async () => {
-    answer.body = {
-      id: 'plan',
-      status: 'active',
-      days: [],
-      unusedBought: warning
-    }
-    const { result, queryClient } = setup(() => useSwapPlanDays())
-    queryClient.setQueryData<CurrentPlans>(
-      currentPlansQueryOptions().queryKey,
-      {
-        active: null,
-        draft: null
-      }
-    )
-    act(() =>
-      result.current.mutation.mutate({
-        plan: {
-          id: 'plan'
-        } as Plan,
-        from: '2026-12-21',
-        to: '2026-12-22'
-      })
-    )
-    await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true))
-    expect(result.current.warning).toEqual(warning)
-    const cached = queryClient.getQueryData<CurrentPlans>(
-      currentPlansQueryOptions().queryKey
-    )
-    expect(cached?.active).toEqual({
-      id: 'plan',
-      status: 'active',
-      days: []
-    })
-  })
-
-  it('an edit of a draft leaves the warning alone', async () => {
-    answer.body = {
-      unusedBought: warning
-    }
-    const { result } = setup(() => ({
-      place: usePlaceDayDinner(),
-      swap: useSwapPlanDays()
-    }))
-    act(() =>
-      result.current.mutation.place.mutate({
-        date: '2026-12-21',
-        recipeId: 'r2'
-      })
-    )
-    await waitFor(() => expect(result.current.warning).toEqual(warning))
-    answer.body = {
+  await run(
+    {
+      kind: 'swap',
+      planId: 'draft',
+      from: '2026-12-21',
+      to: '2026-12-22'
+    },
+    {
       id: 'draft',
       status: 'draft',
       days: [],
       unusedBought: null
     }
-    act(() =>
-      result.current.mutation.swap.mutate({
-        plan: {
-          id: 'draft'
-        } as Plan,
-        from: '2026-12-21',
-        to: '2026-12-22'
-      })
-    )
-    await waitFor(() =>
-      expect(result.current.mutation.swap.isSuccess).toBe(true)
-    )
-    expect(result.current.warning).toEqual(warning)
-  })
+  )
+  expect(result.current.warning).toEqual(warning)
+})
 
-  it('an answer without the field leaves the warning and the lists alone', async () => {
-    answer.body = {
-      unusedBought: warning
-    }
-    const { result, queryClient } = setup(() => ({
-      place: usePlaceDayDinner(),
-      start: useStartPlan()
-    }))
-    act(() =>
-      result.current.mutation.place.mutate({
-        date: '2026-12-21',
-        recipeId: 'r2'
-      })
-    )
-    await waitFor(() => expect(result.current.warning).toEqual(warning))
-    // Starting a draft answers with the draft alone.
-    answer.body = {
-      id: 'draft',
-      status: 'draft',
-      days: []
-    }
-    // The same spy as setup's: only what starting does counts.
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
-    invalidate.mockClear()
-    act(() =>
-      result.current.mutation.start.mutate({
+it('an answer without the field leaves the warning alone', async () => {
+  const { result, run } = setup()
+  await run(place, {
+    unusedBought: warning
+  })
+  // Starting a draft answers with the draft alone.
+  await run(
+    {
+      kind: 'start',
+      period: {
         firstDay: '2026-12-21',
         lastDay: '2026-12-27',
         keepLaterDinners: true
-      })
-    )
-    await waitFor(() =>
-      expect(result.current.mutation.start.isSuccess).toBe(true)
-    )
-    expect(result.current.warning).toEqual(warning)
-    // The refresh after starting re-reads the lists itself, once.
-    const listReads = invalidate.mock.calls.filter(
-      ([filters]) =>
-        JSON.stringify(filters?.queryKey) ===
-        JSON.stringify(shoppingListsQueryOptions().queryKey)
-    )
-    expect(listReads).toHaveLength(1)
-  })
-
-  it('every one of them goes through the shopping queue', async () => {
-    answer.body = {
-      unusedBought: null
+      }
+    },
+    {
+      id: 'draft',
+      status: 'draft',
+      days: []
     }
-    const { result, queryClient } = setup(() => ({
-      place: usePlaceDayDinner(),
-      remove: useRemoveDayDinner(),
-      clear: useClearPlannedDinners(),
-      deleteEvent: useDeleteEvent()
-    }))
-    act(() => {
-      result.current.mutation.place.mutate({
-        date: '2026-12-21',
-        recipeId: 'r2'
-      })
-      result.current.mutation.remove.mutate({
-        date: '2026-12-21'
-      })
-      result.current.mutation.clear.mutate()
-      result.current.mutation.deleteEvent.mutate({
-        id: 'e1',
-        date: '2026-12-21',
-        kind: 'noDinner',
-        note: null
-      })
-    })
-    const mutations = queryClient.getMutationCache().getAll()
-    expect(mutations).toHaveLength(4)
-    for (const mutation of mutations) {
-      expect(mutation.options.scope).toEqual(SHOPPING_QUEUE)
-    }
-    await waitFor(() =>
-      expect(result.current.mutation.deleteEvent.isSuccess).toBe(true)
-    )
-  })
+  )
+  expect(result.current.warning).toEqual(warning)
 })

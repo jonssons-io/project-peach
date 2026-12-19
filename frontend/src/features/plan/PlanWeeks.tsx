@@ -76,11 +76,11 @@ import {
   weeksOf
 } from './dates'
 import { dayAllows, dayKind } from './day-kind'
+import { candidatesQueryOptions } from './days-api'
 import { dayName, eventKindLabel, eventSummary, sortEvents } from './events'
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { packsSummary, plannedPackLines } from './freezer-packs'
 import { leftoversDaysFor } from './leftovers'
-import { slotCandidatesQueryOptions } from './slot-picker-api'
 import { candidateRuleLabel, noSuitableOptionLines } from './slot-rules'
 
 type PlanWeeksProps = {
@@ -852,7 +852,7 @@ function RerollItem({
   onReroll: () => void
 }) {
   const { t } = useTranslation()
-  const candidates = useQuery(slotCandidatesQueryOptions(planId, date))
+  const candidates = useQuery(candidatesQueryOptions(planId, date))
   // Until the candidates are in, the item stays usable; a failed re-roll
   // shows an alert instead.
   const none =

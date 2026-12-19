@@ -1,6 +1,6 @@
 // Events use the client generated from backend/openapi/peach.yaml (#60's
-// contract, PR #198; live in production since 13 December 2026). The query
-// options and hooks below are the only thing the UI imports.
+// contract, PR #198; live in production since 13 December 2026). Adding,
+// changing and removing one are plan edits (edits.ts).
 //
 // An event belongs to the household and a date, not to a plan. A day has at
 // most one event of each kind; "no dinner" stands alone, and "need
@@ -13,23 +13,14 @@
 //
 // Every change answers with `unusedBought` (#80), null when it leaves nothing
 // bought over (see unused-bought.ts). Delete answers 200 with only that.
-import {
-  queryOptions,
-  useMutation,
-  useQueryClient
-} from '@tanstack/react-query'
+import { queryOptions } from '@tanstack/react-query'
 import * as sdk from '@/api/generated/sdk.gen'
 import type {
   LeftoversSource,
   PlanEvent,
-  PlanEventInput,
-  PlanEventWithUnusedBought,
-  UnusedBoughtAnswer
+  PlanEventInput
 } from '@/api/generated/types.gen'
-import { freezerPacksQueryOptions } from '@/features/freezer/api'
-import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
-import { SHOPPING_QUEUE } from '@/features/shopping/api'
-import { currentPlansQueryOptions } from './api'
+import { cachedKeys } from '@/api/stale'
 
 export type { LeftoversSource, PlanEvent, PlanEventInput }
 
@@ -63,96 +54,12 @@ export async function listEvents(from: string, to: string) {
   return data
 }
 
-export async function createEvent(
-  body: PlanEventInput
-): Promise<PlanEventWithUnusedBought> {
-  const { data } = await sdk.createEvent({
-    body,
-    throwOnError: true
-  })
-  return data
-}
-
-export async function updateEvent(
-  eventId: string,
-  body: PlanEventInput
-): Promise<PlanEventWithUnusedBought> {
-  const { data } = await sdk.updateEvent({
-    path: {
-      eventId
-    },
-    body,
-    throwOnError: true
-  })
-  return data
-}
-
-export async function deleteEvent(
-  eventId: string
-): Promise<UnusedBoughtAnswer> {
-  const { data } = await sdk.deleteEvent({
-    path: {
-      eventId
-    },
-    throwOnError: true
-  })
-  return data
-}
-
 export const eventsQueryOptions = (from: string, to: string) =>
   queryOptions({
     queryKey: [
-      'events',
+      ...cachedKeys.events,
       from,
       to
     ],
     queryFn: () => listEvents(from, to)
   })
-
-/**
- * Events change the plan days they touch, and leftovers reserve freezer
- * meals, so they're fetched again. A changed day in the active plan changes
- * its shopping lists too (#81), and may leave bought ingredients unused: the
- * app's QueryClient re-reads those and shows the warning (`afterChangeAnswer`).
- */
-function useRefresh() {
-  const queryClient = useQueryClient()
-  return () =>
-    Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: [
-          'events'
-        ]
-      }),
-      queryClient.invalidateQueries({
-        queryKey: currentPlansQueryOptions().queryKey
-      }),
-      queryClient.invalidateQueries({
-        queryKey: freezerMealsQueryOptions().queryKey
-      }),
-      // A day of the active plan holds its packs (#20).
-      queryClient.invalidateQueries({
-        queryKey: freezerPacksQueryOptions().queryKey
-      })
-    ])
-}
-
-/** Adds the event, or changes it when `id` is given. */
-export function useSaveEvent() {
-  const refresh = useRefresh()
-  return useMutation({
-    mutationFn: ({ id, input }: { id?: string; input: PlanEventInput }) =>
-      id ? updateEvent(id, input) : createEvent(input),
-    scope: SHOPPING_QUEUE,
-    onSuccess: refresh
-  })
-}
-
-export function useDeleteEvent() {
-  const refresh = useRefresh()
-  return useMutation({
-    mutationFn: (event: PlanEvent) => deleteEvent(event.id),
-    scope: SHOPPING_QUEUE,
-    onSuccess: refresh
-  })
-}

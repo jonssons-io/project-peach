@@ -4,11 +4,11 @@ import { DrawerShell } from '@/components/drawer/DrawerShell'
 import {
   type Plan,
   planLengthSuggestionQueryOptions,
-  type StartPlanBody,
-  useStartPlan
+  type StartPlanBody
 } from './api'
 import { addDays, today } from './dates'
 import { HAND_ADDED_WINDOW_DAYS, plannedDaysQueryOptions } from './days-api'
+import { usePlanEdit } from './edits'
 import { StartPlanForm, type StartPlanFormProps } from './StartPlanForm'
 
 /**
@@ -68,7 +68,7 @@ export function StartPlanDrawer({
   onStarted
 }: StartPlanDrawerProps) {
   const { t } = useTranslation()
-  const start = useStartPlan()
+  const start = usePlanEdit()
   const setOpen = (next: boolean) => {
     // A failed attempt isn't shown the next time the drawer opens.
     if (!next) start.reset()
@@ -95,15 +95,17 @@ export function StartPlanDrawer({
           today={today()}
           period={period}
           confirmed={confirmed}
-          saveFailed={start.isError}
+          saveFailed={start.state.status === 'failed'}
           onCancel={() => setOpen(false)}
           onSubmit={async (value) => {
-            try {
-              await start.mutateAsync(value)
+            if (
+              await start.run({
+                kind: 'start',
+                period: value
+              })
+            ) {
               setOpen(false)
               onStarted?.()
-            } catch {
-              // Shown through start.isError.
             }
           }}
         />

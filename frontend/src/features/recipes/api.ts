@@ -15,6 +15,7 @@ import type {
   RecipeInput
 } from '@/api/generated/types.gen'
 import { isConflict } from '@/api/problem'
+import { cachedKeys } from '@/api/stale'
 
 export type {
   BaseUnitAmount,
@@ -131,16 +132,14 @@ export async function deleteRecipe(recipeId: string): Promise<void> {
 
 export const recipesQueryOptions = () =>
   queryOptions({
-    queryKey: [
-      'recipes'
-    ],
+    queryKey: cachedKeys.recipes,
     queryFn: listRecipes
   })
 
 export const recipeQueryOptions = (recipeId: string) =>
   queryOptions({
     queryKey: [
-      'recipes',
+      ...cachedKeys.recipes,
       recipeId
     ],
     queryFn: () => getRecipe(recipeId)
@@ -179,37 +178,11 @@ export function useDeleteRecipe() {
       queryClient.removeQueries({
         queryKey: recipeQueryOptions(recipe.id).queryKey
       })
-      return Promise.all([
-        // Every recipe: those that had it as a side no longer do.
-        queryClient.invalidateQueries({
-          queryKey: recipesQueryOptions().queryKey
-        }),
-        // Days from today on that had the recipe become unplanned (#159),
-        // and their ingredients leave the shopping lists. The keys are
-        // written out to avoid importing the plan and shopping features.
-        queryClient.invalidateQueries({
-          queryKey: [
-            'plans'
-          ]
-        }),
-        queryClient.invalidateQueries({
-          queryKey: [
-            'shopping-lists'
-          ]
-        }),
-        // The days give their packs and boxes back, and the recipe's eaten
-        // boxes go with it (#277).
-        queryClient.invalidateQueries({
-          queryKey: [
-            'freezer-packs'
-          ]
-        }),
-        queryClient.invalidateQueries({
-          queryKey: [
-            'freezer-meals'
-          ]
-        })
-      ])
+      // Every recipe (those that had it as a side no longer do), and the
+      // days that had it: see `recipeDeleted` in src/api/stale.ts.
+    },
+    meta: {
+      change: 'recipeDeleted'
     }
   })
 }

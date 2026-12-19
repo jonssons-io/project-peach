@@ -14,6 +14,14 @@ _Avoid_: pending op, mutation, offline edit
 A line of queued changes that must reach the server in the order they were made, one at a time. Ticks, Handla klart and plan edits share one lane, because what the server works out from a plan edit depends on what was bought before it.
 _Avoid_: queue (for the line itself), scope
 
+**Plan edit**:
+A change to what the household's days eat: starting, confirming, discarding or clearing a plan, picking, clearing, swapping or re-rolling a day's dinner, changing its side or extra servings, eating ready-made boxes, or adding, changing or removing an event. The member names the edit; whether it goes to a plan's day or to a day added by hand follows from the day. Plan edits are sent in the same lane as ticks and Handla klart, and one made offline is sent after a reload.
+_Avoid_: mutation, plan change (for an event or a hand-added day too)
+
+**Stale**:
+Cached data a change has made out of date. Each kind of change makes a fixed set of data stale (a plan edit: the plans, the planned days, the candidates, the events, the freezer and the shopping lists), and stale data on screen is read again at once.
+_Avoid_: dirty, invalidated (the library's word)
+
 **Dropped change**:
 A queued change that will never be saved: the server turned it down because the household's data changed meanwhile, or it couldn't be sent. It leaves the queue, and the member is told.
 _Avoid_: failed change, lost change, rejected change (rejection is one of the two ways a change is dropped)
