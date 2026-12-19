@@ -10,6 +10,13 @@
 #
 # - Pull request: `verify` only. Nothing is pushed.
 # - Push to main, or a run by hand (Actions, backend, Run workflow): `verify`, then `publish`.
+#
+# Network steps (#306): every image pull and push, the registry logins and the image builds run through
+# .github/scripts/net-retry.sh, which retries a network failure (rate limit, registry 5xx, timeout, DNS,
+# dropped connection, lost layer blob) up to three times with a backoff and returns any other failure at
+# once. Tests, lint, the stack's health and a failing build step are never retried. Docker Hub pulls are
+# authenticated when the repository variable DOCKERHUB_USERNAME and secret DOCKERHUB_TOKEN exist, and
+# anonymous otherwise. A failed write to the build cache is a warning, not a failure.
 name: backend
 
 "on":
@@ -17,11 +24,13 @@ name: backend
     paths:
       - "backend/**"
       - ".github/workflows/backend.yaml"
+      - ".github/scripts/**"
   push:
     branches: [main]
     paths:
       - "backend/**"
       - ".github/workflows/backend.yaml"
+      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions: {}
@@ -40,6 +49,9 @@ defaults:
 env:
   API_IMAGE: ghcr.io/jonssons-io/project-peach-api
   MIGRATIONS_IMAGE: ghcr.io/jonssons-io/project-peach-migrations
+  NET_RETRY: ${{ github.workspace }}/.github/scripts/net-retry.sh
+  # The image setup-buildx-action used for the builder's BuildKit container
+  BUILDKIT_IMAGE: moby/buildkit:buildx-stable-1
 
 jobs:
   # Lint, unit tests, both image builds, integration tests against the local compose stack, and the
@@ -51,6 +63,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # The retry wrapper the network steps use: a network failure is retried, a real one (a failing RUN
+      # step or test, a missing image) is returned on the first attempt.
+      - name: net-retry self-test
+        working-directory: .
+        run: .github/scripts/net-retry.test.sh
 
       # The same uv as backend/Dockerfile
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
@@ -79,42 +97,71 @@ jobs:
           uv run ruff check
           uv run ruff format --check
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      # Optional: without the variable and secret (before they're created, or on a Dependabot or fork pull
+      # request) Docker Hub pulls are anonymous and only the retries help. The token goes to docker login over
+      # stdin and never appears on a command line or in the log.
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set +x
+          if [[ -z "$DOCKERHUB_USERNAME" || -z "$DOCKERHUB_TOKEN" ]]; then
+            echo "::notice::No Docker Hub credentials in this run; Docker Hub pulls are anonymous"
+            exit 0
+          fi
+          # shellcheck disable=SC2016  # the token is expanded by the inner shell, never on a command line
+          "$NET_RETRY" bash -c 'printf "%s" "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin docker.io'
+
+      # The builder setup-buildx-action made, with its BuildKit image pulled through the retry first: buildx
+      # uses the local image when its own pull fails.
+      - name: Set up the builder
+        run: |
+          "$NET_RETRY" docker pull --quiet "$BUILDKIT_IMAGE"
+          docker buildx create --name peach --driver docker-container --driver-opt "image=$BUILDKIT_IMAGE" --use --bootstrap
+
+      # docker buildx build finds the Actions cache through variables a run step doesn't get. They go to a
+      # file only the build steps read, removed after them.
+      - name: Expose the Actions cache to the builds
+        uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71  # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const names = ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2'];
+            const lines = names.filter((name) => process.env[name]).map((name) => `${name}=${process.env[name]}\n`);
+            fs.writeFileSync(`${process.env.RUNNER_TEMP}/gha-cache.env`, lines.join(''), { mode: 0o600 });
 
       # Tagged peach-api, the name compose gives the api service it would build in the project peach
       # (COMPOSE_PROJECT_NAME, set below), so the stack below runs this image instead of building another.
       - name: Build the API image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        with:
-          context: backend
-          file: backend/Dockerfile
-          platforms: linux/amd64
-          provenance: false
-          load: true
-          tags: peach-api
-          build-args: APP_VERSION=${{ steps.tag.outputs.tag }}
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,scope=api,mode=max
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          while IFS='=' read -r name value; do export "$name=$value"; done < "$RUNNER_TEMP/gha-cache.env"
+          "$NET_RETRY" docker buildx build --progress plain --platform linux/amd64 --provenance false \
+            --file Dockerfile --tag peach-api --load --build-arg "APP_VERSION=$TAG" \
+            --cache-from type=gha,scope=api --cache-to type=gha,scope=api,mode=max,ignore-error=true .
 
       - name: Build the migrations image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        with:
-          context: backend
-          file: backend/migrations.Dockerfile
-          platforms: linux/amd64
-          provenance: false
-          load: true
-          tags: peach-migrations
-          cache-from: type=gha,scope=migrations
-          cache-to: type=gha,scope=migrations,mode=max
+        run: |
+          while IFS='=' read -r name value; do export "$name=$value"; done < "$RUNNER_TEMP/gha-cache.env"
+          "$NET_RETRY" docker buildx build --progress plain --platform linux/amd64 --provenance false \
+            --file migrations.Dockerfile --tag peach-migrations --load \
+            --cache-from type=gha,scope=migrations --cache-to type=gha,scope=migrations,mode=max,ignore-error=true .
 
+      - name: Remove the Actions cache file
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/gha-cache.env"
+
+      # Only the pull is retried; the stack's start and health checks are not.
       - name: Start the local stack
         id: stack
         run: |
           cp .env.local.example .env.local
           sed -i 's/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=peach/' .env.local
           cp .env.test.example .env.test
-          docker compose --env-file .env.local up -d --no-build --wait --wait-timeout 180
+          "$NET_RETRY" docker compose --env-file .env.local pull --quiet --ignore-buildable
+          docker compose --env-file .env.local up -d --no-build --pull never --wait --wait-timeout 180
 
       - name: Integration tests
         run: ./scripts/run_integration_tests.sh
@@ -149,13 +196,47 @@ jobs:
         id: tag
         run: echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      # Optional: without the variable and secret (before they're created, or on a Dependabot or fork pull
+      # request) Docker Hub pulls are anonymous and only the retries help. The token goes to docker login over
+      # stdin and never appears on a command line or in the log.
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set +x
+          if [[ -z "$DOCKERHUB_USERNAME" || -z "$DOCKERHUB_TOKEN" ]]; then
+            echo "::notice::No Docker Hub credentials in this run; Docker Hub pulls are anonymous"
+            exit 0
+          fi
+          # shellcheck disable=SC2016  # the token is expanded by the inner shell, never on a command line
+          "$NET_RETRY" bash -c 'printf "%s" "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin docker.io'
 
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+      # The builder setup-buildx-action made, with its BuildKit image pulled through the retry first: buildx
+      # uses the local image when its own pull fails.
+      - name: Set up the builder
+        run: |
+          "$NET_RETRY" docker pull --quiet "$BUILDKIT_IMAGE"
+          docker buildx create --name peach --driver docker-container --driver-opt "image=$BUILDKIT_IMAGE" --use --bootstrap
+
+      # docker buildx build finds the Actions cache through variables a run step doesn't get. They go to a
+      # file only the build steps read, removed after them.
+      - name: Expose the Actions cache to the builds
+        uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71  # v9.0.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const names = ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2'];
+            const lines = names.filter((name) => process.env[name]).map((name) => `${name}=${process.env[name]}\n`);
+            fs.writeFileSync(`${process.env.RUNNER_TEMP}/gha-cache.env`, lines.join(''), { mode: 0o600 });
+
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +x
+          # shellcheck disable=SC2016  # the token is expanded by the inner shell, never on a command line
+          "$NET_RETRY" bash -c 'printf "%s" "$GHCR_TOKEN" | docker login --username "$GITHUB_ACTOR" --password-stdin ghcr.io'
 
       # Tags are immutable: an image whose tag is already in GHCR (a rerun, or a second run by hand on
       # the same commit) isn't built or pushed again, and its existing digest is reported.
@@ -166,14 +247,15 @@ jobs:
         run: |
           for name in api migrations; do
             if [[ $name == api ]]; then image=$API_IMAGE; else image=$MIGRATIONS_IMAGE; fi
-            if out=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$image:$TAG" 2>&1); then
+            errors="$RUNNER_TEMP/inspect-$name.err"
+            if out=$("$NET_RETRY" docker buildx imagetools inspect --format '{{json .Manifest}}' "$image:$TAG" 2> "$errors"); then
               digest=$(jq -r .digest <<<"$out")
               echo "::notice::$image:$TAG already exists ($digest); not pushed again"
               echo "$name=$digest" >> "$GITHUB_OUTPUT"
-            elif grep -qiE 'not found|manifest unknown|name unknown' <<<"$out"; then
+            elif grep -qiE 'not found|manifest unknown|name unknown' "$errors"; then
               echo "$image:$TAG doesn't exist yet"
             else
-              echo "$out"
+              cat "$errors"
               exit 1
             fi
           done
@@ -181,41 +263,42 @@ jobs:
       - name: Push the API image
         id: api
         if: ${{ steps.existing.outputs.api == '' }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        with:
-          context: backend
-          file: backend/Dockerfile
-          platforms: linux/amd64
-          provenance: false
-          push: true
-          tags: ${{ env.API_IMAGE }}:${{ steps.tag.outputs.tag }}
-          build-args: APP_VERSION=${{ steps.tag.outputs.tag }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ steps.tag.outputs.tag }}
-            org.opencontainers.image.title=project-peach-api
-            org.opencontainers.image.description=Peach backend API (FastAPI)
-          cache-from: type=gha,scope=api
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          while IFS='=' read -r name value; do export "$name=$value"; done < "$RUNNER_TEMP/gha-cache.env"
+          "$NET_RETRY" docker buildx build --progress plain --platform linux/amd64 --provenance false \
+            --file Dockerfile --tag "$API_IMAGE:$TAG" --push --build-arg "APP_VERSION=$TAG" \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$TAG" \
+            --label "org.opencontainers.image.title=project-peach-api" \
+            --label "org.opencontainers.image.description=Peach backend API (FastAPI)" \
+            --cache-from type=gha,scope=api --metadata-file "$RUNNER_TEMP/api-metadata.json" .
+          echo "digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/api-metadata.json")" >> "$GITHUB_OUTPUT"
 
       - name: Push the migrations image
         id: migrations
         if: ${{ steps.existing.outputs.migrations == '' }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        with:
-          context: backend
-          file: backend/migrations.Dockerfile
-          platforms: linux/amd64
-          provenance: false
-          push: true
-          tags: ${{ env.MIGRATIONS_IMAGE }}:${{ steps.tag.outputs.tag }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ steps.tag.outputs.tag }}
-            org.opencontainers.image.title=project-peach-migrations
-            org.opencontainers.image.description=Peach database migrations (Liquibase with the changelog)
-          cache-from: type=gha,scope=migrations
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          while IFS='=' read -r name value; do export "$name=$value"; done < "$RUNNER_TEMP/gha-cache.env"
+          "$NET_RETRY" docker buildx build --progress plain --platform linux/amd64 --provenance false \
+            --file migrations.Dockerfile --tag "$MIGRATIONS_IMAGE:$TAG" --push \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$TAG" \
+            --label "org.opencontainers.image.title=project-peach-migrations" \
+            --label "org.opencontainers.image.description=Peach database migrations (Liquibase with the changelog)" \
+            --cache-from type=gha,scope=migrations --metadata-file "$RUNNER_TEMP/migrations-metadata.json" .
+          echo "digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/migrations-metadata.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Remove the Actions cache file
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/gha-cache.env"
 
       - name: Summary
         env:
