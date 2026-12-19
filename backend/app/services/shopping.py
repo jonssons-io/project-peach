@@ -98,6 +98,7 @@ def _list_model(stored: StoredShoppingList, items: Sequence[StoredShoppingItem])
             "items": [_item_model(item) for item in shown],
             # Nothing left, and something on the list was bought or found at home for good.
             "finished": not shown and any(item.settled > 0 for item in items),
+            "stillShopping": [],  # TODO(#167): the list's shoppers who are not done; no release before it is built.
         }
     )
 
