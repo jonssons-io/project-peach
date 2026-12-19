@@ -1,5 +1,5 @@
 // A simple stand-in for the backend's freezer-aware planner (#68, live), used
-// only by the plan mock (mock-api.ts) when VITE_MOCK_API=true.
+// only by the plan mock (../mock-api.ts) when VITE_MOCK_API=true.
 //
 // It follows the product rules in AFFiNE Decisions (Freezer and planning
 // 5, 7, 8) closely enough to show the UI, with two simplifications: the
@@ -8,7 +8,7 @@
 import type { FreezerPack } from '@/features/freezer/api'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
-import type { FreezerCoverage, Plan, PlannedPack } from './api'
+import type { FreezerCoverage, Plan, PlannedPack } from '../api'
 
 /**
  * A pack and how much of it is still unclaimed. `size` is the pack as it was
