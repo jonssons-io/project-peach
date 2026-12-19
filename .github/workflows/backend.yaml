@@ -113,6 +113,13 @@ jobs:
           # shellcheck disable=SC2016  # the token is expanded by the inner shell, never on a command line
           "$NET_RETRY" bash -c 'printf "%s" "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin docker.io'
 
+      # THROWAWAY PROOF (#306), dropped before the PR: Docker Hub refuses connections for 30 s, so the
+      # BuildKit pull below fails on the network and must be retried.
+      - name: "THROWAWAY: block Docker Hub for 30 s"
+        run: |
+          printf '127.0.0.1 registry-1.docker.io\n127.0.0.1 auth.docker.io\n' | sudo tee -a /etc/hosts
+          nohup sudo bash -c 'sleep 30; sed -i "/ registry-1.docker.io$/d; / auth.docker.io$/d" /etc/hosts' > /dev/null 2>&1 &
+
       # The builder setup-buildx-action made, with its BuildKit image pulled through the retry first: buildx
       # uses the local image when its own pull fails.
       - name: Set up the builder
@@ -248,7 +255,7 @@ jobs:
           for name in api migrations; do
             if [[ $name == api ]]; then image=$API_IMAGE; else image=$MIGRATIONS_IMAGE; fi
             errors="$RUNNER_TEMP/inspect-$name.err"
-            if out=$("$NET_RETRY" docker buildx imagetools inspect --format '{{json .Manifest}}' "$image:$TAG" 2> "$errors"); then
+            if out=$("$NET_RETRY" docker buildx imagetools inspect --format '{{json .Manifest}}' "$image:throwaway-306-$TAG" 2> "$errors"  # THROWAWAY PROOF tag); then
               digest=$(jq -r .digest <<<"$out")
               echo "::notice::$image:$TAG already exists ($digest); not pushed again"
               echo "$name=$digest" >> "$GITHUB_OUTPUT"
@@ -269,7 +276,7 @@ jobs:
         run: |
           while IFS='=' read -r name value; do export "$name=$value"; done < "$RUNNER_TEMP/gha-cache.env"
           "$NET_RETRY" docker buildx build --progress plain --platform linux/amd64 --provenance false \
-            --file Dockerfile --tag "$API_IMAGE:$TAG" --push --build-arg "APP_VERSION=$TAG" \
+            --file Dockerfile --tag "$API_IMAGE:throwaway-306-$TAG"  # THROWAWAY PROOF tag --push --build-arg "APP_VERSION=$TAG" \
             --label "org.opencontainers.image.source=$SOURCE" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$TAG" \
@@ -287,7 +294,7 @@ jobs:
         run: |
           while IFS='=' read -r name value; do export "$name=$value"; done < "$RUNNER_TEMP/gha-cache.env"
           "$NET_RETRY" docker buildx build --progress plain --platform linux/amd64 --provenance false \
-            --file migrations.Dockerfile --tag "$MIGRATIONS_IMAGE:$TAG" --push \
+            --file migrations.Dockerfile --tag "$MIGRATIONS_IMAGE:throwaway-306-$TAG"  # THROWAWAY PROOF tag --push \
             --label "org.opencontainers.image.source=$SOURCE" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$TAG" \
