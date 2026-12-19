@@ -12,7 +12,9 @@
 # start with "ERROR:", "Error response from daemon:", "docker: Error",
 # "error:" or "curl: (N)". BuildKit step output ("#12 0.4 ...") and anything a
 # build prints never starts that way, so a test or a RUN step that prints
-# "connection refused" is not mistaken for a network failure.
+# "connection refused" is not mistaken for a network failure. A build step
+# that exits non-zero ("process ... did not complete successfully") is always
+# a real failure, whatever its command line says.
 #
 # stdout passes through untouched; stderr is shown as it comes and kept for
 # the classification. stdin is not replayed, so pass secrets through the
@@ -45,7 +47,10 @@ while :; do
   if (( status == 0 )); then
     exit 0
   fi
-  cause=$(grep -E "$summary" "$errors" | grep -m1 -oiE "$network")
+  cause=""
+  if ! grep -qF 'did not complete successfully' "$errors"; then
+    cause=$(grep -E "$summary" "$errors" | grep -m1 -oiE "$network")
+  fi
   if [[ -z "$cause" ]]; then
     echo "net-retry: '$1' failed with exit code $status, not a network failure; not retried" >&2
     exit "$status"

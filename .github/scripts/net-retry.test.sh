@@ -81,6 +81,13 @@ check run-step-fails 1 1 1 '#12 [builder 5/7] RUN ./scripts/generate-models.sh
 0.412 curl: (7) Failed to connect to example.com port 443: connection refused
 ------
 ERROR: failed to build: failed to solve: process "/bin/sh -c ./scripts/generate-models.sh" did not complete successfully: exit code: 7'
+# The RUN step's own command line names a network error; BuildKit quotes it in
+# the summary line (found by the proof run of #306).
+check run-step-command-mentions-network 1 1 1 '#14 [runtime 5/9] RUN echo "deliberate failure: connection refused" && exit 3
+#14 0.101 deliberate failure: connection refused
+#14 ERROR: process "/bin/sh -c echo \"deliberate failure: connection refused\" && exit 3" did not complete successfully: exit code: 3
+------
+ERROR: failed to build: failed to solve: process "/bin/sh -c echo \"deliberate failure: connection refused\" && exit 3" did not complete successfully: exit code: 3'
 check failing-test 2 1 2 'FAILED tests/unit/test_push.py::test_outcome[429-failed] - ConnectionRefusedError: connection refused
 FAILED tests/unit/test_push.py::test_timeout - TimeoutError: i/o timeout
 ==== 2 failed, 400 passed in 12.3s ===='
