@@ -10,11 +10,13 @@
 #
 # Only COMMAND's error summary is classified: the lines of its stderr that
 # start with "ERROR:", "Error response from daemon:", "docker: Error",
-# "error:" or "curl: (N)". BuildKit step output ("#12 0.4 ...") and anything a
-# build prints never starts that way, so a test or a RUN step that prints
-# "connection refused" is not mistaken for a network failure. A build step
-# that exits non-zero ("process ... did not complete successfully") is always
-# a real failure, whatever its command line says.
+# "error:", "curl: (N)", "npm error" or "npm ERR!". BuildKit step output
+# ("#12 0.4 ...") and anything a build or an npm lifecycle script prints never
+# starts that way, so a test or a RUN step that prints "connection refused" is
+# not mistaken for a network failure. A build step that exits non-zero
+# ("process ... did not complete successfully") or a failing npm lifecycle
+# script ("npm error command failed") is always a real failure, whatever its
+# command line says. Issue jonssons-io/project-peach#322 added npm.
 #
 # stdout passes through untouched; stderr is shown as it comes and kept for
 # the classification. stdin is not replayed, so pass secrets through the
@@ -32,8 +34,8 @@ fi
 
 read -r -a delays <<< "${NET_RETRY_DELAYS:-15 45 90}"
 
-summary='^(ERROR|Error response from daemon|docker: Error|error|curl: \([0-9]+\))'
-network='toomanyrequests|too many requests|returned error: (429|5[0-9][0-9])|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Time-?out|i/o timeout|TLS handshake timeout|handshake failure|connection reset by peer|connection refused|broken pipe|unexpected EOF|no such host|Temporary failure in name resolution|server misbehaving|Could not resolve host|Failed to connect|Connection timed out|Operation timed out|Client\.Timeout exceeded|context deadline exceeded|error writing layer blob|blob upload unknown|blob upload invalid'
+summary='^(ERROR|Error response from daemon|docker: Error|error|curl: \([0-9]+\)|npm error|npm ERR!)'
+network='toomanyrequests|too many requests|returned error: (429|5[0-9][0-9])|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Time-?out|i/o timeout|TLS handshake timeout|handshake failure|connection reset by peer|connection refused|broken pipe|unexpected EOF|no such host|Temporary failure in name resolution|server misbehaving|Could not resolve host|Failed to connect|Connection timed out|Operation timed out|Client\.Timeout exceeded|context deadline exceeded|error writing layer blob|blob upload unknown|blob upload invalid|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network request to [^ ]+ failed'
 
 errors=$(mktemp)
 trap 'rm -f "$errors"' EXIT
@@ -48,7 +50,7 @@ while :; do
     exit 0
   fi
   cause=""
-  if ! grep -qF 'did not complete successfully' "$errors"; then
+  if ! grep -qE 'did not complete successfully|^npm (error|ERR!) command failed' "$errors"; then
     cause=$(grep -E "$summary" "$errors" | grep -m1 -oiE "$network")
   fi
   if [[ -z "$cause" ]]; then
