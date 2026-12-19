@@ -166,7 +166,7 @@ def test_a_tick_after_being_done_makes_the_caller_a_shopper_again_and_a_late_tic
     _finish(service, ANNA)
     assert _still(_list(service)) == [("user_bo", "Bo")]
     heard = listener.heard
-    _tick(service, ANNA, repo, "Mjölk", TO_BUY)
+    _tick(service, ANNA, repo, "Mjölk", BASKET)  # basket work again
     assert _still(_list(service)) == [("user_anna", "Anna"), ("user_bo", "Bo")]  # she keeps her place
     assert listener.heard > heard
     _finish(service, ANNA, everyone=True)
@@ -223,3 +223,22 @@ def test_the_member_name_is_remembered_and_a_missing_one_is_asked_again_only_aft
     now[0] += 4000
     assert asyncio.run(ask()) == ""  # a Clerk failure is an empty name, never an error
     assert issubclass(ClerkError, Exception)
+
+
+def test_inventory_work_never_makes_a_shopper_and_does_not_end_being_one():
+    service, repo, listener, clerk = _setup("Mjölk", "Ost")
+    _tick(service, ANNA, repo, "Mjölk", ShoppingItemStatus.HAVE_AT_HOME)
+    _tick(service, ANNA, repo, "Ost", ShoppingItemStatus.HAVE_AT_HOME)
+    _tick(service, ANNA, repo, "Ost", TO_BUY)
+    assert _still(_list(service)) == [] and repo.shopper_rows == [] and clerk.first_name_calls == 0
+    heard = listener.heard
+    _tick(service, ANNA, repo, "Mjölk", BASKET)  # basket work: a shopper
+    assert _still(_list(service)) == [("user_anna", "Anna")]
+    _tick(service, ANNA, repo, "Mjölk", ShoppingItemStatus.HAVE_AT_HOME)  # she stays one
+    assert _still(_list(service)) == [("user_anna", "Anna")] and listener.heard == heard + 2
+    _tick(service, BO, repo, "Ost", BASKET)
+    _finish(service, ANNA)
+    _tick(service, ANNA, repo, "Ost", TO_BUY)  # inventory work does not bring a done shopper back
+    assert _still(_list(service)) == [("user_bo", "Bo")]
+    _tick(service, ANNA, repo, "Ost", ShoppingItemStatus.NEXT_TIME)  # next time is shopping
+    assert _still(_list(service)) == [("user_anna", "Anna"), ("user_bo", "Bo")]  # she keeps her place

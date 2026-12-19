@@ -46,6 +46,7 @@ TO_BUY = ShoppingItemStatus.TO_BUY.value
 IN_BASKET = ShoppingItemStatus.IN_BASKET.value
 HAVE_AT_HOME = ShoppingItemStatus.HAVE_AT_HOME.value
 NEXT_TIME = ShoppingItemStatus.NEXT_TIME.value
+SHOPPING_STATUSES = frozenset({IN_BASKET, NEXT_TIME})
 ZERO = Decimal(0)
 SIDE = "side"
 EXTRA = "extra"
@@ -430,15 +431,17 @@ class ShoppingService:
     async def set_status(
         self, household: Household, list_id: UUID, item_id: UUID, status: ShoppingItemStatus
     ) -> ShoppingItem:
+        # Only the two things done while shopping make a shopper; `haveAtHome` and `toBuy` are inventory work (#167).
+        shopping = status.value in SHOPPING_STATUSES
         # Clerk is asked before the list is locked, and only for a member who is not a shopper of the list yet.
-        name = await self._name_to_store(household, list_id)
+        name = await self._name_to_store(household, list_id) if shopping else ""
         _, _, item = await self._locked(household.id, list_id, item_id)
         changed = False
         if item.status != status.value:
             await self._repo.update_item(household.id, item_id, status=status.value)
             changed = True
-        # Setting a status makes the caller a shopper again; this is what "still shopping" means (#167).
-        if await self._start_shopping(household, list_id, name):
+        # Putting something in the basket makes the caller a shopper again; this is what "still shopping" means (#167).
+        if shopping and await self._start_shopping(household, list_id, name):
             changed = True
         if changed:
             self._changes.changed(household.id)

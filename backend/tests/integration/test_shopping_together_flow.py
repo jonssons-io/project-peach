@@ -144,7 +144,7 @@ def test_a_tick_after_being_done_is_still_shopping_again_and_a_late_tick_on_a_bo
     _finish(client, anna, big, {"inBasket": [], "forEveryone": False})
     assert _still(_list(client, bo)) == ["Bo"]
 
-    assert _status(client, anna, big, "Lök", "toBuy").status_code == 200
+    assert _status(client, anna, big, "Lök", "nextTime").status_code == 200
     assert _still(_list(client, bo)) == ["Anna", "Bo"]  # she keeps her place
 
     _finish(client, bo, big, {"inBasket": [], "forEveryone": True})
@@ -188,3 +188,24 @@ def test_the_etag_follows_who_is_still_shopping(client, household, kitchen):
 
     after = request(client, "GET", LISTS, headers={**anna, "If-None-Match": tag})
     assert after.status_code == 200 and after.headers["ETag"] != tag
+
+
+def test_inventory_work_makes_no_shopper_and_a_status_that_adds_one_changes_the_etag(client, household, kitchen):
+    org_id, _ = household
+    kitchen.plan(org_id, {0: "Gryta"})
+    _settle(org_id)
+    anna, bo = _member("anna", org_id), _member("bo", org_id)
+    big = _list(client, anna)
+    tag = request(client, "GET", LISTS, headers=anna).headers["ETag"]
+
+    assert _status(client, bo, big, "Lök", "haveAtHome").status_code == 200
+    assert _status(client, bo, big, "Lök", "toBuy").status_code == 200
+
+    assert _shoppers(org_id) == [] and _still(_list(client, anna)) == []
+    after_inventory = request(client, "GET", LISTS, headers={**anna, "If-None-Match": tag})
+    assert after_inventory.status_code == 304  # nothing the list shows changed
+
+    assert _status(client, bo, big, "Lök", "inBasket").status_code == 200
+    assert _status(client, bo, big, "Lök", "haveAtHome").status_code == 200  # still a shopper
+    assert _shoppers(org_id) == [("user_member_bo", False)]
+    assert request(client, "GET", LISTS, headers={**anna, "If-None-Match": tag}).status_code == 200
