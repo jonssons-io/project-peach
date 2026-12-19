@@ -145,6 +145,7 @@ npm error 404  The requested resource '"'does-not-exist-pkg-322zz@*'"' could not
 check npm-etarget 1 1 1 'npm error code ETARGET
 npm error notarget No matching version found for is-number@99.0.0.
 npm error notarget In most cases you or one of your dependencies are requesting a package version that doesn'"'"'t exist.'
+# shellcheck disable=SC2016 # the backticks are npm's own text, not a command
 check npm-lockfile-out-of-sync 1 1 1 'npm error code EUSAGE
 npm error
 npm error `npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync. Please update your lock file with `npm install` before continuing.
@@ -161,6 +162,7 @@ npm error code 7
 npm error path /home/runner/work/project-peach/project-peach/frontend
 npm error command failed
 npm error command sh -c echo '"'fetch failed: connect ECONNRESET socket hang up'"' >&2; exit 7'
+# shellcheck disable=SC2016 # the backticks are npm's own text, not a command
 check npm-test-prints-network-error 1 1 1 'FAIL src/api/client.test.ts > retries on ECONNRESET
 Error: socket hang up
 npm error Lifecycle script `test` failed with error:
