@@ -13,9 +13,9 @@ import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
 import type { CurrentPlans, Plan, PlanDay } from './api'
 import { addDays, today } from './dates'
+import type { SlotCandidate } from './days-api'
 import type { PlanEvent } from './events-api'
 import { createPlanMockHandler, rankCandidates } from './mock-api'
-import type { SlotCandidate } from './slot-picker-api'
 
 const settings = {
   ...DEFAULT_SETTINGS,

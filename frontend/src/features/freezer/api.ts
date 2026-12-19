@@ -6,18 +6,14 @@
 // `addedOn` (YYYY-MM-DD, Europe/Stockholm) when a pack is created and keeps
 // it on update; the request bodies don't carry it. It stays a string: the
 // hey-api config doesn't convert dates.
-import {
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useQueryClient
-} from '@tanstack/react-query'
+import { queryOptions, useMutation } from '@tanstack/react-query'
 import * as sdk from '@/api/generated/sdk.gen'
 import type {
   FreezerPack,
   FreezerPackGroup,
   FreezerPackInput
 } from '@/api/generated/types.gen'
+import { cachedKeys } from '@/api/stale'
 
 export type {
   FreezerPack,
@@ -76,32 +72,12 @@ export async function deleteFreezerPack(freezerPackId: string): Promise<void> {
 
 export const freezerPacksQueryOptions = () =>
   queryOptions({
-    queryKey: [
-      'freezer-packs'
-    ],
+    queryKey: cachedKeys.freezerPacks,
     queryFn: listFreezerPacks,
     // What a plan holds changes in the background, with no request from us
     // (#277). The list is also read again on focus.
     refetchInterval: STASH_REFETCH_MS
   })
-
-/**
- * Re-reads the stash, and the plans: the planner assigns packs to the
- * dinners (#69), so a pack change can change them. The plans' key is
- * written out to avoid importing the plan feature here.
- */
-function refreshAfterPackChange(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({
-      queryKey: freezerPacksQueryOptions().queryKey
-    }),
-    queryClient.invalidateQueries({
-      queryKey: [
-        'plans'
-      ]
-    })
-  ])
-}
 
 type SaveVariables =
   | {
@@ -123,7 +99,6 @@ type SaveVariables =
  * calls.
  */
 export function useSaveFreezerPack() {
-  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (variables: SaveVariables) => {
       if (variables.id !== undefined) {
@@ -140,15 +115,20 @@ export function useSaveFreezerPack() {
         )
       )
     },
-    // Refetch even when only some of several packs were added.
-    onSettled: () => refreshAfterPackChange(queryClient)
+    // The planner assigns packs to the dinners (#69), so a pack change can
+    // change the plans. Marked stale also when only some of several packs
+    // were added.
+    meta: {
+      change: 'freezerPack'
+    }
   })
 }
 
 export function useDeleteFreezerPack() {
-  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (pack: FreezerPack) => deleteFreezerPack(pack.id),
-    onSuccess: () => refreshAfterPackChange(queryClient)
+    meta: {
+      change: 'freezerPack'
+    }
   })
 }

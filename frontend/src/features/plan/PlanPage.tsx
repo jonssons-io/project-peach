@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
+import type { ParseKeys } from 'i18next'
 import {
   CalendarDaysIcon,
   CalendarIcon,
@@ -13,7 +14,6 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { problemCode } from '@/api/problem'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -33,20 +33,13 @@ import {
   recipesQueryOptions
 } from '@/features/recipes/api'
 import {
+  clearScope,
   currentPlansQueryOptions,
   keepsHandAdded,
   type Plan,
-  type StartPlanBody,
-  useClearPlanDinner,
-  useConfirmPlan,
-  useDiscardPlan,
-  useRerollPlanDay,
-  useSetPlanDayExtra,
-  useSetPlanDaySide,
-  useSwapPlanDays
+  type StartPlanBody
 } from './api'
 import { CalendarView } from './CalendarView'
-import { clearScope, useClearPlannedDinners } from './clear-api'
 import { DaysWeeks } from './DaysWeeks'
 import {
   addDays,
@@ -62,6 +55,7 @@ import {
 } from './dates'
 import { plannedDaysQueryOptions } from './days-api'
 import { EventDrawer, type EventTarget } from './EventDrawer'
+import { type PlanEditState, usePlanEdit } from './edits'
 import { eventsQueryOptions } from './events-api'
 import { mergeNote } from './merge-note'
 import { handAddedIn, mergePlans, overlapOf } from './overlap'
@@ -101,7 +95,7 @@ export function PlanPage() {
 
   const confirmed = plans.data?.active ?? null
   // Clearing all planned dinners from today on (#139).
-  const clearAll = useClearPlannedDinners()
+  const clearAll = usePlanEdit()
   const [clearingOpen, setClearing] = useState(false)
   const clearing = plans.data
     ? clearScope(plans.data, today())
@@ -324,13 +318,20 @@ export function PlanPage() {
         confirmLabel={t('planPage.clearAll.confirm')}
         pendingLabel={t('planPage.clearAll.pending')}
         destructive
-        pending={clearAll.isPending}
-        error={clearAll.isError ? t('planPage.errors.clearAll') : undefined}
-        onConfirm={() =>
-          clearAll.mutate(undefined, {
-            onSuccess: () => setClearing(false)
-          })
+        pending={clearAll.state.status === 'pending'}
+        error={
+          clearAll.state.status === 'failed'
+            ? t('planPage.errors.clearAll')
+            : undefined
         }
+        onConfirm={async () => {
+          if (
+            await clearAll.run({
+              kind: 'clearAll'
+            })
+          )
+            setClearing(false)
+        }}
       >
         <ul className="list-disc pl-5 text-sm">
           {clearing.confirmed ? (
@@ -381,6 +382,33 @@ export function PlanPage() {
 }
 
 /** The plan's days with their events, which can be added and changed. */
+/** What the plan view says about its latest edit, when it failed. */
+function editErrorKey(state: PlanEditState, plan: Plan): ParseKeys | undefined {
+  if (state.status !== 'failed') return undefined
+  const { edit, problem } = state
+  switch (edit.kind) {
+    case 'swap':
+      return 'planPage.errors.swap'
+    case 'reroll':
+      if (problem !== 'noPassingRecipe') return 'planPage.errors.reroll'
+      return plan.days.some(
+        (d) => d.date === edit.date && d.dinner?.fromFreezer.length
+      )
+        ? 'planPage.errors.rerollNoFreezer'
+        : 'planPage.errors.rerollNoRecipe'
+    case 'extra':
+      return problem === 'plannedMealReserved'
+        ? 'planPage.errors.extraReserved'
+        : 'planPage.errors.extra'
+    case 'clear':
+      return 'planPage.errors.clear'
+    case 'side':
+      return 'planPage.errors.side'
+    default:
+      return undefined
+  }
+}
+
 function PlanDays({
   plan,
   recipes,
@@ -427,43 +455,30 @@ function PlanDays({
     open: false
   })
 
-  // Plan editing (#67), on the draft and the active plan alike.
-  const swap = useSwapPlanDays()
-  const reroll = useRerollPlanDay()
-  const setSide = useSetPlanDaySide()
-  const setExtra = useSetPlanDayExtra()
-  const clear = useClearPlanDinner()
-  const startEdit = () => {
-    setExtra.reset()
-    clear.reset()
-    swap.reset()
-    reroll.reset()
-    setSide.reset()
-  }
-  const onSwap = (from: string, to: string) => {
-    startEdit()
-    swap.mutate({
-      plan,
+  // Plan editing (#67), on the draft and the active plan alike. A new edit
+  // replaces the last one's failure.
+  const edit = usePlanEdit()
+  const onSwap = (from: string, to: string) =>
+    edit.run({
+      kind: 'swap',
+      planId: plan.id,
       from,
       to
     })
-  }
-  const onReroll = (date: string) => {
-    startEdit()
-    reroll.mutate({
-      plan,
+  const onReroll = (date: string) =>
+    edit.run({
+      kind: 'reroll',
+      planId: plan.id,
       date
     })
-  }
-
-  const onSetSide = (date: string, side: PreferredSide | null) => {
-    startEdit()
-    setSide.mutate({
-      plan,
+  const onSetSide = (date: string, side: PreferredSide | null) =>
+    edit.run({
+      kind: 'side',
+      planId: plan.id,
       date,
       side
     })
-  }
+  const editError = editErrorKey(edit.state, plan)
 
   return (
     <>
@@ -482,83 +497,35 @@ function PlanDays({
           </Button>
         </div>
       ) : null}
-      {swap.isError ? (
+      {editError ? (
         <p
           role="alert"
           className="text-destructive text-sm"
         >
-          {t('planPage.errors.swap')}
-        </p>
-      ) : null}
-      {reroll.isError ? (
-        <p
-          role="alert"
-          className="text-destructive text-sm"
-        >
-          {problemCode(reroll.error) === 'noPassingRecipe'
-            ? plan.days.some(
-                (d) =>
-                  d.date === reroll.variables?.date &&
-                  d.dinner?.fromFreezer.length
-              )
-              ? t('planPage.errors.rerollNoFreezer')
-              : t('planPage.errors.rerollNoRecipe')
-            : t('planPage.errors.reroll')}
-        </p>
-      ) : null}
-      {setExtra.isError ? (
-        <p
-          role="alert"
-          className="text-destructive text-sm"
-        >
-          {problemCode(setExtra.error) === 'plannedMealReserved'
-            ? t('planPage.errors.extraReserved')
-            : t('planPage.errors.extra')}
-        </p>
-      ) : null}
-      {clear.isError ? (
-        <p
-          role="alert"
-          className="text-destructive text-sm"
-        >
-          {t('planPage.errors.clear')}
-        </p>
-      ) : null}
-      {setSide.isError ? (
-        <p
-          role="alert"
-          className="text-destructive text-sm"
-        >
-          {t('planPage.errors.side')}
+          {t(editError)}
         </p>
       ) : null}
       <PlanWeeks
         plan={plan}
         onSwap={onSwap}
         onReroll={onReroll}
-        onClear={(date) => {
-          startEdit()
-          clear.mutate({
-            plan,
+        onClear={(date) =>
+          edit.run({
+            kind: 'clear',
+            planId: plan.id,
             date
           })
-        }}
+        }
         onSetSide={onSetSide}
-        onSetExtra={(date, extra) => {
-          startEdit()
-          setExtra.mutate({
-            plan,
+        onSetExtra={(date, extra) =>
+          edit.run({
+            kind: 'extra',
+            planId: plan.id,
             date,
             extra
           })
-        }}
-        busy={
-          swap.isPending ||
-          reroll.isPending ||
-          setSide.isPending ||
-          setExtra.isPending ||
-          clear.isPending
         }
+        busy={edit.state.status === 'pending'}
         ingredients={ingredients.data}
         proteinFamilies={proteinFamilies.data}
         recipes={recipes}
@@ -668,8 +635,13 @@ function PlanView({
   children: ReactNode
 }) {
   const { t } = useTranslation()
-  const confirm = useConfirmPlan()
-  const discard = useDiscardPlan()
+  const confirm = usePlanEdit()
+  const discard = usePlanEdit()
+  const confirmPlan = () =>
+    confirm.run({
+      kind: 'confirm',
+      planId: plan.id
+    })
   const [discarding, setDiscarding] = useState(false)
   const [confirmingOverlap, setConfirmingOverlap] = useState(false)
   const isDraft = plan.status === 'draft'
@@ -767,18 +739,18 @@ function PlanView({
               {t('planPage.plan.changePeriod')}
             </Button>
             <Button
-              disabled={confirm.isPending}
+              disabled={confirm.state.status === 'pending'}
               onClick={() => {
                 if (removedCount > 0) {
                   confirm.reset()
                   setConfirmingOverlap(true)
                 } else {
-                  confirm.mutate(plan)
+                  void confirmPlan()
                 }
               }}
             >
               <CheckIcon />
-              {confirm.isPending
+              {confirm.state.status === 'pending'
                 ? t('planPage.plan.confirming')
                 : t('planPage.plan.confirm')}
             </Button>
@@ -794,7 +766,7 @@ function PlanView({
         )}
       </div>
 
-      {confirm.isError && !confirmingOverlap ? (
+      {confirm.state.status === 'failed' && !confirmingOverlap ? (
         <p
           role="alert"
           className="text-destructive text-sm"
@@ -815,13 +787,21 @@ function PlanView({
         confirmLabel={t('planPage.discardDialog.confirm')}
         pendingLabel={t('planPage.discardDialog.pending')}
         destructive
-        pending={discard.isPending}
-        error={discard.isError ? t('planPage.errors.discard') : undefined}
-        onConfirm={() =>
-          discard.mutate(plan, {
-            onSuccess: () => setDiscarding(false)
-          })
+        pending={discard.state.status === 'pending'}
+        error={
+          discard.state.status === 'failed'
+            ? t('planPage.errors.discard')
+            : undefined
         }
+        onConfirm={async () => {
+          if (
+            await discard.run({
+              kind: 'discard',
+              planId: plan.id
+            })
+          )
+            setDiscarding(false)
+        }}
       />
 
       <ConfirmDialog
@@ -831,13 +811,15 @@ function PlanView({
         description={t('planPage.overlapDialog.description')}
         confirmLabel={t('planPage.plan.confirm')}
         pendingLabel={t('planPage.plan.confirming')}
-        pending={confirm.isPending}
-        error={confirm.isError ? t('planPage.errors.confirm') : undefined}
-        onConfirm={() =>
-          confirm.mutate(plan, {
-            onSuccess: () => setConfirmingOverlap(false)
-          })
+        pending={confirm.state.status === 'pending'}
+        error={
+          confirm.state.status === 'failed'
+            ? t('planPage.errors.confirm')
+            : undefined
         }
+        onConfirm={async () => {
+          if (await confirmPlan()) setConfirmingOverlap(false)
+        }}
       >
         <div className="grid max-h-64 gap-3 overflow-y-auto text-sm">
           {[

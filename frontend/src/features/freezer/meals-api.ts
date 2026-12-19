@@ -9,19 +9,15 @@
 //
 // A box the plans will freeze (#70, #71) has `plannedFrom` set: it follows
 // its dinner, and updating or removing it is refused with 409 `plannedMeal`.
-import {
-  queryOptions,
-  useMutation,
-  useQueryClient
-} from '@tanstack/react-query'
+import { queryOptions, useMutation } from '@tanstack/react-query'
 import * as sdk from '@/api/generated/sdk.gen'
 import type {
   FreezerMeal,
   FreezerMealGroup,
   FreezerMealInput
 } from '@/api/generated/types.gen'
+import { cachedKeys } from '@/api/stale'
 import { STASH_REFETCH_MS } from '@/features/freezer/api'
-import { currentPlansQueryOptions } from '@/features/plan/api'
 
 export type {
   FreezerMeal,
@@ -73,9 +69,7 @@ export async function deleteFreezerMeal(freezerMealId: string): Promise<void> {
 
 export const freezerMealsQueryOptions = () =>
   queryOptions({
-    queryKey: [
-      'freezer-meals'
-    ],
+    queryKey: cachedKeys.freezerMeals,
     queryFn: listFreezerMeals,
     // Boxes a plan reserves leave the list, and an eaten one too, with no
     // request from us (#277). The list is also read again on focus.
@@ -101,7 +95,6 @@ type SaveVariables =
  * The contract creates one meal per call, so several are several calls.
  */
 export function useSaveFreezerMeal() {
-  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (variables: SaveVariables) => {
       if (variables.id !== undefined) {
@@ -118,32 +111,18 @@ export function useSaveFreezerMeal() {
         )
       )
     },
-    // Refetch even when only some of several meals were added. A planned
-    // meal's servings are its leftovers day's, so the plan is refetched too.
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: freezerMealsQueryOptions().queryKey
-        }),
-        queryClient.invalidateQueries({
-          queryKey: currentPlansQueryOptions().queryKey
-        })
-      ])
+    // Marked stale also when only some of several meals were added.
+    meta: {
+      change: 'freezerMeal'
+    }
   })
 }
 
 export function useDeleteFreezerMeal() {
-  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (meal: FreezerMeal) => deleteFreezerMeal(meal.id),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: freezerMealsQueryOptions().queryKey
-        }),
-        queryClient.invalidateQueries({
-          queryKey: currentPlansQueryOptions().queryKey
-        })
-      ])
+    meta: {
+      change: 'freezerMeal'
+    }
   })
 }

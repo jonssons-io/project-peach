@@ -22,6 +22,7 @@ import type {
   ShoppingItemStatus
 } from '@/api/generated/types.gen'
 import { problemStatus } from '@/api/problem'
+import { cachedKeys } from '@/api/stale'
 import { applyOp } from './ops'
 
 export type { ExtraItemInput, Shopper } from '@/api/generated/types.gen'
@@ -248,9 +249,7 @@ export const OFFLINE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 export const shoppingListsQueryOptions = () =>
   queryOptions({
-    queryKey: [
-      'shopping-lists'
-    ],
+    queryKey: cachedKeys.shoppingLists,
     queryFn: listShoppingLists,
     // The backend answers ETag and 304 while nothing changed. This is the
     // fallback while there is no push connection; the page turns it off

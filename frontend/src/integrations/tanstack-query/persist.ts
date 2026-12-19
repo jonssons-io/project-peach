@@ -11,8 +11,9 @@ export const OFFLINE_CACHE_KEY = 'peach.offline-cache'
 
 // Change it when the saved shapes change, so an old cache is dropped. Bumped
 // for stash deduction (#277), and again for the shopping lists on the generated
-// client (#286): queued changes were saved in the old shape.
-const BUSTER = 'shopping-5'
+// client (#286): queued changes were saved in the old shape. Bumped for plan
+// edits (#326), which are now saved under one key and sent after a reload.
+const BUSTER = 'shopping-6'
 
 /** The queries kept on the phone, so the shopping list works offline. */
 const OFFLINE_QUERIES = new Set([
@@ -32,8 +33,8 @@ const dehydrateOptions = {
 /**
  * Saves the shopping lists, the store categories and any check-offs not yet
  * sent in localStorage, and restores them on start (#77). Paused mutations
- * (check-offs made offline) are saved too, and sent once the cache is
- * restored.
+ * (check-offs and plan edits made offline) are saved too, and sent once the
+ * cache is restored.
  */
 export const persistOptions: PersistQueryClientProviderProps['persistOptions'] =
   {

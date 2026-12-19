@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import {
   cleanup,
   fireEvent,
@@ -11,14 +11,14 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REC_KOTTFARSSAS } from '@/api/mock-ids'
 import { seedRecipes } from '@/features/recipes/mock-api'
+import { createQueryClient } from '@/integrations/tanstack-query/root-provider'
+import { type MockBackend, serveMockBackend } from '@/test/mock-backend'
 import { tk } from '@/test/tk'
-import type { PlanDay } from './api'
 import { CalendarView } from './CalendarView'
 import { DaysWeeks } from './DaysWeeks'
 import { formatMonth, formatWeekdayAndDay } from './dates'
 
-const listDays = vi.fn<(from: string, to: string) => Promise<PlanDay[]>>()
-const removeDinner = vi.fn()
+let backend: MockBackend
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -30,40 +30,6 @@ vi.mock('@tanstack/react-router', () => ({
       recipeId: string
     }
   }) => <a href={`/recipes/${params.recipeId}`}>{children}</a>
-}))
-
-vi.mock('./days-api', () => ({
-  plannedDaysQueryOptions: (from: string, to: string) => ({
-    queryKey: [
-      'plans',
-      'days',
-      from,
-      to
-    ],
-    queryFn: () => listDays(from, to),
-    retry: false
-  }),
-  useRemoveDayDinner: () => ({
-    mutate: removeDinner,
-    reset: vi.fn(),
-    isPending: false,
-    isError: false
-  })
-}))
-
-vi.mock('@/features/ingredients/api', () => ({
-  ingredientsQueryOptions: () => ({
-    queryKey: [
-      'ingredients'
-    ],
-    queryFn: async () => []
-  }),
-  proteinFamiliesQueryOptions: () => ({
-    queryKey: [
-      'protein-families'
-    ],
-    queryFn: async () => []
-  })
 }))
 
 // The picker has its own tests; here it only says it was opened.
@@ -88,21 +54,14 @@ vi.mock('./SlotPickerDrawer', () => ({
 const recipes = seedRecipes()
 const kottfars = recipes.find((r) => r.id === REC_KOTTFARSSAS)
 
-const day = (date: string): PlanDay => ({
-  date,
-  dinner: {
-    recipeId: REC_KOTTFARSSAS,
-    recipeName: kottfars?.name ?? '',
-    servings: 4,
-    side: null,
-    leftoversOf: null,
-    fromFreezer: [],
-    packs: [],
-    extra: null
-  },
-  noSuitableOption: null,
-  brokenRules: []
-})
+/** A dinner added by hand on `date`, as of `today`: days before today take none. */
+async function handAdd(date: string, today = new Date(2026, 11, 13, 12)) {
+  vi.setSystemTime(today)
+  await backend.send('PUT', `/api/v1/plans/days/${date}/dinner`, {
+    recipeId: REC_KOTTFARSSAS
+  })
+  vi.setSystemTime(new Date(2026, 11, 13, 12))
+}
 
 const menuLabel = (date: string) =>
   tk('planWeeks.menu.label', {
@@ -113,20 +72,14 @@ const startsWithKey = (key: string) =>
   new RegExp(`^${key.replaceAll('.', '\\.')}`)
 
 function renderWith(ui: ReactNode) {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false
-      }
-    }
-  })
+  const queryClient = createQueryClient()
   return render(
     <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
   )
 }
 
 describe('CalendarView (#136)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers({
       toFake: [
         'Date'
@@ -134,9 +87,7 @@ describe('CalendarView (#136)', () => {
     })
     // A Sunday in the middle of the month.
     vi.setSystemTime(new Date(2026, 11, 13, 12))
-    listDays.mockReset()
-    listDays.mockResolvedValue([])
-    removeDinner.mockReset()
+    backend = await serveMockBackend()
   })
   afterEach(() => {
     cleanup()
@@ -151,14 +102,14 @@ describe('CalendarView (#136)', () => {
       })
     ).toBeTruthy()
     await waitFor(() =>
-      expect(listDays).toHaveBeenCalledWith('2026-12-01', '2026-12-31')
+      expect(backend.requests).toContain(
+        'GET /api/v1/plans/days?from=2026-12-01&to=2026-12-31'
+      )
     )
   })
 
   it('shows a planned day with the plan view’s day card', async () => {
-    listDays.mockResolvedValue([
-      day('2026-12-20')
-    ])
+    await handAdd('2026-12-20')
     renderWith(<CalendarView recipes={recipes} />)
     expect(await screen.findByText(kottfars?.name ?? '')).toBeTruthy()
     expect(
@@ -182,8 +133,8 @@ describe('CalendarView (#136)', () => {
         })
       )
     ).toBeTruthy()
-    await waitFor(() =>
-      expect(listDays).toHaveBeenLastCalledWith('2027-01-01', '2027-01-31')
+    expect(backend.requests).toContain(
+      'GET /api/v1/plans/days?from=2027-01-01&to=2027-01-31'
     )
     fireEvent.click(
       screen.getByRole('button', {
@@ -198,10 +149,8 @@ describe('CalendarView (#136)', () => {
   })
 
   it('dims past days and only lets days from today on be edited', async () => {
-    listDays.mockResolvedValue([
-      day('2026-12-10'),
-      day('2026-12-14')
-    ])
+    await handAdd('2026-12-10', new Date(2026, 11, 8, 12))
+    await handAdd('2026-12-14')
     renderWith(<CalendarView recipes={recipes} />)
     await screen.findByRole('button', {
       name: menuLabel('2026-12-14')
@@ -219,9 +168,7 @@ describe('CalendarView (#136)', () => {
   })
 
   it('opens the drawer to pick a dinner, and removes one from its menu', async () => {
-    listDays.mockResolvedValue([
-      day('2026-12-14')
-    ])
+    await handAdd('2026-12-14')
     renderWith(<CalendarView recipes={recipes} />)
     // An empty day offers to pick a recipe.
     const pick = (
@@ -246,22 +193,26 @@ describe('CalendarView (#136)', () => {
         name: tk('planWeeks.menu.removeDinner')
       })
     )
-    expect(removeDinner).toHaveBeenCalledWith({
-      date: '2026-12-14'
-    })
+    // The calendar has no plan: the dinner is removed from the day itself,
+    // and the month is read again without it.
+    await waitFor(() =>
+      expect(screen.queryByText(kottfars?.name ?? '')).toBeNull()
+    )
+    expect(backend.requests).toContain(
+      'DELETE /api/v1/plans/days/2026-12-14/dinner'
+    )
   })
 })
 
 describe('DaysWeeks without a plan (#136)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers({
       toFake: [
         'Date'
       ]
     })
     vi.setSystemTime(new Date(2026, 11, 13, 12))
-    listDays.mockReset()
-    listDays.mockResolvedValue([])
+    backend = await serveMockBackend()
   })
   afterEach(() => {
     cleanup()
@@ -287,7 +238,21 @@ describe('DaysWeeks without a plan (#136)', () => {
   })
 
   it('shows an error with a retry', async () => {
-    listDays.mockRejectedValueOnce(new Error('boom'))
+    let failed = false
+    backend = await serveMockBackend({
+      intercept: (request) => {
+        if (failed || !request.url.includes('/plans/days?')) return undefined
+        failed = true
+        return Response.json(
+          {
+            status: 500
+          },
+          {
+            status: 500
+          }
+        )
+      }
+    })
     renderWith(
       <DaysWeeks
         from="2026-12-13"

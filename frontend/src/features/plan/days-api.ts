@@ -1,157 +1,78 @@
-// Planned days outside the plan view (#136): a month calendar, and a dinner
-// added to, changed on or removed from any day from today on, without
-// starting a plan. The endpoints are #135's (listPlanDays, listDayCandidates,
-// setDayDinner, clearDayDinner); a day added by hand is a `PlanDay` like any
-// other. With VITE_MOCK_API=true the plan mock answers them (mock-api.ts).
-// Changing or removing a dinner answers with `unusedBought` (#80): a day of
-// the active plan, or a hand-added day already shopped for, may leave bought
-// goods unused (see unused-bought.ts).
-import {
-  queryOptions,
-  useMutation,
-  useQueryClient
-} from '@tanstack/react-query'
-import {
-  clearDayDinner,
-  listDayCandidates as listDayCandidatesRequest,
-  listPlanDays,
-  setDayDinner
-} from '@/api/generated/sdk.gen'
+// Planned days outside the plan view (#136): a month calendar of the
+// confirmed plan's days and the ones added by hand, without starting a plan
+// (listPlanDays, #135). A day added by hand is a `PlanDay` like any other.
+// And the recipes that fit a day, for the picker (#64, #220): a plan's day
+// (listSlotCandidates) or any day from today on (listDayCandidates). Adding,
+// changing and removing dinners are plan edits (edits.ts). With
+// VITE_MOCK_API=true the plan mock answers them (mock-api.ts).
+import { queryOptions } from '@tanstack/react-query'
+import * as sdk from '@/api/generated/sdk.gen'
 import type {
+  CandidateRule,
   PlanDay,
-  PlanDayWithUnusedBought,
-  SlotCandidate,
-  UnusedBoughtAnswer
+  SlotCandidate
 } from '@/api/generated/types.gen'
-import { freezerPacksQueryOptions } from '@/features/freezer/api'
-import { freezerMealsQueryOptions } from '@/features/freezer/meals-api'
-import { SHOPPING_QUEUE } from '@/features/shopping/api'
+import { cachedKeys } from '@/api/stale'
 
-/** The planned days from `from` to `to`, sorted: the confirmed plan's and the hand-added ones. */
-export async function listPlannedDays(
-  from: string,
-  to: string
-): Promise<PlanDay[]> {
-  const { data } = await listPlanDays({
-    query: {
-      from,
-      to
-    },
-    throwOnError: true
-  })
-  return data
-}
-
-/** Every main recipe for a day, fewest broken rules first. */
-export async function listDayCandidates(
-  date: string
-): Promise<SlotCandidate[]> {
-  const { data } = await listDayCandidatesRequest({
-    path: {
-      date
-    },
-    throwOnError: true
-  })
-  return data
-}
-
-/** Puts a main recipe on a day from today on, replacing what it had. */
-export async function putDayDinner(
-  date: string,
-  recipeId: string
-): Promise<PlanDayWithUnusedBought> {
-  const { data } = await setDayDinner({
-    path: {
-      date
-    },
-    body: {
-      recipeId
-    },
-    throwOnError: true
-  })
-  return data
-}
-
-/** Removes a day's dinner. A day added by hand is gone afterwards. */
-export async function deleteDayDinner(
-  date: string
-): Promise<UnusedBoughtAnswer> {
-  const { data } = await clearDayDinner({
-    path: {
-      date
-    },
-    throwOnError: true
-  })
-  return data
-}
+export type { CandidateRule, SlotCandidate }
 
 export const plannedDaysQueryOptions = (from: string, to: string) =>
   queryOptions({
     queryKey: [
-      'plans',
-      'days',
+      ...cachedKeys.plannedDays,
       from,
       to
     ],
-    queryFn: () => listPlannedDays(from, to)
+    /** The planned days from `from` to `to`, sorted: the confirmed plan's and the hand-added ones. */
+    queryFn: async (): Promise<PlanDay[]> => {
+      const { data } = await sdk.listPlanDays({
+        query: {
+          from,
+          to
+        },
+        throwOnError: true
+      })
+      return data
+    }
   })
 
 /** How far ahead the start-plan drawer looks for hand-added dinners. */
 export const HAND_ADDED_WINDOW_DAYS = 100
 
-export const dayCandidatesQueryOptions = (date: string) =>
+/**
+ * Every main recipe for a day, fewest broken rules first: a day of the plan
+ * `planId`, or with no plan any day from today on. Never sends `protein`: the
+ * picker filters the list itself.
+ */
+export const candidatesQueryOptions = (
+  planId: string | undefined,
+  date: string
+) =>
   queryOptions({
     queryKey: [
-      'plans',
-      'day-candidates',
+      ...cachedKeys.candidates,
+      planId ?? 'days',
       date
     ],
-    queryFn: () => listDayCandidates(date),
-    // They depend on the planned days around, the settings and the recipes,
-    // so they're read again every time the picker opens.
+    queryFn: async (): Promise<SlotCandidate[]> => {
+      const { data } = planId
+        ? await sdk.listSlotCandidates({
+            path: {
+              planId,
+              date
+            },
+            throwOnError: true
+          })
+        : await sdk.listDayCandidates({
+            path: {
+              date
+            },
+            throwOnError: true
+          })
+      return data
+    },
+    // They depend on the days around, the conditions, the settings and the
+    // recipes, and are only read when a day's menu or the picker opens, so
+    // they're read again every time instead of using the app's 30 s default.
     staleTime: 0
   })
-
-/**
- * After a change to a day: the calendar, the plan view and the freezer packs
- * and boxes are read again. The warning about bought goods it left unused,
- * and the shopping lists, are the app's QueryClient's (`afterChangeAnswer`).
- */
-function useRefreshAfterDayChange() {
-  const queryClient = useQueryClient()
-  return () =>
-    Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: [
-          'plans'
-        ]
-      }),
-      queryClient.invalidateQueries({
-        queryKey: freezerPacksQueryOptions().queryKey
-      }),
-      queryClient.invalidateQueries({
-        queryKey: freezerMealsQueryOptions().queryKey
-      })
-    ])
-}
-
-/** Adds or changes the dinner on a day. */
-export function usePlaceDayDinner() {
-  const refresh = useRefreshAfterDayChange()
-  return useMutation({
-    mutationFn: ({ date, recipeId }: { date: string; recipeId: string }) =>
-      putDayDinner(date, recipeId),
-    scope: SHOPPING_QUEUE,
-    onSuccess: refresh
-  })
-}
-
-/** Removes the dinner from a day. */
-export function useRemoveDayDinner() {
-  const refresh = useRefreshAfterDayChange()
-  return useMutation({
-    mutationFn: ({ date }: { date: string }) => deleteDayDinner(date),
-    scope: SHOPPING_QUEUE,
-    onSuccess: refresh
-  })
-}

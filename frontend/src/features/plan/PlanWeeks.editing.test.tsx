@@ -16,13 +16,10 @@ import { seedRecipes } from '@/features/recipes/mock-api'
 import { tk } from '@/test/tk'
 import type { Plan, PlanDay } from './api'
 import { formatWeekdayAndDay } from './dates'
+import { candidatesQueryOptions, type SlotCandidate } from './days-api'
 import { eventKindLabel, eventSummary } from './events'
 import type { PlanEvent } from './events-api'
 import { PlanWeeks } from './PlanWeeks'
-import {
-  type SlotCandidate,
-  slotCandidatesQueryOptions
-} from './slot-picker-api'
 import { candidateRuleLabel } from './slot-rules'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -234,7 +231,7 @@ describe('PlanWeeks editing (#67)', () => {
   })
 
   it('reads the candidates again on every open, as any edit can change them', () => {
-    expect(slotCandidatesQueryOptions(plan.id, '2026-12-22').staleTime).toBe(0)
+    expect(candidatesQueryOptions(plan.id, '2026-12-22').staleTime).toBe(0)
   })
 
   it('disables Nytt förslag when no other recipe passes the rules', async () => {

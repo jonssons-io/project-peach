@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client'
 import { registerChangeQueues } from './api/change-queue'
 import { configureApiClient } from './api/client-config'
 import { enableApiMocks } from './api/mocks'
+import { afterQueueDrain } from './api/stale'
 import { StartScreen } from './components/layout/StartScreen'
 import {
   ConnectionFailed,
@@ -15,7 +16,6 @@ import {
   OfflineSessionSync,
   useStartMode
 } from './features/offline/OfflineStart'
-import { refreshAfterQueueDrain } from './features/plan/api'
 import { registerServiceWorker } from './features/push/push'
 import { shoppingChanges } from './features/shopping/api'
 import { storeOrderChanges } from './features/shopping/store-order'
@@ -39,7 +39,7 @@ registerChangeQueues(queryClient, [
 ])
 // When the signal returns the queue is sent; the stash is read again after (#277).
 onlineManager.subscribe((online) => {
-  if (online) void refreshAfterQueueDrain(queryClient)
+  if (online) void afterQueueDrain(queryClient)
 })
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
@@ -124,7 +124,7 @@ createRoot(rootElement).render(
           <PersistQueryClientProvider
             client={queryClient}
             persistOptions={persistOptions}
-            onSuccess={() => refreshAfterQueueDrain(queryClient)}
+            onSuccess={() => afterQueueDrain(queryClient)}
           >
             <App />
           </PersistQueryClientProvider>

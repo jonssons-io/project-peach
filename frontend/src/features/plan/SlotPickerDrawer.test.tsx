@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import {
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within
 } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ING_BACON,
   ING_FLASKFILE,
@@ -22,92 +23,102 @@ import {
 } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
+import { createQueryClient } from '@/integrations/tanstack-query/root-provider'
+import { type MockBackend, serveMockBackend } from '@/test/mock-backend'
 import { tk } from '@/test/tk'
 import type { Plan } from './api'
+import type { SlotCandidate } from './days-api'
 import { coverageLabel, plannedPackLines } from './freezer-packs'
 import { SlotPickerDrawer } from './SlotPickerDrawer'
-import type { SlotCandidate } from './slot-picker-api'
 import { candidateRuleLabel, noSuitableOptionLines } from './slot-rules'
 
-const mutate = vi.fn()
-
-vi.mock('./slot-picker-api', () => ({
-  slotCandidatesQueryOptions: (planId: string, date: string) => ({
-    queryKey: [
-      'candidates',
-      planId,
-      date
+/** What the backend answers for the day's candidates. */
+const CANDIDATES: SlotCandidate[] = [
+  {
+    recipeId: REC_KOTTFARSSAS,
+    coverage: 'full',
+    packs: [
+      {
+        deducted: false,
+        packId: PACK_NOTFARS_1,
+        ingredientId: ING_NOTFARS,
+        size: 500,
+        amount: 500
+      },
+      {
+        deducted: false,
+        packId: PACK_NOTFARS_2,
+        ingredientId: ING_NOTFARS,
+        size: 500,
+        amount: 500
+      }
     ],
-    queryFn: async (): Promise<SlotCandidate[]> => [
+    brokenRules: []
+  },
+  {
+    recipeId: REC_FLASKFILE,
+    coverage: 'none',
+    packs: [],
+    brokenRules: [
       {
-        recipeId: REC_KOTTFARSSAS,
-        coverage: 'full',
-        packs: [
-          {
-            deducted: false,
-            packId: PACK_NOTFARS_1,
-            ingredientId: ING_NOTFARS,
-            size: 500,
-            amount: 500
-          },
-          {
-            deducted: false,
-            packId: PACK_NOTFARS_2,
-            ingredientId: ING_NOTFARS,
-            size: 500,
-            amount: 500
-          }
-        ],
-        brokenRules: []
+        rule: 'weekdayTime',
+        maxMinutes: 30
       },
       {
-        recipeId: REC_FLASKFILE,
-        coverage: 'none',
-        packs: [],
-        brokenRules: [
-          {
-            rule: 'weekdayTime',
-            maxMinutes: 30
-          },
-          {
-            rule: 'recipeGap'
-          }
-        ]
-      },
+        rule: 'recipeGap'
+      }
+    ]
+  },
+  {
+    recipeId: REC_WRAPS,
+    coverage: 'partial',
+    packs: [
       {
-        recipeId: REC_WRAPS,
-        coverage: 'partial',
-        packs: [
-          {
-            deducted: false,
-            packId: PACK_TORTILLA_1,
-            ingredientId: ING_TORTILLA,
-            size: 8,
-            amount: 4
-          }
-        ],
-        brokenRules: [
-          {
-            rule: 'specialRecipe',
-            tags: [
-              'Fest'
-            ]
-          }
+        deducted: false,
+        packId: PACK_TORTILLA_1,
+        ingredientId: ING_TORTILLA,
+        size: 8,
+        amount: 4
+      }
+    ],
+    brokenRules: [
+      {
+        rule: 'specialRecipe',
+        tags: [
+          'Fest'
         ]
       }
     ]
-  }),
-  usePlaceDinner: () => ({
-    mutate,
-    reset: vi.fn(),
-    isPending: false,
-    isError: false
+  }
+]
+
+let backend: MockBackend
+const onOpenChange = vi.fn()
+
+beforeEach(async () => {
+  // The candidates as above, no ready-made boxes (SlotPickerDrawer.freezer
+  // has those), and a pick answers with the plan. The rest is the mock's.
+  backend = await serveMockBackend({
+    intercept: (request) => {
+      const { pathname } = new URL(request.url)
+      if (pathname === '/api/v1/freezer-meals') return Response.json([])
+      if (pathname === '/api/v1/plans/plan-1/days/2026-12-15/candidates') {
+        return Response.json(CANDIDATES)
+      }
+      if (pathname === '/api/v1/plans/plan-1/days/2026-12-15/dinner') {
+        return Response.json({
+          ...plan,
+          unusedBought: null
+        })
+      }
+      return undefined
+    }
   })
-}))
+})
 
 afterEach(() => {
   cleanup()
-  mutate.mockReset()
+  onOpenChange.mockReset()
 })
 
 const DATE = '2026-12-15'
@@ -145,10 +156,10 @@ const plan: Plan = {
 function renderDrawer(drawerPlan: Plan = plan) {
   const { ingredients, proteinFamilies } = seedData()
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={createQueryClient()}>
       <SlotPickerDrawer
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={onOpenChange}
         plan={drawerPlan}
         date="2026-12-15"
         recipes={seedRecipes()}
@@ -359,13 +370,10 @@ describe('SlotPickerDrawer (#65)', () => {
         name: /Baconwraps/
       })
     )
-    expect(mutate).toHaveBeenCalledWith(
-      {
-        plan,
-        date: '2026-12-15',
-        recipeId: REC_WRAPS
-      },
-      expect.anything()
+    // On the plan's day, and the drawer closes once it's saved.
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(backend.requests).toContain(
+      'PUT /api/v1/plans/plan-1/days/2026-12-15/dinner'
     )
   })
 })

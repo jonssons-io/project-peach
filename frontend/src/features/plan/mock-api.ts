@@ -73,6 +73,7 @@ import {
   weekdayIndex
 } from './dates'
 import { type DayKind, dayAllows, dayKind, decidingEvent } from './day-kind'
+import type { CandidateRule, SlotCandidate } from './days-api'
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { FRIDGE_DAYS, leftoversDaysFor } from './leftovers'
 import { clearedPlans } from './mock/clear'
@@ -85,7 +86,6 @@ import {
   stockOf
 } from './mock/pack-assignment'
 import { mergePlans } from './overlap'
-import type { CandidateRule, SlotCandidate } from './slot-picker-api'
 
 function problem(
   status: number,

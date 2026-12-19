@@ -4,7 +4,7 @@ import { WEEKDAYS } from '@/features/settings/settings'
 import { t } from '@/lib/i18n'
 import type { NoSuitableOption, SlotRule } from './api'
 import { weekdayIndex } from './dates'
-import type { CandidateRule } from './slot-picker-api'
+import type { CandidateRule } from './days-api'
 
 type Names = {
   ingredients?: Ingredient[]

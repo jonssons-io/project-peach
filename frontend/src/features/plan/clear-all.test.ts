@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CurrentPlans, Plan } from './api'
-import { clearScope } from './clear-api'
+import { clearScope } from './api'
 import { daysOf } from './dates'
 
 function plan(firstDay: string, lastDay: string, status: Plan['status']): Plan {

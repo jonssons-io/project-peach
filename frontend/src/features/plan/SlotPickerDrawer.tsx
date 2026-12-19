@@ -23,15 +23,11 @@ import { cn } from '@/lib/utils'
 import type { Plan, PlanDay } from './api'
 import { eventsPeriodOf, formatDay, weekdayShort } from './dates'
 import { decidingEvent } from './day-kind'
-import { dayCandidatesQueryOptions, usePlaceDayDinner } from './days-api'
+import { candidatesQueryOptions, type SlotCandidate } from './days-api'
+import { type PlanEdit, type PlanEditState, usePlanEdit } from './edits'
 import { eventKindLabel, kindBlockedOn } from './events'
-import { eventsQueryOptions, useSaveEvent } from './events-api'
+import { eventsQueryOptions } from './events-api'
 import { coverageLabel, plannedPackLines } from './freezer-packs'
-import {
-  type SlotCandidate,
-  slotCandidatesQueryOptions,
-  usePlaceDinner
-} from './slot-picker-api'
 import { candidateRuleLabel, noSuitableOptionLines } from './slot-rules'
 
 type SlotPickerDrawerProps = {
@@ -130,6 +126,14 @@ function dayServings(days: PlanDay[], date: string): number {
   )
 }
 
+/** The recipe being placed, or the first box being taken. */
+function placingId(state: PlanEditState): string | undefined {
+  if (state.status !== 'pending') return undefined
+  if (state.edit.kind === 'place') return state.edit.recipeId
+  if (state.edit.kind === 'takeFromFreezer') return state.edit.mealIds[0]
+  return undefined
+}
+
 /**
  * The empty-slot picker (#65): every main recipe for a day, fewest broken
  * rules first, with the rules each would break. Picking one places it on
@@ -148,18 +152,17 @@ export function SlotPickerDrawer({
   proteinFamilies = []
 }: SlotPickerDrawerProps) {
   const { t } = useTranslation()
-  const place = usePlaceDinner()
-  const placeDay = usePlaceDayDinner()
-  // Ready-made boxes are eaten through a Rester condition (#61).
-  const take = useSaveEvent()
+  // Picking a recipe, or eating ready-made boxes through a Rester
+  // condition (#61). Without a plan, edits.ts sends a pick to the day itself.
+  const edit = usePlanEdit()
   const setOpen = (next: boolean) => {
-    if (!next) {
-      place.reset()
-      placeDay.reset()
-      take.reset()
-    }
+    if (!next) edit.reset()
     onOpenChange(next)
   }
+  const run = async (next: PlanEdit) => {
+    if (await edit.run(next)) setOpen(false)
+  }
+  const { state } = edit
 
   return (
     <DrawerShell
@@ -184,69 +187,29 @@ export function SlotPickerDrawer({
           recipes={recipes}
           ingredients={ingredients}
           proteinFamilies={proteinFamilies}
-          placingId={
-            placeDay.isPending
-              ? placeDay.variables?.recipeId
-              : place.isPending
-                ? place.variables?.recipeId
-                : take.isPending
-                  ? take.variables?.input.kind === 'needLeftovers' &&
-                    take.variables.input.source.from === 'freezer'
-                    ? take.variables.input.source.mealIds[0]
-                    : undefined
-                  : undefined
-          }
+          placingId={placingId(state)}
           error={
-            place.isError || placeDay.isError
-              ? t('planForms.slotPicker.placeFailed')
-              : take.isError
+            state.status !== 'failed'
+              ? undefined
+              : state.edit.kind === 'takeFromFreezer'
                 ? t('planForms.slotPicker.takeFailed')
-                : undefined
+                : t('planForms.slotPicker.placeFailed')
           }
-          onTake={(mealIds) => {
-            place.reset()
-            take.mutate(
-              {
-                input: {
-                  date,
-                  kind: 'needLeftovers',
-                  source: {
-                    from: 'freezer',
-                    mealIds
-                  },
-                  note: null
-                }
-              },
-              {
-                onSuccess: () => setOpen(false)
-              }
-            )
-          }}
-          onPick={(recipeId) => {
-            take.reset()
-            if (!plan) {
-              placeDay.mutate(
-                {
-                  date,
-                  recipeId
-                },
-                {
-                  onSuccess: () => setOpen(false)
-                }
-              )
-              return
-            }
-            place.mutate(
-              {
-                plan,
-                date,
-                recipeId
-              },
-              {
-                onSuccess: () => setOpen(false)
-              }
-            )
-          }}
+          onTake={(mealIds) =>
+            run({
+              kind: 'takeFromFreezer',
+              date,
+              mealIds
+            })
+          }
+          onPick={(recipeId) =>
+            run({
+              kind: 'place',
+              planId: plan?.id,
+              date,
+              recipeId
+            })
+          }
         />
       ) : null}
     </DrawerShell>
@@ -281,11 +244,7 @@ function CandidateList({
   onTake: (mealIds: string[]) => void
 }) {
   const { t } = useTranslation()
-  const candidates = useQuery(
-    plan
-      ? slotCandidatesQueryOptions(plan.id, date)
-      : dayCandidatesQueryOptions(date)
-  )
+  const candidates = useQuery(candidatesQueryOptions(plan?.id, date))
   const meals = useQuery(freezerMealsQueryOptions())
   const period = plan
     ? eventsPeriodOf(plan)
