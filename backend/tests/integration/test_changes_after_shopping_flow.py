@@ -350,6 +350,7 @@ def test_what_was_bought_and_is_left_over_ranks_a_recipe_first_but_filters_nothi
     org_id, headers = household
     kitchen.recipe("Aaa med bacon", {"Bacon": 10})
     kitchen.recipe("Zzz med pasta", {"Pasta": 10})
+    kitchen.recipe("Bbb med bacon", {"Bacon": 10})  # nothing it needs is left over, and it is not the placed Aaa
     plan_id = kitchen.plan(org_id, {0: "Gryta", 1: None, 2: "Soppa"})
     _settle(org_id)
     day = (today + timedelta(days=1)).isoformat()
@@ -370,11 +371,13 @@ def test_what_was_bought_and_is_left_over_ranks_a_recipe_first_but_filters_nothi
     ]
     placed = request(client, "PUT", f"{PLANS}/{plan_id}/days/{day}/dinner", headers=headers, json={"recipeId": aaa})
     assert placed.status_code == 200
-    # The re-roll prefers the same recipes: the pick uses Pasta (once it is planned again, it is no longer left over).
-    uses_pasta = {kitchen.recipes[name] for name in ("Gryta", "Gryta med sallad", "Zzz med pasta")}
+    # The re-roll prefers the same recipes: the pick uses goods that are left over (the Gryta dropped from day 0 left
+    # Pasta and Salt, so Soppa, which needs Salt, ties with the recipes with Pasta; the random pick is among them).
+    # Bbb med bacon needs nothing that is left over, so it is never picked, and the placed Aaa is passed over.
+    uses_left_over = {kitchen.recipes[name] for name in ("Gryta", "Gryta med sallad", "Zzz med pasta", "Soppa")}
     rolled = request(client, "POST", f"{PLANS}/{plan_id}/days/{day}/reroll", headers=headers)
     assert rolled.status_code == 200, rolled.text
-    assert rolled.json()["days"][1]["dinner"]["recipeId"] in uses_pasta
+    assert rolled.json()["days"][1]["dinner"]["recipeId"] in uses_left_over
 
 
 def test_a_finish_a_plan_edit_and_a_rebuild_at_once_neither_lose_nor_double_count_what_was_bought(

@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Response
 
 from app.generated.models import (
+    ShoppingFinishInput,
     ShoppingItem,
     ShoppingItemAtHomeInput,
     ShoppingItemMoveInput,
@@ -67,7 +68,11 @@ async def confirm_shopping_inventory(household: CurrentHousehold, service: Servi
 
 
 @router.post("/{listId}/finish", operation_id="finishShoppingList", response_model=ShoppingList)
-async def finish_shopping_list(list_id: ListId, household: CurrentHousehold, service: Service) -> ShoppingList:
+async def finish_shopping_list(
+    list_id: ListId, household: CurrentHousehold, service: Service, body: ShoppingFinishInput | None = None
+) -> ShoppingList:
+    # TODO(#167): the body (`inBasket`, `forEveryone`) is accepted and ignored until the shared basket is built;
+    # finishing still settles the basket as it is. No release before it is built.
     shopping_list = await service.finish(household, list_id)
     logger.info("finishShoppingList | household=%s list=%s", household.id, list_id)
     return shopping_list
