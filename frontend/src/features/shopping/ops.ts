@@ -111,7 +111,7 @@ function confirmInventory(list: ShoppingList): ShoppingList {
 
 /** Who is still shopping the list once `by` is done (#168). */
 function stillShoppingAfter(list: ShoppingList, by?: string): Shopper[] {
-  return (list.stillShopping ?? []).filter((shopper) => shopper.memberId !== by)
+  return list.stillShopping.filter((shopper) => shopper.memberId !== by)
 }
 
 /**
@@ -127,7 +127,7 @@ export function withShopper(
   list: ShoppingList,
   shopper: Shopper
 ): ShoppingList {
-  const shopping = list.stillShopping ?? []
+  const shopping = list.stillShopping
   return shopping.some((other) => other.memberId === shopper.memberId)
     ? list
     : {

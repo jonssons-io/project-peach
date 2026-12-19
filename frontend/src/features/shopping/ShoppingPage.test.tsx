@@ -177,6 +177,7 @@ describe('ShoppingPage with a list with no plan and a row without an amount (#28
     firstDay: '2027-03-06',
     lastDay: '2027-03-12',
     finished: false,
+    stillShopping: [],
     items: [
       {
         id: 'i1',

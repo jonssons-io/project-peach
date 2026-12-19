@@ -56,8 +56,36 @@ describe('formatNames', () => {
   })
 })
 
+describe('formatNames without a name (#311)', () => {
+  it('shows an empty name as Någon', () => {
+    const nameless = {
+      memberId: 'x',
+      name: ''
+    }
+    expect(
+      formatNames([
+        nameless
+      ])
+    ).toBe(tk('shopping.someone'))
+    expect(
+      formatNames([
+        {
+          memberId: 'anna',
+          name: 'Anna'
+        },
+        nameless
+      ])
+    ).toBe(
+      tk('shopping.namesJoined', {
+        first: 'Anna',
+        last: tk('shopping.someone')
+      })
+    )
+  })
+})
+
 describe('othersShopping', () => {
-  it('leaves me out, and treats a missing list of shoppers as nobody', () => {
+  it('leaves me out, and an empty list of shoppers is nobody', () => {
     const base = {
       id: 'l',
       planId: 'p',
@@ -66,7 +94,8 @@ describe('othersShopping', () => {
       firstDay: '2026-12-12',
       lastDay: '2026-12-18',
       items: [],
-      finished: false
+      finished: false,
+      stillShopping: []
     }
     expect(othersShopping(base, 'me')).toEqual([])
     expect(
@@ -143,6 +172,7 @@ function list(overrides: Partial<ShoppingList>): ShoppingList {
     lastDay: '2027-01-02',
     items: [],
     finished: false,
+    stillShopping: [],
     ...overrides
   }
 }

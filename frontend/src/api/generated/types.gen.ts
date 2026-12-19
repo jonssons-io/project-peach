@@ -2277,6 +2277,38 @@ export type ShoppingList = {
      * True when the list has no items and something on it was bought or found at home for good. Empty and false means it never had anything. It is worked out when read: a rebuild that puts items back on a finished list (a dinner moved into its week) makes it false again.
      */
     finished: boolean;
+    /**
+     * The members who are still shopping this list: those who put an item in the basket or set it to next time (`setShoppingItemStatus`) since it was last settled and have not finished it (`finishShoppingList`) since, in the order they started. Inventory work (`haveAtHome`, back to `toBuy`) does not count. Empty when nobody is. A client shows "Handla klart för alla" when someone other than the signed-in member is in it. The list is the household's, so every member and phone sees the same. There is no timeout: a member who never finishes stays here until the list is settled, which anyone can do with `forEveryone`. A rebuild or a move does not change it, and it is gone with the list.
+     */
+    stillShopping: Array<Shopper>;
+};
+
+/**
+ * A member who is shopping a list (`ShoppingList.stillShopping`).
+ */
+export type Shopper = {
+    /**
+     * The member's Clerk user id, to compare with the signed-in user's own id.
+     */
+    memberId: string;
+    /**
+     * The member's first name, for "Anna handlar fortfarande". Always present and empty when it isn't known (the app shows "Någon").
+     */
+    name: string;
+};
+
+/**
+ * The body of `finishShoppingList`, which may also be left out altogether (see there).
+ */
+export type ShoppingFinishInput = {
+    /**
+     * The caller's basket: items to set to `inBasket` before finishing. Unknown items are ignored; it never takes an item out of the basket.
+     */
+    inBasket?: Array<string>;
+    /**
+     * True settles the basket even though other members are still shopping (they are done too, so the list has no shoppers left). Use it for "Handla klart för alla", and to get out when a member never finishes.
+     */
+    forEveryone?: boolean;
 };
 
 /**
@@ -5164,7 +5196,7 @@ export type ConfirmShoppingInventoryResponses = {
 export type ConfirmShoppingInventoryResponse = ConfirmShoppingInventoryResponses[keyof ConfirmShoppingInventoryResponses];
 
 export type FinishShoppingListData = {
-    body?: never;
+    body?: ShoppingFinishInput;
     path: {
         listId: string;
     };
@@ -5186,6 +5218,10 @@ export type FinishShoppingListErrors = {
      */
     404: ProblemDetails;
     /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
      * Unexpected server or database error
      */
     500: ProblemDetails;
@@ -5195,7 +5231,7 @@ export type FinishShoppingListError = FinishShoppingListErrors[keyof FinishShopp
 
 export type FinishShoppingListResponses = {
     /**
-     * The list as it is now.
+     * The list as it is now, settled or not (see above).
      */
     200: ShoppingList;
 };

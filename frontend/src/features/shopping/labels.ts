@@ -134,9 +134,12 @@ export function groupItems(
   }
 }
 
-/** "Anna", "Anna och Erik", "Anna, Erik och Bo" (#168). */
+/** "Anna", "Anna och Erik", "Anna, Erik och Bo"; "Någon" for no name (#168, #311). */
 export function formatNames(shoppers: Shopper[]): string {
-  const names = shoppers.map((shopper) => shopper.name)
+  // A member whose first name isn't known has an empty name.
+  const names = shoppers.map((shopper) =>
+    shopper.name.trim() === '' ? t('shopping.someone') : shopper.name
+  )
   if (names.length <= 1) return names.join('')
   return t('shopping.namesJoined', {
     first: names.slice(0, -1).join(', '),
@@ -149,7 +152,7 @@ export function othersShopping(
   list: ShoppingList,
   me: string | undefined
 ): Shopper[] {
-  return (list.stillShopping ?? []).filter((shopper) => shopper.memberId !== me)
+  return list.stillShopping.filter((shopper) => shopper.memberId !== me)
 }
 
 /** How many items are still to buy. */

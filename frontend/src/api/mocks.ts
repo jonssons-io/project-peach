@@ -284,9 +284,10 @@ function signedInMember(): MockCaller {
       }
     }
   ).Clerk?.user
+  // Like the backend, an unknown first name is empty (the app shows "Någon").
   return {
     memberId: user?.id ?? MEMBER_YOU,
-    name: user?.firstName ?? 'Du'
+    name: user ? (user.firstName ?? '') : 'Du'
   }
 }
 

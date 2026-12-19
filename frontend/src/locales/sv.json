@@ -1295,6 +1295,7 @@
   "shopping": {
     "unknownIngredient": "Okänd ingrediens",
     "namesJoined": "{{first}} och {{last}}",
+    "someone": "Någon",
     "listTitle": {
       "big": "Storhandling",
       "perishables": "Veckohandling v. {{week}}",

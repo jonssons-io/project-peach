@@ -115,22 +115,9 @@ async function finishOffline() {
 describe('Handla klart', () => {
   afterEach(() => {
     onlineManager.setOnline(true)
-    vi.unstubAllEnvs()
   })
 
-  it('keeps the queued ticks and sends no body while the contract has no basket (#286)', async () => {
-    const { sent, queryClient } = await finishOffline()
-    await vi.waitFor(() => expect(sent).toHaveLength(3))
-    expect(sent).toEqual([
-      'PUT /api/v1/shopping-lists/l1/items/i1/status {"status":"inBasket"}',
-      'PUT /api/v1/shopping-lists/l1/items/i2/status {"status":"toBuy"}',
-      'POST /api/v1/shopping-lists/l1/finish {}'
-    ])
-    queryClient.unmount()
-  })
-
-  it('against the mock (#167) drops the unsent ticks into the basket and sends the basket', async () => {
-    vi.stubEnv('VITE_MOCK_API', 'true')
+  it('drops the unsent ticks into the basket and always sends the basket (#311)', async () => {
     const { sent, queryClient } = await finishOffline()
     await vi.waitFor(() => expect(sent).toHaveLength(2))
     expect(sent).toEqual([
@@ -164,7 +151,8 @@ const list = (id: string): ShoppingList => ({
     item('a', 'toBuy'),
     item('b', 'toBuy')
   ],
-  finished: false
+  finished: false,
+  stillShopping: []
 })
 
 describe('reading the lists again (#286)', () => {
@@ -262,64 +250,70 @@ describe('reading the lists again (#286)', () => {
     queryClient.unmount()
   })
 
-  it('says a Handla klart was dropped when the server answers 404, and puts the basket back to buy', async () => {
-    const calls: string[] = []
-    const inBasket = {
-      ...list('l1'),
-      items: [
-        item('a', 'inBasket'),
-        item('b', 'inBasket')
-      ]
-    }
-    const { queryClient, send, notice } = setup((request) => {
-      const { pathname } = new URL(request.url)
-      calls.push(`${request.method} ${pathname}`)
-      if (request.method === 'GET')
-        return Response.json([
-          inBasket
-        ])
-      if (pathname.endsWith('/finish'))
-        return Response.json(
-          {
-            status: 404,
-            title: 'Not Found'
-          },
-          {
-            status: 404
-          }
-        )
-      return Response.json(item(pathname.split('/')[6], 'toBuy'))
-    })
-    queryClient.setQueryData(shoppingListsQueryOptions().queryKey, [
-      inBasket
-    ])
-    new QueryObserver(queryClient, {
-      ...shoppingListsQueryOptions(),
-      staleTime: Number.POSITIVE_INFINITY
-    }).subscribe(() => undefined)
-    await send({
-      type: 'finish',
-      listId: 'l1',
-      inBasket: [
-        'a',
-        'b'
-      ],
-      forEveryone: false
-    }).catch(() => undefined)
-    await vi.waitFor(() =>
-      expect(calls).toEqual([
-        'POST /api/v1/shopping-lists/l1/finish',
-        'GET /api/v1/shopping-lists',
-        'PUT /api/v1/shopping-lists/l1/items/a/status',
-        'PUT /api/v1/shopping-lists/l1/items/b/status',
-        'GET /api/v1/shopping-lists'
+  it.each([
+    404,
+    422
+  ])(
+    'says a Handla klart was dropped when the server answers %i, and puts the basket back to buy',
+    async (code) => {
+      const calls: string[] = []
+      const inBasket = {
+        ...list('l1'),
+        items: [
+          item('a', 'inBasket'),
+          item('b', 'inBasket')
+        ]
+      }
+      const { queryClient, send, notice } = setup((request) => {
+        const { pathname } = new URL(request.url)
+        calls.push(`${request.method} ${pathname}`)
+        if (request.method === 'GET')
+          return Response.json([
+            inBasket
+          ])
+        if (pathname.endsWith('/finish'))
+          return Response.json(
+            {
+              status: code,
+              title: 'Refused'
+            },
+            {
+              status: code
+            }
+          )
+        return Response.json(item(pathname.split('/')[6], 'toBuy'))
+      })
+      queryClient.setQueryData(shoppingListsQueryOptions().queryKey, [
+        inBasket
       ])
-    )
-    expect(notice()).toBe(
-      `${tk('shopping.page.finishDropped')}${tk('common.close')}`
-    )
-    queryClient.unmount()
-  })
+      new QueryObserver(queryClient, {
+        ...shoppingListsQueryOptions(),
+        staleTime: Number.POSITIVE_INFINITY
+      }).subscribe(() => undefined)
+      await send({
+        type: 'finish',
+        listId: 'l1',
+        inBasket: [
+          'a',
+          'b'
+        ],
+        forEveryone: false
+      }).catch(() => undefined)
+      await vi.waitFor(() =>
+        expect(calls).toEqual([
+          'POST /api/v1/shopping-lists/l1/finish',
+          'GET /api/v1/shopping-lists',
+          'PUT /api/v1/shopping-lists/l1/items/a/status',
+          'PUT /api/v1/shopping-lists/l1/items/b/status',
+          'GET /api/v1/shopping-lists'
+        ])
+      )
+      expect(notice()).toBe(
+        `${tk('shopping.page.finishDropped')}${tk('common.close')}`
+      )
+      queryClient.unmount()
+    }
+  )
 })
 
 describe('Handla klart in airplane mode (#286, #33)', () => {
@@ -327,7 +321,7 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
     onlineManager.setOnline(true)
   })
 
-  it('sends the ticks in order, then finish, and reads the lists once; nothing is dropped', async () => {
+  it('sends the changes in order, then finish with the basket, and reads the lists once; nothing is dropped', async () => {
     const calls: string[] = []
     let server = list('l1')
     const { queryClient, send, wrapper, notice } = setup((request) => {
@@ -340,7 +334,12 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
       if (pathname.endsWith('/finish')) {
         server = {
           ...server,
-          items: server.items.filter((it) => it.status !== 'inBasket'),
+          items: server.items
+            .filter((it) => it.id !== 'b')
+            .map((it) => ({
+              ...it,
+              status: 'toBuy' as const
+            })),
           finished: false
         }
         return Response.json(server)
@@ -352,7 +351,7 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
           it.id === id
             ? {
                 ...it,
-                status: 'inBasket'
+                status: 'nextTime' as never
               }
             : it
         )
@@ -369,12 +368,14 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
     }).subscribe(() => undefined)
     onlineManager.setOnline(false)
 
+    // The tick into the basket is dropped by Handla klart, whose body covers
+    // it (#311); Nästa gång is still sent first.
     const ops: ShoppingOp[] = [
       {
         type: 'status',
         listId: 'l1',
         itemId: 'a',
-        status: 'inBasket'
+        status: 'nextTime'
       },
       {
         type: 'status',
@@ -383,7 +384,7 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
         status: 'inBasket'
       }
     ]
-    const done = ops.map((op) => send(op))
+    for (const op of ops) void send(op).catch(() => undefined)
     const { result } = renderHook(() => useFinishShop(), {
       wrapper
     })
@@ -391,7 +392,6 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
       type: 'finish',
       listId: 'l1',
       inBasket: [
-        'a',
         'b'
       ],
       forEveryone: false
@@ -402,7 +402,7 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
           .getMutationCache()
           .getAll()
           .filter((mutation) => mutation.state.isPaused)
-      ).toHaveLength(3)
+      ).toHaveLength(2)
     )
     // While queued: nothing is sent, and the phone shows the shopped items
     // as gone, as they will be, and the list still has the unbought rest.
@@ -415,20 +415,26 @@ describe('Handla klart in airplane mode (#286, #33)', () => {
       queryClient.getQueryData<ShoppingList[]>(key) ?? [],
       pending
     )
-    expect(shownWhileQueued[0].items).toEqual([])
+    expect(shownWhileQueued[0].items.map((it) => it.id)).toEqual([
+      'a'
+    ])
 
     onlineManager.setOnline(true)
-    await Promise.all(done)
     await vi.waitFor(() =>
       expect(calls).toEqual([
         'PUT /api/v1/shopping-lists/l1/items/a/status',
-        'PUT /api/v1/shopping-lists/l1/items/b/status',
         'POST /api/v1/shopping-lists/l1/finish',
         'GET /api/v1/shopping-lists'
       ])
     )
     expect(notice()).toBeNull()
-    expect(queryClient.getQueryData<ShoppingList[]>(key)?.[0].items).toEqual([])
+    expect(
+      queryClient
+        .getQueryData<ShoppingList[]>(key)?.[0]
+        .items.map((it) => it.id)
+    ).toEqual([
+      'a'
+    ])
     queryClient.unmount()
   })
 })
