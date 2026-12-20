@@ -7,20 +7,25 @@
 // QueryClient runs both for every mutation, so nothing here lists queries.
 //
 // An edit is plain data, so one made offline is saved with the offline cache
-// and sent after a reload: the app's QueryClient has these options as the
-// defaults for `PLAN_EDIT_KEY` (root-provider.ts). It isn't shown before the
-// server has it.
+// and sent after a reload: `registerPlanEdits` gives the app's QueryClient
+// these options as the defaults for `PLAN_EDIT_KEY`. It isn't shown before the
+// server has it. A failed edit is shown by what made it (`usePlanEdit`); one
+// nobody watches any more, after a reload or once its drawer was closed, is
+// told by DroppedChangesNotice instead (#334).
 //
 // What the server refuses, and why, is the contract's (its 409 and 422
 // codes, see problemCode); the contract scenarios check those rules.
 //
 // Words used here are in CONTEXT.md (Plan edit, Plan, Event, Lane).
 import {
+  type Mutation,
   type MutationOptions,
+  matchMutation,
   type QueryClient,
   useMutation,
   useQueryClient
 } from '@tanstack/react-query'
+import { reportDropped } from '@/api/change-queue'
 import * as sdk from '@/api/generated/sdk.gen'
 import type {
   PlanEventInput,
@@ -337,6 +342,41 @@ export function planEditOptions(
       )
     }
   }
+}
+
+/**
+ * Sets plan edits up on the app's QueryClient: their defaults, so one saved
+ * offline is sent after a reload, and the notice for a failed edit that
+ * nobody watches any more.
+ */
+export function registerPlanEdits(queryClient: QueryClient): void {
+  queryClient.setMutationDefaults(PLAN_EDIT_KEY, planEditOptions(queryClient))
+  // How many `usePlanEdit`s show each edit. One shows only its latest, so an
+  // earlier edit it made is no longer watched either.
+  const watchers = new WeakMap<Mutation, number>()
+  queryClient.getMutationCache().subscribe((event) => {
+    const { mutation } = event
+    if (
+      !mutation ||
+      !matchMutation(
+        {
+          mutationKey: PLAN_EDIT_KEY
+        },
+        mutation
+      )
+    )
+      return
+    const watching = watchers.get(mutation) ?? 0
+    if (event.type === 'observerAdded') watchers.set(mutation, watching + 1)
+    else if (event.type === 'observerRemoved')
+      watchers.set(mutation, watching - 1)
+    else if (
+      event.type === 'updated' &&
+      event.action.type === 'error' &&
+      watching === 0
+    )
+      reportDropped(queryClient, event.action.error, 'planPage.editDropped')
+  })
 }
 
 /** The latest edit of one `usePlanEdit`. */
