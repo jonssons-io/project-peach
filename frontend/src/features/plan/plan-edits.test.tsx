@@ -10,9 +10,17 @@ import {
   QueryClientProvider,
   useQuery
 } from '@tanstack/react-query'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  waitFor
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DroppedChangesNotice } from '@/api/DroppedChangesNotice'
 import { REC_CHILI, REC_KOTTFARSSAS } from '@/api/mock-ids'
 import {
   registerShoppingMutations,
@@ -20,6 +28,7 @@ import {
 } from '@/features/shopping/api'
 import { createQueryClient } from '@/integrations/tanstack-query/root-provider'
 import { type MockBackend, serveMockBackend } from '@/test/mock-backend'
+import { tk } from '@/test/tk'
 import {
   type CurrentPlans,
   currentPlansQueryOptions,
@@ -28,7 +37,7 @@ import {
 } from './api'
 import { addDays, today } from './dates'
 import { plannedDaysQueryOptions } from './days-api'
-import { usePlanEdit } from './edits'
+import { type PlanEdit, usePlanEdit } from './edits'
 import type { PlanEvent } from './events-api'
 import { eventsQueryOptions } from './events-api'
 
@@ -39,6 +48,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  cleanup()
   onlineManager.setOnline(true)
 })
 
@@ -199,13 +209,16 @@ describe('where an edit goes', () => {
       })
     })
     expect(saved).toBe(false)
-    expect(result.current.state).toMatchObject({
-      status: 'failed',
-      edit: {
-        kind: 'place',
-        date: day(-1)
-      }
-    })
+    // The hook shows it on its next render, which TanStack Query schedules.
+    await waitFor(() =>
+      expect(result.current.state).toMatchObject({
+        status: 'failed',
+        edit: {
+          kind: 'place',
+          date: day(-1)
+        }
+      })
+    )
     await act(() =>
       result.current.run({
         kind: 'place',
@@ -213,9 +226,11 @@ describe('where an edit goes', () => {
         recipeId: REC_CHILI
       })
     )
-    expect(result.current.state).toEqual({
-      status: 'idle'
-    })
+    await waitFor(() =>
+      expect(result.current.state).toEqual({
+        status: 'idle'
+      })
+    )
   })
 })
 
@@ -393,5 +408,112 @@ describe('an edit made offline', () => {
       `/api/v1/plans/days?from=${day(6)}&to=${day(6)}`
     )) as Plan['days']
     expect(saved.dinner?.recipeId).toBe(REC_KOTTFARSSAS)
+  })
+})
+
+describe('an edit nobody watches any more', () => {
+  const reload = (from: QueryClient) => {
+    const restored = createQueryClient()
+    hydrate(restored, JSON.parse(JSON.stringify(dehydrate(from))))
+    return restored
+  }
+
+  /** Makes an edit offline, then closes what made it. */
+  async function leaveOffline(edit: PlanEdit) {
+    onlineManager.setOnline(false)
+    const { result, queryClient, unmount } = setup(() => usePlanEdit())
+    act(() => {
+      void result.current.run(edit)
+    })
+    await waitFor(() =>
+      expect(result.current.state).toMatchObject({
+        status: 'pending'
+      })
+    )
+    unmount()
+    return queryClient
+  }
+
+  const showNotice = (queryClient: QueryClient) =>
+    render(<DroppedChangesNotice />, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      )
+    })
+
+  const pastDinner: PlanEdit = {
+    kind: 'place',
+    date: day(-1),
+    recipeId: REC_CHILI
+  }
+
+  it('says so in the notice when the server refuses it after a reload', async () => {
+    const restored = reload(await leaveOffline(pastDinner))
+    showNotice(restored)
+
+    onlineManager.setOnline(true)
+    await act(() => restored.resumePausedMutations())
+
+    expect((await screen.findByRole('status')).textContent).toContain(
+      tk('planPage.editDropped')
+    )
+  })
+
+  it('says so when the drawer that made it was closed before it was sent', async () => {
+    const queryClient = await leaveOffline(pastDinner)
+    showNotice(queryClient)
+
+    onlineManager.setOnline(true)
+    await act(() => queryClient.resumePausedMutations())
+
+    expect((await screen.findByRole('status')).textContent).toContain(
+      tk('planPage.editDropped')
+    )
+  })
+
+  it('says the changes were not saved when the server fails', async () => {
+    backend = await serveMockBackend({
+      intercept: (request) =>
+        request.method === 'PUT'
+          ? Response.json(
+              {
+                status: 500,
+                title: 'Internal Server Error'
+              },
+              {
+                status: 500
+              }
+            )
+          : undefined
+    })
+    const queryClient = await leaveOffline({
+      ...pastDinner,
+      date: day(2)
+    })
+    showNotice(queryClient)
+
+    onlineManager.setOnline(true)
+    await act(() => queryClient.resumePausedMutations())
+
+    expect((await screen.findByRole('status')).textContent).toContain(
+      tk('common.changesNotSaved')
+    )
+  })
+
+  it('leaves a refused edit to what made it while that is still open', async () => {
+    const queryClient = createQueryClient()
+    showNotice(queryClient)
+    const { result } = setup(() => usePlanEdit(), queryClient)
+
+    await act(() => result.current.run(pastDinner))
+
+    await waitFor(() =>
+      expect(result.current.state).toMatchObject({
+        status: 'failed'
+      })
+    )
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })

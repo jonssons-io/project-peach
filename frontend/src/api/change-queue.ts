@@ -137,7 +137,6 @@ export function registerChangeQueues(
   // biome-ignore lint/suspicious/noExplicitAny: queues of any change type
   queues: ChangeQueue<any, any, any>[]
 ): void {
-  if (!notices.has(queryClient)) notices.set(queryClient, new DroppedChanges())
   for (const queue of queues) register(queryClient, queue.config)
 }
 
@@ -174,12 +173,25 @@ function register<Change, Answer, Data>(
         })
       }
       if (!error) return
-      notices
-        .get(queryClient)
-        ?.add(isRejection(error) ? rejected(change) : 'common.changesNotSaved')
+      reportDropped(queryClient, error, rejected(change))
       onDropped?.(queryClient, change)
     }
   })
+}
+
+/**
+ * Tells DroppedChangesNotice that a change was dropped: `rejected` when the
+ * server turned it down (a 4xx), otherwise that changes couldn't be saved.
+ * For changes outside a queue, such as a plan edit nobody watches any more.
+ */
+export function reportDropped(
+  queryClient: QueryClient,
+  error: unknown,
+  rejected: ParseKeys
+): void {
+  noticeOf(queryClient).add(
+    isRejection(error) ? rejected : 'common.changesNotSaved'
+  )
 }
 
 /** A 4xx: the server turned the change down, so sending it again won't help. */
@@ -231,7 +243,15 @@ class DroppedChanges {
 }
 
 const notices = new WeakMap<QueryClient, DroppedChanges>()
-const none: ParseKeys[] = []
+
+function noticeOf(queryClient: QueryClient): DroppedChanges {
+  let notice = notices.get(queryClient)
+  if (!notice) {
+    notice = new DroppedChanges()
+    notices.set(queryClient, notice)
+  }
+  return notice
+}
 
 /**
  * What DroppedChangesNotice shows: a sentence for each kind of change that
@@ -241,15 +261,10 @@ export function useDroppedChanges(): {
   sentences: ParseKeys[]
   dismiss: () => void
 } {
-  const notice = notices.get(useQueryClient())
-  const sentences = useSyncExternalStore(
-    notice?.subscribe ?? noSubscription,
-    notice?.read ?? (() => none)
-  )
+  const notice = noticeOf(useQueryClient())
+  const sentences = useSyncExternalStore(notice.subscribe, notice.read)
   return {
     sentences,
-    dismiss: () => notice?.dismiss()
+    dismiss: () => notice.dismiss()
   }
 }
-
-const noSubscription = () => () => undefined

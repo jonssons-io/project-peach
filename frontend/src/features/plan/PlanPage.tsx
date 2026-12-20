@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DroppedChangesNotice } from '@/api/DroppedChangesNotice'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -195,6 +196,10 @@ export function PlanPage() {
           ) : null}
         </div>
       </div>
+
+      {/* A plan edit that failed after its drawer was closed, or after a
+          reload, and queued shopping changes that were dropped (#334). */}
+      <DroppedChangesNotice />
 
       {day && plans.data && !dayPlan && view === 'list' ? (
         <p

@@ -1,7 +1,7 @@
 import { MutationCache, QueryClient } from '@tanstack/react-query'
 import { retryNetworkFailure } from '@/api/retry'
 import { markStale } from '@/api/stale'
-import { PLAN_EDIT_KEY, planEditOptions } from '@/features/plan/edits'
+import { registerPlanEdits } from '@/features/plan/edits'
 import { afterChangeAnswer } from '@/features/plan/unused-bought'
 
 /**
@@ -11,8 +11,8 @@ import { afterChangeAnswer } from '@/features/plan/unused-bought'
  *   the shopping lists (#310);
  * - a change that names its kind in `meta.change` marks what that kind makes
  *   stale, answered or not (#326, src/api/stale.ts).
- * Plan edits have their defaults here, so one saved offline is sent after a
- * reload (#326).
+ * Plan edits are set up here, so one saved offline is sent after a reload
+ * (#326), and one that fails with nobody watching it is told (#334).
  */
 export function createQueryClient(): QueryClient {
   const queryClient: QueryClient = new QueryClient({
@@ -30,7 +30,7 @@ export function createQueryClient(): QueryClient {
       }
     })
   })
-  queryClient.setMutationDefaults(PLAN_EDIT_KEY, planEditOptions(queryClient))
+  registerPlanEdits(queryClient)
   return queryClient
 }
 

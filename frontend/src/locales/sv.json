@@ -970,6 +970,7 @@
     "dayNotInPlan": "{{day}} finns inte i någon aktuell plan. Planen kan vara avslutad eller borttagen.",
     "loading": "Laddar planen…",
     "loadFailed": "Det gick inte att hämta planen.",
+    "editDropped": "En ändring i matplanen kunde inte sparas.",
     "unknownRecipe": "Okänt recept",
     "empty": {
       "noMainCourses": "Receptbanken har inga huvudrätter, så förslaget blir tomt. Lägg till recept först."
