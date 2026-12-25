@@ -147,6 +147,7 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
                 "recipeName": "Fläskfilé",
                 "servings": 6,
                 "side": None,
+                "sides": [],
                 "leftoversOf": None,
                 "fromFreezer": [],
                 "packs": [],
@@ -382,6 +383,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                         "recipeName": "Gammal gryta",
                         "servings": 4,
                         "side": None,
+                        "sides": [],
                         "leftoversOf": None,
                         "fromFreezer": [],
                         "packs": [],
@@ -407,6 +409,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                         "recipeName": "Fläskfilé",
                         "servings": 4,
                         "side": None,
+                        "sides": [],
                         "leftoversOf": None,
                         "fromFreezer": [],
                         "packs": [],
@@ -776,6 +779,34 @@ def test_set_side_with_a_malformed_request_is_422(client, mock_plan_repository, 
 
     assert resp.status_code == 422
     mock_plan_repository.set_side.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("side", "shown"),
+    [
+        (None, []),
+        (BROCCOLI, [{"kind": "ingredient", "ingredientId": str(BROCCOLI_ID), "always": False, "amount": None}]),
+        (COLESLAW, [{"kind": "recipe", "recipeId": str(COLESLAW_ID), "always": False, "servings": 4.0}]),
+    ],
+)
+def test_a_dinners_sides_hold_its_one_side(client, mock_plan_repository, local_auth_header, side, shown):
+    """TODO(#337): every side, with its scaled amount."""
+    _side_plan(mock_plan_repository, side=side)
+    stored_plan = mock_plan_repository.get.return_value
+    mock_plan_repository.find_current.side_effect = lambda _, status, __: stored_plan if status == "active" else None
+
+    resp = client.get("/api/v1/plans/current", headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["active"]["days"][1]["dinner"]["sides"] == shown
+
+
+def test_set_sides_is_a_stub_until_it_is_built(client, local_auth_header):
+    """TODO(#337): replace with the operation's tests."""
+    body = {"sides": [{"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}]}
+
+    assert client.put(f"{SIDE_PATH}s", json=body).status_code == 401
+    assert client.put(f"{SIDE_PATH}s", json=body, headers=local_auth_header).status_code == 501
 
 
 # ───────── getPlanLengthSuggestion ─────────

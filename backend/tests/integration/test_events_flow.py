@@ -537,6 +537,7 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking
         "recipeName": "Gryta",
         "servings": 4,
         "side": side,
+        "sides": [{**side, "always": False, "amount": None}],
         "leftoversOf": d[0].isoformat(),
         "fromFreezer": [],
         "packs": [],

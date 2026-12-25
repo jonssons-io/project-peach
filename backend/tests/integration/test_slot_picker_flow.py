@@ -257,6 +257,7 @@ def test_a_rule_breaking_recipe_is_placed_on_a_flagged_day_and_clears_the_flag(c
             "recipeName": "Kräftor",
             "servings": 6,
             "side": None,
+            "sides": [],
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
