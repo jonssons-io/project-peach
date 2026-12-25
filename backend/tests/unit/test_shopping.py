@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from app.generated.models import ExtraItemInput
 from app.repositories.protocols import (
     IngredientSideFields,
+    MainSide,
     RecipeSideFields,
     StoredShopper,
     StoredShoppingItem,
@@ -39,14 +40,14 @@ PLAN = uuid4()
 ONION, FISH, PASTA, BROCCOLI = uuid4(), uuid4(), uuid4(), uuid4()
 
 
-def _recipe(*lines, servings=4):
+def _recipe(*lines, servings=4, sides=()):
     return SimpleNamespace(
-        servings=servings, lines=[SimpleNamespace(ingredient_id=i, amount=Decimal(a)) for i, a in lines]
+        servings=servings, lines=[SimpleNamespace(ingredient_id=i, amount=Decimal(a)) for i, a in lines], sides=sides
     )
 
 
-def _dinner(day, recipe_id, servings=4, side=None):
-    return SimpleNamespace(plan_id=PLAN, day=day, recipe_id=recipe_id, servings=servings, side=side)
+def _dinner(day, recipe_id, servings=4, sides=()):
+    return SimpleNamespace(plan_id=PLAN, day=day, recipe_id=recipe_id, servings=servings, sides=sides)
 
 
 def _ingredient(name, fresh=False):
@@ -160,30 +161,35 @@ def test_a_dinner_before_today_counts_for_nothing():
     assert _amounts(wanted, BIG)["Pasta"] == 400
 
 
-def test_a_plain_ingredient_side_adds_one_row_with_no_amount_per_ingredient_and_list():
+def test_a_plain_side_without_an_amount_adds_one_row_with_no_amount_per_ingredient_and_list():
     side = IngredientSideFields(ingredient_id=BROCCOLI)
-    wanted = _build([_on(0, side=side), _on(1, side=side), _on(8, side=side)])
+    served = (MainSide(side),)
+    recipes = {RECIPE: _recipe((ONION, 200), sides=served)}
+    wanted = _build([_on(0, sides=(side,)), _on(1, sides=(side,)), _on(8, sides=(side,))], recipes=recipes)
 
     plain = {(k, ing): line for (k, ing, is_plain), line in wanted.lines.items() if is_plain}
     assert set(plain) == {(BIG, BROCCOLI), (FIRST + timedelta(days=7), BROCCOLI)}
     assert all(line.amount is None and line.unit is None and line.plain for line in plain.values())
     # It is never added into a real amount: the same ingredient as a recipe line is a row of its own.
-    recipes = {RECIPE: _recipe((BROCCOLI, 100))}
-    both = _build([_on(0, side=side)], recipes=recipes)
+    recipes = {RECIPE: _recipe((BROCCOLI, 100), sides=served)}
+    both = _build([_on(0, sides=(side,))], recipes=recipes)
     kinds = sorted(is_plain for (_, ing, is_plain) in both.lines if ing == BROCCOLI)
     assert kinds == [False, True]
 
 
 def test_a_dinner_needs_its_lines_scaled_less_what_its_packs_cover_and_never_below_zero():
     side_id = uuid4()
-    recipes = {RECIPE: _recipe((ONION, 200), (FISH, 600)), side_id: _recipe((ONION, 50), servings=2)}
+    side, unknown = RecipeSideFields(recipe_id=side_id), IngredientSideFields(ingredient_id=uuid4())
+    recipes = {
+        RECIPE: _recipe((ONION, 200), (FISH, 600), sides=(MainSide(side), MainSide(unknown))),
+        side_id: _recipe((ONION, 50), servings=2),
+    }
     packs = {(PLAN, FIRST): [Taken(uuid4(), FISH, 800, 800)]}
-    plain = SimpleNamespace(ingredient_id=uuid4())
     dinners = [
-        _on(0, servings=6, side=RecipeSideFields(recipe_id=side_id)),
-        _on(1, side=RecipeSideFields(recipe_id=side_id)),
+        _on(0, servings=6, sides=(side,)),
+        _on(1, sides=(side,)),
         # A plain ingredient the household doesn't have adds nothing; a dinner before today counts for nothing.
-        _on(2, side=plain),
+        _on(2, sides=(unknown,)),
         _on(-1),
     ]
 
@@ -192,6 +198,25 @@ def test_a_dinner_needs_its_lines_scaled_less_what_its_packs_cover_and_never_bel
     # Day 1 (6 servings): Lök 300 + side 150, and 100 g of its 900 g Fisk is left after the 800 g pack. Day 2: Lök
     # 200 + 100 (the side), Fisk 600. Day 3: Lök 200, Fisk 600.
     assert _amounts(wanted, BIG) == {"Lök": Decimal("950.0000"), "Fisk": Decimal("1300.0000")}
+
+
+def test_every_side_is_added_to_the_ingredients_ordinary_row():
+    """The main has onion, and so have a plain side with an amount and a side recipe: one row with the sum."""
+    side_id = uuid4()
+    onion, slaw = IngredientSideFields(ingredient_id=ONION), RecipeSideFields(recipe_id=side_id)
+    recipes = {
+        RECIPE: _recipe(
+            (ONION, 200),
+            sides=(MainSide(onion, amount=Decimal(100)), MainSide(slaw, always=True, servings=6)),
+        ),
+        side_id: _recipe((ONION, 30), servings=3),
+    }
+
+    wanted = _build([_on(0, servings=2, sides=(slaw, onion))], recipes=recipes)
+
+    # Half the main: 100 g, half the side's 100 g, and coleslaw for 3 (6 with the main's 4 servings), 30 g.
+    assert _amounts(wanted, BIG) == {"Lök": Decimal("180.0000")}
+    assert [plain for (_, _, plain) in wanted.lines] == [False]
 
 
 def test_a_line_fully_covered_by_the_freezer_is_not_wanted_at_all():

@@ -6,24 +6,23 @@ stored lists with the result. The rules are written out in the contract (`Shoppi
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from fractions import Fraction
 from typing import Protocol
 from uuid import UUID
 
-from app.repositories.protocols import IngredientSideFields, RecipeSideFields, StoredRecipe
+from app.repositories.protocols import PreferredSideFields, StoredRecipe
 from app.services.packs import Taken
 from app.services.planner import Shopping
+from app.services.sides import dinner_parts, rounded, unmeasured
 
 BIG = "big"
 PERISHABLES = "perishables"
-# The stored amounts have four decimals.
-QUANTUM = Decimal("0.0001")
-# A plain ingredient side is one row with no amount. It is stored as an amount of 1 (so that it is bought or found at
-# home like any row and then not shown), and written out as no amount.
+# A plain ingredient side without an amount is one row with no amount. It is stored as an amount of 1 (so that it is
+# bought or found at home like any row and then not shown), and written out as no amount.
 PLAIN_AMOUNT = Decimal(1)
 WEEK_DAYS = 7
 
@@ -55,8 +54,8 @@ class ListSpec:
 
 @dataclass(frozen=True)
 class WantedLine:
-    """What a list needs of an ingredient, less what the freezer covers. `plain` is a plain ingredient side: no amount,
-    no unit, one row per ingredient and list."""
+    """What a list needs of an ingredient, less what the freezer covers. `plain` is a plain side without an amount:
+    no amount, no unit, one row per ingredient and list."""
 
     amount: Decimal | None
     name: str
@@ -85,7 +84,7 @@ class DinnerLike(Protocol):
     day: date
     recipe_id: UUID
     servings: int
-    side: object
+    sides: tuple[PreferredSideFields, ...]
 
 
 class IngredientLike(Protocol):
@@ -101,27 +100,15 @@ def weekly_day_of(day: date, weekly_weekday: int) -> date:
 
 
 def dinner_lines(
-    recipes: Mapping[UUID, StoredRecipe], recipe_id: UUID, servings: int, side: object
+    recipes: Mapping[UUID, StoredRecipe], recipe_id: UUID, servings: int, sides: Sequence[PreferredSideFields]
 ) -> dict[UUID, Fraction]:
-    """What a dinner needs of every ingredient: its recipe's lines and its side recipe's, each scaled from the
-    recipe's own servings. A plain ingredient side has no amount (see `build_wanted`)."""
-    parts: list[StoredRecipe] = []
-    recipe = recipes.get(recipe_id)
-    if recipe is None:
-        return {}
-    parts.append(recipe)
-    if isinstance(side, RecipeSideFields) and side.recipe_id in recipes:
-        parts.append(recipes[side.recipe_id])
+    """What a dinner needs of every ingredient: its recipe's lines and all its sides, scaled (`dinner_parts`). A plain
+    ingredient side without an amount isn't here (see `build_wanted`)."""
     totals: dict[UUID, Fraction] = {}
-    for part in parts:
-        for line in part.lines:
-            scaled = Fraction(line.amount) * servings / part.servings
-            totals[line.ingredient_id] = totals.get(line.ingredient_id, Fraction(0)) + scaled
+    for lines, base, wanted in dinner_parts(recipes, recipe_id, servings, sides):
+        for ingredient_id, amount in lines:
+            totals[ingredient_id] = totals.get(ingredient_id, Fraction(0)) + Fraction(amount) * wanted / base
     return totals
-
-
-def _decimal(total: Fraction) -> Decimal:
-    return (Decimal(total.numerator) / Decimal(total.denominator)).quantize(QUANTUM, rounding=ROUND_HALF_UP)
 
 
 def build_wanted(
@@ -142,7 +129,7 @@ def build_wanted(
     it up to the plan's last day. Every other list is made for the dinners no plan list covers, one per shopping
     week, and only when a dinner there needs something; it is not the plan's own (`plan_id` None). A dinner's need of
     an ingredient is taken down by what its packs cover (never below 0). A dinner before today counts for nothing. A
-    plain ingredient side adds its ingredient with no amount.
+    plain ingredient side without an amount adds its ingredient with no amount.
     """
     big_day = None
     specs: dict[str | date, ListSpec] = {}
@@ -184,7 +171,7 @@ def build_wanted(
         covered: dict[UUID, int] = {}
         for pack in packs.get((dinner.plan_id, dinner.day), ()):
             covered[pack.ingredient_id] = covered.get(pack.ingredient_id, 0) + pack.amount
-        for ingredient_id, need in dinner_lines(recipes, dinner.recipe_id, dinner.servings, dinner.side).items():
+        for ingredient_id, need in dinner_lines(recipes, dinner.recipe_id, dinner.servings, dinner.sides).items():
             ingredient = ingredients.get(ingredient_id)
             left = need - covered.get(ingredient_id, 0)
             if ingredient is None or left <= 0:
@@ -193,10 +180,12 @@ def build_wanted(
             reached(key, dinner.day)
             line_key = (key, ingredient_id, False)
             totals[line_key] = totals.get(line_key, Fraction(0)) + left
-        if isinstance(dinner.side, IngredientSideFields) and dinner.side.ingredient_id in ingredients:
-            key = list_key(dinner.day, ingredients[dinner.side.ingredient_id].fresh)
+        for ingredient_id in unmeasured(recipes, dinner.recipe_id, dinner.sides):
+            if ingredient_id not in ingredients:
+                continue
+            key = list_key(dinner.day, ingredients[ingredient_id].fresh)
             reached(key, dinner.day)
-            plain.add((key, dinner.side.ingredient_id, True))
+            plain.add((key, ingredient_id, True))
 
     # The big list reaches the dinners it buys for, a hand-added one before or after the plan too.
     if BIG in specs and plan is not None:
@@ -207,7 +196,7 @@ def build_wanted(
 
     lines: dict[LineKey, WantedLine] = {}
     for line_key, total in totals.items():
-        amount = _decimal(total)
+        amount = rounded(total)
         if amount <= 0:
             continue
         ingredient = ingredients[line_key[1]]

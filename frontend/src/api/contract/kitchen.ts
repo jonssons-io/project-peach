@@ -16,6 +16,8 @@ export interface RecipeSpec {
   isSide?: boolean
   /** A side recipe this main is served with. */
   side?: string
+  /** The main's sides as the API takes them, instead of `side`. */
+  sides?: Record<string, unknown>[]
   specialTags?: string[]
 }
 
@@ -105,14 +107,16 @@ export async function kitchen(household: Household): Promise<Kitchen> {
         mainProteinIngredientId: null,
         emoji: null,
         isSide: spec.isSide ?? false,
-        sides: spec.side
-          ? [
-              {
-                kind: 'recipe',
-                recipeId: recipes[spec.side]
-              }
-            ]
-          : []
+        sides:
+          spec.sides ??
+          (spec.side
+            ? [
+                {
+                  kind: 'recipe',
+                  recipeId: recipes[spec.side]
+                }
+              ]
+            : [])
       })
       return recipes[name]
     },

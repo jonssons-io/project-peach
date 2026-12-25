@@ -160,7 +160,7 @@ class ThawMoments:
         # Moment → ingredient and cooking day → amount; dicts keep the order things first appear in.
         due: dict[datetime, dict[tuple[UUID, date], int]] = defaultdict(dict)
         for dinner in dinners:
-            for need in dinner_needs(recipes, modes, dinner.recipe_id, dinner.servings, dinner.side):
+            for need in dinner_needs(recipes, modes, dinner.recipe_id, dinner.servings, dinner.sides):
                 moment = moment_of(dinner.day, ingredients[need.ingredient_id].thaw_days_ahead)
                 key = (need.ingredient_id, dinner.day)
                 due[moment][key] = due[moment].get(key, 0) + need.amount

@@ -17,7 +17,7 @@ import pytest
 
 from tests.conftest import mint_local_token
 from tests.integration.live_api_utils import base_url, request
-from tests.integration.test_plans_flow import _active_plan, _put_settings, _query
+from tests.integration.test_plans_flow import _active_plan, _put_settings, _query, _serve
 from tests.integration.test_slot_picker_flow import _candidates_path, _dinner_path, _waiting_on_a_lock
 
 CURRENT = "/api/v1/plans/current"
@@ -198,12 +198,7 @@ def test_a_loose_ingredient_takes_part_of_a_pack_and_a_side_recipe_claims_too(cl
         {today: "Tacos", today + timedelta(days=1): "Filé med ärtor", today + timedelta(days=2): "Tacos"},
     )
     # The dinner's side is the peas recipe, for 4 servings: 400 g of the 1 000 g pack.
-    _query(
-        "UPDATE plan_days SET side_recipe_id = $1 WHERE plan_id = $2 AND day = $3",
-        uuid.UUID(freezer.recipes["Ärtsallad"]),
-        plan_id,
-        today + timedelta(days=1),
-    )
+    _serve(plan_id, today + timedelta(days=1), {"kind": "recipe", "recipeId": freezer.recipes["Ärtsallad"]})
     freezer.pack("filé", "Fläskfilé", 600)
 
     days = _days(client, headers)

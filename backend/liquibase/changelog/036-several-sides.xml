@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="036-several-sides" author="project-peach">
+        <comment>
+            Issue #337: several sides per dinner.
+
+            recipe_sides: a side is always served with the main (always) or varied, one of which the planner picks. A
+            side recipe has servings and a plain ingredient has an amount, both for the main's base servings. servings
+            null means as many as the main's. Every existing side becomes varied, a side recipe at the main's
+            servings and a plain ingredient without an amount, which is how they work today. amount null stays
+            possible for those until the household has set one. For a new side the API accepts it only from the
+            frontend that doesn't know amounts yet.
+
+            plan_day_sides: the sides of a planned dinner, one row for each, in place of plan_days.side_ingredient_id
+            and side_recipe_id. Only which sides the day has is stored: whether each is always served, its amount and
+            its place in the order are read from recipe_sides, and a side the recipe no longer lists isn't shown (as
+            in 016-plan-day-sides). Every stored side is copied. A row goes with its day, its ingredient or its side
+            recipe (ON DELETE CASCADE), and follows its day into another plan (ON UPDATE CASCADE), as when a draft
+            is merged into the active plan. Nothing requires the day to have a dinner.
+
+            The old columns of plan_days stay, unused, until a later changeset drops them, so an API from before this
+            change still runs while a release rolls out. A side it writes in those seconds isn't copied.
+            plan_days_side_dinner_check goes now: this API empties days without touching the old columns.
+        </comment>
+        <sql>
+            ALTER TABLE recipe_sides
+                ADD COLUMN always BOOLEAN NOT NULL DEFAULT false,
+                ADD COLUMN servings SMALLINT,
+                ADD COLUMN amount NUMERIC,
+                ADD CONSTRAINT recipe_sides_servings_check
+                    CHECK (servings IS NULL OR (side_recipe_id IS NOT NULL AND servings BETWEEN 1 AND 20)),
+                ADD CONSTRAINT recipe_sides_amount_check
+                    CHECK (amount IS NULL OR (ingredient_id IS NOT NULL AND amount &gt; 0 AND amount &lt;= 100000));
+
+            ALTER TABLE plan_days
+                DROP CONSTRAINT plan_days_side_dinner_check,
+                ADD CONSTRAINT plan_days_plan_day_household_key UNIQUE (plan_id, day, household_id);
+
+            CREATE TABLE plan_day_sides (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                plan_id UUID NOT NULL,
+                day DATE NOT NULL,
+                household_id TEXT NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+                ingredient_id UUID,
+                side_recipe_id UUID,
+                CONSTRAINT plan_day_sides_one_kind CHECK (num_nonnulls(ingredient_id, side_recipe_id) = 1),
+                CONSTRAINT plan_day_sides_day_ingredient_key UNIQUE (plan_id, day, ingredient_id),
+                CONSTRAINT plan_day_sides_day_side_recipe_key UNIQUE (plan_id, day, side_recipe_id),
+                CONSTRAINT plan_day_sides_day_fkey FOREIGN KEY (plan_id, day, household_id)
+                    REFERENCES plan_days (plan_id, day, household_id) ON DELETE CASCADE ON UPDATE CASCADE,
+                CONSTRAINT plan_day_sides_ingredient_fkey FOREIGN KEY (ingredient_id, household_id)
+                    REFERENCES ingredients (id, household_id) ON DELETE CASCADE,
+                CONSTRAINT plan_day_sides_side_recipe_fkey FOREIGN KEY (side_recipe_id, household_id)
+                    REFERENCES recipes (id, household_id) ON DELETE CASCADE
+            );
+            CREATE INDEX plan_day_sides_household_id_idx ON plan_day_sides (household_id);
+            CREATE INDEX plan_day_sides_ingredient_id_idx ON plan_day_sides (ingredient_id, household_id);
+            CREATE INDEX plan_day_sides_side_recipe_id_idx ON plan_day_sides (side_recipe_id, household_id);
+
+            INSERT INTO plan_day_sides (plan_id, day, household_id, ingredient_id, side_recipe_id)
+                SELECT plan_id, day, household_id, side_ingredient_id, side_recipe_id
+                FROM plan_days
+                WHERE num_nonnulls(side_ingredient_id, side_recipe_id) = 1;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

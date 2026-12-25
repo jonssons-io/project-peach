@@ -43,4 +43,5 @@
     <include file="changelog/033-changes-after-shopping.xml" relativeToChangelogFile="true"/>
     <include file="changelog/034-shopping-shoppers.xml" relativeToChangelogFile="true"/>
     <include file="changelog/035-favourite-recipes.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/036-several-sides.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

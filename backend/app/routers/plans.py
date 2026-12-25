@@ -26,7 +26,6 @@ from app.generated.models import (
 )
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
-from app.services.errors import not_implemented
 from app.services.plans import PlanService
 from app.unused_bought import attach
 
@@ -81,12 +80,19 @@ async def confirm_plan(plan_id: PlanId, household: CurrentHousehold, service: Se
     return attach(PlanWithUnusedBought, plan, unused)
 
 
-# TODO(#337): replace the stub.
 @router.put("/{planId}/days/{date}/sides", operation_id="setPlanDaySides", response_model=PlanWithUnusedBought)
 async def set_plan_day_sides(
-    plan_id: PlanId, day: PlanDate, body: PlanDaySidesInput, household: CurrentHousehold
+    plan_id: PlanId, day: PlanDate, body: PlanDaySidesInput, household: CurrentHousehold, service: Service
 ) -> PlanWithUnusedBought:
-    raise not_implemented()
+    plan, unused = await service.watched(household.id, lambda: service.set_sides(household, plan_id, day, body))
+    logger.info(
+        "setPlanDaySides | household=%s id=%s date=%s sides=%d",
+        household.id,
+        plan_id,
+        day.isoformat(),
+        len(body.sides),
+    )
+    return attach(PlanWithUnusedBought, plan, unused)
 
 
 @router.put("/{planId}/days/{date}/side", operation_id="setPlanDaySide", response_model=PlanWithUnusedBought)

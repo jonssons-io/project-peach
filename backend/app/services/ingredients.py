@@ -78,7 +78,7 @@ def check_protein_settings(body: IngredientInput) -> None:
 
 def _uses(recipes: list[str], packs: int, side_of: list[str] | None = None) -> str:
     """What uses an ingredient, for a 409 detail: "recipes: Baconwraps, Köttfärssås; a side of: Fläskfilé; freezer
-    packs: 2", or "". A side has no amount, so it only counts for a delete."""
+    packs: 2", or ""."""
     uses = []
     if recipes:
         uses.append(f"recipes: {', '.join(recipes)}")
@@ -173,7 +173,9 @@ class IngredientService:
         if fields.base_unit == current.base_unit:
             return
         recipes = await self._recipes.names_using_ingredient(household.id, current.id)
-        if uses := _uses(recipes, packs):
+        # A side without an amount has nothing in the old unit.
+        side_of = await self._recipes.names_with_ingredient_side(household.id, current.id, with_amount=True)
+        if uses := _uses(recipes, packs, side_of):
             raise conflict(
                 f"baseUnit can't change while the ingredient is used by {uses}.", code=ProblemCode.UNIT_IN_USE
             )

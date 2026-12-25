@@ -65,8 +65,9 @@ def _active(client, headers) -> dict[str, dict]:
 
 def _stored(plan_id, day: date):
     return _query(
-        "SELECT recipe_id, servings, side_ingredient_id, no_suitable_reasons, emptied_by_hand FROM plan_days"
-        " WHERE plan_id = $1 AND day = $2",
+        "SELECT recipe_id, servings, no_suitable_reasons, emptied_by_hand,"
+        " (SELECT count(*) FROM plan_day_sides s WHERE s.plan_id = d.plan_id AND s.day = d.day) AS sides"
+        " FROM plan_days d WHERE plan_id = $1 AND day = $2",
         plan_id,
         day,
     )[0]
@@ -245,7 +246,7 @@ def test_a_dinner_taken_away_leaves_the_day_empty_and_its_leftovers_day_with_not
     }
     assert days[eating.isoformat()]["dinner"] is None
     stored = _stored(plan_id, cooking)
-    assert (stored["recipe_id"], stored["side_ingredient_id"], stored["emptied_by_hand"]) == (None, None, True)
+    assert (stored["recipe_id"], stored["sides"], stored["emptied_by_hand"]) == (None, 0, True)
 
     # It stays empty when an event change proposes it again.
     _post_event(client, headers, cooking, "limitedTime", maxMinutes=45)
@@ -395,8 +396,10 @@ def test_a_recipe_deleted_while_its_dinner_is_being_swapped_is_422_and_nothing_m
                 await _waiting_on_a_lock(connection)
                 # As RecipeService.delete does: empty the days from today on, then delete the recipe.
                 await connection.execute(
-                    "UPDATE plan_days SET recipe_id = NULL, recipe_name = NULL, servings = NULL,"
-                    " side_ingredient_id = NULL WHERE recipe_id = $1",
+                    "WITH emptied AS (UPDATE plan_days SET recipe_id = NULL, recipe_name = NULL, servings = NULL"
+                    " WHERE recipe_id = $1 RETURNING plan_id, day)"
+                    " DELETE FROM plan_day_sides USING emptied"
+                    " WHERE plan_day_sides.plan_id = emptied.plan_id AND plan_day_sides.day = emptied.day",
                     stew,
                 )
                 await connection.execute("DELETE FROM recipes WHERE id = $1", stew)

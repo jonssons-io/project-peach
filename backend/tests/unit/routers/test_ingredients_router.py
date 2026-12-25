@@ -533,12 +533,12 @@ def test_delete_ingredient_that_mains_have_as_a_side_names_them(
     mock_recipe_repository.names_with_ingredient_side.assert_awaited_once_with(local_org_id, INGREDIENT_ID)
 
 
-def test_update_ingredient_base_unit_while_only_sides_use_it_is_allowed(
-    client, mock_ingredient_repository, mock_recipe_repository, local_auth_header
+def test_update_ingredient_base_unit_while_only_sides_without_an_amount_use_it_is_allowed(
+    client, mock_ingredient_repository, mock_recipe_repository, local_auth_header, local_org_id
 ):
-    # A side has no amount, so a new base unit changes nothing about it.
+    # The repository answers only the sides with an amount. One without has nothing in the old unit.
     mock_ingredient_repository.get_locked.return_value = BACON
-    mock_recipe_repository.names_with_ingredient_side.return_value = ["Fläskfilé"]
+    mock_recipe_repository.names_with_ingredient_side.return_value = []
     mock_ingredient_repository.update.return_value = replace(BACON, base_unit=BaseUnit.PIECES)
 
     resp = client.put(
@@ -546,7 +546,25 @@ def test_update_ingredient_base_unit_while_only_sides_use_it_is_allowed(
     )
 
     assert resp.status_code == 200
-    mock_recipe_repository.names_with_ingredient_side.assert_not_awaited()
+    mock_recipe_repository.names_with_ingredient_side.assert_awaited_once_with(
+        local_org_id, INGREDIENT_ID, with_amount=True
+    )
+
+
+def test_update_ingredient_base_unit_while_a_side_with_an_amount_uses_it_is_409(
+    client, mock_ingredient_repository, mock_recipe_repository, local_auth_header
+):
+    mock_ingredient_repository.get_locked.return_value = BACON
+    mock_recipe_repository.names_with_ingredient_side.return_value = ["Fläskfilé"]
+
+    resp = client.put(
+        f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(baseUnit="pieces"), headers=local_auth_header
+    )
+
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "unitInUse"
+    assert "a side of: Fläskfilé" in resp.json()["detail"]
+    mock_ingredient_repository.update.assert_not_awaited()
 
 
 def test_delete_ingredient_whose_use_is_gone_by_the_count_is_still_409(

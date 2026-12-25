@@ -377,7 +377,9 @@ class RecipeSpecialTag(Base):
 
 
 class RecipeSide(Base):
-    """One preferred side of a main: an ingredient or a side recipe (011-recipe-sides), in the order sent.
+    """One side of a main: an ingredient or a side recipe (011-recipe-sides), in the order sent. It is always served,
+    or one of those the planner varies between, with an amount (an ingredient) or servings (a side recipe) for the
+    main's base servings (036-several-sides).
 
     recipe_is_side and side_is_side are constants that take part in the composite foreign keys to recipes, so the
     main is always a main and a side recipe always a side. The database fills them in.
@@ -411,6 +413,11 @@ class RecipeSide(Base):
     ingredient_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     side_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     side_is_side: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    always: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # Null for as many servings as the main's.
+    servings: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # Null only for an ingredient saved before sides had amounts.
+    amount: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
 
 
 class FreezerMeal(Base):
@@ -481,7 +488,8 @@ class PlanDay(Base):
     """
     One day of a plan (014-plans). Its dinner is recipe_id, recipe_name and servings, or all null for no dinner. A
     leftovers day from an earlier day has servings only: its own, which the day it eats from is cooked bigger by.
-    recipe_id alone is null on a past day whose recipe was deleted (ON DELETE SET NULL (recipe_id)).
+    recipe_id alone is null on a past day whose recipe was deleted (ON DELETE SET NULL (recipe_id)). Its sides are
+    PlanDaySide rows; the table's own side columns (016-plan-day-sides) are no longer used.
     """
 
     __tablename__ = "plan_days"
@@ -497,16 +505,6 @@ class PlanDay(Base):
             ["recipes.id", "recipes.household_id"],
             name="plan_days_recipe_fkey",
         ),
-        ForeignKeyConstraint(
-            ["side_ingredient_id", "household_id"],
-            ["ingredients.id", "ingredients.household_id"],
-            name="plan_days_side_ingredient_fkey",
-        ),
-        ForeignKeyConstraint(
-            ["side_recipe_id", "household_id"],
-            ["recipes.id", "recipes.household_id"],
-            name="plan_days_side_recipe_fkey",
-        ),
     )
 
     plan_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -515,9 +513,6 @@ class PlanDay(Base):
     recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     recipe_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # The side (016-plan-day-sides): at most one of these, shown only while it is one of the recipe's sides.
-    side_ingredient_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
-    side_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     # The planner's No suitable option flag (017): the API's SlotRule objects, or null when the day isn't flagged.
     no_suitable_reasons: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # Emptied by hand (021): stays empty when proposed again, until a dinner is placed there by hand.
@@ -529,6 +524,42 @@ class PlanDay(Base):
     leftovers_of: Mapped[date | None] = mapped_column(Date, nullable=True)
     # A cooking day's extra servings that go to the freezer (024-leftover-days).
     extra_freezer_servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class PlanDaySide(Base):
+    """One side of a planned dinner (036-several-sides): an ingredient or a side recipe. Shown only while it is one of
+    the dinner's recipe's sides (RecipeSide), which also has its amount and its place in the order. The row goes with
+    its day, and follows it into another plan."""
+
+    __tablename__ = "plan_day_sides"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_id", "day", "household_id"],
+            ["plan_days.plan_id", "plan_days.day", "plan_days.household_id"],
+            name="plan_day_sides_day_fkey",
+            ondelete="CASCADE",
+            onupdate="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["ingredient_id", "household_id"],
+            ["ingredients.id", "ingredients.household_id"],
+            name="plan_day_sides_ingredient_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["side_recipe_id", "household_id"],
+            ["recipes.id", "recipes.household_id"],
+            name="plan_day_sides_side_recipe_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    plan_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    ingredient_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    side_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
 
 
 class Event(Base):
