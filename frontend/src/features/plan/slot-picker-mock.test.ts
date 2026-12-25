@@ -128,6 +128,43 @@ describe('rankCandidates (#65)', () => {
     ).toEqual([])
   })
 
+  it('checks a favourite against the favourite gap, before and after (#330)', () => {
+    const rulesOf = (date: string, favouriteRecipeGapDays: number) =>
+      rankCandidates(
+        [
+          {
+            ...days[1],
+            date: '2026-12-13'
+          },
+          ...days
+        ],
+        date,
+        {
+          recipes: seedRecipes().map((r) => ({
+            ...r,
+            favourite: r.id === REC_FLASKFILE
+          })),
+          settings: {
+            ...settings,
+            maxCookingMinutes: DEFAULT_SETTINGS.maxCookingMinutes,
+            favouriteRecipeGapDays
+          },
+          earlier: []
+        }
+      ).find((c) => c.recipeId === REC_FLASKFILE)?.brokenRules
+    for (const date of [
+      '2026-12-13',
+      '2026-12-15'
+    ]) {
+      expect(rulesOf(date, 0)).toEqual([])
+      expect(rulesOf(date, 7)).toEqual([
+        {
+          rule: 'recipeGap'
+        }
+      ])
+    }
+  })
+
   it('on a special day, flags the recipes without its tag', () => {
     const events: PlanEvent[] = [
       {

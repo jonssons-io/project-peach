@@ -144,4 +144,27 @@ describe('SettingsForm', () => {
     ).toBeTruthy()
     expect(onSubmit).not.toHaveBeenCalled()
   })
+
+  it('saves the favourite gap, 14 to start with and 0 allowed (#330)', async () => {
+    const onSubmit = renderForm()
+    const label = tk('settings.variety.favouriteLabel')
+    expect(control(label)).toHaveProperty('value', '14')
+    type(label, '366')
+    expect(
+      await screen.findByText(
+        tk('settings.validation.wholeNumber', {
+          min: 0,
+          max: 365
+        })
+      )
+    ).toBeTruthy()
+    type(label, '0')
+    save()
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        ...DEFAULT_SETTINGS,
+        favouriteRecipeGapDays: 0
+      })
+    )
+  })
 })
