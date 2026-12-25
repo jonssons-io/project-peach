@@ -25,6 +25,7 @@ import { DroppedChangesNotice } from '@/api/DroppedChangesNotice'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { NumberField } from '@/components/form/NumberField'
 import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1021,29 +1022,12 @@ function ModeSwitch({
     }
   ]
   return (
-    <fieldset className="inline-flex rounded-lg border p-0.5">
-      <legend className="sr-only">{t('shopping.mode.legend')}</legend>
-      {options.map((option) => (
-        <label
-          key={option.value}
-          className={cn(
-            'cursor-pointer rounded-md px-3 py-1 font-medium text-sm transition-colors has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50',
-            mode === option.value
-              ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          <input
-            type="radio"
-            name="shopping-mode"
-            className="sr-only"
-            checked={mode === option.value}
-            onChange={() => onChange(option.value)}
-          />
-          {option.label}
-        </label>
-      ))}
-    </fieldset>
+    <ButtonGroup
+      legend={t('shopping.mode.legend')}
+      value={mode}
+      options={options}
+      onChange={onChange}
+    />
   )
 }
 

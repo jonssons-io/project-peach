@@ -10,7 +10,11 @@
     "changesNotSaved": "Några ändringar kunde inte sparas. Försök igen.",
     "remove": "Ta bort",
     "add": "Lägg till",
-    "edit": "Redigera"
+    "edit": "Redigera",
+    "yes": "Ja",
+    "no": "Nej",
+    "next": "Nästa",
+    "back": "Tillbaka"
   },
   "app": {
     "name": "Foodie",
@@ -1171,6 +1175,51 @@
       }
     },
     "form": {
+      "steps": {
+        "label": "Steg",
+        "position": "Steg {{step}} av {{count}}: {{name}}",
+        "incomplete": "saknar något",
+        "dish": {
+          "name": "Rätten",
+          "title": "Vad är det för rätt?"
+        },
+        "ingredients": {
+          "name": "Ingredienser",
+          "title": "Vad behövs?"
+        },
+        "sides": {
+          "name": "Tillbehör",
+          "title": "Vad serveras den med?"
+        },
+        "planning": {
+          "name": "Planering",
+          "title": "Hur får den planeras?"
+        },
+        "review": {
+          "name": "Granska",
+          "title": "Stämmer allt?"
+        }
+      },
+      "problems": {
+        "title": "Inte sparat än. Det här saknas eller behöver rättas:",
+        "step": "{{step}}: {{fields}}",
+        "more": "{{fields}} och {{count}} till",
+        "amountOf": "Mängd för {{name}}",
+        "other": "Övrigt"
+      },
+      "summary": {
+        "change": "Ändra",
+        "changeStep": "Ändra {{step}}",
+        "servings": "{{servings}} port.",
+        "minutes": "{{minutes}} min",
+        "empty": "Inget ifyllt än",
+        "mainProtein": "Huvudprotein: {{name}}",
+        "always": "Varje gång: {{names}}",
+        "varied": "Ett av dem: {{names}}",
+        "noSides": "Inga tillbehör",
+        "answer": "{{question}}: {{answer}}",
+        "tags": "Taggar: {{tags}}"
+      },
       "name": {
         "label": "Namn",
         "placeholder": "t.ex. Fläskfilé med gräddsås",
@@ -1246,7 +1295,6 @@
       },
       "mainProtein": {
         "label": "Huvudprotein",
-        "labelName": ": {{name}}",
         "required": "Markera vilket protein receptet planeras efter.",
         "hint": "Flera proteiner: markera huvudproteinet. Bara det sprids ut i planen, så bacon som smaksättning stoppar inte en kycklingrätt."
       },

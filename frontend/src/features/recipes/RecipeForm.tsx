@@ -1,13 +1,18 @@
 import { useForm, useStore } from '@tanstack/react-form'
-import { PlusIcon, Trash2Icon } from 'lucide-react'
-import { useState } from 'react'
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  PlusIcon,
+  Trash2Icon
+} from 'lucide-react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CheckboxField } from '@/components/form/CheckboxField'
 import { Field, fieldError, RequiredMark } from '@/components/form/Field'
 import { NumberField } from '@/components/form/NumberField'
 import { RadioGroupField } from '@/components/form/RadioGroupField'
 import { TextareaField } from '@/components/form/TextareaField'
 import { TextField } from '@/components/form/TextField'
+import { YesNoField } from '@/components/form/YesNoField'
 import { Button } from '@/components/ui/button'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import { IngredientDrawer } from '@/features/ingredients/IngredientDrawer'
@@ -46,10 +51,13 @@ import { PasteIngredients } from './PasteIngredients'
 import { PLATE_EMOJI, pickMainProtein, proteinIngredients } from './protein'
 import { FavouriteIcon, LeftoverIcon, MainSideIcon } from './RecipeDetails'
 import { RecipeEmojiField } from './RecipeEmojiField'
+import { RecipeSummary, type SummaryRow } from './RecipeSummary'
 import { SidePicker, sideName } from './SidePicker'
 import { SpecialTagsField } from './SpecialTagsField'
+import { StepNav } from './StepNav'
 import { amountText, parseAmount } from './scale'
 import { sideRef } from './sides'
+import { RECIPE_STEPS, type RecipeStep, stepProblems } from './steps'
 
 export const SERVINGS_LIMITS = LIMITS.defaultServings
 const MINUTES_LIMITS = LIMITS.cookingMinutes
@@ -311,9 +319,50 @@ type QuickAdd = {
   name?: string
 }
 
+/** Where the focus goes when a step opens. */
+type StepFocus = 'stay' | 'heading' | 'problem'
+
+/** The most field names listed for one step after a failed save. */
+const MAX_PROBLEM_LABELS = 3
+
 /**
- * Every field of a recipe, laid out for a DrawerShell: the fields scroll
- * and the buttons stay at the bottom.
+ * One step's fields. The other steps stay mounted but hidden, so a save
+ * checks every field whichever step is open.
+ */
+function StepPanel({
+  step,
+  current,
+  children
+}: {
+  step: RecipeStep
+  current: boolean
+  children: ReactNode
+}) {
+  const { t } = useTranslation()
+  const id = useId()
+  return (
+    <section
+      data-step={step}
+      hidden={!current}
+      aria-labelledby={id}
+      className="grid content-start gap-6"
+    >
+      <h3
+        id={id}
+        tabIndex={-1}
+        className="font-semibold text-lg outline-none"
+      >
+        {t(`recipes.form.steps.${step}.title`)}
+      </h3>
+      {children}
+    </section>
+  )
+}
+
+/**
+ * Every field of a recipe, in steps that can be opened in any order (#356),
+ * laid out for a DrawerShell: the fields scroll, and the steps and the
+ * buttons stay in place.
  */
 export function RecipeForm({
   recipe,
@@ -335,6 +384,9 @@ export function RecipeForm({
   )
   const form = useForm({
     defaultValues,
+    // An unfinished form can be sent, to be told what is missing. Nothing is
+    // saved until every field is valid.
+    canSubmitWhenInvalid: true,
     onSubmit: ({ value }) => onSubmit(toInput(value, allIngredients))
   })
   const lines = useStore(form.store, (state) => state.values.lines)
@@ -496,7 +548,10 @@ export function RecipeForm({
                       }
                     }}
                     validators={{
-                      onChange: ({ value }) => {
+                      onChange: ({ value, fieldApi }) => {
+                        // A side has no sides, so these aren't saved.
+                        if (fieldApi.form.getFieldValue('kind') === 'side')
+                          return undefined
                         if (isRecipe) {
                           return wholeNumberError(value, SERVINGS_LIMITS)
                             ? t('recipes.form.servings.invalid', {
@@ -562,6 +617,182 @@ export function RecipeForm({
     pickMainProtein(proteins, mainProteinId)?.proteinFamilyId ?? null
   )
 
+  const steps = RECIPE_STEPS.filter(
+    (step) => step !== 'sides' || kind === 'main'
+  )
+  // An existing recipe opens on its summary, a new one at the start (#356).
+  const [view, setView] = useState<{
+    step: RecipeStep
+    /** Where the focus goes; it stays on the step bar when that was used. */
+    focus: StepFocus
+  }>({
+    step: recipe ? 'review' : 'dish',
+    focus: 'stay'
+  })
+  const go = (step: RecipeStep, focus: StepFocus = 'heading') =>
+    setView({
+      step,
+      focus
+    })
+  const bodyRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const body = bodyRef.current
+    if (!body) return
+    body.scrollTop = 0
+    if (view.focus === 'stay') return
+    const panel = body.querySelector(`[data-step="${view.step}"]`)
+    const target =
+      (view.focus === 'problem' &&
+        panel?.querySelector<HTMLElement>('[aria-invalid="true"]')) ||
+      panel?.querySelector<HTMLElement>('h3')
+    target?.focus()
+  }, [
+    view
+  ])
+  const stepIndex = steps.indexOf(view.step)
+  const previousStep = steps[stepIndex - 1]
+  const nextStep = steps[stepIndex + 1]
+  // The fields that stop a save, once one was tried. A string, so typing
+  // doesn't render the form again while the list stays the same.
+  const invalidFields = useStore(form.store, (state) =>
+    state.submissionAttempts === 0
+      ? ''
+      : Object.entries(state.fieldMeta)
+          .filter(([, meta]) => meta?.errors.some(Boolean))
+          .map(([name]) => name)
+          .join('\n')
+  )
+  const problems = stepProblems(
+    invalidFields ? invalidFields.split('\n') : [],
+    steps,
+    (list, index) => {
+      if (list === 'lines') {
+        return ingredientById(lines[index]?.ingredientId ?? '')?.name
+      }
+      const side = sides[index]?.side
+      return side && sideName(side, allIngredients, recipes)
+    }
+  )
+  const incomplete = problems.map(({ step }) => step)
+  const summaryRows = (values: FormValues): SummaryRow[] => {
+    const named = (name: string | undefined, amount: string, unit: string) =>
+      [
+        name,
+        amount.trim() && `${amount.trim()} ${unit}`
+      ]
+        .filter(Boolean)
+        .join(' ')
+    const sideNames = (always: boolean) =>
+      values.sides
+        .filter((side) => side.always === always)
+        .map(({ side, quantity }) =>
+          named(
+            sideName(side, allIngredients, recipes) ??
+              (side.kind === 'recipe'
+                ? t('recipes.unknownRecipe')
+                : t('recipes.unknownIngredient')),
+            quantity,
+            side.kind === 'recipe'
+              ? t('recipes.form.servings.unit')
+              : unitOf(side.ingredientId)
+          )
+        )
+        .join(', ')
+    const unitOf = (id: string) => {
+      const unit = ingredientById(id)?.baseUnit
+      return unit ? unitShort(unit) : ''
+    }
+    const answer = (question: string, yes: boolean) =>
+      t('recipes.form.summary.answer', {
+        question,
+        answer: yes ? t('common.yes') : t('common.no')
+      })
+    const servings = values.servings.trim()
+    const minutes = values.cookingMinutes.trim()
+    const always = sideNames(true)
+    const varied = sideNames(false)
+    const mainProtein = pickMainProtein(
+      proteins,
+      values.mainProteinIngredientId
+    )
+    const texts: Record<Exclude<RecipeStep, 'review'>, string[]> = {
+      dish: [
+        values.name.trim(),
+        [
+          t(`recipes.form.kinds.${values.kind}.label`),
+          servings &&
+            t('recipes.form.summary.servings', {
+              servings
+            }),
+          minutes &&
+            t('recipes.form.summary.minutes', {
+              minutes
+            })
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      ],
+      ingredients: [
+        values.lines
+          .filter((line) => !isHeading(line) && line.ingredientId)
+          .map((line) =>
+            named(
+              ingredientById(line.ingredientId)?.name ??
+                t('recipes.unknownIngredient'),
+              line.amount,
+              unitOf(line.ingredientId)
+            )
+          )
+          .join(', '),
+        mainProtein && proteins.length > 1
+          ? t('recipes.form.summary.mainProtein', {
+              name: mainProtein.name
+            })
+          : ''
+      ],
+      sides:
+        always || varied
+          ? [
+              always &&
+                t('recipes.form.summary.always', {
+                  names: always
+                }),
+              varied &&
+                t('recipes.form.summary.varied', {
+                  names: varied
+                })
+            ]
+          : [
+              t('recipes.form.summary.noSides')
+            ],
+      planning: [
+        [
+          answer(t('recipes.form.favourite.label'), values.favourite),
+          answer(
+            t('recipes.form.leftoverFriendly.label'),
+            values.leftoverFriendly
+          ),
+          answer(t('recipes.form.freezable.label'), values.freezable)
+        ].join(' · '),
+        values.specialTags.length > 0
+          ? t('recipes.form.summary.tags', {
+              tags: values.specialTags.join(', ')
+            })
+          : ''
+      ]
+    }
+    return steps.flatMap((step) =>
+      step === 'review'
+        ? []
+        : [
+            {
+              step,
+              texts: texts[step].filter(Boolean)
+            }
+          ]
+    )
+  }
+
   return (
     <>
       <form
@@ -572,7 +803,16 @@ export function RecipeForm({
           void form.handleSubmit()
         }}
       >
-        <div className="grid flex-1 content-start gap-6 overflow-y-auto p-4">
+        <StepNav
+          steps={steps}
+          current={view.step}
+          incomplete={incomplete}
+          onGo={(step) => go(step, 'stay')}
+        />
+        <div
+          ref={bodyRef}
+          className="grid flex-1 content-start gap-6 overflow-y-auto p-4"
+        >
           {draft ? (
             <p
               role="status"
@@ -584,637 +824,632 @@ export function RecipeForm({
             </p>
           ) : null}
 
-          <form.Field
-            name="name"
-            validators={{
-              onChange: ({ value }) => {
-                const name = value.trim()
-                if (!name) return t('recipes.form.name.required')
-                if (name.length > RECIPE_LIMITS.name)
-                  return t('recipes.form.name.tooLong', {
-                    max: RECIPE_LIMITS.name
-                  })
-                // Names are unique in the household, compared like the
-                // backend does; keeping the recipe's own name is fine.
-                const taken = recipes.some(
-                  (other) =>
-                    other.id !== recipe?.id && sameName(other.name, name)
-                )
-                if (taken) return duplicateRecipeMessage(name)
-                return undefined
-              }
-            }}
+          <StepPanel
+            step="dish"
+            current={view.step === 'dish'}
           >
-            {(field) => (
-              <TextField
-                field={field}
-                label={t('recipes.form.name.label')}
-                required
-                placeholder={t('recipes.form.name.placeholder')}
-              />
-            )}
-          </form.Field>
-
-          <form.Field name="kind">
-            {(field) => (
-              <RadioGroupField
-                field={field}
-                label={t('recipes.form.kind.label')}
-                required
-                columns={2}
-                options={KINDS.map((value) => ({
-                  value,
-                  label: t(`recipes.form.kinds.${value}.label`),
-                  description: t(`recipes.form.kinds.${value}.description`)
-                }))}
-                info={t('recipes.form.kind.info')}
-              />
-            )}
-          </form.Field>
-
-          <div className="grid grid-cols-2 gap-4">
             <form.Field
-              name="servings"
-              listeners={{
-                // Every amount follows the servings (#249).
+              name="name"
+              validators={{
                 onChange: ({ value }) => {
-                  const servings = servingsNumber(value, SERVINGS_LIMITS)
-                  if (servings === undefined) return
-                  // So do the side recipes' servings, until changed (#338).
-                  form.getFieldValue('sides').forEach((side, index) => {
-                    if (!side.followsMain) return
-                    form.setFieldValue(
-                      `sides[${index}].quantity`,
-                      servings.toString(),
-                      {
-                        dontRunListeners: true
-                      }
-                    )
-                  })
-                  form.getFieldValue('lines').forEach((line, index) => {
-                    if (!line.source?.measured) return
-                    const amount = reviewAmount(
-                      line,
-                      ingredientById(line.ingredientId),
-                      servings
-                    )
-                    if (amount) {
-                      form.setFieldValue(`lines[${index}].amount`, amount, {
-                        dontRunListeners: true
-                      })
-                    }
-                  })
+                  const name = value.trim()
+                  if (!name) return t('recipes.form.name.required')
+                  if (name.length > RECIPE_LIMITS.name)
+                    return t('recipes.form.name.tooLong', {
+                      max: RECIPE_LIMITS.name
+                    })
+                  // Names are unique in the household, compared like the
+                  // backend does; keeping the recipe's own name is fine.
+                  const taken = recipes.some(
+                    (other) =>
+                      other.id !== recipe?.id && sameName(other.name, name)
+                  )
+                  if (taken) return duplicateRecipeMessage(name)
+                  return undefined
                 }
               }}
+            >
+              {(field) => (
+                <TextField
+                  field={field}
+                  label={t('recipes.form.name.label')}
+                  required
+                  placeholder={t('recipes.form.name.placeholder')}
+                />
+              )}
+            </form.Field>
+
+            <form.Field name="kind">
+              {(field) => (
+                <RadioGroupField
+                  field={field}
+                  label={t('recipes.form.kind.label')}
+                  required
+                  columns={2}
+                  options={KINDS.map((value) => ({
+                    value,
+                    label: t(`recipes.form.kinds.${value}.label`),
+                    description: t(`recipes.form.kinds.${value}.description`)
+                  }))}
+                  info={t('recipes.form.kind.info')}
+                />
+              )}
+            </form.Field>
+
+            <div className="grid grid-cols-2 gap-4">
+              <form.Field
+                name="servings"
+                listeners={{
+                  // Every amount follows the servings (#249).
+                  onChange: ({ value }) => {
+                    const servings = servingsNumber(value, SERVINGS_LIMITS)
+                    if (servings === undefined) return
+                    // So do the side recipes' servings, until changed (#338).
+                    form.getFieldValue('sides').forEach((side, index) => {
+                      if (!side.followsMain) return
+                      form.setFieldValue(
+                        `sides[${index}].quantity`,
+                        servings.toString(),
+                        {
+                          dontRunListeners: true
+                        }
+                      )
+                    })
+                    form.getFieldValue('lines').forEach((line, index) => {
+                      if (!line.source?.measured) return
+                      const amount = reviewAmount(
+                        line,
+                        ingredientById(line.ingredientId),
+                        servings
+                      )
+                      if (amount) {
+                        form.setFieldValue(`lines[${index}].amount`, amount, {
+                          dontRunListeners: true
+                        })
+                      }
+                    })
+                  }
+                }}
+                validators={{
+                  onChange: ({ value }) =>
+                    wholeNumberError(value, SERVINGS_LIMITS)
+                      ? t('recipes.form.servings.invalid', {
+                          min: SERVINGS_LIMITS.min,
+                          max: SERVINGS_LIMITS.max
+                        })
+                      : undefined
+                }}
+              >
+                {(field) => (
+                  <NumberField
+                    field={field}
+                    label={t('recipes.form.servings.label')}
+                    required
+                    unit={t('recipes.form.servings.unit')}
+                    assistiveText={
+                      draft && draft.lines.length > 0
+                        ? draft.pageServings !== null && draft.servings === null
+                          ? t('recipes.import.servingsFromPage', {
+                              count: draft.pageServings
+                            })
+                          : t('recipes.import.servingsScale')
+                        : t('recipes.form.servings.assistiveText')
+                    }
+                  />
+                )}
+              </form.Field>
+
+              <form.Field
+                name="cookingMinutes"
+                validators={{
+                  onChange: ({ value }) =>
+                    wholeNumberError(value, MINUTES_LIMITS)
+                      ? t('recipes.form.cookingMinutes.invalid', {
+                          min: MINUTES_LIMITS.min,
+                          max: MINUTES_LIMITS.max
+                        })
+                      : undefined
+                }}
+              >
+                {(field) => (
+                  <NumberField
+                    field={field}
+                    label={t('recipes.form.cookingMinutes.label')}
+                    required
+                    unit={t('recipes.form.cookingMinutes.unit')}
+                    placeholder="30"
+                    assistiveText={t(
+                      'recipes.form.cookingMinutes.assistiveText'
+                    )}
+                    info={t('recipes.form.cookingMinutes.info')}
+                  />
+                )}
+              </form.Field>
+            </div>
+
+            <form.Field
+              name="emoji"
               validators={{
                 onChange: ({ value }) =>
-                  wholeNumberError(value, SERVINGS_LIMITS)
-                    ? t('recipes.form.servings.invalid', {
-                        min: SERVINGS_LIMITS.min,
-                        max: SERVINGS_LIMITS.max
-                      })
+                  value && !isSingleEmoji(value)
+                    ? t('recipes.form.emoji.invalid')
                     : undefined
               }}
             >
               {(field) => (
-                <NumberField
+                <RecipeEmojiField
                   field={field}
-                  label={t('recipes.form.servings.label')}
-                  required
-                  unit={t('recipes.form.servings.unit')}
-                  assistiveText={
-                    draft && draft.lines.length > 0
-                      ? draft.pageServings !== null && draft.servings === null
-                        ? t('recipes.import.servingsFromPage', {
-                            count: draft.pageServings
-                          })
-                        : t('recipes.import.servingsScale')
-                      : t('recipes.form.servings.assistiveText')
+                  defaultEmoji={mainFamily?.emoji ?? PLATE_EMOJI}
+                  defaultLabel={
+                    mainFamily?.name ?? t('recipes.form.emoji.noProtein')
                   }
                 />
               )}
             </form.Field>
+          </StepPanel>
+          <StepPanel
+            step="ingredients"
+            current={view.step === 'ingredients'}
+          >
+            <form.Field
+              name="lines"
+              mode="array"
+              validators={{
+                onChange: ({ value }) => {
+                  const real = value.filter((line) => !isHeading(line))
+                  if (real.length === 0) return t('recipes.form.lines.required')
+                  // Lines of one ingredient are summed on save, so the limits
+                  // are checked on what would be saved.
+                  const merged = mergeLines(
+                    real.map((line) => ({
+                      ingredientId: line.ingredientId,
+                      amount: parseAmount(line.amount) ?? 0
+                    }))
+                  )
+                  if (merged.length > MAX_RECIPE_LINES) {
+                    return t('recipes.form.lines.tooMany', {
+                      max: MAX_RECIPE_LINES,
+                      count: merged.length - MAX_RECIPE_LINES
+                    })
+                  }
+                  const tooBig = merged.find((line) => line.amount > MAX_AMOUNT)
+                  if (tooBig) {
+                    return t('recipes.form.lines.sumTooLarge', {
+                      name: ingredientById(tooBig.ingredientId)?.name ?? ''
+                    })
+                  }
+                  return undefined
+                }
+              }}
+            >
+              {(linesField) => (
+                <fieldset className="grid gap-3">
+                  <legend className="mb-1 grid gap-1">
+                    <span className="font-medium text-sm">
+                      {t('recipes.form.lines.legend')}
+                      <RequiredMark />
+                    </span>
+                    <span className="text-muted-foreground text-xs">
+                      {t('recipes.form.lines.description')}
+                    </span>
+                  </legend>
+
+                  {lines.map((line, index) => {
+                    if (isHeading(line)) {
+                      return (
+                        <div
+                          key={line.key}
+                          className="flex items-center justify-between gap-2 rounded-md border border-dashed bg-muted/40 p-3"
+                        >
+                          <div className="grid min-w-0 gap-0.5">
+                            <span className="break-words font-medium text-sm">
+                              {line.source?.text}
+                            </span>
+                            <span className="text-muted-foreground text-xs">
+                              {t('recipes.form.line.headingHint')}
+                            </span>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t('recipes.form.line.removeHeading', {
+                              text: line.source?.text
+                            })}
+                            onClick={() => void linesField.removeValue(index)}
+                          >
+                            <Trash2Icon />
+                          </Button>
+                        </div>
+                      )
+                    }
+                    const ingredient = ingredientById(line.ingredientId)
+                    // An imported line the user must give an amount.
+                    const flagged =
+                      line.source !== undefined && line.amount.trim() === ''
+                    const duplicate =
+                      line.ingredientId !== '' &&
+                      lines.some(
+                        (other) =>
+                          other.key !== line.key &&
+                          !isHeading(other) &&
+                          other.ingredientId === line.ingredientId
+                      )
+                    const unknown = line.ingredientId !== '' && !ingredient
+                    const family = ingredient?.isProtein
+                      ? familyById(ingredient.proteinFamilyId)
+                      : undefined
+                    return (
+                      <div
+                        key={line.key}
+                        className={cn(
+                          'grid grid-cols-[1fr_7rem_auto] items-start gap-2 rounded-md border p-3',
+                          flagged && 'border-amber-500 bg-amber-500/10'
+                        )}
+                      >
+                        <form.Field
+                          name={`lines[${index}].ingredientId`}
+                          validators={{
+                            onChange: ({ value }) =>
+                              value
+                                ? undefined
+                                : t('recipes.form.line.ingredientRequired')
+                          }}
+                        >
+                          {(field) => (
+                            <Field
+                              label={t('recipes.form.line.ingredientLabel')}
+                              required
+                              error={
+                                unknown
+                                  ? t('recipes.form.line.ingredientGone')
+                                  : fieldError(field)
+                              }
+                            >
+                              {(control) => (
+                                <IngredientPicker
+                                  control={control}
+                                  ingredients={allIngredients}
+                                  usedIds={lines
+                                    .filter((other) => other.key !== line.key)
+                                    .map((other) => other.ingredientId)}
+                                  value={field.state.value}
+                                  onChange={(ingredientId) => {
+                                    field.handleChange(ingredientId)
+                                    pickedIngredient(index, ingredientId)
+                                  }}
+                                  onBlur={field.handleBlur}
+                                  onAddNew={(name) =>
+                                    setQuickAdd({
+                                      open: true,
+                                      target: {
+                                        kind: 'line',
+                                        lineKey: line.key
+                                      },
+                                      name
+                                    })
+                                  }
+                                />
+                              )}
+                            </Field>
+                          )}
+                        </form.Field>
+
+                        <form.Field
+                          name={`lines[${index}].amount`}
+                          listeners={{
+                            // A typed amount replaces what was measured,
+                            // and still follows the servings.
+                            onChange: ({ value }) => {
+                              const current = form.getFieldValue('lines')[index]
+                              if (!current?.source) return
+                              const amount = parseAmount(value)
+                              const picked = ingredientById(
+                                current.ingredientId
+                              )
+                              let measured = current.source.measured
+                              if (value.trim() === '') measured = null
+                              else if (picked && amount && amount > 0) {
+                                measured = measuredFromTyped(
+                                  amount,
+                                  picked.baseUnit,
+                                  scaleFactor(
+                                    current.source.basis,
+                                    typedServings()
+                                  )
+                                )
+                              }
+                              form.setFieldValue(
+                                `lines[${index}].source`,
+                                {
+                                  ...current.source,
+                                  measured
+                                },
+                                {
+                                  dontRunListeners: true,
+                                  dontValidate: true
+                                }
+                              )
+                            }
+                          }}
+                          validators={{
+                            onChange: ({ value }) => {
+                              const amount = parseAmount(value)
+                              if (
+                                amount === undefined ||
+                                amount <= 0 ||
+                                amount > MAX_AMOUNT
+                              ) {
+                                return t('recipes.form.line.amountInvalid')
+                              }
+                              return undefined
+                            }
+                          }}
+                        >
+                          {(field) => (
+                            <NumberField
+                              field={field}
+                              label={t('recipes.form.line.amountLabel')}
+                              required
+                              inputMode="decimal"
+                              unit={
+                                ingredient
+                                  ? unitShort(ingredient.baseUnit)
+                                  : undefined
+                              }
+                            />
+                          )}
+                        </form.Field>
+
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="mt-6"
+                          aria-label={
+                            ingredient
+                              ? t('recipes.form.line.remove', {
+                                  name: ingredient.name
+                                })
+                              : t('recipes.form.line.removeUnnamed')
+                          }
+                          onClick={() => void linesField.removeValue(index)}
+                        >
+                          <Trash2Icon />
+                        </Button>
+
+                        {ingredient?.isProtein ? (
+                          <div className="col-span-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                            <span className="text-muted-foreground">
+                              {family
+                                ? t('recipes.form.line.proteinWithFamily', {
+                                    family: familyLabel(family)
+                                  })
+                                : t('recipes.form.line.protein')}
+                            </span>
+                          </div>
+                        ) : null}
+
+                        {line.source ? (
+                          <div className="col-span-3 grid gap-1.5 text-xs">
+                            <p className="break-words text-muted-foreground">
+                              {t('recipes.form.line.fromRecipe', {
+                                text: line.source.text
+                              })}
+                            </p>
+                            {flagged ? (
+                              <p className="text-amber-900 dark:text-amber-200">
+                                {t('recipes.form.line.flagged')}
+                              </p>
+                            ) : null}
+                            {duplicate ? (
+                              <p className="text-muted-foreground">
+                                {t('recipes.form.line.duplicate')}
+                              </p>
+                            ) : null}
+                            {!line.ingredientId && line.source.name ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="justify-self-start"
+                                onClick={() =>
+                                  setQuickAdd({
+                                    open: true,
+                                    target: {
+                                      kind: 'line',
+                                      lineKey: line.key
+                                    },
+                                    name: line.source?.name ?? undefined
+                                  })
+                                }
+                              >
+                                <PlusIcon />
+                                {t('recipes.newIngredientOption.named', {
+                                  name: line.source.name
+                                })}
+                              </Button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+
+                  {fieldError(linesField) ? (
+                    <p
+                      role="alert"
+                      className="text-destructive text-xs"
+                    >
+                      {fieldError(linesField)}
+                    </p>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-start gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => linesField.pushValue(newLine())}
+                    >
+                      <PlusIcon />
+                      {t('recipes.form.lines.add')}
+                    </Button>
+                    <PasteIngredients onLines={addPasted} />
+                  </div>
+                </fieldset>
+              )}
+            </form.Field>
 
             <form.Field
-              name="cookingMinutes"
+              name="mainProteinIngredientId"
+              validators={{
+                // Rechecked when the lines change, so the error goes
+                // away once only one protein is left.
+                onChangeListenTo: [
+                  'lines'
+                ],
+                onChange: ({ value, fieldApi }) => {
+                  const options = lineProteins(
+                    fieldApi.form.getFieldValue('lines'),
+                    allIngredients
+                  )
+                  return options.length > 1 &&
+                    !options.some((p) => p.id === value)
+                    ? t('recipes.form.mainProtein.required')
+                    : undefined
+                }
+              }}
+            >
+              {(field) =>
+                proteins.length > 1 ? (
+                  <RadioGroupField
+                    field={field}
+                    label={t('recipes.form.mainProtein.label')}
+                    required
+                    columns={2}
+                    options={proteins.map((protein) => ({
+                      value: protein.id,
+                      label: protein.name
+                    }))}
+                    assistiveText={t('recipes.form.mainProtein.hint')}
+                  />
+                ) : null
+              }
+            </form.Field>
+          </StepPanel>
+          <StepPanel
+            step="sides"
+            current={view.step === 'sides'}
+          >
+            {sideFields('always')}
+            {sideFields('varied')}
+          </StepPanel>
+          <StepPanel
+            step="planning"
+            current={view.step === 'planning'}
+          >
+            <div className="grid gap-5">
+              <form.Field name="favourite">
+                {(field) => (
+                  <YesNoField
+                    field={field}
+                    label={t('recipes.form.favourite.label')}
+                    icon={<FavouriteIcon />}
+                    assistiveText={t('recipes.form.favourite.assistiveText')}
+                    info={t('recipes.form.favourite.info')}
+                  />
+                )}
+              </form.Field>
+              <form.Field name="leftoverFriendly">
+                {(field) => (
+                  <YesNoField
+                    field={field}
+                    label={t('recipes.form.leftoverFriendly.label')}
+                    icon={<LeftoverIcon />}
+                    assistiveText={t(
+                      'recipes.form.leftoverFriendly.assistiveText'
+                    )}
+                    info={t('recipes.form.leftoverFriendly.info')}
+                  />
+                )}
+              </form.Field>
+              <form.Field name="freezable">
+                {(field) => (
+                  <YesNoField
+                    field={field}
+                    label={t('recipes.form.freezable.label')}
+                    icon={<FrozenIcon />}
+                    assistiveText={t('recipes.form.freezable.assistiveText')}
+                    info={t('recipes.form.freezable.info')}
+                  />
+                )}
+              </form.Field>
+              <form.Field name="specialTags">
+                {(field) => (
+                  <SpecialTagsField
+                    field={field}
+                    knownTags={knownTags}
+                  />
+                )}
+              </form.Field>
+            </div>
+          </StepPanel>
+          <StepPanel
+            step="review"
+            current={view.step === 'review'}
+          >
+            {view.step === 'review' ? (
+              <form.Subscribe selector={(state) => state.values}>
+                {(values) => (
+                  <RecipeSummary
+                    rows={summaryRows(values)}
+                    incomplete={incomplete}
+                    onChange={(step) => go(step)}
+                  />
+                )}
+              </form.Subscribe>
+            ) : null}
+            <form.Field
+              name="instructions"
               validators={{
                 onChange: ({ value }) =>
-                  wholeNumberError(value, MINUTES_LIMITS)
-                    ? t('recipes.form.cookingMinutes.invalid', {
-                        min: MINUTES_LIMITS.min,
-                        max: MINUTES_LIMITS.max
-                      })
+                  value.trim().length > RECIPE_LIMITS.instructions
+                    ? t('recipes.form.instructions.tooLong')
                     : undefined
               }}
             >
               {(field) => (
-                <NumberField
+                <TextareaField
                   field={field}
-                  label={t('recipes.form.cookingMinutes.label')}
-                  required
-                  unit={t('recipes.form.cookingMinutes.unit')}
-                  placeholder="30"
-                  assistiveText={t('recipes.form.cookingMinutes.assistiveText')}
-                  info={t('recipes.form.cookingMinutes.info')}
+                  label={t('recipes.form.instructions.label')}
+                  placeholder={t('recipes.form.instructions.placeholder')}
+                  rows={6}
                 />
               )}
             </form.Field>
-          </div>
 
-          <div className="grid gap-4">
-            <form.Field name="favourite">
-              {(field) => (
-                <CheckboxField
-                  field={field}
-                  label={t('recipes.form.favourite.label')}
-                  icon={<FavouriteIcon />}
-                  assistiveText={t('recipes.form.favourite.assistiveText')}
-                  info={t('recipes.form.favourite.info')}
-                />
-              )}
-            </form.Field>
-            <form.Field name="leftoverFriendly">
-              {(field) => (
-                <CheckboxField
-                  field={field}
-                  label={t('recipes.form.leftoverFriendly.label')}
-                  icon={<LeftoverIcon />}
-                  assistiveText={t(
-                    'recipes.form.leftoverFriendly.assistiveText'
-                  )}
-                  info={t('recipes.form.leftoverFriendly.info')}
-                />
-              )}
-            </form.Field>
-            <form.Field name="freezable">
-              {(field) => (
-                <CheckboxField
-                  field={field}
-                  label={t('recipes.form.freezable.label')}
-                  icon={<FrozenIcon />}
-                  assistiveText={t('recipes.form.freezable.assistiveText')}
-                  info={t('recipes.form.freezable.info')}
-                />
-              )}
-            </form.Field>
-            <form.Field name="specialTags">
-              {(field) => (
-                <SpecialTagsField
-                  field={field}
-                  knownTags={knownTags}
-                />
-              )}
-            </form.Field>
-          </div>
-
-          <form.Field
-            name="lines"
-            mode="array"
-            validators={{
-              onChange: ({ value }) => {
-                const real = value.filter((line) => !isHeading(line))
-                if (real.length === 0) return t('recipes.form.lines.required')
-                // Lines of one ingredient are summed on save, so the limits
-                // are checked on what would be saved.
-                const merged = mergeLines(
-                  real.map((line) => ({
-                    ingredientId: line.ingredientId,
-                    amount: parseAmount(line.amount) ?? 0
-                  }))
-                )
-                if (merged.length > MAX_RECIPE_LINES) {
-                  return t('recipes.form.lines.tooMany', {
-                    max: MAX_RECIPE_LINES,
-                    count: merged.length - MAX_RECIPE_LINES
-                  })
+            <form.Field
+              name="sourceUrl"
+              validators={{
+                onChange: ({ value }) => {
+                  const url = value.trim()
+                  if (url.length > RECIPE_LIMITS.sourceUrl)
+                    return t('recipes.form.sourceUrl.tooLong', {
+                      max: RECIPE_LIMITS.sourceUrl
+                    })
+                  return url && !isHttpUrl(url)
+                    ? t('recipes.form.sourceUrl.invalid')
+                    : undefined
                 }
-                const tooBig = merged.find((line) => line.amount > MAX_AMOUNT)
-                if (tooBig) {
-                  return t('recipes.form.lines.sumTooLarge', {
-                    name: ingredientById(tooBig.ingredientId)?.name ?? ''
-                  })
-                }
-                return undefined
-              }
-            }}
-          >
-            {(linesField) => (
-              <fieldset className="grid gap-3">
-                <legend className="mb-1 grid gap-1">
-                  <span className="font-medium text-sm">
-                    {t('recipes.form.lines.legend')}
-                    <RequiredMark />
-                  </span>
-                  <span className="text-muted-foreground text-xs">
-                    {t('recipes.form.lines.description')}
-                  </span>
-                </legend>
-
-                <form.Field
-                  name="mainProteinIngredientId"
-                  validators={{
-                    // Rechecked when the lines change, so the error goes
-                    // away once only one protein is left.
-                    onChangeListenTo: [
-                      'lines'
-                    ],
-                    onChange: ({ value, fieldApi }) => {
-                      const options = lineProteins(
-                        fieldApi.form.getFieldValue('lines'),
-                        allIngredients
-                      )
-                      return options.length > 1 &&
-                        !options.some((p) => p.id === value)
-                        ? t('recipes.form.mainProtein.required')
-                        : undefined
-                    }
-                  }}
-                >
-                  {(mainField) => (
-                    <>
-                      {lines.map((line, index) => {
-                        if (isHeading(line)) {
-                          return (
-                            <div
-                              key={line.key}
-                              className="flex items-center justify-between gap-2 rounded-md border border-dashed bg-muted/40 p-3"
-                            >
-                              <div className="grid min-w-0 gap-0.5">
-                                <span className="break-words font-medium text-sm">
-                                  {line.source?.text}
-                                </span>
-                                <span className="text-muted-foreground text-xs">
-                                  {t('recipes.form.line.headingHint')}
-                                </span>
-                              </div>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                aria-label={t(
-                                  'recipes.form.line.removeHeading',
-                                  {
-                                    text: line.source?.text
-                                  }
-                                )}
-                                onClick={() =>
-                                  void linesField.removeValue(index)
-                                }
-                              >
-                                <Trash2Icon />
-                              </Button>
-                            </div>
-                          )
-                        }
-                        const ingredient = ingredientById(line.ingredientId)
-                        // An imported line the user must give an amount.
-                        const flagged =
-                          line.source !== undefined && line.amount.trim() === ''
-                        const duplicate =
-                          line.ingredientId !== '' &&
-                          lines.some(
-                            (other) =>
-                              other.key !== line.key &&
-                              !isHeading(other) &&
-                              other.ingredientId === line.ingredientId
-                          )
-                        const unknown = line.ingredientId !== '' && !ingredient
-                        const family = ingredient?.isProtein
-                          ? familyById(ingredient.proteinFamilyId)
-                          : undefined
-                        return (
-                          <div
-                            key={line.key}
-                            className={cn(
-                              'grid grid-cols-[1fr_7rem_auto] items-start gap-2 rounded-md border p-3',
-                              flagged && 'border-amber-500 bg-amber-500/10'
-                            )}
-                          >
-                            <form.Field
-                              name={`lines[${index}].ingredientId`}
-                              validators={{
-                                onChange: ({ value }) =>
-                                  value
-                                    ? undefined
-                                    : t('recipes.form.line.ingredientRequired')
-                              }}
-                            >
-                              {(field) => (
-                                <Field
-                                  label={t('recipes.form.line.ingredientLabel')}
-                                  required
-                                  error={
-                                    unknown
-                                      ? t('recipes.form.line.ingredientGone')
-                                      : fieldError(field)
-                                  }
-                                >
-                                  {(control) => (
-                                    <IngredientPicker
-                                      control={control}
-                                      ingredients={allIngredients}
-                                      usedIds={lines
-                                        .filter(
-                                          (other) => other.key !== line.key
-                                        )
-                                        .map((other) => other.ingredientId)}
-                                      value={field.state.value}
-                                      onChange={(ingredientId) => {
-                                        field.handleChange(ingredientId)
-                                        pickedIngredient(index, ingredientId)
-                                      }}
-                                      onBlur={field.handleBlur}
-                                      onAddNew={(name) =>
-                                        setQuickAdd({
-                                          open: true,
-                                          target: {
-                                            kind: 'line',
-                                            lineKey: line.key
-                                          },
-                                          name
-                                        })
-                                      }
-                                    />
-                                  )}
-                                </Field>
-                              )}
-                            </form.Field>
-
-                            <form.Field
-                              name={`lines[${index}].amount`}
-                              listeners={{
-                                // A typed amount replaces what was measured,
-                                // and still follows the servings.
-                                onChange: ({ value }) => {
-                                  const current =
-                                    form.getFieldValue('lines')[index]
-                                  if (!current?.source) return
-                                  const amount = parseAmount(value)
-                                  const picked = ingredientById(
-                                    current.ingredientId
-                                  )
-                                  let measured = current.source.measured
-                                  if (value.trim() === '') measured = null
-                                  else if (picked && amount && amount > 0) {
-                                    measured = measuredFromTyped(
-                                      amount,
-                                      picked.baseUnit,
-                                      scaleFactor(
-                                        current.source.basis,
-                                        typedServings()
-                                      )
-                                    )
-                                  }
-                                  form.setFieldValue(
-                                    `lines[${index}].source`,
-                                    {
-                                      ...current.source,
-                                      measured
-                                    },
-                                    {
-                                      dontRunListeners: true,
-                                      dontValidate: true
-                                    }
-                                  )
-                                }
-                              }}
-                              validators={{
-                                onChange: ({ value }) => {
-                                  const amount = parseAmount(value)
-                                  if (
-                                    amount === undefined ||
-                                    amount <= 0 ||
-                                    amount > MAX_AMOUNT
-                                  ) {
-                                    return t('recipes.form.line.amountInvalid')
-                                  }
-                                  return undefined
-                                }
-                              }}
-                            >
-                              {(field) => (
-                                <NumberField
-                                  field={field}
-                                  label={t('recipes.form.line.amountLabel')}
-                                  required
-                                  inputMode="decimal"
-                                  unit={
-                                    ingredient
-                                      ? unitShort(ingredient.baseUnit)
-                                      : undefined
-                                  }
-                                />
-                              )}
-                            </form.Field>
-
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="mt-6"
-                              aria-label={
-                                ingredient
-                                  ? t('recipes.form.line.remove', {
-                                      name: ingredient.name
-                                    })
-                                  : t('recipes.form.line.removeUnnamed')
-                              }
-                              onClick={() => void linesField.removeValue(index)}
-                            >
-                              <Trash2Icon />
-                            </Button>
-
-                            {ingredient?.isProtein ? (
-                              <div className="col-span-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                                <span className="text-muted-foreground">
-                                  {family
-                                    ? t('recipes.form.line.proteinWithFamily', {
-                                        family: familyLabel(family)
-                                      })
-                                    : t('recipes.form.line.protein')}
-                                </span>
-                                {proteins.length > 1 ? (
-                                  <label className="flex cursor-pointer items-center gap-2">
-                                    <input
-                                      type="radio"
-                                      name={mainField.name}
-                                      value={ingredient.id}
-                                      checked={
-                                        mainField.state.value === ingredient.id
-                                      }
-                                      aria-invalid={
-                                        fieldError(mainField) ? true : undefined
-                                      }
-                                      onBlur={mainField.handleBlur}
-                                      onChange={() =>
-                                        mainField.handleChange(ingredient.id)
-                                      }
-                                      className="cursor-pointer accent-primary"
-                                    />
-                                    {t('recipes.form.mainProtein.label')}
-                                    <span className="sr-only">
-                                      {t('recipes.form.mainProtein.labelName', {
-                                        name: ingredient.name
-                                      })}
-                                    </span>
-                                  </label>
-                                ) : null}
-                              </div>
-                            ) : null}
-
-                            {line.source ? (
-                              <div className="col-span-3 grid gap-1.5 text-xs">
-                                <p className="break-words text-muted-foreground">
-                                  {t('recipes.form.line.fromRecipe', {
-                                    text: line.source.text
-                                  })}
-                                </p>
-                                {flagged ? (
-                                  <p className="text-amber-900 dark:text-amber-200">
-                                    {t('recipes.form.line.flagged')}
-                                  </p>
-                                ) : null}
-                                {duplicate ? (
-                                  <p className="text-muted-foreground">
-                                    {t('recipes.form.line.duplicate')}
-                                  </p>
-                                ) : null}
-                                {!line.ingredientId && line.source.name ? (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="justify-self-start"
-                                    onClick={() =>
-                                      setQuickAdd({
-                                        open: true,
-                                        target: {
-                                          kind: 'line',
-                                          lineKey: line.key
-                                        },
-                                        name: line.source?.name ?? undefined
-                                      })
-                                    }
-                                  >
-                                    <PlusIcon />
-                                    {t('recipes.newIngredientOption.named', {
-                                      name: line.source.name
-                                    })}
-                                  </Button>
-                                ) : null}
-                              </div>
-                            ) : null}
-                          </div>
-                        )
-                      })}
-
-                      {fieldError(mainField) ? (
-                        <p
-                          role="alert"
-                          className="text-destructive text-xs"
-                        >
-                          {fieldError(mainField)}
-                        </p>
-                      ) : proteins.length > 1 ? (
-                        <p className="text-muted-foreground text-xs">
-                          {t('recipes.form.mainProtein.hint')}
-                        </p>
-                      ) : null}
-                    </>
-                  )}
-                </form.Field>
-
-                {fieldError(linesField) ? (
-                  <p
-                    role="alert"
-                    className="text-destructive text-xs"
-                  >
-                    {fieldError(linesField)}
-                  </p>
-                ) : null}
-
-                <div className="flex flex-wrap items-start gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => linesField.pushValue(newLine())}
-                  >
-                    <PlusIcon />
-                    {t('recipes.form.lines.add')}
-                  </Button>
-                  <PasteIngredients onLines={addPasted} />
-                </div>
-              </fieldset>
-            )}
-          </form.Field>
-
-          {kind === 'main' ? (
-            <>
-              {sideFields('always')}
-              {sideFields('varied')}
-            </>
-          ) : null}
-
-          <form.Field
-            name="emoji"
-            validators={{
-              onChange: ({ value }) =>
-                value && !isSingleEmoji(value)
-                  ? t('recipes.form.emoji.invalid')
-                  : undefined
-            }}
-          >
-            {(field) => (
-              <RecipeEmojiField
-                field={field}
-                defaultEmoji={mainFamily?.emoji ?? PLATE_EMOJI}
-                defaultLabel={
-                  mainFamily?.name ?? t('recipes.form.emoji.noProtein')
-                }
-              />
-            )}
-          </form.Field>
-
-          <form.Field
-            name="instructions"
-            validators={{
-              onChange: ({ value }) =>
-                value.trim().length > RECIPE_LIMITS.instructions
-                  ? t('recipes.form.instructions.tooLong')
-                  : undefined
-            }}
-          >
-            {(field) => (
-              <TextareaField
-                field={field}
-                label={t('recipes.form.instructions.label')}
-                placeholder={t('recipes.form.instructions.placeholder')}
-                rows={6}
-              />
-            )}
-          </form.Field>
-
-          <form.Field
-            name="sourceUrl"
-            validators={{
-              onChange: ({ value }) => {
-                const url = value.trim()
-                if (url.length > RECIPE_LIMITS.sourceUrl)
-                  return t('recipes.form.sourceUrl.tooLong', {
-                    max: RECIPE_LIMITS.sourceUrl
-                  })
-                return url && !isHttpUrl(url)
-                  ? t('recipes.form.sourceUrl.invalid')
-                  : undefined
-              }
-            }}
-          >
-            {(field) => (
-              <TextField
-                field={field}
-                label={t('recipes.form.sourceUrl.label')}
-                placeholder={t('recipes.form.sourceUrl.placeholder')}
-                autoComplete="url"
-                assistiveText={t('recipes.form.sourceUrl.assistiveText')}
-              />
-            )}
-          </form.Field>
+              }}
+            >
+              {(field) => (
+                <TextField
+                  field={field}
+                  label={t('recipes.form.sourceUrl.label')}
+                  placeholder={t('recipes.form.sourceUrl.placeholder')}
+                  autoComplete="url"
+                  assistiveText={t('recipes.form.sourceUrl.assistiveText')}
+                />
+              )}
+            </form.Field>
+          </StepPanel>
         </div>
 
         <div className="grid shrink-0 gap-3 border-t p-4">
@@ -1226,23 +1461,79 @@ export function RecipeForm({
               {saveError}
             </p>
           ) : null}
-          <form.Subscribe
-            selector={(state) => [
-              state.canSubmit,
-              state.isSubmitting
-            ]}
-          >
-            {([canSubmit, isSubmitting]) => (
-              <div className="flex justify-end gap-2">
+          {problems.length > 0 ? (
+            <div
+              role="alert"
+              className="grid gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-900 text-sm dark:text-amber-200"
+            >
+              <p>{t('recipes.form.problems.title')}</p>
+              <ul className="grid gap-1">
+                {problems.map(({ step, labels }) => (
+                  <li key={step}>
+                    <button
+                      type="button"
+                      onClick={() => go(step, 'problem')}
+                      className="cursor-pointer rounded-sm text-left font-medium underline underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                      {t('recipes.form.problems.step', {
+                        step: t(`recipes.form.steps.${step}.name`),
+                        fields:
+                          labels.length > MAX_PROBLEM_LABELS
+                            ? t('recipes.form.problems.more', {
+                                fields: labels
+                                  .slice(0, MAX_PROBLEM_LABELS)
+                                  .join(', '),
+                                count: labels.length - MAX_PROBLEM_LABELS
+                              })
+                            : labels.join(', ')
+                      })}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <form.Subscribe selector={(state) => state.isSubmitting}>
+            {(isSubmitting) => (
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  variant="outline"
+                  variant="ghost"
+                  className="mr-auto"
                   onClick={onCancel}
                 >
                   {t('common.cancel')}
                 </Button>
+                {previousStep ? (
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label={t('common.back')}
+                    title={t('common.back')}
+                    onClick={() => go(previousStep)}
+                  >
+                    <ArrowLeftIcon />
+                  </Button>
+                ) : null}
+                {/* First in the form, so Enter in a field goes on to the
+                    next step instead of trying to save. */}
+                {nextStep ? (
+                  <Button
+                    type="submit"
+                    onClick={(event) => {
+                      event.preventDefault()
+                      go(nextStep)
+                    }}
+                  >
+                    {t('common.next')}
+                    <ArrowRightIcon />
+                  </Button>
+                ) : null}
+                {/* Never greyed out for a missing field: saving then says
+                    what is missing. */}
                 <Button
                   type="submit"
-                  disabled={!canSubmit || isSubmitting}
+                  variant={nextStep ? 'outline' : 'default'}
+                  disabled={isSubmitting}
                 >
                   {isSubmitting ? t('common.saving') : t('common.save')}
                 </Button>
