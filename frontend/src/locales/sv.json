@@ -194,7 +194,9 @@
     }
   },
   "offline": {
-    "connectionFailed": "Foodie kunde inte ansluta. Kontrollera uppkopplingen och försök igen."
+    "connectionFailed": "Foodie kunde inte ansluta. Kontrollera uppkopplingen och försök igen.",
+    "notSaved": "Det gick inte att spara eftersom ni saknar uppkoppling. Försök igen när ni är online.",
+    "notRemoved": "Det gick inte att ta bort eftersom ni saknar uppkoppling. Försök igen när ni är online."
   },
   "auth": {
     "signingIn": "Loggar in…",

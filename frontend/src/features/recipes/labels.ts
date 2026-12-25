@@ -1,3 +1,4 @@
+import { offlineRemoveMessage, offlineSaveMessage } from '@/api/offline'
 import { isConflict, problemCode } from '@/api/problem'
 import { t } from '@/lib/i18n'
 
@@ -19,7 +20,7 @@ export function duplicateRecipeMessage(name: string): string {
  * says so too.
  */
 export function recipeSaveErrorMessage(error: unknown, name: string): string {
-  if (!isConflict(error)) return saveFailed()
+  if (!isConflict(error)) return offlineSaveMessage(error) ?? saveFailed()
   const code = problemCode(error)
   return code === undefined || code === 'duplicateName'
     ? duplicateRecipeMessage(name)
@@ -36,5 +37,5 @@ export function recipeDeleteErrorMessage(error: unknown, name: string): string {
       name
     })
   }
-  return t('recipes.errors.deleteFailed')
+  return offlineRemoveMessage(error) ?? t('recipes.errors.deleteFailed')
 }

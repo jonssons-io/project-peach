@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { problemCode } from '@/api/problem'
+import { isNetworkFailure, problemCode } from '@/api/problem'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Button } from '@/components/ui/button'
 import { recipesQueryOptions } from '@/features/recipes/api'
@@ -92,6 +92,7 @@ function MealPanel({
       initialRecipeId={recipeId}
       recipes={recipes.data}
       saveFailed={save.isError}
+      offline={isNetworkFailure(save.error)}
       plannedBox={problemCode(save.error) === 'plannedMeal'}
       onCancel={onClose}
       onSubmit={async ({ input, count }) => {

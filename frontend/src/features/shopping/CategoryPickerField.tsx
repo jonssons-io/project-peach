@@ -2,6 +2,7 @@ import type { AnyFieldApi } from '@tanstack/react-form'
 import { PlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { offlineSaveMessage } from '@/api/offline'
 import { isConflict } from '@/api/problem'
 import { SelectField } from '@/components/form/SelectField'
 import { Button } from '@/components/ui/button'
@@ -77,7 +78,8 @@ export function CategoryPickerField({
       setError(
         isConflict(failure)
           ? duplicateCategoryMessage(trimmed)
-          : t('ingredients.form.category.addFailed')
+          : (offlineSaveMessage(error) ??
+              t('ingredients.form.category.addFailed'))
       )
     }
   }
