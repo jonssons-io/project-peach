@@ -327,7 +327,7 @@ describe('sides (#73)', () => {
     ])
   })
 
-  it('gives a leftovers day its cooking day’s side', () => {
+  it('makes a plain side anew on a leftovers day, each day for its own servings (#341)', () => {
     const days = generateDays(period, {
       recipes: [
         main(REC_A, [
@@ -351,18 +351,12 @@ describe('sides (#73)', () => {
     })
     expect(days[1].dinner?.leftoversOf).toBe(period.firstDay)
     expect(days.map((d) => d.dinner?.sides)).toEqual([
-      // 400 g for four: cooked for six, and three of them are eaten later.
+      // 400 g for four, on two dinners for three.
       [
-        {
-          ...broccoli,
-          amount: 600
-        }
+        served(broccoli)
       ],
       [
-        {
-          ...broccoli,
-          amount: 300
-        }
+        served(broccoli)
       ]
     ])
   })
@@ -1169,7 +1163,8 @@ describe('createPlanMockHandler', () => {
         {
           ...broccoli,
           always: true,
-          amount: 300
+          amount: 300,
+          leftovers: false
         }
       ])
       const removed = (await (await put([])).json()) as Plan
@@ -1244,7 +1239,7 @@ describe('createPlanMockHandler', () => {
       expect(left.days[1].dinner?.sides).toHaveLength(1)
     })
 
-    it('refuses a side change on a leftovers day and a freezer day, as the contract says (#207)', async () => {
+    it('changes the sides of a leftovers day and a freezer day (#341)', async () => {
       const day = (n: number) => addDays(today(), n)
       const handle = createPlanMockHandler({
         recipes: seedRecipes,
@@ -1308,11 +1303,17 @@ describe('createPlanMockHandler', () => {
         })
       expect(planned.days[1].dinner?.leftoversOf).toBe(day(1))
       expect(planned.days[2].dinner?.fromFreezer).toHaveLength(1)
-      expect(planned.days[2].dinner?.sides).toEqual([])
-      expect((await put(day(2))).status).toBe(422)
-      expect((await put(day(3))).status).toBe(422)
-      // The cooking day's side can still be changed.
-      expect((await put(day(1))).status).toBe(200)
+      expect(planned.days[2].dinner?.sides).toHaveLength(1)
+      for (const index of [
+        1,
+        2
+      ]) {
+        const answer = await put(day(index + 1))
+        expect(answer.status).toBe(200)
+        expect(
+          ((await answer.json()) as Plan).days[index].dinner?.sides
+        ).toEqual([])
+      }
     })
 
     it('moves each dinner’s side with it in a swap (#73)', async () => {
@@ -1332,7 +1333,10 @@ describe('createPlanMockHandler', () => {
                 dinner: {
                   ...d.dinner,
                   sides: [
-                    broccoli
+                    {
+                      ...broccoli,
+                      leftovers: false
+                    }
                   ],
                   extra: null
                 }
@@ -1366,7 +1370,8 @@ describe('createPlanMockHandler', () => {
         [
           {
             ...broccoli,
-            amount: 300
+            amount: 300,
+            leftovers: false
           }
         ]
       ])

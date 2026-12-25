@@ -3,17 +3,19 @@
 import { expect } from 'vitest'
 import { amounts, kitchen, lists } from './kitchen'
 import {
-  backendBehaviour,
+  behaviour,
   type Household,
   plusDays,
-  scenario
+  scenario,
+  weekdayOf
 } from './scenario'
 
 /**
  * Jerk Pork for 3, always with Coleslaw for 5 (leftover friendly) and mash
  * for 3 (not), cooked today for 3. Tomorrow eats its leftovers for 3.
+ * Mash takes `mashMinutes` to make.
  */
-async function jerkPork(household: Household) {
+async function jerkPork(household: Household, mashMinutes = 30) {
   const k = await kitchen(household)
   const { today } = k
   const tomorrow = plusDays(today, 1)
@@ -47,6 +49,7 @@ async function jerkPork(household: Household) {
     },
     {
       servings: 1,
+      cookingMinutes: mashMinutes,
       isSide: true
     }
   )
@@ -106,8 +109,11 @@ async function jerkPork(household: Household) {
     servings,
     leftovers
   })
+  const tomorrowNow = async () =>
+    (await household.send('GET', '/api/v1/plans/current')).body.active.days[1]
   return {
     days: plan.body.days,
+    tomorrowNow,
     today,
     tomorrow,
     side,
@@ -116,7 +122,7 @@ async function jerkPork(household: Household) {
   }
 }
 
-backendBehaviour('Leftovers per side', '#341', () => {
+behaviour('Leftovers per side', () => {
   scenario(
     'a leftover-friendly side is made for both days, and another only for the day that makes it',
     async (household) => {
@@ -207,6 +213,176 @@ backendBehaviour('Leftovers per side', '#341', () => {
       expect(back.body.days[1].dinner.sides).toEqual([
         made('Coleslaw', 5, true),
         made('Mos', 3, false)
+      ])
+    }
+  )
+
+  scenario(
+    'a side that takes too long on a leftovers day is named in its broken rule',
+    async (household) => {
+      const { tomorrow, tomorrowNow, side, setSides } = await jerkPork(
+        household,
+        45
+      )
+      const settings = (await household.send('GET', '/api/v1/settings')).body
+      const limited = await household.send('PUT', '/api/v1/settings', {
+        ...settings,
+        maxCookingMinutes: {
+          ...settings.maxCookingMinutes,
+          [weekdayOf(tomorrow)]: 20
+        }
+      })
+      expect(limited.status, JSON.stringify(limited.body)).toBe(200)
+
+      expect((await tomorrowNow()).brokenRules).toEqual([
+        {
+          rule: 'weekdayTime',
+          maxMinutes: 20,
+          side: {
+            recipeId: side('Mos').recipeId,
+            cookingMinutes: 45
+          }
+        }
+      ])
+
+      // Eaten as leftovers it takes no time.
+      await setSides(tomorrow, side('Coleslaw'), {
+        ...side('Mos'),
+        leftovers: true
+      })
+      expect((await tomorrowNow()).brokenRules).toEqual([])
+    }
+  )
+
+  scenario('a freezer day makes its sides', async (household) => {
+    const k = await kitchen(household)
+    await k.ingredient('Fläsk')
+    await k.ingredient('Vitkål')
+    await k.recipe(
+      'Coleslaw',
+      {
+        Vitkål: 400
+      },
+      {
+        isSide: true,
+        leftoverFriendly: true
+      }
+    )
+    await k.recipe(
+      'Jerk Pork',
+      {
+        Fläsk: 600
+      },
+      {
+        freezable: true,
+        side: 'Coleslaw'
+      }
+    )
+    const meal = await k.meal('Jerk Pork', 4)
+    await k.plan([
+      null
+    ])
+    const event = await household.send('POST', '/api/v1/events', {
+      date: k.today,
+      kind: 'needLeftovers',
+      source: {
+        from: 'freezer',
+        mealIds: [
+          meal
+        ]
+      },
+      note: null
+    })
+    expect(event.status, JSON.stringify(event.body)).toBe(201)
+
+    const { active } = (await household.send('GET', '/api/v1/plans/current'))
+      .body
+    expect(active.days[0].dinner.sides).toMatchObject([
+      {
+        recipeId: k.recipes.Coleslaw,
+        servings: 4,
+        leftovers: false
+      }
+    ])
+  })
+
+  scenario(
+    'a leftovers day eats from a dinner added by hand before the plan',
+    async (household) => {
+      const k = await kitchen(household)
+      await k.ingredient('Fläsk')
+      await k.ingredient('Vitkål')
+      await k.recipe(
+        'Coleslaw',
+        {
+          Vitkål: 400
+        },
+        {
+          isSide: true,
+          leftoverFriendly: true
+        }
+      )
+      await k.recipe(
+        'Jerk Pork',
+        {
+          Fläsk: 600
+        },
+        {
+          side: 'Coleslaw'
+        }
+      )
+      const placed = await household.send(
+        'PUT',
+        `/api/v1/plans/days/${k.today}/dinner`,
+        {
+          recipeId: k.recipes['Jerk Pork']
+        }
+      )
+      expect(placed.status, JSON.stringify(placed.body)).toBe(200)
+      const first = plusDays(k.today, 1)
+      await k.plan(
+        [
+          null
+        ],
+        first
+      )
+      const event = await household.send('POST', '/api/v1/events', {
+        date: first,
+        kind: 'needLeftovers',
+        source: {
+          from: 'day',
+          date: k.today
+        },
+        note: null
+      })
+      expect(event.status, JSON.stringify(event.body)).toBe(201)
+
+      const { active } = (await household.send('GET', '/api/v1/plans/current'))
+        .body
+      expect(active.days[0].dinner.leftoversOf).toBe(k.today)
+      expect(active.days[0].dinner.sides).toMatchObject([
+        {
+          recipeId: k.recipes.Coleslaw,
+          servings: 4,
+          leftovers: true
+        }
+      ])
+      const [cooked] = (
+        await household.send(
+          'GET',
+          `/api/v1/plans/days?from=${k.today}&to=${k.today}`
+        )
+      ).body
+      expect(cooked.dinner).toMatchObject({
+        servings: 8,
+        extra: null
+      })
+      expect(cooked.dinner.sides).toMatchObject([
+        {
+          recipeId: k.recipes.Coleslaw,
+          servings: 8,
+          leftovers: false
+        }
       ])
     }
   )

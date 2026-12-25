@@ -209,7 +209,7 @@ export const getSettingsOptions = (options?: Options<GetSettingsData>) => queryO
  *
  * The dinner calendar: keeping the same `calendarId` keeps its writer (`connectedByUserId`) and only changes the colour. A new `calendarId` makes the caller the writer. The backend then checks with Google, using the caller's Google token from Clerk, that the caller can add events to that calendar, and fills in `calendarName`. While the saved calendar has a `problem`, saving any `calendarId`, the same one included, counts as a new one: the caller becomes the writer and is checked, which clears the problem. The answer is `422` with `code` `calendarAccessMissing` if the caller's Google account isn't connected or hasn't granted the calendar scopes, and `422` with `code` `calendarNotWritable` if the caller can't add events to that calendar. It is not `403`, which on every `/api/v1` operation means no active household. If Google or Clerk can't be reached during the check, the answer is `500`, the only server error this operation lists. Sending null turns the sync off.
  *
- * **The entries.** While a calendar is set, the backend writes one all-day entry for each day of the active plan, from today on, that has a dinner. The title is the dinner's emoji (the recipe's own, or its main protein's family's), the recipe and its sides, all of them and in the order of `PlanDinner.sides` (`🐷 Jerk Pork + Mos, Coleslaw`); the colour is `colorId`; the description links back to `/?day=YYYY-MM-DD` in the app. Entries follow the plan: they change when a day's dinner changes and are removed when a day loses its dinner or leaves the active plan. Changing the calendar, or turning the sync off, removes the entries from today on from the old calendar. Days before today are never changed. The writing happens in the background, right after the save and the plan change, so no request waits on Google and none fails because of it; a lasting failure shows as the calendar's `problem`.
+ * **The entries.** While a calendar is set, the backend writes one all-day entry for each day of the active plan, from today on, that has a dinner: a cooking day, a leftovers day or a freezer day. A cooking day's title is the dinner's emoji (the recipe's own, or its main protein's family's), the recipe and its sides, all of them and in the order of `PlanDinner.sides` (`🐷 Jerk Pork + Mos, Coleslaw`). A leftovers day's title says what is left over (`🐷 Rester: Jerk Pork, Coleslaw`), and a freezer day's every meal it eats (`🐷 Från frysen: Jerk Pork`). When such a day makes sides itself, the title ends with them (`🐷 Rester: Jerk Pork, Coleslaw. Laga: Mos`); the colour is `colorId`; the description links back to `/?day=YYYY-MM-DD` in the app. Entries follow the plan: they change when a day's dinner changes and are removed when a day loses its dinner or leaves the active plan. Changing the calendar, or turning the sync off, removes the entries from today on from the old calendar. Days before today are never changed. The writing happens in the background, right after the save and the plan change, so no request waits on Google and none fails because of it; a lasting failure shows as the calendar's `problem`.
  */
 export const updateSettingsMutation = (options?: Partial<Options<UpdateSettingsData>>): UseMutationOptions<UpdateSettingsResponse, UpdateSettingsError, Options<UpdateSettingsData>> => {
     const mutationOptions: UseMutationOptions<UpdateSettingsResponse, UpdateSettingsError, Options<UpdateSettingsData>> = {
@@ -1155,7 +1155,7 @@ export const confirmPlanMutation = (options?: Partial<Options<ConfirmPlanData>>)
  * Swap two days' dinners, or move a dinner to an empty day.
  *
  * Works on the draft and the active plan, on two days from today on. Only the recipes move, each with its
- * sides: events stay on their dates, and servings follow the day. Each day keeps its own servings (its
+ * sides (a leftovers day's own sides don't move, and start again when it eats another recipe): events stay on their dates, and servings follow the day. Each day keeps its own servings (its
  * more-servings event's, or the default it was planned with), and a leftovers day that names a day as its
  * source keeps it, so it eats whatever that day now cooks.
  *
@@ -1214,9 +1214,11 @@ export const swapPlanDaysMutation = (options?: Partial<Options<SwapPlanDaysData>
 /**
  * Set the sides of a planned dinner.
  *
- * Replaces the day's sides with the ones sent: every side the day is to have, so a side left out is removed, also an always served one, and an empty list removes them all. Sending the same sides again changes nothing, so a queued change can be sent again. The rest of the plan stays as it is. It works on the draft and on the active plan, on a day from today on that has a dinner.
+ * Replaces the day's sides with the ones sent: every side the day is to have, so a side left out is removed, also an always served one, and an empty list removes them all. Sending the same sides again changes nothing, so a queued change can be sent again. It works on the draft and on the active plan, on a day from today on that has a dinner: a cooking day, a leftovers day or a freezer day, whether an event or the planner made it.
  *
- * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, a day with no dinner, a leftovers day or a freezer day (neither has sides of its own), a side that isn't one of the recipe's `sides`, the same side twice, or more than one varied side. Varied sides the day already has are the exception to the last: when the recipe was changed so that a day has several, they can all stay, or be removed one at a time, but a varied side the day doesn't have can only be the day's only varied one.
+ * On a leftovers day each side also says whether it is eaten as leftovers or made that day (`leftovers`), which changes how much the cooking day makes of it. The other days stay as they are, except that a leftovers day follows its cooking day's sides (see **Sides on days that eat leftovers** in `Plan`).
+ *
+ * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, a day with no dinner, a side that isn't one of the recipe's `sides` (on a leftovers day the recipe it eats, on a freezer day the first meal's), the same side twice, `leftovers` true for a side that the cooking day doesn't have or on a day that isn't a leftovers day from a day, or more than one varied side. Varied sides the day already has are the exception to the last: when the recipe was changed so that a day has several, they can all stay, or be removed one at a time, but a varied side the day doesn't have can only be the day's only varied one.
  */
 export const setPlanDaySidesMutation = (options?: Partial<Options<SetPlanDaySidesData>>): UseMutationOptions<SetPlanDaySidesResponse, SetPlanDaySidesError, Options<SetPlanDaySidesData>> => {
     const mutationOptions: UseMutationOptions<SetPlanDaySidesResponse, SetPlanDaySidesError, Options<SetPlanDaySidesData>> = {
@@ -1239,7 +1241,7 @@ export const setPlanDaySidesMutation = (options?: Partial<Options<SetPlanDaySide
  *
  * It changes the dinner's varied side only, as `PlanDinner.side` reads it, and never removes an always served side. A varied side takes the place of every varied side the day has, `side: null` removes them, and an always served side is put back if it was removed and otherwise changes nothing. The rest of the plan stays as it is. It works on the draft and on the active plan, on a day from today on that has a dinner. Sending the side the day already has changes nothing.
  *
- * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, a day with no dinner, a leftovers day or a freezer day (a day with a `needLeftovers` event has no side of its own), or a side that isn't one of the recipe's `sides`.
+ * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, a day with no dinner, a leftovers day or a freezer day (their sides change only with `setPlanDaySides`), or a side that isn't one of the recipe's `sides`.
  *
  * @deprecated
  */
@@ -1262,7 +1264,9 @@ export const setPlanDaySideMutation = (options?: Partial<Options<SetPlanDaySideD
  *
  * Sets the `extra` of a cooking day's dinner (`PlanExtra`): a leftovers day within 2 days after it, the freezer
  * (a freezable recipe only), or nowhere. It works on the draft and the active plan, on a day from today on, and
- * changes nothing else: every other day keeps its dinner and its sides.
+ * changes nothing else: every other day keeps its dinner and its sides. A day that becomes the leftovers day gets
+ * its sides as every leftovers day does (see **Sides on days that eat leftovers** in `Plan`), and the cooking
+ * day makes each side for the days that eat it.
  *
  * - `day`: the chosen day gives up its own dinner, if it has one, and becomes the leftovers day, with
  * `leftoversOf` set to this day. The extra's servings are that day's own servings (the household's

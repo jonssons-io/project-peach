@@ -41,11 +41,9 @@ import { MEMBER_ANNA, MEMBER_YOU, stableId } from '@/api/mock-ids'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Plan } from '@/features/plan/api'
 import { addDays, today, weekdayIndex } from '@/features/plan/dates'
-import { dayKind } from '@/features/plan/day-kind'
+import { madeLines } from '@/features/plan/mock/made-lines'
 import type { UnusedBought } from '@/features/plan/unused-bought'
 import type { Recipe } from '@/features/recipes/api'
-import { scaleAmount } from '@/features/recipes/scale'
-import { sideLines } from '@/features/recipes/sides'
 import { readMockSettings } from '@/features/settings/mock-api'
 import {
   type HouseholdSettings,
@@ -135,21 +133,16 @@ export function buildShoppingLists({
     for (const day of days) {
       if (day.date < firstDay || day.date > lastDay || !day.dinner) continue
       // Leftovers are bought on their cooking day, and freezer meals not at
-      // all (#61). Only a cooking day is bought for; the day's events can't
-      // make it one, since a day they decide cooks nothing (#315).
-      if (dayKind(day.dinner, []) !== 'cooking') continue
-      const { recipeId, servings, sides, packs } = day.dinner
+      // all (#61), but such a day can make sides (#341).
+      const { recipeId, packs } = day.dinner
       const recipe = recipeId ? recipeById.get(recipeId) : undefined
       if (!recipe) continue
-      const lines = [
-        ...recipe.lines.map((line) => ({
-          ingredientId: line.ingredientId,
-          amount: scaleAmount(line.amount, recipe.servings, servings)
-        })),
-        ...sides.flatMap((side) => sideLines(side, recipe, servings, recipes))
-      ]
       const dinner = new Map<string, number>()
-      for (const { ingredientId, amount } of lines) {
+      for (const { ingredientId, amount } of madeLines(
+        day.dinner,
+        recipe,
+        recipes
+      )) {
         if (amount === null) plain.add(ingredientId)
         else dinner.set(ingredientId, (dinner.get(ingredientId) ?? 0) + amount)
       }

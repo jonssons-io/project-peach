@@ -90,6 +90,11 @@ const REPLACEABLE: DayActions = {
   side: false,
   extra: false
 }
+/** The planner's leftovers or ready-made meals: their sides can change (#341). */
+const WITH_SIDES: DayActions = {
+  ...REPLACEABLE,
+  side: true
+}
 const NONE: DayActions = {
   swapFrom: false,
   swapTo: false,
@@ -97,6 +102,11 @@ const NONE: DayActions = {
   pick: false,
   side: false,
   extra: false
+}
+/** A Rester condition decides the main, but not the sides (#341). */
+const ONLY_SIDES: DayActions = {
+  ...NONE,
+  side: true
 }
 
 // Every kind, from the dinner and events the contract gives a day of it
@@ -145,14 +155,14 @@ const cases: [
     leftovers,
     [],
     'plannerLeftovers',
-    REPLACEABLE
+    WITH_SIDES
   ],
   [
     'the planner’s ready-made meals',
     freezer,
     [],
     'plannerFreezer',
-    REPLACEABLE
+    WITH_SIDES
   ],
   [
     'a noDinner event',
@@ -180,7 +190,7 @@ const cases: [
       fromDay
     ],
     'conditionLeftovers',
-    NONE
+    ONLY_SIDES
   ],
   [
     'leftovers from a day with nothing to eat',
@@ -189,7 +199,7 @@ const cases: [
       fromDay
     ],
     'conditionLeftovers',
-    NONE
+    ONLY_SIDES
   ],
   [
     'leftovers from the freezer',
@@ -198,7 +208,7 @@ const cases: [
       fromFreezer
     ],
     'conditionFreezer',
-    NONE
+    ONLY_SIDES
   ],
   [
     'leftovers from the freezer with its meals gone',
@@ -207,7 +217,7 @@ const cases: [
       fromFreezer
     ],
     'conditionFreezer',
-    NONE
+    ONLY_SIDES
   ]
 ]
 
