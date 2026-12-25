@@ -440,14 +440,14 @@ components:
         and about 18:01, and a backend that was down still sends it up to 30 minutes late, never later.
 
 
-        *The calendar line (#246).* The same moments and text are the thaw line of the dinner calendar entries,
-        which #246 adds. The line is the push `body` without the title, from the same code, so its text and amounts
-        are the same. Its day is the moment's day: the cooking day minus `thawDaysAhead`, and the cooking day itself
-        for `thawDaysAhead` 0. It goes into the dinner entry of that day, and no line is written when that day has no
-        entry or there is no dinner calendar. Several cooking days that share a moment give one line. A member's
-        `enabled` does not change it: the line is for the whole household. "A moment that has passed is skipped"
-        applies to the push only: the line is written for every entry from today on, even when its push moment has
-        passed (it is there to be read), and it follows the plan like the entry does.
+        *The calendar line (#246).* The same moments and text are the thaw line of the dinner calendar entries, which
+        #246 adds. The line is the push `body` without the title, from the same code, so its text and amounts are the
+        same. Its day is the moment's day: the cooking day minus `thawDaysAhead`, and the cooking day itself for
+        `thawDaysAhead` 0. It goes into the entry of that day, an `Ingen middag` entry too, and no line is written when
+        that day has no entry or there is no dinner calendar. Several cooking days that share a moment give one line. A
+        member's `enabled` does not change it: the line is for the whole household. "A moment that has passed is
+        skipped" applies to the push only: the line is written for every entry from today on, even when its push moment
+        has passed (it is there to be read), and it follows the plan like the entry does.
 
 
         *The preference and devices.* `enabled` does not depend on devices: a user with no subscribed device, or
@@ -4280,18 +4280,20 @@ paths:
         Sending null turns the sync off.
 
 
-        **The entries.** While a calendar is set, the backend writes one all-day entry for each day of the active
-        plan, from today on, that has a dinner: a cooking day, a leftovers day or a freezer day. A cooking day's
-        title is the dinner's emoji (the recipe's own, or its main protein's family's), the recipe and its sides, all
-        of them and in the order of `PlanDinner.sides` (`🐷 Jerk Pork + Mos, Coleslaw`). A leftovers day's title says
-        what is left over (`🐷 Rester: Jerk Pork, Coleslaw`), and a freezer day's every meal it eats (`🐷 Från frysen:
-        Jerk Pork`). When such a day makes sides itself, the title ends with them (`🐷 Rester: Jerk Pork, Coleslaw.
-        Laga: Mos`); the colour is `colorId`; the description links back to
-        `/?day=YYYY-MM-DD` in the app. Entries follow the plan: they change when a day's dinner changes and are
-        removed when a day loses its dinner or leaves the active plan. Changing the calendar, or turning the sync
-        off, removes the entries from today on from the old calendar. Days before today are never changed. The
-        writing happens in the background, right after the save and the plan change, so no request waits on
-        Google and none fails because of it; a lasting failure shows as the calendar's `problem`.
+        **The entries.** While a calendar is set, the backend writes one all-day entry for every day of the active plan
+        from today on, and for every hand-added dinner outside it. A cooking day's title is the dinner's emoji (the
+        recipe's own, or its main protein's family's), the recipe and its sides, all of them and in the order of
+        `PlanDinner.sides` (`🐷 Jerk Pork + Mos, Coleslaw`). A leftovers day's title says what is left over (`🐷 Rester:
+        Jerk Pork, Coleslaw`), and a freezer day's every meal it eats (`🐷 Från frysen: Jerk Pork`). When such a day
+        makes sides itself, the title ends with them (`🐷 Rester: Jerk Pork, Coleslaw. Laga: Mos`). A day of the active
+        plan whose `PlanDay.dinner` is null is titled `Ingen middag`, with no emoji: a day with a `noDinner` event, a
+        day emptied by hand, a day with no suitable option and a leftovers day with nothing to eat. A date outside the
+        plan without a dinner has no entry. For every entry the colour is `colorId`; the description links back to
+        `/?day=YYYY-MM-DD` in the app. Entries follow the plan: a day's entry changes when its dinner changes, is
+        removed or is added, and is removed when the day leaves the active plan or its hand-added dinner goes. Changing
+        the calendar, or turning the sync off, removes the entries from today on from the old calendar. Days before
+        today are never changed. The writing happens in the background, right after the save and the plan change, so no
+        request waits on Google and none fails because of it; a lasting failure shows as the calendar's `problem`.
       tags: [Settings]
       requestBody:
         required: true
@@ -6554,10 +6556,11 @@ paths:
       operationId: clearDayDinner
       summary: Take a day's dinner away, with or without a plan.
       description: >-
-        `clearPlanDayDinner` for a date with no plan id (#135). A date inside the active plan's span is emptied
-        exactly as `clearPlanDayDinner` does it: the day stays in the plan, without a dinner. A hand-added day is
-        gone, and `listPlanDays` no longer lists it. Either way its freezer packs are free and its calendar entry is
-        removed. A date that has neither (no plan day and no hand-added dinner) is a no-op.
+        `clearPlanDayDinner` for a date with no plan id (#135). A date inside the active plan's span is emptied exactly
+        as `clearPlanDayDinner` does it: the day stays in the plan, without a dinner, and its calendar entry becomes
+        `Ingen middag`. A hand-added day is gone, `listPlanDays` no longer lists it, and its calendar entry is removed.
+        Either way its freezer packs are free. A date that has neither (no plan day and no hand-added dinner) is a
+        no-op.
 
 
         `200` with `{ unusedBought }` (it was `204` with no body; a client that ignores the body works as before). `422` for a day before today, and a day with a `noDinner` or `needLeftovers` event.

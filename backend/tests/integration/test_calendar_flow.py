@@ -191,12 +191,14 @@ def _confirmed_plan(client, headers, first: date, last: date) -> dict[str, str |
     return {d["date"]: (d["dinner"]["recipeName"] if d["dinner"] else None) for d in confirmed.json()["days"]}
 
 
+NO_DINNER = "Ingen middag"
 TITLES = {"Fläskfilé": "🐷 Fläskfilé", "Tacos": "🌮 Tacos"}
 
 
 def _titles(days: dict[str, str | None], renamed: dict[str, str] | None = None) -> dict[str, str]:
+    """Day → its entry's title, for the days of a plan."""
     titles = TITLES | (renamed or {})
-    return {day: titles[name] for day, name in days.items() if name is not None}
+    return {day: NO_DINNER if name is None else titles[name] for day, name in days.items()}
 
 
 # ── listing calendars ───────────────────────────────────
@@ -292,12 +294,9 @@ def test_confirmed_dinners_become_all_day_entries_that_follow_the_plan(client, l
 
     _wait_shown(calendar_id, _titles(days))
     events = _events(calendar_id)
-    for day, name in days.items():
-        eid = event_id(org_id, date.fromisoformat(day))
-        if name is None:
-            assert eid not in events  # no dinner, no entry
-            continue
-        event = events[eid]
+    assert len(events) == 3
+    for day in days:
+        event = events[event_id(org_id, date.fromisoformat(day))]
         assert event["start"] == {"date": day}
         assert event["end"] == {"date": (date.fromisoformat(day) + timedelta(days=1)).isoformat()}
         assert event["colorId"] == "6"
@@ -305,7 +304,7 @@ def test_confirmed_dinners_become_all_day_entries_that_follow_the_plan(client, l
         assert event["source"] == {"title": "Foodie", "url": f"{APP_URL}/?day={day}"}
         assert event["transparency"] == "transparent"
         assert event["writtenBy"] == "user_member_it_cal"
-    _wait_entries(org_id, 2)
+    _wait_entries(org_id, 3)
 
     # A new colour and a renamed recipe rewrite the entries.
     _pick(client, headers, calendar_id, "11")
@@ -327,9 +326,11 @@ def test_confirmed_dinners_become_all_day_entries_that_follow_the_plan(client, l
     assert family.status_code == 200
     _wait_shown(calendar_id, _titles(days, {"Fläskfilé": "🐖 Fläskfilé med gratäng"}))
 
-    # Deleting a recipe empties its days from today on, and their entries go.
+    # Deleting a recipe empties its days from today on, and their entries say so.
     assert request(client, "DELETE", f"/api/v1/recipes/{recipes['Tacos']}", headers=headers).status_code == 204
-    _wait_shown(calendar_id, {d: "🐖 Fläskfilé med gratäng" for d, n in days.items() if n == "Fläskfilé"})
+    left = {day: name if name == "Fläskfilé" else None for day, name in days.items()}
+    _wait_shown(calendar_id, _titles(left, {"Fläskfilé": "🐖 Fläskfilé med gratäng"}))
+    assert set(_events(calendar_id)) == set(events)  # the same entries, updated
 
 
 def test_the_thaw_line_is_in_the_entry_of_the_reminder_day_and_follows_the_ingredient(client, local_jwt_secret, today):
@@ -373,7 +374,7 @@ def test_the_thaw_line_is_in_the_entry_of_the_reminder_day_and_follows_the_ingre
     # Thaw days ahead 1: the reminder is the evening before, so the line moves to that day's entry if it has one.
     save(freezable | {"thawDaysAhead": 1})
     day_before = (date.fromisoformat(tacos_day) - timedelta(days=1)).isoformat()
-    has_entry = day_before in descriptions()
+    has_entry = day_before in days  # every day of the plan has one, with a dinner or not
     _wait_for(lambda: list(lines()) == ([day_before] if has_entry else []), f"the thaw line to move, now {lines()}")
 
     # No thaw days: no line at all.
@@ -418,13 +419,16 @@ def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local
     assert resp.status_code == 200, resp.text
     _wait_shown(calendar_id, {today.isoformat(): "🐷 Fläskfilé"})
 
-    # Clearing the day removes its entry, and a re-roll fills the day and the entry again.
-    assert request(client, "DELETE", f"{day}/dinner", headers=headers).status_code == 200
-    _wait_shown(calendar_id, {})
-    assert request(client, "POST", f"{day}/reroll", headers=headers).status_code == 200
-    _wait_for(lambda: len(_shown(calendar_id)) == 1, f"{calendar_id} to show the re-rolled dinner")
+    def shows_a_dinner() -> bool:
+        return list(_shown(calendar_id).values()) not in ([], [NO_DINNER])
 
-    # A no-dinner event empties the day, so its entry goes; removing the event plans the day again.
+    # Clearing the day makes its entry "Ingen middag", and a re-roll fills the day and the entry again.
+    assert request(client, "DELETE", f"{day}/dinner", headers=headers).status_code == 200
+    _wait_shown(calendar_id, {today.isoformat(): NO_DINNER})
+    assert request(client, "POST", f"{day}/reroll", headers=headers).status_code == 200
+    _wait_for(shows_a_dinner, f"{calendar_id} to show the re-rolled dinner")
+
+    # So does a no-dinner event; removing the event plans the day again.
     event = request(
         client,
         "POST",
@@ -433,10 +437,46 @@ def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local
         json={"kind": "noDinner", "date": today.isoformat(), "note": None},
     )
     assert event.status_code == 201, event.text
-    _wait_shown(calendar_id, {})
+    _wait_shown(calendar_id, {today.isoformat(): NO_DINNER})
     assert request(client, "DELETE", f"/api/v1/events/{event.json()['id']}", headers=headers).status_code == 200
-    _wait_for(lambda: len(_shown(calendar_id)) == 1, f"{calendar_id} to show the day's dinner again")
+    _wait_for(shows_a_dinner, f"{calendar_id} to show the day's dinner again")
     _wait_entries(org_id, 1)
+    assert list(_events(calendar_id)) == [event_id(org_id, today)]  # one entry all along, never a second
+
+
+def test_every_kind_of_day_without_a_dinner_says_so_and_a_date_outside_the_plan_has_no_entry(
+    client, local_jwt_secret, today
+):
+    """#363: a no-dinner event, a day emptied by hand and a day no recipe suits, next to a day with a dinner. Clearing
+    the plan removes them all."""
+    org_id, headers = _member(local_jwt_secret)
+    recipes = _kitchen(client, headers)
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    first, last = today + timedelta(days=1), today + timedelta(days=4)
+    outside = last + timedelta(days=3)
+    for day in (first, outside):
+        event = {"kind": "noDinner", "date": day.isoformat(), "note": None}
+        assert request(client, "POST", "/api/v1/events", headers=headers, json=event).status_code == 201
+    # Two recipes and the 14-day recipe gap: one of the other three days gets none.
+    days = _confirmed_plan(client, headers, first, last)
+    assert sorted(name or "" for name in days.values()) == ["", "", "Fläskfilé", "Tacos"]
+    _wait_shown(calendar_id, _titles(days))
+    plan = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"]
+    assert sum(day["noSuitableOption"] is not None for day in plan["days"]) == 1
+
+    emptied = next(day for day, name in days.items() if name == "Tacos")
+    dinner = f"/api/v1/plans/{plan['id']}/days/{emptied}/dinner"
+    assert request(client, "DELETE", dinner, headers=headers).status_code == 200
+    _wait_shown(calendar_id, _titles(days | {emptied: None}))
+    resp = request(client, "PUT", dinner, headers=headers, json={"recipeId": recipes["Tacos"]})
+    assert resp.status_code == 200, resp.text
+    _wait_shown(calendar_id, _titles(days))
+    assert set(_events(calendar_id)) == {event_id(org_id, date.fromisoformat(day)) for day in days}
+
+    assert request(client, "POST", "/api/v1/plans/current/clear", headers=headers).status_code == 200
+    _wait_shown(calendar_id, {})
+    _wait_entries(org_id, 0)
 
 
 def test_a_leftovers_days_entry_says_what_it_eats_and_what_it_makes(client, local_jwt_secret, today):
@@ -508,8 +548,9 @@ def test_leftovers_of_a_hand_added_dinner_have_an_entry_while_they_have_a_dinner
 
     cooking = {today.isoformat(): "🐷 Fläskfilé + Mos"}
     _wait_shown(calendar_id, cooking | {tomorrow.isoformat(): "🐷 Rester: Fläskfilé. Laga: Mos"})
+    # The hand-added day is outside the plan, so its entry goes. The plan's day is left with nothing to eat.
     assert request(client, "DELETE", by_hand, headers=headers).status_code == 200
-    _wait_shown(calendar_id, {})
+    _wait_shown(calendar_id, {tomorrow.isoformat(): NO_DINNER})
 
 
 def test_another_calendar_moves_the_entries_and_no_sync_removes_them(client, local_jwt_secret, today):
