@@ -2831,8 +2831,8 @@ components:
         - *With `needLeftovers`*, that event decides what the day eats, and nothing is ruled out. A varied side is still
           picked among those that don't need cooking when there is one.
         - *What the household chose stays.* When a day has a side that needs cooking because of a `needLeftovers` event,
-          `setPlanDayExtra`, `setPlanDaySides`, a change to the cooking day by a swap, or a change to a recipe, the day
-          keeps it and lists `noCooking` in `brokenRules` with the side.
+          `setPlanDayExtra`, `setPlanDaySides`, a change to the cooking day by a swap, a change to a recipe, or a
+          hand-added dinner that the day had before the event (below), the day keeps it and lists `noCooking` in `brokenRules` with the side.
         - *By hand.* `setPlanDayDinner`, `setDayDinner` and `swapPlanDays` refuse a recipe the day can't have (`422` with
           `code` `needsCooking`). `listSlotCandidates` and `listDayCandidates` leave those recipes out, and
           `rerollPlanDay` never picks them. `setPlanDayExtra` can choose the day, though it refuses a day with any other
@@ -2840,7 +2840,9 @@ components:
           leftovers and lists `noCooking` with the side. When it moves an extra away from the day, the day is proposed again without that cooking day's dinner.
         - *A hand-added dinner* on a day that gets the event is taken away when its main needs cooking, as with
           `noDinner`. Otherwise it stays with its sides, and one that needs cooking is listed in `brokenRules`; only a
-          varied side is picked again, when the recipe has one that doesn't need cooking.
+          varied side is picked again, when the recipe has one that doesn't need cooking. A plan that is started with
+          the dinner kept (`keepHandAddedDinners`) keeps it the same way. This is about hand-added days only: a day of a
+          plan that gets the event is proposed again, as for any event, also when its dinner was placed by hand.
         - *No time rule.* The weekday's limit doesn't apply on the day, since this rule is stricter.
         - *Changing it.* Adding, changing or removing the event proposes the day again like any event. The day that
           cooked its leftovers is then no longer cooked bigger for it, and its `extra` is `none`; an extra that was moved
