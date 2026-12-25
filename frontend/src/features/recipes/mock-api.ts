@@ -247,6 +247,15 @@ function invalid(
 }
 
 /**
+ * A recipe as the contract answers it: `favourite` is always there.
+ * TODO(#328): drop this once the recipes have it (#329).
+ */
+const answer = (recipe: Recipe) => ({
+  favourite: false,
+  ...recipe
+})
+
+/**
  * Assumed: a recipe that is deleted, or becomes a main, is taken off every
  * other recipe's sides.
  */
@@ -292,7 +301,7 @@ export function createRecipeMockHandler(
     const method = request.method.toUpperCase()
 
     if (pathname === '/api/v1/recipes') {
-      if (method === 'GET') return Response.json(recipes)
+      if (method === 'GET') return Response.json(recipes.map(answer))
       if (method === 'POST') {
         const body = (await request.json()) as RecipeInput
         const error = invalid(body, recipes, getIngredients?.())
@@ -303,7 +312,7 @@ export function createRecipeMockHandler(
           id: crypto.randomUUID()
         }
         recipes.push(recipe)
-        return Response.json(recipe, {
+        return Response.json(answer(recipe), {
           status: 201
         })
       }
@@ -315,7 +324,7 @@ export function createRecipeMockHandler(
     const index = recipes.findIndex((r) => r.id === id)
     if (index === -1) return problem(404, 'Not Found', 'Recipe not found.')
 
-    if (method === 'GET') return Response.json(recipes[index])
+    if (method === 'GET') return Response.json(answer(recipes[index]))
     if (method === 'DELETE') {
       if (inUse(id)) {
         return problem(
@@ -342,7 +351,7 @@ export function createRecipeMockHandler(
       }
       recipes[index] = recipe
       if (!recipe.isSide) removeAsSide(recipes, id)
-      return Response.json(recipe)
+      return Response.json(answer(recipe))
     }
     return undefined
   }

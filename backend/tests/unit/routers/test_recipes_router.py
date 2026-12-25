@@ -116,6 +116,7 @@ def recipe_body(**changes) -> dict:
         "specialTags": ["Fest", "Kräftskiva"],
         "mainProteinIngredientId": str(PORK_ID),
         "emoji": "🍖",
+        "favourite": False,
         "isSide": False,
         "sides": [],
     }
@@ -231,10 +232,10 @@ def test_create_recipe_trims_instructions_and_link(client, mock_recipe_repositor
 def test_create_recipe_ignores_unknown_fields(client, mock_recipe_repository, local_auth_header, local_org_id):
     mock_recipe_repository.create.return_value = STORED
 
-    resp = client.post("/api/v1/recipes", json=recipe_body(favourite=True), headers=local_auth_header)
+    resp = client.post("/api/v1/recipes", json=recipe_body(rating=5), headers=local_auth_header)
 
     assert resp.status_code == 201
-    assert "favourite" not in resp.json()
+    assert "rating" not in resp.json()
 
 
 @pytest.mark.parametrize(
@@ -841,3 +842,17 @@ def test_parse_lines_with_no_line_or_too_many_is_422_without_a_code(client, loca
 
 def test_parse_lines_without_text_is_422(client, local_auth_header):
     assert client.post("/api/v1/recipes/parse-lines", json={}, headers=local_auth_header).status_code == 422
+
+
+def test_save_recipe_without_favourite_is_accepted(client, mock_recipe_repository, local_auth_header):
+    """An app from before favourites doesn't send it, and must still be able to save a recipe (#328)."""
+    mock_recipe_repository.create.return_value = STORED
+    mock_recipe_repository.update.return_value = STORED
+    body = recipe_body()
+    del body["favourite"]
+
+    created = client.post("/api/v1/recipes", json=body, headers=local_auth_header)
+    updated = client.put(f"/api/v1/recipes/{RECIPE_ID}", json=body, headers=local_auth_header)
+
+    assert (created.status_code, created.json()["favourite"]) == (201, False)
+    assert (updated.status_code, updated.json()["favourite"]) == (200, False)

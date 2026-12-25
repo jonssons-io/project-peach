@@ -11,6 +11,7 @@ DEFAULT_SETTINGS_JSON: dict[str, Any] = {
     "proteinGapDays": 7,
     "proteinFamilyGapDays": 2,
     "recipeGapDays": 14,
+    "favouriteRecipeGapDays": 14,
     "bigShoppingDay": "saturday",
     "weeklyShoppingDay": "saturday",
     "alwaysMakeLeftovers": False,
@@ -27,6 +28,8 @@ def settings_body(**changes: Any) -> dict[str, Any]:
         "proteinGapDays": 10,
         "proteinFamilyGapDays": 0,
         "recipeGapDays": 365,
+        # TODO(#328): another value than the default, once the settings save it.
+        "favouriteRecipeGapDays": 14,
         "bigShoppingDay": "thursday",
         "weeklyShoppingDay": "monday",
         "alwaysMakeLeftovers": True,
