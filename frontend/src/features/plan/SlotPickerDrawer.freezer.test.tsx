@@ -119,6 +119,7 @@ const plan: Plan = {
         fromFreezer: [],
         packs: [],
         side: null,
+        sides: [],
         extra: null
       }
     },

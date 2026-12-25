@@ -2,6 +2,7 @@ import { type AnyFieldApi, useForm, useStore } from '@tanstack/react-form'
 import { PlusIcon } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { offlineSaveMessage } from '@/api/offline'
 import { isConflict } from '@/api/problem'
 import { CheckboxField } from '@/components/form/CheckboxField'
 import { Field, fieldError } from '@/components/form/Field'
@@ -530,7 +531,8 @@ function CategoryField({
       setAddError(
         isConflict(error)
           ? duplicateCategoryMessage(trimmed)
-          : t('ingredients.form.category.addFailed')
+          : (offlineSaveMessage(error) ??
+              t('ingredients.form.category.addFailed'))
       )
     } finally {
       setPending(false)

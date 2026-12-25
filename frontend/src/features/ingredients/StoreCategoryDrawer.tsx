@@ -1,6 +1,7 @@
 import { useForm } from '@tanstack/react-form'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { offlineSaveMessage } from '@/api/offline'
 import { isConflict } from '@/api/problem'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { TextField } from '@/components/form/TextField'
@@ -81,7 +82,7 @@ function RenameForm({
   const saveError = rename.isError
     ? isConflict(rename.error)
       ? categoryNameTakenMessage(rename.variables.name)
-      : t('ingredients.errors.saveFailed')
+      : (offlineSaveMessage(rename.error) ?? t('ingredients.errors.saveFailed'))
     : undefined
 
   return (

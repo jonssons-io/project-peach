@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { PlanSide } from '@/api/generated/types.gen'
 import {
   ING_BACON,
   ING_FLASKFILE,
@@ -38,7 +39,8 @@ const pack = (
 const cooking = (
   date: string,
   recipeId: string,
-  servings: number
+  servings: number,
+  sides: PlanSide[] = []
 ): PlanDay => ({
   date,
   brokenRules: [],
@@ -51,6 +53,7 @@ const cooking = (
     fromFreezer: [],
     packs: [],
     side: null,
+    sides,
     extra: null
   }
 })
@@ -117,6 +120,50 @@ describe('assignPacks (#69 mock)', () => {
         'b'
       ]
     ])
+  })
+
+  it('claims a pack for a side’s scaled amount (#338)', () => {
+    const [assigned] = assignPacks(
+      [
+        plan([
+          cooking('2026-12-14', REC_FLASKFILE, 2, [
+            {
+              kind: 'ingredient',
+              ingredientId: ING_BACON,
+              always: true,
+              amount: 140
+            }
+          ])
+        ])
+      ],
+      stockOf([
+        pack('bacon', ING_BACON, 140)
+      ]),
+      {
+        ...options,
+        recipes: recipes.map((recipe) =>
+          recipe.id === REC_FLASKFILE
+            ? {
+                ...recipe,
+                sides: [
+                  {
+                    kind: 'ingredient' as const,
+                    ingredientId: ING_BACON,
+                    always: true,
+                    amount: 280
+                  }
+                ]
+              }
+            : recipe
+        )
+      }
+    )
+    expect(packIds(assigned)).toEqual([
+      [
+        'bacon'
+      ]
+    ])
+    expect(assigned.days[0].dinner?.packs[0].amount).toBe(140)
   })
 
   it('gives the largest need first, so a pack goes to one dinner only', () => {

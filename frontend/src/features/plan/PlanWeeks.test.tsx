@@ -90,6 +90,7 @@ const plan: Plan = {
         fromFreezer: [],
         packs: [],
         side: null,
+        sides: [],
         extra: null
       }
     },
@@ -111,6 +112,7 @@ const plan: Plan = {
         fromFreezer: [],
         packs: [],
         side: null,
+        sides: [],
         extra: null
       }
     },
@@ -126,6 +128,7 @@ const plan: Plan = {
         fromFreezer: [],
         packs: [],
         side: null,
+        sides: [],
         extra: null
       }
     }
@@ -152,6 +155,7 @@ describe('PlanWeeks with events', () => {
                 fromFreezer: [],
                 packs: [],
                 side: null,
+                sides: [],
                 extra: null
               }
             }
@@ -307,6 +311,7 @@ describe('PlanWeeks with freezer leftovers', () => {
                 ],
                 packs: [],
                 side: null,
+                sides: [],
                 extra: null
               }
             }
@@ -357,6 +362,7 @@ describe('PlanWeeks', () => {
       fromFreezer: [],
       packs: [],
       side: null,
+      sides: [],
       extra: null
     })
     // A merged plan can start long before today.
@@ -611,6 +617,7 @@ describe('PlanWeeks with freezer packs (#69)', () => {
                 fromFreezer: [],
                 packs,
                 side: null,
+                sides: [],
                 extra: null
               }
             }
@@ -674,6 +681,7 @@ describe('PlanWeeks with freezer packs (#69)', () => {
                 fromFreezer: [],
                 packs,
                 side: null,
+                sides: [],
                 extra: null
               }
             }
@@ -742,6 +750,7 @@ describe('PlanWeeks with a leftovers day the planner made (#71)', () => {
                 fromFreezer: [],
                 packs: [],
                 side: null,
+                sides: [],
                 extra: null
               }
             }
@@ -858,6 +867,7 @@ describe('PlanWeeks with extra servings (#71)', () => {
     fromFreezer: [],
     packs: [],
     side: null,
+    sides: [],
     extra: null,
     ...more
   })
@@ -1002,6 +1012,7 @@ describe('PlanWeeks with a box a later day eats (#71)', () => {
         fromFreezer: [],
         packs: [],
         side: null,
+        sides: [],
         extra: null
       }
     })

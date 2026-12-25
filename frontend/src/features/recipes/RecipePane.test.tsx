@@ -125,6 +125,29 @@ describe('RecipePane', () => {
       name: /^Ugnsrostad broccoli/
     })
     expect(side.getAttribute('href')).toBe(`/recipes/${REC_ROSTAD_BROCCOLI}`)
+    // It follows the servings being viewed, and the empty Tillval is left out.
+    fireEvent.change(
+      screen.getByRole('combobox', {
+        name: tk('recipes.view.servingsLabel')
+      }),
+      {
+        target: {
+          value: '6'
+        }
+      }
+    )
+    expect(
+      screen.getByText(
+        tk('recipes.sideServings', {
+          servings: '6'
+        })
+      )
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('heading', {
+        name: tk('recipes.view.variedSides')
+      })
+    ).toBeNull()
   })
 
   it('shows the side tag on a side recipe', async () => {

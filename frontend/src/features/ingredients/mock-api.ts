@@ -252,7 +252,8 @@ type MockOptions = {
    */
   inUse?: (ingredientId: string) => boolean
   /**
-   * The ingredient's recipe lines and freezer packs. Like the real API, its
+   * The recipes with the ingredient on a line, or as a side with an amount
+   * (#337), and its freezer packs. Like the real API, its
    * base unit can't change while either uses it, nor can it stop being
    * freezable while it has packs (409).
    */

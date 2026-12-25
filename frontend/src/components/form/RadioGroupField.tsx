@@ -24,6 +24,8 @@ type RadioGroupFieldProps = {
   }[]
   /** Lays the options out in this many columns. Default: one per row. */
   columns?: 1 | 2 | 3
+  /** Plain radio buttons side by side, without the cards. */
+  plain?: boolean
 }
 
 const columnClass = {
@@ -33,7 +35,8 @@ const columnClass = {
 } as const
 
 /**
- * A group of radio buttons drawn as selectable cards, labelled as a group.
+ * A group of radio buttons drawn as selectable cards, or `plain`, labelled as
+ * a group.
  */
 export function RadioGroupField({
   field,
@@ -43,7 +46,8 @@ export function RadioGroupField({
   info,
   assistiveText,
   options,
-  columns = 1
+  columns = 1,
+  plain = false
 }: RadioGroupFieldProps) {
   const id = useId()
   const descriptionId = `${id}-description`
@@ -71,12 +75,23 @@ export function RadioGroupField({
         </span>
         {info ? <InfoTooltip label={label}>{info}</InfoTooltip> : null}
       </div>
-      <div className={cn('grid gap-2', columnClass[columns])}>
+      <div
+        className={cn(
+          plain
+            ? 'flex flex-wrap gap-x-6'
+            : [
+                'grid gap-2',
+                columnClass[columns]
+              ]
+        )}
+      >
         {options.map((option) => (
           <label
             key={option.value}
             className={cn(
               'flex cursor-pointer items-start gap-2 rounded-md border bg-background px-3 py-2 text-sm has-checked:border-primary has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 dark:bg-input/30',
+              plain &&
+                'border-transparent bg-transparent px-2 dark:bg-transparent has-checked:border-transparent',
               option.disabled && 'cursor-not-allowed opacity-60'
             )}
           >

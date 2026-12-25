@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PlanSide } from '@/api/generated/types.gen'
 import { ING_BROCCOLI, ING_GRADDE, ING_TORTILLA } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import type { Plan } from '@/features/plan/api'
 import { daysOf } from '@/features/plan/dates'
-import type { Recipe } from '@/features/recipes/api'
+import type { PreferredSide, Recipe } from '@/features/recipes/api'
+import { planSide } from '@/features/recipes/sides'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
 import {
   buildShoppingLists,
@@ -59,6 +61,17 @@ const recipes = [
   ])
 ]
 
+/** The recipes, with `sides` on one of them. */
+const withRecipeSides = (id: string, sides: PreferredSide[]) =>
+  recipes.map((r) =>
+    r.id === id
+      ? {
+          ...r,
+          sides
+        }
+      : r
+  )
+
 /** Sun 20 Dec – Fri 1 Jan, tacos and soup taking turns at 4 servings. */
 function plan(firstDay = '2026-12-20', lastDay = '2027-01-01'): Plan {
   return {
@@ -78,6 +91,7 @@ function plan(firstDay = '2026-12-20', lastDay = '2027-01-01'): Plan {
         fromFreezer: [],
         packs: [],
         side: null,
+        sides: [],
         extra: null
       },
       noSuitableOption: null,
@@ -176,7 +190,47 @@ describe('buildShoppingLists', () => {
     expect(big.items.every((item) => item.status === 'toBuy')).toBe(true)
   })
 
-  it('adds a side recipe’s ingredients for its dinner, and an ingredient side as a row without an amount (#73, #289)', () => {
+  it('takes a dinner’s packs off what it needs, and no other dinner’s (#277)', () => {
+    const start = plan('2026-12-21', '2026-12-22')
+    const [day, ...rest] = start.days
+    const listed = (amount: number) =>
+      amounts(
+        buildShoppingLists({
+          plan: {
+            ...start,
+            days: [
+              {
+                ...day,
+                dinner: day.dinner && {
+                  ...day.dinner,
+                  servings: 4,
+                  packs: [
+                    {
+                      packId: 'pack',
+                      ingredientId: ING_BROCCOLI,
+                      size: amount,
+                      amount,
+                      deducted: true
+                    }
+                  ]
+                }
+              },
+              ...rest
+            ]
+          },
+          recipes,
+          ingredients,
+          settings: DEFAULT_SETTINGS,
+          today: '2026-12-16'
+        })[0]
+      )[ING_BROCCOLI]
+
+    // Tacos need 200 g and the soup 400 g.
+    expect(listed(150)).toBe(450)
+    expect(listed(900)).toBe(400)
+  })
+
+  it('adds a side recipe’s ingredients for its dinner, and an old ingredient side as a row without an amount (#73, #289)', () => {
     const salad = {
       ...recipe('salad', [
         {
@@ -189,18 +243,41 @@ describe('buildShoppingLists', () => {
     const withSides = plan('2026-12-20', '2026-12-21')
     const [first, second] = withSides.days
     if (!first.dinner || !second.dinner) throw new Error('no dinner')
-    first.dinner.side = {
-      kind: 'recipe',
-      recipeId: 'salad'
-    }
-    second.dinner.side = {
-      kind: 'ingredient',
-      ingredientId: ING_TORTILLA
-    }
+    first.dinner.sides = [
+      {
+        kind: 'recipe',
+        recipeId: 'salad',
+        always: true,
+        servings: 8
+      }
+    ]
+    second.dinner.sides = [
+      {
+        kind: 'ingredient',
+        ingredientId: ING_TORTILLA,
+        always: true,
+        amount: null
+      }
+    ]
     const [big] = buildShoppingLists({
       plan: withSides,
       recipes: [
-        ...recipes,
+        ...withRecipeSides('tacos', [
+          {
+            kind: 'recipe',
+            recipeId: 'salad',
+            always: true,
+            servings: null
+          }
+        ]).slice(0, 1),
+        ...withRecipeSides('soup', [
+          {
+            kind: 'ingredient',
+            ingredientId: ING_TORTILLA,
+            always: true,
+            amount: null
+          }
+        ]).slice(1),
         salad
       ],
       ingredients,
@@ -565,23 +642,21 @@ describe('shopping together in the mock (#168)', () => {
 })
 
 describe('items without an amount and lists without a plan (#289)', () => {
-  const dinner = (
-    recipeId: string,
-    side: Plan['days'][number]['dinner'] extends infer D
-      ? D extends {
-          side: infer S
-        }
-        ? S
-        : never
-      : never = null
-  ) => ({
+  const plainBroccoli = {
+    kind: 'ingredient' as const,
+    ingredientId: ING_BROCCOLI,
+    always: true,
+    amount: null
+  }
+  const dinner = (recipeId: string, sides: PlanSide[] = []) => ({
     recipeId,
     recipeName: 'Recept',
     servings: 4,
     leftoversOf: null,
     fromFreezer: [],
     packs: [],
-    side,
+    side: null,
+    sides,
     extra: null
   })
   const handDay = (date: string, recipeId: string) => ({
@@ -599,17 +674,23 @@ describe('items without an amount and lists without a plan (#289)', () => {
             ...day,
             dinner: {
               ...day.dinner,
-              side: {
-                kind: 'ingredient' as const,
-                ingredientId: ING_BROCCOLI
-              }
+              sides: [
+                plainBroccoli
+              ]
             }
           }
         : day
     )
     const [big] = buildShoppingLists({
       plan: withSide,
-      recipes,
+      recipes: [
+        ...withRecipeSides('tacos', [
+          plainBroccoli
+        ]).slice(0, 1),
+        ...withRecipeSides('soup', [
+          plainBroccoli
+        ]).slice(1)
+      ],
       ingredients,
       settings: DEFAULT_SETTINGS,
       today: '2026-12-16'
@@ -628,18 +709,68 @@ describe('items without an amount and lists without a plan (#289)', () => {
     })
   })
 
+  it('adds a side with an amount into the sum, scaled with the main (#338)', () => {
+    const amountsWith = (sides: PreferredSide[]) =>
+      amounts(
+        buildShoppingLists({
+          plan: null,
+          handDays: [
+            {
+              ...handDay('2027-03-02', 'tacos'),
+              dinner: {
+                ...dinner(
+                  'tacos',
+                  sides.map((side) =>
+                    planSide(
+                      side,
+                      {
+                        servings: 4
+                      },
+                      2
+                    )
+                  )
+                ),
+                servings: 2
+              }
+            }
+          ],
+          recipes: withRecipeSides('tacos', sides),
+          ingredients,
+          settings: DEFAULT_SETTINGS,
+          today: '2026-12-16'
+        })[0]
+      )
+    const without = amountsWith([])
+    // 400 g for four servings is 200 g for two.
+    expect(
+      amountsWith([
+        {
+          kind: 'ingredient',
+          ingredientId: ING_BROCCOLI,
+          always: true,
+          amount: 400
+        }
+      ])
+    ).toEqual({
+      ...without,
+      [ING_BROCCOLI]: without[ING_BROCCOLI] + 200
+    })
+  })
+
   it('refuses "Har en del" on a row without an amount', async () => {
     const withSide = plan()
     withSide.days[0].dinner = {
-      ...dinner('tacos', {
-        kind: 'ingredient',
-        ingredientId: ING_BROCCOLI
-      }),
+      ...dinner('tacos', [
+        plainBroccoli
+      ]),
       servings: 4
     }
     const handle = createShoppingMockHandler({
       activePlan: async () => withSide,
-      recipes: () => recipes,
+      recipes: () =>
+        withRecipeSides('tacos', [
+          plainBroccoli
+        ]),
       ingredients: () => ingredients,
       settings: () => DEFAULT_SETTINGS
     })

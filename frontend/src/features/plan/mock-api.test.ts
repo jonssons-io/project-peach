@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   ING_BROCCOLI,
+  ING_GRADDE,
   ING_RIS,
   REC_A,
   REC_B,
@@ -10,8 +11,9 @@ import {
 } from '@/api/mock-ids'
 import { seedPacks } from '@/features/freezer/mock-api'
 import { seedData } from '@/features/ingredients/mock-api'
-import type { PreferredSide } from '@/features/recipes/api'
+import type { PreferredSide, SideRef } from '@/features/recipes/api'
 import { seedRecipes } from '@/features/recipes/mock-api'
+import { planSide } from '@/features/recipes/sides'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
 import type { CurrentPlans, Plan, PlanDay, PlanLengthSuggestion } from './api'
 import { addDays, today } from './dates'
@@ -129,14 +131,25 @@ describe('sides (#73)', () => {
   })
   const broccoli: PreferredSide = {
     kind: 'ingredient',
-    ingredientId: ING_BROCCOLI
+    ingredientId: ING_BROCCOLI,
+    always: false,
+    amount: 400
   }
   const rice: PreferredSide = {
     kind: 'ingredient',
-    ingredientId: ING_RIS
+    ingredientId: ING_RIS,
+    always: false,
+    amount: 300
   }
+  /** The side as a dinner for the default servings answers it. */
+  const served = (side: PreferredSide) =>
+    planSide(side, base[0], settings.defaultServings)
+  const always = (side: PreferredSide): PreferredSide => ({
+    ...side,
+    always: true
+  })
 
-  it('gives each dinner one of its sides, preferring one the plan already needs', () => {
+  it('gives each dinner one of its varied sides, preferring one the plan already needs', () => {
     // The main itself needs broccoli, so broccoli beats rice every time,
     // whatever the random pick.
     const recipes = [
@@ -167,11 +180,108 @@ describe('sides (#73)', () => {
         earlier: [],
         random
       })
-      expect(days.map((d) => d.dinner?.side)).toEqual([
-        broccoli,
-        broccoli
+      expect(days.map((d) => d.dinner?.sides)).toEqual([
+        [
+          served(broccoli)
+        ],
+        [
+          served(broccoli)
+        ]
       ])
     }
+  })
+
+  it('serves every always side, whose ingredients count as needed (#338)', () => {
+    const noBroccoli = [
+      {
+        ingredientId: ING_GRADDE,
+        amount: 100
+      }
+    ]
+    // The second dinner always has broccoli, so the first picks it too.
+    const recipes = [
+      main(
+        REC_A,
+        [
+          rice,
+          broccoli
+        ],
+        noBroccoli
+      ),
+      main(
+        REC_B,
+        [
+          always(broccoli)
+        ],
+        noBroccoli
+      )
+    ]
+    const keep = new Map([
+      [
+        period.firstDay,
+        REC_A
+      ],
+      [
+        period.lastDay,
+        REC_B
+      ]
+    ])
+    for (const random of [
+      () => 0,
+      () => 0.99
+    ]) {
+      const days = generateDays(period, {
+        recipes,
+        settings,
+        earlier: [],
+        keep,
+        random
+      })
+      expect(days.map((d) => d.dinner?.sides)).toEqual([
+        [
+          served(broccoli)
+        ],
+        [
+          served(always(broccoli))
+        ]
+      ])
+    }
+  })
+
+  it('keeps an always side the household took off the day (#338)', () => {
+    const days = generateDays(period, {
+      recipes: [
+        main(REC_A, [
+          always(broccoli),
+          always(rice)
+        ])
+      ],
+      settings: {
+        ...settings,
+        recipeGapDays: 0
+      },
+      earlier: [],
+      sides: new Map([
+        [
+          period.firstDay,
+          {
+            recipeId: REC_A,
+            sides: [
+              always(rice)
+            ]
+          }
+        ]
+      ])
+    })
+    expect(days.map((d) => d.dinner?.sides)).toEqual([
+      [
+        served(always(rice))
+      ],
+      [
+        served(always(broccoli)),
+        served(always(rice))
+      ]
+    ])
   })
 
   it('has no side for a recipe without sides, and keeps a side with its recipe', () => {
@@ -201,16 +311,19 @@ describe('sides (#73)', () => {
           period.firstDay,
           {
             recipeId: REC_A,
-            side: rice,
-            extra: null
+            sides: [
+              rice
+            ]
           }
         ]
       ]),
       random: () => 0.99
     })
-    expect(days.map((d) => d.dinner?.side)).toEqual([
-      rice,
-      null
+    expect(days.map((d) => d.dinner?.sides)).toEqual([
+      [
+        served(rice)
+      ],
+      []
     ])
   })
 
@@ -237,9 +350,20 @@ describe('sides (#73)', () => {
       ]
     })
     expect(days[1].dinner?.leftoversOf).toBe(period.firstDay)
-    expect(days.map((d) => d.dinner?.side)).toEqual([
-      broccoli,
-      broccoli
+    expect(days.map((d) => d.dinner?.sides)).toEqual([
+      // 400 g for four: cooked for six, and three of them are eaten later.
+      [
+        {
+          ...broccoli,
+          amount: 600
+        }
+      ],
+      [
+        {
+          ...broccoli,
+          amount: 300
+        }
+      ]
     ])
   })
 })
@@ -863,6 +987,7 @@ describe('createPlanMockHandler', () => {
             fromFreezer: [],
             packs: [],
             side: null,
+            sides: [],
             extra: null
           }
         : null,
@@ -1004,23 +1129,24 @@ describe('createPlanMockHandler', () => {
       expect(response.status).toBe(422)
     })
 
-    it('changes and removes a day’s side, and refuses one the recipe hasn’t (#73)', async () => {
+    it('changes and removes a day’s sides, and refuses what the recipe hasn’t (#73, #338)', async () => {
+      const recipes = seedRecipes()
       const handle = createPlanMockHandler({
-        recipes: seedRecipes,
+        recipes: () => recipes,
         settings: () => settings,
         plans: {
           active: null,
           draft
         }
       })
-      const put = async (side: PreferredSide | null) => {
+      const put = async (sides: SideRef[]) => {
         const response = await handle(
           new Request(
-            `http://localhost/api/v1/plans/plan-edit/days/${addDays(today(), 1)}/side`,
+            `http://localhost/api/v1/plans/plan-edit/days/${addDays(today(), 1)}/sides`,
             {
               method: 'PUT',
               body: JSON.stringify({
-                side
+                sides
               })
             }
           )
@@ -1029,22 +1155,93 @@ describe('createPlanMockHandler', () => {
         return response
       }
       // Köttfärssås has broccoli as its only side.
-      const broccoli: PreferredSide = {
+      const broccoli: SideRef = {
         kind: 'ingredient',
         ingredientId: ING_BROCCOLI
       }
-      const changed = (await (await put(broccoli)).json()) as Plan
-      expect(changed.days[1].dinner?.side).toEqual(broccoli)
-      const removed = (await (await put(null)).json()) as Plan
-      expect(removed.days[1].dinner?.side).toBeNull()
-      expect(
-        (
-          await put({
-            kind: 'ingredient',
-            ingredientId: ING_RIS
-          })
-        ).status
-      ).toBe(422)
+      const changed = (await (
+        await put([
+          broccoli
+        ])
+      ).json()) as Plan
+      // Sent by its id, answered with the amount for the dinner's servings.
+      expect(changed.days[1].dinner?.sides).toEqual([
+        {
+          ...broccoli,
+          always: true,
+          amount: 300
+        }
+      ])
+      const removed = (await (await put([])).json()) as Plan
+      expect(removed.days[1].dinner?.sides).toEqual([])
+      const refused = async (sides: SideRef[]) =>
+        expect((await put(sides)).status).toBe(422)
+      await refused([
+        {
+          kind: 'ingredient',
+          ingredientId: ING_RIS
+        }
+      ])
+      await refused([
+        broccoli,
+        broccoli
+      ])
+      // Two varied sides on one day.
+      const sauce = recipes.find((r) => r.id === REC_KOTTFARSSAS)
+      if (!sauce) throw new Error('no recipe')
+      const varied = [
+        ING_BROCCOLI,
+        ING_RIS
+      ].map((ingredientId) => ({
+        kind: 'ingredient' as const,
+        ingredientId,
+        always: false,
+        amount: 300
+      }))
+      sauce.sides = varied
+      await refused(varied)
+      expect((await put(varied.slice(1))).status).toBe(200)
+
+      // An always side made varied on the recipe stays beside the other one,
+      // and one the day hasn't still can't join (#337).
+      const [first, second] = varied
+      sauce.sides = [
+        {
+          ...first,
+          always: true
+        },
+        second
+      ]
+      expect((await put(varied)).status).toBe(200)
+      const cream = {
+        ...first,
+        ingredientId: ING_GRADDE
+      }
+      sauce.sides = [
+        ...varied,
+        cream
+      ]
+      const both = (await (await put(varied)).json()) as Plan
+      expect(both.days[1].dinner?.sides).toHaveLength(2)
+      expect(both.days[1].dinner?.side).toEqual({
+        kind: 'ingredient',
+        ingredientId: ING_BROCCOLI
+      })
+      await refused([
+        ...varied,
+        cream
+      ])
+      // Taken off the recipe, it's gone from the day, with nothing instead.
+      sauce.sides = [
+        second,
+        cream
+      ]
+      const left = (await (
+        await put([
+          second
+        ])
+      ).json()) as Plan
+      expect(left.days[1].dinner?.sides).toHaveLength(1)
     })
 
     it('refuses a side change on a leftovers day and a freezer day, as the contract says (#207)', async () => {
@@ -1103,15 +1300,15 @@ describe('createPlanMockHandler', () => {
       })
       const planned = (await started.json()) as Plan
       const put = (date: string) =>
-        send(`/${planned.id}/days/${date}/side`, {
+        send(`/${planned.id}/days/${date}/sides`, {
           method: 'PUT',
           body: JSON.stringify({
-            side: null
+            sides: []
           })
         })
       expect(planned.days[1].dinner?.leftoversOf).toBe(day(1))
       expect(planned.days[2].dinner?.fromFreezer).toHaveLength(1)
-      expect(planned.days[2].dinner?.side).toBeNull()
+      expect(planned.days[2].dinner?.sides).toEqual([])
       expect((await put(day(2))).status).toBe(422)
       expect((await put(day(3))).status).toBe(422)
       // The cooking day's side can still be changed.
@@ -1121,7 +1318,9 @@ describe('createPlanMockHandler', () => {
     it('moves each dinner’s side with it in a swap (#73)', async () => {
       const broccoli: PreferredSide = {
         kind: 'ingredient',
-        ingredientId: ING_BROCCOLI
+        ingredientId: ING_BROCCOLI,
+        always: true,
+        amount: 600
       }
       // Köttfärssås has broccoli; Fläskfilé's side was removed.
       const withSide: typeof draft = {
@@ -1132,7 +1331,9 @@ describe('createPlanMockHandler', () => {
                 ...d,
                 dinner: {
                   ...d.dinner,
-                  side: broccoli,
+                  sides: [
+                    broccoli
+                  ],
                   extra: null
                 }
               }
@@ -1157,11 +1358,17 @@ describe('createPlanMockHandler', () => {
         })
       )
       const plan = (await response?.json()) as Plan
-      expect(plan.days.map((d) => d.dinner?.side ?? null)).toEqual([
-        null,
-        null,
-        null,
-        broccoli
+      expect(plan.days.map((d) => d.dinner?.sides ?? [])).toEqual([
+        [],
+        [],
+        [],
+        // 600 g for six servings, on a dinner for three.
+        [
+          {
+            ...broccoli,
+            amount: 300
+          }
+        ]
       ])
     })
 

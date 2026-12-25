@@ -32,6 +32,7 @@ type IngredientPickerProps = {
   onBlur: () => void
   /** Opens the quick-add for an ingredient that isn't in the list yet. */
   onAddNew: (name: string) => void
+  className?: string
 }
 
 /**
@@ -45,7 +46,8 @@ export function IngredientPicker({
   value,
   onChange,
   onBlur,
-  onAddNew
+  onAddNew,
+  className
 }: IngredientPickerProps) {
   const { t } = useTranslation()
   const listId = useId()
@@ -106,7 +108,7 @@ export function IngredientPicker({
   }
 
   return (
-    <div className="relative">
+    <div className={cn('relative min-w-0', className)}>
       <Input
         {...control}
         role="combobox"
@@ -115,6 +117,7 @@ export function IngredientPicker({
         aria-controls={listId}
         aria-activedescendant={open ? optionId(activeIndex) : undefined}
         autoComplete="off"
+        className="text-ellipsis"
         placeholder={t('recipes.ingredientPicker.placeholder')}
         value={query}
         onFocus={() => setOpen(true)}

@@ -783,50 +783,66 @@ const RECIPES: RecipeSeed[] = [
   }
 ]
 
-const ingredientSide = (ingredientId: string): PreferredSide => ({
+const ingredientSide = (
+  ingredientId: string,
+  amount: number,
+  always: boolean
+): PreferredSide => ({
   kind: 'ingredient',
-  ingredientId
+  ingredientId,
+  always,
+  amount
 })
-const SALLAD: PreferredSide = {
+const sallad = (
+  always: boolean,
+  servings: number | null = null
+): PreferredSide => ({
   kind: 'recipe',
-  recipeId: REC_GRONSALLAD
-}
+  recipeId: REC_GRONSALLAD,
+  always,
+  servings
+})
 
-/** The mains' preferred sides, so the plan shows sides (#73). */
+/**
+ * The mains' preferred sides, so the plan shows sides (#73): served every
+ * time, or one of the varied ones (#338).
+ */
 const SIDES: Record<string, PreferredSide[]> = {
   [REC_KOKOSKYCKLING]: [
-    ingredientSide(ING_RIS)
+    ingredientSide(ING_RIS, 300, true)
   ],
   [REC_UGNSLAX]: [
-    SALLAD,
-    ingredientSide(ING_POTATIS)
+    sallad(true),
+    ingredientSide(ING_ARTOR, 200, true),
+    ingredientSide(ING_POTATIS, 800, false),
+    ingredientSide(ING_RIS, 300, false)
   ],
   [REC_TACOS]: [
-    SALLAD
+    sallad(true, 6)
   ],
   [REC_FALUKORV]: [
-    ingredientSide(ING_POTATIS),
-    ingredientSide(ING_ARTOR)
+    ingredientSide(ING_POTATIS, 800, true),
+    ingredientSide(ING_ARTOR, 200, true)
   ],
   [REC_HAMBURGARE]: [
-    SALLAD
+    sallad(true)
   ],
   [REC_WOK]: [
-    ingredientSide(ING_RIS)
+    ingredientSide(ING_RIS, 300, true)
   ],
   [REC_CHILI]: [
-    ingredientSide(ING_RIS),
-    SALLAD
+    ingredientSide(ING_RIS, 300, true),
+    sallad(false)
   ],
   [REC_UGNSKYCKLING]: [
-    SALLAD
+    sallad(true)
   ],
   [REC_PYTTIPANNA]: [
-    SALLAD
+    sallad(true)
   ],
   [REC_FISKGRATANG]: [
-    SALLAD,
-    ingredientSide(ING_ARTOR)
+    sallad(false),
+    ingredientSide(ING_ARTOR, 200, false)
   ]
 }
 
