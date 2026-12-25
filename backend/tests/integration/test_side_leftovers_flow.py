@@ -342,9 +342,11 @@ def test_a_leftovers_day_written_by_an_older_api_gets_its_sides_at_the_next_chan
         "UPDATE plan_days SET sides_recipe_id = NULL WHERE plan_id = $1 AND day = $2", uuid.UUID(plan["id"]), tomorrow
     )
 
-    jerk.set_sides(plan, today, jerk.side("Coleslaw"))
+    # The stash worker may settle the day before this does, with the same result.
+    more = {"kind": "moreServings", "date": today.isoformat(), "note": None, "servings": 4}
+    jerk._send("POST", "/api/v1/events", more, 201)
 
-    assert jerk.sides(jerk.current(), tomorrow) == {"Coleslaw": (5, True)}
+    assert jerk.sides(jerk.current(), tomorrow) == {"Coleslaw": (5, True), "Mos": (3, False)}
 
 
 # ── leftovers from a hand-added dinner outside the plan ─
