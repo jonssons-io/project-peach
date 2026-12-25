@@ -10,7 +10,6 @@ name: ${COMPOSE_PROJECT_NAME:?Set COMPOSE_PROJECT_NAME in .env.local to a name n
 services:
   db:
     image: postgres:16-alpine
-    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -48,7 +47,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
@@ -96,7 +94,6 @@ services:
   # The integration tests subscribe to it. See tests/integration/fake_push_service.py for what it answers.
   fake-push:
     image: python:3.12-alpine
-    restart: unless-stopped
     volumes:
       - ./tests/integration/fake_push_service.py:/fake_push_service.py:ro
     environment:
@@ -114,7 +111,6 @@ services:
   # (403, slow, too big, redirects). See tests/integration/fake_recipe_site.py.
   fake-recipe-site:
     image: python:3.12-alpine
-    restart: unless-stopped
     volumes:
       - ./tests/integration/fake_recipe_site.py:/fake_recipe_site.py:ro
       - ./tests/fixtures/recipe_pages:/pages:ro
@@ -129,7 +125,6 @@ services:
   # See tests/integration/fake_clerk_service.py for what it answers.
   fake-clerk:
     image: python:3.12-alpine
-    restart: unless-stopped
     volumes:
       - ./tests/integration/fake_clerk_service.py:/fake_clerk_service.py:ro
     environment:
@@ -146,7 +141,6 @@ services:
   # Docker picks, so stacks of several checkouts never clash; scripts/run_integration_tests.sh looks it up.
   fake-google:
     image: python:3.12-alpine
-    restart: unless-stopped
     ports:
       - "127.0.0.1::8080"
     volumes:

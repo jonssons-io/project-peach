@@ -78,9 +78,18 @@ and `.env.test` free ports:
 in. They stop without changing anything if the running stack was started from another directory (two checkouts with
 the same `COMPOSE_PROJECT_NAME`), and the integration tests also stop if `LIVE_API_BASE_URL` isn't this stack's port.
 
-A stack is removed with `docker compose --env-file .env.local down` (add `-v` to delete its database too) in the
-checkout it belongs to. Do that before deleting a worktree, since compose can't find the stack once its directory and
-`.env.local` are gone; `docker compose ls` lists them all.
+### Take the stack down after use
+
+A running stack holds memory, so start it when you're about to use it and take it down when you're done:
+
+```bash
+docker compose --env-file .env.local down     # add -v to delete its database too
+```
+
+Run it in the checkout the stack belongs to. Its containers have no restart policy, so a stack that was left up doesn't
+come back when Docker starts again. `docker compose ls` lists the running stacks, and `docker compose ls -a` the stopped
+ones too. Always take the stack down before deleting a worktree, with `-v`: compose can't find it once its directory and
+`.env.local` are gone.
 
 ## Local sign-in tokens
 
