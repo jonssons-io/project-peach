@@ -5,9 +5,12 @@ is checked against openapi/peach.yaml. Every test uses its own household. "Today
 time.
 """
 
+import asyncio
+import os
 import uuid
 from datetime import date, timedelta
 
+import asyncpg
 import httpx
 import pytest
 
@@ -450,19 +453,36 @@ def test_a_plans_own_day_on_the_date_is_eaten_from_instead_of_the_hand_added_din
     assert jerk.shopping() == {}
 
 
+def _a_day_passes(household: str) -> None:
+    """Move the household's one-day plans, their sides and its events back a day, in one statement for the foreign keys
+    and under the lock that every plan change takes, so the stash worker never reads them half moved."""
+
+    async def run():
+        connection = await asyncpg.connect(os.environ["LIVE_DATABASE_URL"])
+        try:
+            async with connection.transaction():
+                await connection.execute("SELECT id FROM households WHERE id = $1 FOR NO KEY UPDATE", household)
+                await connection.execute(
+                    """
+                    WITH p AS (
+                            UPDATE plans SET first_day = first_day - 1, last_day = last_day - 1 WHERE household_id = $1
+                        ),
+                        d AS (UPDATE plan_days SET day = day - 1 WHERE household_id = $1),
+                        s AS (UPDATE plan_day_sides SET day = day - 1 WHERE household_id = $1)
+                    UPDATE events SET day = day - 1, source_day = source_day - 1 WHERE household_id = $1
+                    """,
+                    household,
+                )
+        finally:
+            await connection.close()
+
+    asyncio.run(run())
+
+
 def test_today_still_eats_what_a_hand_added_dinner_cooked_yesterday(jerk, today):
     before = _hand_added(jerk, today)
     household = _query("SELECT household_id FROM plans WHERE id = $1", uuid.UUID(before["id"]))[0]["household_id"]
-    # A day passes: both one-day plans, their sides and the event move back a day, in one statement.
-    _query(
-        """
-        WITH p AS (UPDATE plans SET first_day = first_day - 1, last_day = last_day - 1 WHERE household_id = $1),
-            d AS (UPDATE plan_days SET day = day - 1 WHERE household_id = $1),
-            s AS (UPDATE plan_day_sides SET day = day - 1 WHERE household_id = $1)
-        UPDATE events SET day = day - 1, source_day = source_day - 1 WHERE household_id = $1
-        """,
-        household,
-    )
+    _a_day_passes(household)
 
     plan = jerk.current()
 
