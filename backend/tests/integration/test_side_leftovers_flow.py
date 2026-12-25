@@ -345,3 +345,128 @@ def test_a_leftovers_day_written_by_an_older_api_gets_its_sides_at_the_next_chan
     jerk.set_sides(plan, today, jerk.side("Coleslaw"))
 
     assert jerk.sides(jerk.current(), tomorrow) == {"Coleslaw": (5, True)}
+
+
+# ── leftovers from a hand-added dinner outside the plan ─
+
+
+def _hand_added(jerk: Jerk, day: date, *, plan_days: int = 1) -> dict:
+    """Jerk Pork added by hand on `day`, and a confirmed plan from the day after, whose first day eats its leftovers."""
+    event = {
+        "kind": "needLeftovers",
+        "date": (day + timedelta(days=1)).isoformat(),
+        "note": None,
+        "source": {"from": "day", "date": day.isoformat()},
+    }
+    jerk._send("PUT", f"{DAYS}/{day.isoformat()}/dinner", {"recipeId": jerk.recipes["Jerk Pork"]}, 200)
+    jerk._send("POST", "/api/v1/events", event, 201)
+    return jerk.plan(day + timedelta(days=1), plan_days)
+
+
+DAYS = "/api/v1/plans/days"
+
+
+def _listed(jerk: Jerk, first: date, last: date) -> dict:
+    """`listPlanDays`, in the shape of a plan."""
+    return {"days": jerk._send("GET", f"{DAYS}?from={first.isoformat()}&to={last.isoformat()}", None, 200)}
+
+
+def test_a_plan_eats_leftovers_from_a_hand_added_dinner_before_it(jerk, today):
+    tomorrow = today + timedelta(days=1)
+
+    plan = _hand_added(jerk, today)
+
+    dinner = _dinner(plan, tomorrow)
+    assert (dinner["recipeName"], dinner["servings"], dinner["leftoversOf"]) == ("Jerk Pork", 3, today.isoformat())
+    assert jerk.sides(plan, tomorrow) == {"Coleslaw": (5, True), "Mos": (3, False)}
+    listed = _listed(jerk, today, tomorrow)
+    assert (_dinner(listed, today)["servings"], _dinner(listed, today)["extra"]) == (6, None)
+    assert jerk.sides(listed, today) == {"Coleslaw": (10, False), "Mos": (3, False)}
+    assert _dinner(listed, tomorrow) == dinner
+    # Only the days asked for are listed, and the dinner still shows what it is cooked at.
+    assert _dinner(_listed(jerk, today, today), today)["servings"] == 6
+    assert jerk.shopping() == {"Fläsk": 200, "Vitkål": 1000, "Potatis": 600}
+
+    switched = jerk.set_sides(
+        plan, tomorrow, {**jerk.side("Coleslaw"), "leftovers": False}, {**jerk.side("Mos"), "leftovers": True}
+    )
+    assert jerk.sides(switched, tomorrow) == {"Coleslaw": (5, False), "Mos": (3, True)}
+    assert jerk.sides(_listed(jerk, today, today), today) == {"Coleslaw": (5, False), "Mos": (6, False)}
+    assert jerk.shopping() == {"Fläsk": 200, "Vitkål": 1000, "Potatis": 600}
+
+
+def test_the_leftovers_of_a_hand_added_dinner_follow_when_it_changes_or_goes(jerk, today):
+    tomorrow = today + timedelta(days=1)
+    _hand_added(jerk, today)
+    stew = jerk.recipe_body("Gryta", ["Lök"]) | {"servings": 3}
+    stew |= {"sides": [{**jerk.side("Mos"), "always": True, "servings": 3}]}
+    stew_id = jerk._send("POST", "/api/v1/recipes", stew, 201)["id"]
+    path = f"{DAYS}/{today.isoformat()}/dinner"
+
+    changed = jerk._send("PUT", path, {"recipeId": stew_id}, 200)
+
+    assert changed["dinner"]["servings"] == 6
+    assert _dinner(jerk.current(), tomorrow)["recipeName"] == "Gryta"
+    assert jerk.sides(jerk.current(), tomorrow) == {"Mos": (3, False)}
+    assert jerk.shopping() == {"Lök": 200, "Potatis": 600}
+
+    jerk._send("DELETE", path, None, 200)
+
+    assert _dinner(jerk.current(), tomorrow) is None
+    assert jerk.shopping() == {}
+
+
+def test_a_draft_eats_from_a_hand_added_dinner_which_grows_when_the_draft_is_confirmed(jerk, today):
+    tomorrow = today + timedelta(days=1)
+    jerk._send("PUT", f"{DAYS}/{today.isoformat()}/dinner", {"recipeId": jerk.recipes["Jerk Pork"]}, 200)
+    source = {"from": "day", "date": today.isoformat()}
+    event = {"kind": "needLeftovers", "date": tomorrow.isoformat(), "note": None, "source": source}
+    jerk._send("POST", "/api/v1/events", event, 201)
+
+    draft = jerk.plan(tomorrow, 1, confirm=False)
+
+    assert jerk.sides(draft, tomorrow) == {"Coleslaw": (5, True), "Mos": (3, False)}
+    assert _dinner(_listed(jerk, today, today), today)["servings"] == 3
+    chosen = jerk.set_sides(draft, tomorrow, {**jerk.side("Coleslaw"), "leftovers": False})
+    jerk._send("POST", f"/api/v1/plans/{draft['id']}/confirm", None, 200)
+    assert jerk.sides(jerk.current(), tomorrow) == jerk.sides(chosen, tomorrow) == {"Coleslaw": (5, False)}
+    assert _dinner(_listed(jerk, today, today), today)["servings"] == 6
+
+
+def test_a_plans_own_day_on_the_date_is_eaten_from_instead_of_the_hand_added_dinner(jerk, today):
+    tomorrow = today + timedelta(days=1)
+    _hand_added(jerk, today)
+    body = {"firstDay": today.isoformat(), "lastDay": tomorrow.isoformat(), "keepHandAddedDinners": False}
+    draft = jerk._send("POST", "/api/v1/plans", body, 201)
+
+    plan = jerk._send("POST", f"/api/v1/plans/{draft['id']}/confirm", None, 200)
+
+    assert [day["dinner"]["servings"] for day in plan["days"]] == [6, 3]
+    path = f"/api/v1/plans/{plan['id']}/days/{today.isoformat()}/dinner"
+    jerk._send("DELETE", path, None, 200)
+    assert _dinner(jerk.current(), tomorrow) is None
+    assert jerk.shopping() == {}
+
+
+def test_today_still_eats_what_a_hand_added_dinner_cooked_yesterday(jerk, today):
+    before = _hand_added(jerk, today)
+    household = _query("SELECT household_id FROM plans WHERE id = $1", uuid.UUID(before["id"]))[0]["household_id"]
+    # A day passes: both one-day plans, their sides and the event move back a day, in one statement.
+    _query(
+        """
+        WITH p AS (UPDATE plans SET first_day = first_day - 1, last_day = last_day - 1 WHERE household_id = $1),
+            d AS (UPDATE plan_days SET day = day - 1 WHERE household_id = $1),
+            s AS (UPDATE plan_day_sides SET day = day - 1 WHERE household_id = $1)
+        UPDATE events SET day = day - 1, source_day = source_day - 1 WHERE household_id = $1
+        """,
+        household,
+    )
+
+    plan = jerk.current()
+
+    assert _dinner(plan, today)["leftoversOf"] == (today - timedelta(days=1)).isoformat()
+    assert jerk.sides(plan, today) == {"Coleslaw": (5, True), "Mos": (3, False)}
+    # Any change settles the plans, and the day keeps its sides and what it buys for them.
+    kept = jerk.set_sides(plan, today, jerk.side("Mos"))
+    assert jerk.sides(kept, today) == {"Mos": (3, False)}
+    assert jerk.shopping() == {"Potatis": 300}

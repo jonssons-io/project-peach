@@ -479,6 +479,39 @@ def test_a_leftovers_day_has_an_entry_only_while_it_makes_a_side(client, local_j
     _wait_shown(calendar_id, cooking)
 
 
+def test_leftovers_of_a_hand_added_dinner_have_an_entry_while_they_make_a_side(client, local_jwt_secret, today):
+    _, headers = _member(local_jwt_secret)
+    recipes = _kitchen(client, headers)
+    mash_body = _recipe_body("Mos", lines=[{"ingredientId": recipes["pork"], "amount": 50}]) | {"isSide": True}
+    mash = request(client, "POST", "/api/v1/recipes", headers=headers, json=mash_body)
+    assert mash.status_code == 201, mash.text
+    side = {"kind": "recipe", "recipeId": mash.json()["id"]}
+    pork = request(client, "GET", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers).json()
+    with_side = {key: value for key, value in pork.items() if key != "id"}
+    with_side["sides"] = [side | {"always": True, "servings": 4}]
+    resp = request(client, "PUT", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers, json=with_side)
+    assert resp.status_code == 200, resp.text
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    tomorrow = today + timedelta(days=1)
+    by_hand = f"/api/v1/plans/days/{today.isoformat()}/dinner"
+    resp = request(client, "PUT", by_hand, headers=headers, json={"recipeId": recipes["Fläskfilé"]})
+    assert resp.status_code == 200, resp.text
+    event = {
+        "kind": "needLeftovers",
+        "date": tomorrow.isoformat(),
+        "note": None,
+        "source": {"from": "day", "date": today.isoformat()},
+    }
+    assert request(client, "POST", "/api/v1/events", headers=headers, json=event).status_code == 201
+    _confirmed_plan(client, headers, tomorrow, tomorrow)
+
+    cooking = {today.isoformat(): "🐷 Fläskfilé + Mos"}
+    _wait_shown(calendar_id, cooking | {tomorrow.isoformat(): "🐷 Rester: Fläskfilé. Laga: Mos"})
+    assert request(client, "DELETE", by_hand, headers=headers).status_code == 200
+    _wait_shown(calendar_id, {})
+
+
 def test_another_calendar_moves_the_entries_and_no_sync_removes_them(client, local_jwt_secret, today):
     org_id, headers = _member(local_jwt_secret)
     _kitchen(client, headers)
