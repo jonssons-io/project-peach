@@ -19,6 +19,7 @@ from tests.integration.live_api_utils import base_url, request
 from tests.integration.test_leftover_days_flow import Kitchen, _boxes, _days, _dinner, _put_dinner
 from tests.integration.test_plans_flow import _put_settings, _query
 from tests.integration.test_slot_picker_flow import _waiting_on_a_lock
+from tests.integration.test_stash_deduction_flow import _settle
 
 MEALS = "/api/v1/freezer-meals"
 EVENTS = "/api/v1/events"
@@ -494,23 +495,54 @@ def test_an_event_on_the_day_may_choose_the_boxes_the_planner_gave_it(client, ho
     assert _planned_for(client, headers) == {held: day.isoformat()}
 
 
+def _days_pass(org_id: str, plan_id: str, count: int) -> None:
+    """Move the plan's days back, as if `count` days had passed: in one transaction and under the lock that every plan
+    change takes, so the stash worker, which confirming the plan wakes, never reads it half moved."""
+
+    async def run() -> None:
+        connection = await asyncpg.connect(os.environ["LIVE_DATABASE_URL"])
+        try:
+            async with connection.transaction():
+                await connection.execute("SELECT 1 FROM households WHERE id = $1 FOR NO KEY UPDATE", org_id)
+                for table in ("plan_days", "plan_day_freezer_meals"):
+                    await connection.execute(
+                        f"UPDATE {table} SET day = day - $2::int WHERE plan_id = $1", uuid.UUID(plan_id), count
+                    )
+                await connection.execute(
+                    "UPDATE plans SET first_day = first_day - $2::int, last_day = last_day - $2::int WHERE id = $1",
+                    uuid.UUID(plan_id),
+                    count,
+                )
+        finally:
+            await connection.close()
+
+    asyncio.run(run())
+
+
 def test_a_past_day_cant_be_edited_and_keeps_its_boxes(client, household, stocked):
-    _, headers = household
-    _, (older, _), days, plan = stocked
+    org_id, headers = household
+    _, (older, newer), days, plan = stocked
     confirmed = request(client, "POST", f"/api/v1/plans/{plan['id']}/confirm", headers=headers)
     assert confirmed.status_code == 200, confirmed.text
-    # The plan's days move five days back, as if they had passed.
-    for table in ("plan_days", "plan_day_freezer_meals"):
-        _query(f"UPDATE {table} SET day = day - 5 WHERE plan_id = $1", uuid.UUID(plan["id"]))
-    _query("UPDATE plans SET first_day = first_day - 5, last_day = last_day - 5 WHERE id = $1", uuid.UUID(plan["id"]))
+    _days_pass(org_id, plan["id"], 5)
     past = days[1] - timedelta(days=5)
+    # The stash worker eats what has passed (#20), at any moment from here on. Its pass runs here too, so that the
+    # checks below always see the day eaten.
+    _settle(org_id)
 
     results = [_reroll(client, headers, plan, past), _clear(client, headers, plan, past)]
     placed = _put_dinner(client, headers, plan, past, plan["days"][0]["dinner"]["recipeId"])
 
     assert [resp.status_code for resp in (*results, placed)] == [422, 422, 422]
-    assert _planned_for(client, headers)[older] == past.isoformat()
-    assert request(client, "DELETE", f"{MEALS}/{older}", headers=headers).status_code == 409
+    # The day still shows the box it ate, which is out of the freezer: not listed, and not there to remove.
+    listed = request(
+        client, "GET", "/api/v1/plans/days", headers=headers, params={"from": past.isoformat(), "to": past.isoformat()}
+    )
+    assert listed.status_code == 200, listed.text
+    [shown] = listed.json()
+    assert [portion["mealId"] for portion in shown["dinner"]["fromFreezer"]] == [older]
+    assert _planned_for(client, headers) == {newer: None}
+    assert request(client, "DELETE", f"{MEALS}/{older}", headers=headers).status_code == 404
 
 
 def test_a_freezer_event_on_the_day_replaces_what_the_planner_made(client, household, today):
