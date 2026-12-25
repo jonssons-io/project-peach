@@ -604,9 +604,10 @@ components:
       type: object
       description: >-
         The body of `updateSettings`: the household's whole settings, replacing what is saved. Every field is
-        required, except `favouriteRecipeGapDays`, which keeps its saved value when it is left out. The default on each field is what `getSettings` returns for a household that has never saved its
-        settings. A `HouseholdSettings` can be changed and sent back as it is: its dinner calendar's `calendarName`
-        and `connectedByUserId` are ignored, as is any property a request body doesn't define.
+        required, except `favouriteRecipeGapDays`, which keeps its saved value when it is left out. The default on
+        each field is what `getSettings` returns for a household that has never saved its settings. A
+        `HouseholdSettings` can be changed and sent back as it is: its dinner calendar's `calendarName` and
+        `connectedByUserId` are ignored, as is any property a request body doesn't define.
       properties:
         maxCookingMinutes:
           $ref: '#/components/schemas/MaxCookingMinutes'
@@ -5646,8 +5647,9 @@ paths:
         dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a
         recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of
         N days when it, its main protein or that protein's family is planned fewer than N days before or after the
-        day. The recipe gap of a favourite is `favouriteRecipeGapDays` (see `RecipeGapRule`). Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a
-        main protein skip both protein gaps.
+        day. The recipe gap of a favourite is `favouriteRecipeGapDays` (see `RecipeGapRule`). Days that eat leftovers
+        or ready-made meals from the freezer count for no gap, and recipes without a main protein skip both protein
+        gaps.
 
 
         **Bought goods (#80):** after a shop, a recipe that uses an ingredient that was bought and that no dinner
