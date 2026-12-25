@@ -79,6 +79,8 @@ def _model(stored: StoredRecipe) -> Recipe:
             "specialTags": list(stored.special_tags),
             "mainProteinIngredientId": main_protein(stored.main_protein_ingredient_id, stored.protein_ingredient_ids),
             "emoji": stored.emoji,
+            # TODO(#328): the stored value. Until then every recipe answers false, and the body's value is ignored.
+            "favourite": False,
             "isSide": stored.is_side,
             "sides": [_side_json(side) for side in stored.sides],
         }

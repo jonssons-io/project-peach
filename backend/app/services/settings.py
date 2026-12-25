@@ -37,6 +37,8 @@ def to_model(settings: StoredSettings) -> HouseholdSettings:
             "proteinGapDays": settings.protein_gap_days,
             "proteinFamilyGapDays": settings.protein_family_gap_days,
             "recipeGapDays": settings.recipe_gap_days,
+            # TODO(#328): the stored value. Until then the default is answered, and the body's value is ignored.
+            "favouriteRecipeGapDays": 14,
             "bigShoppingDay": settings.big_shopping_day,
             "weeklyShoppingDay": settings.weekly_shopping_day,
             "alwaysMakeLeftovers": settings.always_make_leftovers,
