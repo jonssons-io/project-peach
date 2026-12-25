@@ -271,14 +271,14 @@ describe('ingredient save errors', () => {
     ).toBe(tk('ingredients.errors.saveFailed'))
   })
 
-  it('asks to try again when the request never arrives', () => {
+  it('says there is no connection when the request never arrives (#354)', () => {
     expect(
       ingredientSaveErrorMessage(
         new TypeError('Failed to fetch'),
         tortilla,
         input
       )
-    ).toBe(tk('ingredients.errors.saveFailed'))
+    ).toBe(tk('offline.notSaved'))
   })
 
   it('says before saving what keeps the unit and freezing', () => {

@@ -323,6 +323,8 @@ export function planEditOptions(
     // Sent in order with ticks and Handla klart (#81 review): what the
     // server works out from an edit depends on what was bought before it.
     scope: SHOPPING_QUEUE,
+    // Waits on the phone while offline, as a queued change does.
+    networkMode: 'online',
     // A dropped signal and an expired token are tried again, as for any
     // queued change; the server's own refusal is final.
     retry: retryQueuedChange,

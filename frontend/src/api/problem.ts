@@ -19,6 +19,12 @@ export function problemStatus(error: unknown): number | undefined {
  */
 export const isConflict = (error: unknown) => problemStatus(error) === 409
 
+/**
+ * No answer at all: no signal, or a server that can't be reached. The
+ * generated client throws fetch's own `TypeError` then.
+ */
+export const isNetworkFailure = (error: unknown) => error instanceof TypeError
+
 const PROBLEM_CODES = new Set<string>(Object.values(ProblemCode))
 
 /**

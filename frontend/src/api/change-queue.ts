@@ -150,9 +150,11 @@ function register<Change, Answer, Data>(
     scope: {
       id: lane
     },
-    // While the phone is offline the change is paused, not failed. A dropped
-    // signal is tried again, and so is a 401/403 (a token that expired while
-    // offline); any other answer from the server isn't.
+    // While the phone is offline the change is paused, not failed (the app's
+    // default is to fail, see root-provider.ts).
+    networkMode: 'online',
+    // A dropped signal is tried again, and so is a 401/403 (a token that
+    // expired while offline); any other answer from the server isn't.
     retry: retryQueuedChange,
     onSuccess: (answer: Answer, change: Change) => {
       queryClient.setQueryData<Data>(data, (current) => {

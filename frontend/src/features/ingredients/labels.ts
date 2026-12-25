@@ -1,3 +1,4 @@
+import { offlineSaveMessage } from '@/api/offline'
 import { isConflict, problemCode } from '@/api/problem'
 import { t } from '@/lib/i18n'
 import type {
@@ -246,7 +247,9 @@ export function ingredientSaveErrorMessage(
   if (problemCode(error) === 'freshAndFreezable') {
     return t('ingredients.errors.freshAndFreezable')
   }
-  if (!isConflict(error)) return t('ingredients.errors.saveFailed')
+  if (!isConflict(error)) {
+    return offlineSaveMessage(error) ?? t('ingredients.errors.saveFailed')
+  }
   const code =
     problemCode(error) ??
     (!ingredient

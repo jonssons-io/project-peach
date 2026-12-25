@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { offlineSaveMessage } from '@/api/offline'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -341,7 +342,7 @@ function FavouriteToggle({ recipe }: { recipe: Recipe }) {
           role="alert"
           className="text-destructive text-xs"
         >
-          {t('recipes.pane.favouriteFailed')}
+          {offlineSaveMessage(save.error) ?? t('recipes.pane.favouriteFailed')}
         </span>
       ) : null}
       <Button

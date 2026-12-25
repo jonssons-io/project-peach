@@ -11,6 +11,9 @@ import { afterChangeAnswer } from '@/features/plan/unused-bought'
  *   the shopping lists (#310);
  * - a change that names its kind in `meta.change` marks what that kind makes
  *   stale, answered or not (#326, src/api/stale.ts).
+ * With no signal a change fails at once, so its screen can say so (#354):
+ * one left waiting is lost when the app restarts. Only the change queues and
+ * the plan edits wait on the phone, and they set `networkMode` themselves.
  * Plan edits are set up here, so one saved offline is sent after a reload
  * (#326), and one that fails with nobody watching it is told (#334).
  */
@@ -20,6 +23,9 @@ export function createQueryClient(): QueryClient {
       queries: {
         staleTime: 30_000,
         retry: retryNetworkFailure
+      },
+      mutations: {
+        networkMode: 'always'
       }
     },
     mutationCache: new MutationCache({
