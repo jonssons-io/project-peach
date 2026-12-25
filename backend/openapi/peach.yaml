@@ -2668,7 +2668,8 @@ components:
           varied sides, so it can be another vegetable: it is picked as the planner picks one, except that what only
           the cooking day's own varied side brings doesn't count as already needed.
         - *A freezer day* gets the sides of its first meal's recipe, the always served ones and one varied, and makes
-          them all, at the day's `servings`.
+          them all, at the day's `servings`. When the planner gave the day its meals, sides that take too long are left
+          out (see *Time*).
         - *Example.* Jerk Pork for 3 has two always served sides: coleslaw, for 5 and leftover friendly, and mash, for 3
           and not. It is cooked on Monday for 3, and Tuesday eats leftovers for 3. Monday makes Jerk Pork for 6,
           coleslaw for 10 and mash for 3. Tuesday eats Jerk Pork and coleslaw (5 servings) as leftovers, and makes
@@ -2685,11 +2686,15 @@ components:
           varied side again as it does when it starts. A side the leftovers day makes itself stays.
         - *The extra to the freezer* is the main's only: no side is made bigger for it.
         - *Time.* The day's limit (its `limitedTime` event's, otherwise the weekday's) applies to the longest
-          `cookingMinutes` among the side recipes the day makes. The planner doesn't make a day a leftovers day, and
-          doesn't give it ready-made meals, when an always served side it would make takes longer, or when it would
-          have to make a varied side and none of the recipe's fits. A varied side is picked among those that fit. When
-          the household chose the day itself (an event, or `setPlanDayExtra`), nothing is left out: if no varied side
-          fits, one is picked among all of them, and the day lists the rule in `brokenRules`.
+          `cookingMinutes` among the side recipes the day makes. The planner doesn't make a day a leftovers day when an always
+          served side it would make takes longer, or when it would have to make a varied side and none of the recipe's
+          fits. The limit never keeps the planner from giving a day ready-made meals: the day is given the always
+          served sides that fit and one varied side among those that fit, and none when no varied side fits. The
+          household can add a side that was left out (`setPlanDaySides`): it stays, and the day lists the rule in
+          `brokenRules`. When the household chose the day itself (an event, or `setPlanDayExtra`), nothing is left out:
+          a varied side is picked among those that fit, or among all of them when none does, and a day with a side
+          that takes too long lists the rule. A day that keeps its sides (see *The household's choice*) keeps them
+          also when its limit gets shorter, and lists the rule then.
         - *Days planned before this* keep the sides and amounts they had: a leftovers day eats all its sides as
           leftovers, a freezer day has none, and a cooking day whose extra goes to the freezer makes its sides for the
           extra too, until its extra changes or it gets another dinner.
@@ -2822,9 +2827,9 @@ components:
           among those. When several recipes' boxes cover the day, it takes the one that needs the fewest boxes, then
           the one with the oldest box, so a plan repeats. The recipe has to be one the day could cook, apart from its
           rules: a main (never a side) and, on a `special` day, one with the tag, on an ordinary day one without a
-          special tag. The recipe's own cooking time and the gaps don't apply, since the main isn't cooked, but the
-          sides the day would make have to fit its time limit (see **Sides on days that eat leftovers**). If no recipe's boxes cover the
-          day, it stays as before: no dinner, flagged `noSuitableOption`.
+          special tag. The recipe's own cooking time and the gaps don't apply, since the main isn't cooked. Nor
+          do the sides' cooking times: a side that takes longer than the day's limit is left out instead (see **Sides
+          on days that eat leftovers**). If no recipe's boxes cover the day, it stays as before: no dinner, flagged `noSuitableOption`.
         - It never takes a box another day has reserved (an event, or another planner day of the draft or the active
           plan), and never a planned box (`plannedFrom`) that isn't cooked yet.
         - The day is a freezer day with no event: `dinner.fromFreezer` lists the boxes, `servings` is their total
@@ -4276,12 +4281,12 @@ paths:
 
 
         **The entries.** While a calendar is set, the backend writes one all-day entry for each day of the active
-        plan, from today on, that makes something: a cooking day, and a leftovers day or a freezer day that makes at
-        least one side. A cooking day's title is the dinner's emoji (the recipe's own, or its main
-        protein's family's), the recipe and its sides, all of them and in the
-        order of `PlanDinner.sides` (`🐷 Jerk Pork + Mos, Coleslaw`). A leftovers day's title says what is left over
-        and what to make (`🐷 Rester: Jerk Pork, Coleslaw. Laga: Mos`), and so does a freezer day's, with every meal
-        it eats (`🐷 Från frysen: Jerk Pork. Laga: Mos`); the colour is `colorId`; the description links back to
+        plan, from today on, that has a dinner: a cooking day, a leftovers day or a freezer day. A cooking day's
+        title is the dinner's emoji (the recipe's own, or its main protein's family's), the recipe and its sides, all
+        of them and in the order of `PlanDinner.sides` (`🐷 Jerk Pork + Mos, Coleslaw`). A leftovers day's title says
+        what is left over (`🐷 Rester: Jerk Pork, Coleslaw`), and a freezer day's every meal it eats (`🐷 Från frysen:
+        Jerk Pork`). When such a day makes sides itself, the title ends with them (`🐷 Rester: Jerk Pork, Coleslaw.
+        Laga: Mos`); the colour is `colorId`; the description links back to
         `/?day=YYYY-MM-DD` in the app. Entries follow the plan: they change when a day's dinner changes and are
         removed when a day loses its dinner or leaves the active plan. Changing the calendar, or turning the sync
         off, removes the entries from today on from the old calendar. Days before today are never changed. The
