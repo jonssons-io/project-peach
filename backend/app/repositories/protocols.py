@@ -386,6 +386,14 @@ type PreferredSideFields = IngredientSideFields | RecipeSideFields
 
 
 @dataclass(frozen=True)
+class DaySide:
+    """A side of a leftovers day or a freezer day: eaten as leftovers from the cooking day, or made that day."""
+
+    side: PreferredSideFields
+    leftovers: bool = False
+
+
+@dataclass(frozen=True)
 class MainSide:
     """One of a main's sides, as the recipe has it: always served, or one of those the planner varies between.
 
@@ -800,6 +808,8 @@ class PlanDinnerFields:
     # The extra servings that go to the freezer, as a planned box (#70). They are in `servings`' sense extra: the
     # API adds them to the dinner's servings.
     extra_freezer_servings: int | None = None
+    # The sides are made for that extra too: only on a dinner planned before each side had its own leftovers (#340).
+    sides_for_freezer: bool = False
 
 
 @dataclass(frozen=True)
@@ -871,6 +881,10 @@ class PlanDayFields:
     from_hand: bool = False
     # A copy that a draft operation changed since the draft started: at confirm the draft's day wins (#135).
     copy_edited: bool = False
+    # The sides of a leftovers day or a freezer day (#340), and the recipe they were picked for. They count only while
+    # the day eats that recipe, and None means that none were picked yet. A cooking day's sides are its dinner's.
+    sides: tuple[DaySide, ...] = ()
+    sides_recipe_id: UUID | None = None
 
 
 # The plan statuses, as stored. The hand-added days (#135) are a plan with status `hand`; everything that reads "the
@@ -990,6 +1004,13 @@ class PlanRepositoryProtocol(Protocol):
         self, household_id: str, plan_id: UUID, day: date, sides: Sequence[PreferredSideFields]
     ) -> None:
         """Replace a day's sides. The day must have a dinner."""
+        ...
+
+    async def set_day_sides(
+        self, household_id: str, plan_id: UUID, day: date, recipe_id: UUID | None, sides: Sequence[DaySide]
+    ) -> None:
+        """Replace the sides of a leftovers day or a freezer day, picked for the recipe it eats (`recipe_id`). None and
+        no sides for a day that eats nothing any more."""
         ...
 
     async def save_days(self, household_id: str, plan_id: UUID, days: Sequence[PlanDayFields]) -> None:

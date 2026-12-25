@@ -1,0 +1,213 @@
+// Leftovers per side (#339): a leftovers day eats some of its sides as
+// leftovers and makes the others itself, and the cooking day follows.
+import { expect } from 'vitest'
+import { amounts, kitchen, lists } from './kitchen'
+import {
+  backendBehaviour,
+  type Household,
+  plusDays,
+  scenario
+} from './scenario'
+
+/**
+ * Jerk Pork for 3, always with Coleslaw for 5 (leftover friendly) and mash
+ * for 3 (not), cooked today for 3. Tomorrow eats its leftovers for 3.
+ */
+async function jerkPork(household: Household) {
+  const k = await kitchen(household)
+  const { today } = k
+  const tomorrow = plusDays(today, 1)
+  const settings = (await household.send('GET', '/api/v1/settings')).body
+  await household.send('PUT', '/api/v1/settings', {
+    ...settings,
+    defaultServings: 3
+  })
+  for (const name of [
+    'Fläsk',
+    'Vitkål',
+    'Potatis'
+  ]) {
+    await k.ingredient(name)
+  }
+  await k.recipe(
+    'Coleslaw',
+    {
+      Vitkål: 100
+    },
+    {
+      servings: 1,
+      isSide: true,
+      leftoverFriendly: true
+    }
+  )
+  await k.recipe(
+    'Mos',
+    {
+      Potatis: 200
+    },
+    {
+      servings: 1,
+      isSide: true
+    }
+  )
+  const side = (name: string) => ({
+    kind: 'recipe',
+    recipeId: k.recipes[name]
+  })
+  await k.recipe(
+    'Jerk Pork',
+    {
+      Fläsk: 600
+    },
+    {
+      servings: 3,
+      sides: [
+        {
+          ...side('Coleslaw'),
+          always: true,
+          servings: 5
+        },
+        {
+          ...side('Mos'),
+          always: true,
+          servings: 3
+        }
+      ]
+    }
+  )
+  const event = await household.send('POST', '/api/v1/events', {
+    kind: 'needLeftovers',
+    date: tomorrow,
+    note: null,
+    source: {
+      from: 'day',
+      date: today
+    }
+  })
+  expect(event.status, JSON.stringify(event.body)).toBe(201)
+  const draft = await household.send('POST', '/api/v1/plans', {
+    firstDay: today,
+    lastDay: tomorrow,
+    keepLaterDinners: true
+  })
+  expect(draft.status, JSON.stringify(draft.body)).toBe(201)
+  const plan = await household.send(
+    'POST',
+    `/api/v1/plans/${draft.body.id}/confirm`
+  )
+  expect(plan.status, JSON.stringify(plan.body)).toBe(200)
+  const setSides = (day: string, ...sides: Record<string, unknown>[]) =>
+    household.send('PUT', `/api/v1/plans/${draft.body.id}/days/${day}/sides`, {
+      sides
+    })
+  const made = (name: string, servings: number, leftovers: boolean) => ({
+    ...side(name),
+    always: true,
+    servings,
+    leftovers
+  })
+  return {
+    days: plan.body.days,
+    today,
+    tomorrow,
+    side,
+    made,
+    setSides
+  }
+}
+
+backendBehaviour('Leftovers per side', '#341', () => {
+  scenario(
+    'a leftover-friendly side is made for both days, and another only for the day that makes it',
+    async (household) => {
+      const { days, made } = await jerkPork(household)
+
+      expect(
+        days.map(
+          (day: {
+            dinner: {
+              servings: number
+            }
+          }) => day.dinner.servings
+        )
+      ).toEqual([
+        6,
+        3
+      ])
+      expect(days[0].dinner.sides).toEqual([
+        made('Coleslaw', 10, false),
+        made('Mos', 3, false)
+      ])
+      expect(days[1].dinner.sides).toEqual([
+        made('Coleslaw', 5, true),
+        made('Mos', 3, false)
+      ])
+      const [list] = await lists(household)
+      // Coleslaw for 10 today, and mash for 3 on each day.
+      expect(amounts(list.items)).toEqual({
+        Fläsk: 1200,
+        Vitkål: 1000,
+        Potatis: 1200
+      })
+    }
+  )
+
+  scenario(
+    'the household switches a side between leftovers and made that day',
+    async (household) => {
+      const { tomorrow, side, made, setSides } = await jerkPork(household)
+
+      const switched = await setSides(
+        tomorrow,
+        {
+          ...side('Coleslaw'),
+          leftovers: false
+        },
+        {
+          ...side('Mos'),
+          leftovers: true
+        }
+      )
+      // Left out keeps what each side is.
+      const same = await setSides(tomorrow, side('Coleslaw'), side('Mos'))
+
+      expect(switched.status, JSON.stringify(switched.body)).toBe(200)
+      expect(switched.body.days[0].dinner.sides).toEqual([
+        made('Coleslaw', 5, false),
+        made('Mos', 6, false)
+      ])
+      expect(switched.body.days[1].dinner.sides).toEqual([
+        made('Coleslaw', 5, false),
+        made('Mos', 3, true)
+      ])
+      expect(same.body.days).toEqual(switched.body.days)
+    }
+  )
+
+  scenario(
+    'a side can be eaten as leftovers only when the cooking day makes it',
+    async (household) => {
+      const { today, tomorrow, side, made, setSides } =
+        await jerkPork(household)
+      const leftovers = (name: string) => ({
+        ...side(name),
+        leftovers: true
+      })
+
+      const onCookingDay = await setSides(today, leftovers('Coleslaw'))
+      const removed = await setSides(today, side('Mos'))
+      const missing = await setSides(tomorrow, leftovers('Coleslaw'))
+      const back = await setSides(today, side('Mos'), side('Coleslaw'))
+
+      expect(onCookingDay.status).toBe(422)
+      expect(removed.body.days[1].dinner.sides).toEqual([
+        made('Mos', 3, false)
+      ])
+      expect(missing.status).toBe(422)
+      expect(back.body.days[1].dinner.sides).toEqual([
+        made('Coleslaw', 5, true),
+        made('Mos', 3, false)
+      ])
+    }
+  )
+})

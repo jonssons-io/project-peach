@@ -14,10 +14,10 @@ from fractions import Fraction
 from typing import Protocol
 from uuid import UUID
 
-from app.repositories.protocols import PreferredSideFields, StoredRecipe
+from app.repositories.protocols import StoredRecipe
 from app.services.packs import Taken
 from app.services.planner import Shopping
-from app.services.sides import dinner_parts, rounded, unmeasured
+from app.services.sides import DinnerSide, dinner_parts, rounded, unmeasured
 
 BIG = "big"
 PERISHABLES = "perishables"
@@ -80,11 +80,13 @@ class Wanted:
 
 
 class DinnerLike(Protocol):
+    """A day that makes something. `servings` is 0 on a day that makes only sides (#340)."""
+
     plan_id: UUID
     day: date
     recipe_id: UUID
     servings: int
-    sides: tuple[PreferredSideFields, ...]
+    sides: tuple[DinnerSide, ...]
 
 
 class IngredientLike(Protocol):
@@ -100,7 +102,7 @@ def weekly_day_of(day: date, weekly_weekday: int) -> date:
 
 
 def dinner_lines(
-    recipes: Mapping[UUID, StoredRecipe], recipe_id: UUID, servings: int, sides: Sequence[PreferredSideFields]
+    recipes: Mapping[UUID, StoredRecipe], recipe_id: UUID, servings: int, sides: Sequence[DinnerSide]
 ) -> dict[UUID, Fraction]:
     """What a dinner needs of every ingredient: its recipe's lines and all its sides, scaled (`dinner_parts`). A plain
     ingredient side without an amount isn't here (see `build_wanted`)."""

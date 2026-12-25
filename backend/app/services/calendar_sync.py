@@ -1,10 +1,10 @@
 """Calendar sync — makes the household's Google calendar show the active plan's dinners, from today on.
 
-It reconciles rather than replays: each run works out the entries that should exist (one all-day entry per day of the
-active plan, from today on, that has a dinner), compares them with the entries it wrote before (calendar_entries),
-and writes, updates or deletes only what differs. So it doesn't matter what changed the plan, or how often a run is
-started: confirming, discarding or editing a plan, renaming a recipe or a new day all end the same way. Days before
-today are never changed.
+It reconciles rather than replays: each run works out the entries that should exist, compares them with the entries it
+wrote before (calendar_entries), and writes, updates or deletes only what differs. There is one all-day entry per day of
+the active plan, from today on, that has a dinner to cook or, on a day that eats leftovers or ready-made meals, a side
+to make. So it doesn't matter what changed the plan, or how often a run is started: confirming, discarding or editing a
+plan, renaming a recipe or a new day all end the same way. Days before today are never changed.
 
 Runs happen in the background (app/calendar_worker.py), after the change that started them has been committed, so
 no request waits on Google or fails because of it. A Google or Clerk outage stops the run, and the next one carries
@@ -29,7 +29,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from app.clerk import ClerkClientProtocol, ClerkError
@@ -44,6 +44,7 @@ from app.repositories.protocols import (
     StoredDinnerCalendar,
 )
 from app.services.calendar import CalendarAccessMissing, google_token
+from app.services.plans import EatenDinner
 from app.services.recipes import main_protein
 from app.services.thaw_reminders import ThawMoments
 
@@ -67,6 +68,16 @@ def entry_title(emoji: str | None, recipe: str, sides: Sequence[str]) -> str:
     """The entry's title: the dinner's emoji, the recipe and its sides, as "🐷 Fläskfilé + Mos, Coleslaw" (decided on
     #82 and #337). Each name keeps its own capitalisation."""
     title = f"{recipe} + {', '.join(sides)}" if sides else recipe
+    return title if emoji is None else f"{emoji} {title}"
+
+
+def eaten_entry_title(emoji: str | None, dinner: EatenDinner) -> str:
+    """The title of a day that cooks no main (#340): what it eats, as "🐷 Rester: Jerk Pork, Coleslaw", or "🐷 Från
+    frysen: Jerk Pork" for ready-made meals. When it makes sides they end it: "🐷 Rester: Jerk Pork. Laga: Mos"."""
+    eats = "Från frysen" if dinner.from_freezer else "Rester"
+    title = f"{eats}: {', '.join(dinner.eats)}"
+    if dinner.makes:
+        title += f". Laga: {', '.join(dinner.makes)}"
     return title if emoji is None else f"{emoji} {title}"
 
 
@@ -98,6 +109,12 @@ class _Wanted:
     content_hash: str
 
 
+class EatenDinners(Protocol):
+    """The days that eat leftovers or ready-made meals (PlanService)."""
+
+    async def eaten_dinners(self, household_id: str, today: date) -> list[EatenDinner]: ...
+
+
 class CalendarSyncService:
     def __init__(
         self,
@@ -111,6 +128,7 @@ class CalendarSyncService:
         *,
         app_url: str,
         thaw: ThawMoments | None = None,
+        plans: EatenDinners | None = None,
     ) -> None:
         self._calendar = calendar_repo
         self._settings = settings_repo
@@ -121,6 +139,7 @@ class CalendarSyncService:
         self._google = google
         self._app_url = app_url.rstrip("/")
         self._thaw = thaw
+        self._plans = plans
         self._tokens: dict[str, str | None] = {}
 
     async def sync(self, household_id: str) -> None:
@@ -232,19 +251,23 @@ class CalendarSyncService:
 
     async def _wanted(self, household_id: str, today: date, calendar: StoredDinnerCalendar) -> dict[date, _Wanted]:
         dinners = await self._calendar.planned_dinners(household_id, today)
-        emojis = await self._emojis(household_id) if dinners else {}
+        eaten_dinners = [] if self._plans is None else await self._plans.eaten_dinners(household_id, today)
+        emojis = await self._emojis(household_id) if dinners or eaten_dinners else {}
         # The line is for the whole household, whatever each member's own push switch says; it only goes on a day that
         # has a dinner entry.
-        thaw = await self._thaw.calendar_lines(household_id, today) if self._thaw and dinners else {}
-        wanted: dict[date, _Wanted] = {}
+        thaw = await self._thaw.calendar_lines(household_id, today) if self._thaw and (dinners or eaten_dinners) else {}
+        titles: dict[date, str] = {}
+        for eaten_dinner in eaten_dinners:
+            emoji = emojis.get(eaten_dinner.recipe_id) if eaten_dinner.recipe_id else None
+            titles[eaten_dinner.day] = eaten_entry_title(emoji, eaten_dinner)
         for dinner in dinners:
             emoji = emojis.get(dinner.recipe_id) if dinner.recipe_id else None
-            title = entry_title(emoji, dinner.recipe_name, dinner.side_names)
-            link = f"{self._app_url}/?day={dinner.day.isoformat()}"
-            event = entry_event(
-                day=dinner.day, title=title, color_id=calendar.color_id, link=link, thaw=thaw.get(dinner.day)
-            )
-            wanted[dinner.day] = _Wanted(day=dinner.day, event=event, content_hash=content_hash(event))
+            titles[dinner.day] = entry_title(emoji, dinner.recipe_name, dinner.side_names)
+        wanted: dict[date, _Wanted] = {}
+        for day, title in sorted(titles.items()):
+            link = f"{self._app_url}/?day={day.isoformat()}"
+            event = entry_event(day=day, title=title, color_id=calendar.color_id, link=link, thaw=thaw.get(day))
+            wanted[day] = _Wanted(day=day, event=event, content_hash=content_hash(event))
         return wanted
 
     async def _emojis(self, household_id: str) -> dict[UUID, str]:

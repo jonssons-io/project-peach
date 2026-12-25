@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="037-leftovers-per-side" author="project-peach">
+        <comment>
+            Issue #340: a leftovers day and a freezer day have sides of their own, each eaten as leftovers or made that
+            day.
+
+            plan_day_sides.leftovers: the day eats the side as leftovers from its cooking day. Always false on a cooking
+            day and on a freezer day. A side stored as leftovers is shown only while the cooking day has it.
+
+            plan_days.sides_recipe_id: the recipe that a leftovers day's or a freezer day's sides were picked for (the
+            one its cooking day cooks, or its first ready-made meal's). When the day eats another recipe, or it is null
+            because nothing was picked yet, the API picks the sides anew. Null on every other day. It has no foreign
+            key: it is only compared, and a deleted recipe's id never matches again.
+
+            plan_days.sides_for_freezer: the dinner's sides are made for its extra that goes to the freezer too, as
+            they were before this change. New dinners make them only for the servings that are eaten. It is true only
+            for the dinners planned before, until their extra changes or the day gets another dinner.
+
+            Planned days keep what they had. A leftovers day gets its cooking day's sides, all as leftovers, so the
+            cooking day still makes them for both. A freezer day gets no sides, marked as picked. The cooking day is
+            found as the API finds it: a needLeftovers event's source day, or leftovers_of on a day without an event,
+            in the day's own plan, and otherwise in the household's latest confirmed plan that has that day.
+
+            The defaults let an API from before this change keep writing while a release rolls out. A leftovers day it
+            writes has no sides_recipe_id, so its sides are picked when the household's plans are next settled.
+        </comment>
+        <sql>
+            ALTER TABLE plan_day_sides
+                ADD COLUMN leftovers BOOLEAN NOT NULL DEFAULT false;
+
+            ALTER TABLE plan_days
+                ADD COLUMN sides_recipe_id UUID,
+                ADD COLUMN sides_for_freezer BOOLEAN NOT NULL DEFAULT false;
+
+            UPDATE plan_days SET sides_for_freezer = true WHERE extra_freezer_servings IS NOT NULL;
+
+            CREATE TEMPORARY TABLE leftovers_sources ON COMMIT DROP AS
+                WITH eating AS (
+                    SELECT d.plan_id, d.day, d.household_id, COALESCE(e.source_day, d.leftovers_of) AS source_day
+                    FROM plan_days d
+                    LEFT JOIN events e
+                        ON e.household_id = d.household_id AND e.day = d.day AND e.kind = 'needLeftovers'
+                    WHERE d.recipe_name IS NULL
+                        AND d.servings IS NOT NULL
+                        AND (
+                            e.source_day IS NOT NULL
+                            OR (
+                                d.leftovers_of IS NOT NULL
+                                AND NOT EXISTS (
+                                    SELECT 1 FROM events o
+                                    WHERE o.household_id = d.household_id AND o.day = d.day
+                                )
+                            )
+                        )
+                )
+                SELECT DISTINCT ON (eating.plan_id, eating.day)
+                    eating.plan_id, eating.day, eating.household_id,
+                    s.plan_id AS source_plan_id, s.day AS source_day, s.recipe_id
+                FROM eating
+                JOIN plan_days s ON s.household_id = eating.household_id AND s.day = eating.source_day
+                JOIN plans p ON p.id = s.plan_id AND p.household_id = s.household_id
+                WHERE s.plan_id = eating.plan_id OR p.status IN ('active', 'hand')
+                ORDER BY eating.plan_id, eating.day, (s.plan_id = eating.plan_id) DESC, p.confirmed_at DESC NULLS LAST;
+
+            UPDATE plan_days d
+                SET sides_recipe_id = f.recipe_id
+                FROM leftovers_sources f
+                WHERE d.plan_id = f.plan_id AND d.day = f.day AND f.recipe_id IS NOT NULL;
+
+            INSERT INTO plan_day_sides (plan_id, day, household_id, ingredient_id, side_recipe_id, leftovers)
+                SELECT f.plan_id, f.day, f.household_id, s.ingredient_id, s.side_recipe_id, true
+                FROM leftovers_sources f
+                JOIN plan_day_sides s ON s.plan_id = f.source_plan_id AND s.day = f.source_day
+                WHERE f.recipe_id IS NOT NULL
+                ON CONFLICT DO NOTHING;
+
+            UPDATE plan_days d
+                SET sides_recipe_id = (
+                    SELECT m.recipe_id
+                    FROM events e
+                    JOIN event_freezer_meals r ON r.event_id = e.id
+                    JOIN freezer_meals m ON m.id = r.freezer_meal_id
+                    WHERE e.household_id = d.household_id AND e.day = d.day
+                        AND e.kind = 'needLeftovers' AND e.source_day IS NULL
+                    ORDER BY r.position
+                    LIMIT 1
+                )
+                WHERE EXISTS (
+                    SELECT 1 FROM events e
+                    WHERE e.household_id = d.household_id AND e.day = d.day
+                        AND e.kind = 'needLeftovers' AND e.source_day IS NULL
+                );
+
+            UPDATE plan_days d
+                SET sides_recipe_id = (
+                    SELECT m.recipe_id
+                    FROM plan_day_freezer_meals r
+                    JOIN freezer_meals m ON m.id = r.freezer_meal_id
+                    WHERE r.plan_id = d.plan_id AND r.day = d.day
+                    ORDER BY r.position
+                    LIMIT 1
+                )
+                WHERE d.sides_recipe_id IS NULL
+                    AND d.recipe_name IS NULL
+                    AND EXISTS (
+                        SELECT 1 FROM plan_day_freezer_meals r WHERE r.plan_id = d.plan_id AND r.day = d.day
+                    );
+        </sql>
+    </changeSet>
+</databaseChangeLog>

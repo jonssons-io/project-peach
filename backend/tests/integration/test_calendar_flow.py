@@ -439,6 +439,79 @@ def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local
     _wait_entries(org_id, 1)
 
 
+def test_a_leftovers_days_entry_says_what_it_eats_and_what_it_makes(client, local_jwt_secret, today):
+    _, headers = _member(local_jwt_secret)
+    recipes = _kitchen(client, headers)
+    line = [{"ingredientId": recipes["pork"], "amount": 50}]
+    sides = []
+    for name, friendly in (("Coleslaw", True), ("Mos", False)):
+        body = _recipe_body(name, lines=line) | {"isSide": True, "leftoverFriendly": friendly}
+        side = request(client, "POST", "/api/v1/recipes", headers=headers, json=body)
+        assert side.status_code == 201, side.text
+        sides.append({"kind": "recipe", "recipeId": side.json()["id"], "always": True, "servings": 4})
+    pork = request(client, "GET", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers).json()
+    with_sides = {key: value for key, value in pork.items() if key != "id"} | {"sides": sides}
+    resp = request(client, "PUT", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers, json=with_sides)
+    assert resp.status_code == 200, resp.text
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    tomorrow = today + timedelta(days=1)
+    event = {
+        "kind": "needLeftovers",
+        "date": tomorrow.isoformat(),
+        "note": None,
+        "source": {"from": "day", "date": today.isoformat()},
+    }
+    assert request(client, "POST", "/api/v1/events", headers=headers, json=event).status_code == 201
+    _confirmed_plan(client, headers, today, tomorrow)
+    plan = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"]
+    days = f"/api/v1/plans/{plan['id']}/days"
+
+    resp = request(
+        client, "PUT", f"{days}/{today.isoformat()}/dinner", headers=headers, json={"recipeId": recipes["Fläskfilé"]}
+    )
+    assert resp.status_code == 200, resp.text
+    cooking = {today.isoformat(): "🐷 Fläskfilé + Coleslaw, Mos"}
+    _wait_shown(calendar_id, cooking | {tomorrow.isoformat(): "🐷 Rester: Fläskfilé, Coleslaw. Laga: Mos"})
+
+    resp = request(client, "PUT", f"{days}/{tomorrow.isoformat()}/sides", headers=headers, json={"sides": [sides[0]]})
+    assert resp.status_code == 200, resp.text
+    _wait_shown(calendar_id, cooking | {tomorrow.isoformat(): "🐷 Rester: Fläskfilé, Coleslaw"})
+
+
+def test_leftovers_of_a_hand_added_dinner_have_an_entry_while_they_have_a_dinner(client, local_jwt_secret, today):
+    _, headers = _member(local_jwt_secret)
+    recipes = _kitchen(client, headers)
+    mash_body = _recipe_body("Mos", lines=[{"ingredientId": recipes["pork"], "amount": 50}]) | {"isSide": True}
+    mash = request(client, "POST", "/api/v1/recipes", headers=headers, json=mash_body)
+    assert mash.status_code == 201, mash.text
+    side = {"kind": "recipe", "recipeId": mash.json()["id"]}
+    pork = request(client, "GET", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers).json()
+    with_side = {key: value for key, value in pork.items() if key != "id"}
+    with_side["sides"] = [side | {"always": True, "servings": 4}]
+    resp = request(client, "PUT", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers, json=with_side)
+    assert resp.status_code == 200, resp.text
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    tomorrow = today + timedelta(days=1)
+    by_hand = f"/api/v1/plans/days/{today.isoformat()}/dinner"
+    resp = request(client, "PUT", by_hand, headers=headers, json={"recipeId": recipes["Fläskfilé"]})
+    assert resp.status_code == 200, resp.text
+    event = {
+        "kind": "needLeftovers",
+        "date": tomorrow.isoformat(),
+        "note": None,
+        "source": {"from": "day", "date": today.isoformat()},
+    }
+    assert request(client, "POST", "/api/v1/events", headers=headers, json=event).status_code == 201
+    _confirmed_plan(client, headers, tomorrow, tomorrow)
+
+    cooking = {today.isoformat(): "🐷 Fläskfilé + Mos"}
+    _wait_shown(calendar_id, cooking | {tomorrow.isoformat(): "🐷 Rester: Fläskfilé. Laga: Mos"})
+    assert request(client, "DELETE", by_hand, headers=headers).status_code == 200
+    _wait_shown(calendar_id, {})
+
+
 def test_another_calendar_moves_the_entries_and_no_sync_removes_them(client, local_jwt_secret, today):
     org_id, headers = _member(local_jwt_secret)
     _kitchen(client, headers)

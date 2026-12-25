@@ -14,6 +14,7 @@ export interface RecipeSpec {
   servings?: number
   freezable?: boolean
   isSide?: boolean
+  leftoverFriendly?: boolean
   /** A side recipe this main is served with. */
   side?: string
   /** The main's sides as the API takes them, instead of `side`. */
@@ -101,7 +102,7 @@ export async function kitchen(household: Household): Promise<Kitchen> {
         })),
         instructions: null,
         sourceUrl: null,
-        leftoverFriendly: false,
+        leftoverFriendly: spec.leftoverFriendly ?? false,
         freezable: spec.freezable ?? false,
         specialTags: spec.specialTags ?? [],
         mainProteinIngredientId: null,

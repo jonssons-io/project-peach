@@ -1,5 +1,6 @@
 """Plan repository — concrete implementation (014-plans, 016-plan-day-sides, 017, 019-events,
-036-several-sides)."""
+036-several-sides,
+037-leftovers-per-side)."""
 
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from app.db.models import (
 )
 from app.repositories.protocols import (
     CONFIRMED_STATUSES,
+    DaySide,
     EventMeal,
     LimitedTimeReason,
     PlanDayFields,
@@ -114,14 +116,21 @@ def _without_deleted(
 
 
 def shown_sides(plan_ids) -> Select:
-    """The sides of the plans' dinners, each day's in the order it is shown: the always served ones first, then the
-    varied, each in the recipe's order. `plan_ids` is what plan_id is in.
+    """The sides of the plans' days, each day's in the order it is shown: the always served ones first, then the
+    varied, each in the recipe's order. `plan_ids` is what plan_id is in. The recipe is the one the day cooks, or the
+    one a leftovers day's or a freezer day's sides were picked for (037-leftovers-per-side).
 
-    A stored side that isn't one of the dinner's recipe's sides any longer is left out. That is worked out here, when
-    read (016-plan-day-sides), so taking a side off a recipe or making a side recipe a main never touches the days.
+    A stored side that isn't one of that recipe's sides any longer is left out. That is worked out here, when read
+    (016-plan-day-sides), so taking a side off a recipe or making a side recipe a main never touches the days.
     """
     return (
-        select(PlanDaySide.plan_id, PlanDaySide.day, PlanDaySide.ingredient_id, PlanDaySide.side_recipe_id)
+        select(
+            PlanDaySide.plan_id,
+            PlanDaySide.day,
+            PlanDaySide.ingredient_id,
+            PlanDaySide.side_recipe_id,
+            PlanDaySide.leftovers,
+        )
         .join(
             PlanDay,
             and_(
@@ -134,7 +143,7 @@ def shown_sides(plan_ids) -> Select:
             RecipeSide,
             and_(
                 RecipeSide.household_id == PlanDay.household_id,
-                RecipeSide.recipe_id == PlanDay.recipe_id,
+                RecipeSide.recipe_id == func.coalesce(PlanDay.recipe_id, PlanDay.sides_recipe_id),
                 or_(
                     RecipeSide.ingredient_id == PlanDaySide.ingredient_id,
                     RecipeSide.side_recipe_id == PlanDaySide.side_recipe_id,
@@ -163,16 +172,24 @@ def _row(plan_id: UUID, household_id: str, day: PlanDayFields) -> dict:
         "copy_edited": day.copy_edited,
         "leftovers_of": day.leftovers_of,
         "extra_freezer_servings": day.dinner.extra_freezer_servings if day.dinner else None,
+        "sides_recipe_id": None if day.dinner else day.sides_recipe_id,
+        "sides_for_freezer": day.dinner is not None and day.dinner.sides_for_freezer,
     }
 
 
 def _side_rows(plan_id: UUID, household_id: str, days: Sequence[PlanDayFields]) -> list[dict]:
-    """The sides of the days' dinners (036-several-sides)."""
+    """The sides of the days: of their dinners (036-several-sides), and of the leftovers days and freezer days
+    (037-leftovers-per-side)."""
     return [
-        {"plan_id": plan_id, "household_id": household_id, "day": day.day, **side_columns(side)}
+        {
+            "plan_id": plan_id,
+            "household_id": household_id,
+            "day": day.day,
+            "leftovers": side.leftovers,
+            **side_columns(side.side),
+        }
         for day in days
-        if day.dinner is not None
-        for side in day.dinner.sides
+        for side in (day.sides if day.dinner is None else map(DaySide, day.dinner.sides))
     ]
 
 
@@ -470,6 +487,8 @@ class PlanRepository:
                     leftovers_of=None,
                     no_suitable_reasons=None,
                     emptied_by_hand=True,
+                    sides_recipe_id=None,
+                    sides_for_freezer=False,
                 )
             )
         await self._session.execute(
@@ -525,7 +544,11 @@ class PlanRepository:
         held_days = select(PlanDay.plan_id, PlanDay.day).where(
             PlanDay.household_id == household_id,
             PlanDay.day >= today,
-            or_(PlanDay.recipe_id == recipe_id, tuple_(PlanDay.plan_id, PlanDay.day).in_(with_side)),
+            or_(
+                PlanDay.recipe_id == recipe_id,
+                PlanDay.sides_recipe_id == recipe_id,
+                tuple_(PlanDay.plan_id, PlanDay.day).in_(with_side),
+            ),
         )
         await self._session.execute(
             delete(FreezerPackDeduction).where(
@@ -537,8 +560,22 @@ class PlanRepository:
         await self._session.execute(
             update(PlanDay)
             .where(in_household, PlanDay.day >= today)
-            .values(recipe_id=None, recipe_name=None, servings=None, extra_freezer_servings=None)
+            .values(
+                recipe_id=None,
+                recipe_name=None,
+                servings=None,
+                extra_freezer_servings=None,
+                sides_for_freezer=False,
+            )
         )
+        # The days that ate the recipe have no sides left either.
+        eating = [
+            PlanDay.household_id == household_id,
+            PlanDay.sides_recipe_id == recipe_id,
+            PlanDay.day >= today,
+        ]
+        await self._delete_sides(household_id, *eating)
+        await self._session.execute(update(PlanDay).where(*eating).values(sides_recipe_id=None))
         # A hand-added day exists only while it has a dinner, so the ones just emptied are gone.
         await self._delete_hand_days(household_id, today, date.max, only_empty=True)
         # The planned boxes of the emptied days go with them (#70), and with their reservations.
@@ -572,6 +609,16 @@ class PlanRepository:
             .where(*this_day)
             .values(copy_edited=or_(PlanDay.copy_edited, PlanDay.from_hand), from_hand=False)
         )
+
+    async def set_day_sides(
+        self, household_id: str, plan_id: UUID, day: date, recipe_id: UUID | None, sides: Sequence[DaySide]
+    ) -> None:
+        this_day = [PlanDay.household_id == household_id, PlanDay.plan_id == plan_id, PlanDay.day == day]
+        await self._delete_sides(household_id, *this_day)
+        await self._session.execute(update(PlanDay).where(*this_day).values(sides_recipe_id=recipe_id))
+        rows = _side_rows(plan_id, household_id, [PlanDayFields(day=day, dinner=None, sides=tuple(sides))])
+        if rows:
+            await self._session.execute(insert(PlanDaySide), rows)
 
     async def _delete_sides(self, household_id: str, *days: ColumnElement[bool]) -> None:
         """Delete the sides of the plan days that `days` (conditions on PlanDay) picks."""
@@ -754,6 +801,8 @@ class PlanRepository:
                 PlanDay.copy_edited,
                 PlanDay.leftovers_of,
                 PlanDay.extra_freezer_servings,
+                PlanDay.sides_recipe_id,
+                PlanDay.sides_for_freezer,
             )
             .outerjoin(Recipe, and_(Recipe.id == PlanDay.recipe_id, Recipe.household_id == PlanDay.household_id))
             .where(PlanDay.household_id == household_id, PlanDay.plan_id.in_([row.id for row in rows]))
@@ -761,12 +810,15 @@ class PlanRepository:
         )
         days: dict[UUID, list[PlanDayFields]] = defaultdict(list)
         meals = await self._meals_of_days(household_id, [row.id for row in rows])
-        sides: dict[tuple[UUID, date], list[PreferredSideFields]] = defaultdict(list)
+        sides: dict[tuple[UUID, date], list[DaySide]] = defaultdict(list)
         for side in await self._session.execute(
             shown_sides([row.id for row in rows]).where(PlanDaySide.household_id == household_id)
         ):
-            sides[side.plan_id, side.day].append(side_of(side.ingredient_id, side.side_recipe_id))
+            sides[side.plan_id, side.day].append(
+                DaySide(side_of(side.ingredient_id, side.side_recipe_id), side.leftovers)
+            )
         for row in result:
+            day_sides = tuple(sides.get((row.plan_id, row.day), ()))
             dinner = (
                 None
                 if row.recipe_name is None
@@ -774,8 +826,9 @@ class PlanRepository:
                     recipe_id=row.recipe_id,
                     recipe_name=row.recipe_name,
                     servings=row.servings,
-                    sides=tuple(sides.get((row.plan_id, row.day), ())),
+                    sides=tuple(side.side for side in day_sides),
                     extra_freezer_servings=row.extra_freezer_servings,
+                    sides_for_freezer=row.sides_for_freezer,
                 )
             )
             reasons = None if row.no_suitable_reasons is None else tuple(map(_reason, row.no_suitable_reasons))
@@ -791,6 +844,8 @@ class PlanRepository:
                     copy_edited=row.copy_edited,
                     leftovers_of=row.leftovers_of,
                     meals=tuple(meals.get((row.plan_id, row.day), ())),
+                    sides=day_sides if dinner is None else (),
+                    sides_recipe_id=row.sides_recipe_id,
                 )
             )
         await self._drop_deleted_from_reasons(household_id, days)
