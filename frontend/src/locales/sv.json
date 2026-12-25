@@ -1130,6 +1130,8 @@
       "listLabel": "Ingredienser"
     },
     "sidePicker": {
+      "added": "Tillagd",
+      "addedNamed": "{{name}} tillagd",
       "placeholder": "Sök ingrediens eller recept",
       "placeholderFull": "Högst {{max}} tillbehör",
       "listLabel": "Tillbehör",
@@ -1152,6 +1154,8 @@
     },
     "emojiField": {
       "legend": "Emoji",
+      "change": "Byt emoji, nu {{emoji}}",
+      "changeShort": "Byt",
       "default": "Standard",
       "defaultLabel": "Standard: {{label}}",
       "custom": "Egen emoji",

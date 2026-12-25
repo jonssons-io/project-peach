@@ -1,5 +1,5 @@
-import { PlusIcon } from 'lucide-react'
-import { useId, useState } from 'react'
+import { CheckIcon, PlusIcon } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ControlProps } from '@/components/form/Field'
 import { Input } from '@/components/ui/input'
@@ -42,8 +42,10 @@ type SidePickerProps = {
   ingredients: Ingredient[]
   /** The recipes the picker offers: those usable as a side. */
   sideRecipes: Recipe[]
-  /** The recipe's sides so far, in both its lists: none is offered twice. */
+  /** The sides already in this list: shown with a check, so it's clear. */
   picked: SideRef[]
+  /** The sides in the recipe's other list, which aren't offered here. */
+  pickedElsewhere: SideRef[]
   onPick: (side: SideRef) => void
   /** Opens the quick-add for an ingredient that isn't in the list yet. */
   onAddNew: (name: string) => void
@@ -51,7 +53,8 @@ type SidePickerProps = {
 
 /**
  * Picks sides one at a time by typing part of a name: ingredients and side
- * recipes in one list. The form shows the picked ones under it (#338).
+ * recipes in one list. The form shows the picked ones under it (#338), and
+ * the open list, which covers them, marks them with a check (#356).
  * When no ingredient has the typed name, the last option adds it as a new
  * ingredient.
  */
@@ -60,6 +63,7 @@ export function SidePicker({
   ingredients,
   sideRecipes,
   picked,
+  pickedElsewhere,
   onPick,
   onAddNew
 }: SidePickerProps) {
@@ -68,8 +72,15 @@ export function SidePicker({
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+  // The name of the side just added, read out to screen readers. The search
+  // is kept meanwhile, so the side stays in view with its check.
+  const [added, setAdded] = useState('')
 
-  const taken = new Set(picked.map(sideKey))
+  const pickedKeys = new Set(picked.map(sideKey))
+  const taken = new Set(pickedElsewhere.map(sideKey))
+  const isPicked = (option: Option) =>
+    option.kind === 'side' && pickedKeys.has(sideKey(option.side))
   const search = query.trim().toLocaleLowerCase('sv')
   const candidates: Option[] = [
     ...ingredients.map((ingredient) => ({
@@ -106,7 +117,7 @@ export function SidePicker({
     .slice(0, MAX_OPTIONS)
   const exact = ingredients.some((i) => sameName(i.name, query))
   // The contract's cap: with that many sides, one must go first.
-  const full = picked.length >= RECIPE_LIMITS.sides
+  const full = picked.length + pickedElsewhere.length >= RECIPE_LIMITS.sides
   const options: Option[] = full
     ? []
     : [
@@ -125,9 +136,12 @@ export function SidePicker({
 
   const choose = (option: Option) => {
     if (option.kind === 'side') {
+      // Already added; it's removed in the list under the field.
+      if (isPicked(option)) return
       onPick(option.side)
-      setQuery('')
-      setActive(0)
+      setAdded(option.name)
+      // Typing the next name replaces this search.
+      inputRef.current?.select()
     } else {
       setOpen(false)
       onAddNew(option.name)
@@ -138,6 +152,7 @@ export function SidePicker({
     <div className="relative">
       <Input
         {...control}
+        ref={inputRef}
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={open}
@@ -156,10 +171,15 @@ export function SidePicker({
         onClick={() => setOpen(true)}
         onChange={(event) => {
           setQuery(event.target.value)
+          setAdded('')
           setActive(0)
           setOpen(true)
         }}
-        onBlur={() => setOpen(false)}
+        onBlur={() => {
+          setOpen(false)
+          if (added) setQuery('')
+          setAdded('')
+        }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
@@ -182,6 +202,16 @@ export function SidePicker({
           }
         }}
       />
+      <span
+        role="status"
+        className="sr-only"
+      >
+        {added
+          ? t('recipes.sidePicker.addedNamed', {
+              name: added
+            })
+          : null}
+      </span>
       {open && options.length > 0 ? (
         <div
           id={listId}
@@ -199,7 +229,9 @@ export function SidePicker({
               tabIndex={-1}
               className={cn(
                 'flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm',
-                index === activeIndex && 'bg-accent text-accent-foreground'
+                index === activeIndex && 'bg-accent text-accent-foreground',
+                isPicked(option) &&
+                  'cursor-default bg-emerald-500/10 font-medium'
               )}
               // Keep focus in the input, so blur doesn't close the list first.
               onMouseDown={(event) => event.preventDefault()}
@@ -209,11 +241,18 @@ export function SidePicker({
               {option.kind === 'side' ? (
                 <>
                   <span className="flex-1 truncate">{option.name}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {option.side.kind === 'recipe'
-                      ? t('recipes.sidePicker.kindRecipe')
-                      : t('recipes.sidePicker.kindIngredient')}
-                  </span>
+                  {isPicked(option) ? (
+                    <span className="flex items-center gap-1 text-emerald-700 text-xs dark:text-emerald-400">
+                      <CheckIcon className="size-4" />
+                      {t('recipes.sidePicker.added')}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground text-xs">
+                      {option.side.kind === 'recipe'
+                        ? t('recipes.sidePicker.kindRecipe')
+                        : t('recipes.sidePicker.kindIngredient')}
+                    </span>
+                  )}
                 </>
               ) : (
                 <>

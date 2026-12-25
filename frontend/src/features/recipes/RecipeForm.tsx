@@ -327,7 +327,14 @@ const MAX_PROBLEM_LABELS = 3
 
 /** A row in the lists of ingredients and sides: name, amount, remove. */
 const ROW_CLASS =
-  'relative grid grid-cols-[minmax(0,1fr)_6.5rem_auto] items-center gap-x-2 py-1'
+  'relative grid grid-cols-[minmax(0,1fr)_7rem_auto] items-center gap-x-2 gap-y-1 py-1'
+
+/**
+ * An ingredient's row in a narrow pane: the search field has the full width,
+ * with the amount and the remove button under it.
+ */
+const NARROW_LINE_CLASS =
+  '@max-md:grid-cols-[8rem_minmax(0,1fr)_auto] @max-md:gap-y-2 @max-md:border-b @max-md:py-3 @max-md:first:pt-1 @max-md:last:border-b-0'
 
 /**
  * One step's fields. The other steps stay mounted but hidden, so a save
@@ -488,7 +495,12 @@ export function RecipeForm({
               control={control}
               ingredients={allIngredients}
               sideRecipes={sideRecipes}
-              picked={sides.map(({ side }) => side)}
+              picked={sides
+                .filter((side) => side.always === always)
+                .map(({ side }) => side)}
+              pickedElsewhere={sides
+                .filter((side) => side.always !== always)
+                .map(({ side }) => side)}
               onPick={(side) => addSide(side, always)}
               onAddNew={(name) =>
                 setQuickAdd({
@@ -520,7 +532,7 @@ export function RecipeForm({
                   key={sideKey(side)}
                   className={ROW_CLASS}
                 >
-                  <span className="flex min-w-0 items-center gap-1.5 px-2 text-sm">
+                  <span className="flex min-w-0 items-center gap-1.5 text-sm">
                     <MainSideIcon
                       always={always}
                       className="size-3.5 shrink-0"
@@ -821,7 +833,7 @@ export function RecipeForm({
         />
         <div
           ref={bodyRef}
-          className="grid flex-1 content-start gap-6 overflow-y-auto p-4"
+          className="grid flex-1 content-start gap-6 overflow-y-auto overscroll-contain p-4"
         >
           {draft ? (
             <p
@@ -1044,13 +1056,13 @@ export function RecipeForm({
                     </span>
                   </legend>
 
-                  <div className="divide-y">
+                  <div className="@container">
                     {lines.map((line, index) => {
                       if (isHeading(line)) {
                         return (
                           <div
                             key={line.key}
-                            className="flex items-center justify-between gap-2 py-1 pl-2"
+                            className="flex items-center justify-between gap-2 py-1 @max-md:border-b @max-md:py-3"
                           >
                             <div className="grid min-w-0 gap-0.5">
                               <span className="break-words font-medium text-sm">
@@ -1095,7 +1107,8 @@ export function RecipeForm({
                           key={line.key}
                           className={cn(
                             ROW_CLASS,
-                            flagged && 'bg-amber-500/10'
+                            NARROW_LINE_CLASS,
+                            flagged && '-mx-2 rounded-md bg-amber-500/10 px-2'
                           )}
                         >
                           <form.Field
@@ -1120,6 +1133,7 @@ export function RecipeForm({
                               >
                                 {(control) => (
                                   <IngredientPicker
+                                    className="@max-md:col-span-full"
                                     control={control}
                                     ingredients={allIngredients}
                                     usedIds={lines
@@ -1219,7 +1233,7 @@ export function RecipeForm({
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="text-muted-foreground"
+                            className="text-muted-foreground @max-md:col-start-3 @max-md:row-start-2"
                             aria-label={
                               ingredient
                                 ? t('recipes.form.line.remove', {
@@ -1233,7 +1247,7 @@ export function RecipeForm({
                           </Button>
 
                           {ingredient?.isProtein ? (
-                            <p className="-mt-1 order-2 col-span-full px-2 pb-1 text-muted-foreground text-xs">
+                            <p className="@max-md:order-none order-2 @max-md:col-span-1 col-span-full @max-md:col-start-2 @max-md:row-start-2 text-muted-foreground text-xs">
                               {family
                                 ? t('recipes.form.line.proteinWithFamily', {
                                     family: familyLabel(family)
@@ -1243,7 +1257,7 @@ export function RecipeForm({
                           ) : null}
 
                           {line.source ? (
-                            <div className="order-2 col-span-full grid grid-cols-[minmax(0,1fr)] gap-1.5 px-2 pb-1 text-xs">
+                            <div className="order-2 col-span-full grid grid-cols-[minmax(0,1fr)] gap-1.5 text-xs">
                               <p className="break-words text-muted-foreground">
                                 {t('recipes.form.line.fromRecipe', {
                                   text: line.source.text

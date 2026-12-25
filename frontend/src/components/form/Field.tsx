@@ -61,7 +61,12 @@ export function Field({
   const description = error ?? assistiveText
 
   return (
-    <div className={cn(inRow ? 'contents' : 'grid gap-1.5', className)}>
+    <div
+      className={cn(
+        inRow ? 'contents' : 'grid content-start gap-1.5',
+        className
+      )}
+    >
       <div className={inRow ? 'sr-only' : 'flex items-center gap-1.5'}>
         <label
           htmlFor={id}
@@ -83,7 +88,7 @@ export function Field({
           id={descriptionId}
           className={cn(
             'text-xs',
-            inRow && 'order-1 col-span-full px-2 pb-1',
+            inRow && 'order-1 col-span-full',
             error ? 'text-destructive' : 'text-muted-foreground'
           )}
         >
@@ -128,7 +133,7 @@ export function InfoTooltip({
         aria-label={t('form.moreAbout', {
           label
         })}
-        className="cursor-pointer rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4"
+        className="flex cursor-pointer rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4"
         onClick={(event) => {
           event.preventDefault()
           setOpen((wasOpen) => !wasOpen)

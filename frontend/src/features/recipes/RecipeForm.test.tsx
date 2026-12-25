@@ -444,20 +444,35 @@ describe('RecipeForm', () => {
     openStep('sides')
     pickSide('always', 'cole')
     pickSide('always', 'tortilla')
+    fireEvent.blur(sidePicker('always'))
     pickSide('varied', 'gräd')
-    expect(sidePicker('varied').value).toBe('')
+    // The added side stays in the open list, marked as added (#356).
+    const added = () =>
+      sideOptions().filter((name) =>
+        name?.includes(tk('recipes.sidePicker.added'))
+      )
+    expect(added()).toHaveLength(1)
+    expect(added()[0]).toContain('Grädde')
+    // Tapping it again doesn't add it twice.
+    fireEvent.click(
+      screen.getByRole('option', {
+        name: /^Grädde/
+      })
+    )
     fireEvent.blur(sidePicker('varied'))
+    expect(sidePicker('varied').value).toBe('')
     // A side in one list isn't offered in the other.
-    for (const list of [
-      'always',
-      'varied'
-    ] as const) {
-      fireEvent.focus(sidePicker(list))
-      const names = sideOptions()
-      expect(names.some((name) => name?.startsWith('Coleslaw'))).toBe(false)
-      expect(names.some((name) => name?.startsWith('Grädde'))).toBe(false)
+    const offered = (list: 'always' | 'varied', name: string) => {
+      type(sidePicker(list), name)
+      const found = screen
+        .queryAllByRole('option')
+        .some((option) => option.textContent?.startsWith(name))
+      type(sidePicker(list), '')
       fireEvent.blur(sidePicker(list))
+      return found
     }
+    expect(offered('varied', 'Coleslaw')).toBe(false)
+    expect(offered('always', 'Grädde')).toBe(false)
     fireEvent.click(sideRow('always', 'Tortillabröd').remove)
     type(sideRow('varied', 'Grädde').input, '1,5')
     save()
