@@ -78,8 +78,7 @@ def _model(stored: StoredRecipe) -> Recipe:
             "specialTags": list(stored.special_tags),
             "mainProteinIngredientId": main_protein(stored.main_protein_ingredient_id, stored.protein_ingredient_ids),
             "emoji": stored.emoji,
-            # TODO(#328): the stored value. Until then every recipe answers false, and the body's value is ignored.
-            "favourite": False,
+            "favourite": stored.favourite,
             "isSide": stored.is_side,
             "sides": [_side_json(side) for side in stored.sides],
         }
@@ -220,7 +219,7 @@ class RecipeService:
 
     async def create(self, household: Household, body: RecipeInput) -> Recipe:
         check_body(body, None)
-        fields = await self._fields(household, body)
+        fields = await self._fields(household, body, favourite=False)
         try:
             stored = await save_named(self._recipes.create(household.id, fields), duplicate=_duplicate(fields.name))
         except UnknownIngredientError:
@@ -235,9 +234,10 @@ class RecipeService:
         check_body(body, recipe_id)
         # Locked FOR UPDATE before anything else, so a main saved at the same moment that adds this recipe as a side
         # waits, and then sees whether it is still a side.
-        if await self._recipes.get_locked(household.id, recipe_id, for_change=True) is None:
+        current = await self._recipes.get_locked(household.id, recipe_id, for_change=True)
+        if current is None:
             raise not_found(NOT_FOUND)
-        fields = await self._fields(household, body)
+        fields = await self._fields(household, body, favourite=current.favourite)
         try:
             stored = await save_named(
                 self._recipes.update(household.id, recipe_id, fields),
@@ -289,7 +289,8 @@ class RecipeService:
             return f"Recipe is still used by ready-made meals in the freezer: {meals}."
         return IN_USE
 
-    async def _fields(self, household: Household, body: RecipeInput) -> RecipeFields:
+    async def _fields(self, household: Household, body: RecipeInput, *, favourite: bool) -> RecipeFields:
+        """The recipe to store. `favourite` is what it is when the body leaves it out."""
         # Each line's ingredient is locked FOR SHARE until the request ends, so its base unit can't change (and it
         # can't be deleted) between this check and the save: IngredientService waits for the lock before it counts
         # the recipes that use it. It also keeps the protein flags read here until the recipe is saved.
@@ -318,6 +319,7 @@ class RecipeService:
             special_tags=tuple(_special_tags(body)),
             main_protein_ingredient_id=choose_main_protein(body.main_protein_ingredient_id, proteins),
             emoji=_emoji(body),
+            favourite=favourite if body.favourite is None else body.favourite,
             is_side=body.is_side,
             sides=sides,
         )
