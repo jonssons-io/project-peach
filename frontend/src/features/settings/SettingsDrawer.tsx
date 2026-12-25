@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlusIcon } from 'lucide-react'
 import { type ReactNode, useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isNetworkFailure } from '@/api/problem'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { CheckboxField } from '@/components/form/CheckboxField'
 import { NumberField } from '@/components/form/NumberField'
@@ -137,6 +138,7 @@ function LoadedSettings({
       onSubmit={(values) => save.mutateAsync(values).then(() => undefined)}
       onCancel={onDone}
       saveFailed={save.isError}
+      offline={isNetworkFailure(save.error)}
       saveProblem={
         isCalendarAccessMissing(save.error)
           ? 'calendarAccessMissing'
@@ -338,6 +340,8 @@ type SettingsFormProps = {
   onSubmit: (values: HouseholdSettings) => Promise<void>
   onCancel: () => void
   saveFailed?: boolean
+  /** The save failed because there was no signal (#354). */
+  offline?: boolean
   /** Why a failed save was refused, when the backend said so. */
   saveProblem?: 'calendarAccessMissing' | 'calendarNotWritable'
   /** Shows the Google Calendar section. */
@@ -349,6 +353,7 @@ export function SettingsForm({
   onSubmit,
   onCancel,
   saveFailed = false,
+  offline = false,
   saveProblem,
   calendar
 }: SettingsFormProps) {
@@ -621,7 +626,9 @@ export function SettingsForm({
           >
             {saveProblem
               ? t(`settings.calendar.${saveProblem}`)
-              : t('settings.saveFailed')}
+              : offline
+                ? t('offline.notSaved')
+                : t('settings.saveFailed')}
           </p>
         ) : null}
         <form.Subscribe
