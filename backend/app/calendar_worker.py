@@ -101,7 +101,7 @@ async def _sync_household(household_id: str) -> None:
     from app.repositories.recipes import RecipeRepository
     from app.repositories.settings import SettingsRepository
     from app.services.calendar_sync import CalendarSyncService
-    from app.services.deps import get_clerk_client, get_google_calendar_client, thaw_moments_for
+    from app.services.deps import get_clerk_client, get_google_calendar_client, plan_service_for, thaw_moments_for
 
     async with async_session_factory() as session:
         service = CalendarSyncService(
@@ -114,6 +114,7 @@ async def _sync_household(household_id: str) -> None:
             get_google_calendar_client(),
             app_url=settings.app_url,
             thaw=thaw_moments_for(session),
+            plans=plan_service_for(session),
         )
         await service.sync(household_id)
         await session.commit()

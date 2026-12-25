@@ -26,7 +26,9 @@ from app.services.calendar_sync import (
     entry_event,
     entry_title,
     event_id,
+    side_entry_title,
 )
+from app.services.plans import SideDinner
 from app.services.settings import DEFAULT_SETTINGS
 from tests.clerk_helpers import FakeClerk
 from tests.google_helpers import FakeGoogle
@@ -153,6 +155,9 @@ class Setup:
         self.thaw_lines: dict[date, str] = {}
         thaw = MagicMock()
         thaw.calendar_lines = AsyncMock(side_effect=lambda household_id, today: dict(self.thaw_lines))
+        self.side_dinners: list[SideDinner] = []
+        plans = MagicMock()
+        plans.side_dinners = AsyncMock(side_effect=lambda household_id, today: list(self.side_dinners))
         self.service = CalendarSyncService(
             self.repo,
             self.settings,
@@ -163,6 +168,7 @@ class Setup:
             self.google,
             app_url=APP_URL + "/",
             thaw=thaw,
+            plans=plans,
         )
 
     def plan(self, *dinners: tuple[int, uuid.UUID | None, str] | tuple[int, uuid.UUID | None, str, str]) -> None:
@@ -192,6 +198,26 @@ def test_entry_title_has_the_emoji_the_recipe_and_the_side():
     assert entry_title("🐷", "Fläskfilé", []) == "🐷 Fläskfilé"
     assert entry_title(None, "Soppa", []) == "Soppa"
     assert entry_title("🐷", "Jerk Pork", ["Mos", "Coleslaw"]) == "🐷 Jerk Pork + Mos, Coleslaw"
+
+
+def test_the_title_of_a_day_that_only_makes_sides_says_what_is_left_over_and_what_to_make():
+    leftovers = SideDinner(TODAY, FLASKFILE, False, eats=("Jerk Pork", "Coleslaw"), makes=("Mos",))
+    freezer = SideDinner(TODAY, FLASKFILE, True, eats=("Jerk Pork", "Gryta"), makes=("Mos", "Ris"))
+
+    assert side_entry_title("🐷", leftovers) == "🐷 Rester: Jerk Pork, Coleslaw. Laga: Mos"
+    assert side_entry_title(None, freezer) == "Från frysen: Jerk Pork, Gryta. Laga: Mos, Ris"
+
+
+async def test_a_day_that_makes_sides_gets_an_entry_with_its_thaw_line():
+    setup = Setup()
+    setup.side_dinners = [SideDinner(TODAY, FLASKFILE, False, eats=("Fläskfilé",), makes=("Mos",))]
+    setup.thaw_lines = {TODAY: "Kom ihåg att tina 600 g bacon"}
+
+    await setup.sync()
+
+    assert setup.titles() == {_day(0): "🐷 Rester: Fläskfilé. Laga: Mos"}
+    [entry] = setup.google.in_calendar(FAMILY_CAL).values()
+    assert entry["description"].startswith("Kom ihåg att tina 600 g bacon")
 
 
 def test_entry_event_is_all_day_in_the_colour_linking_back_to_the_day():

@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, call
 import pytest
 
 from app.repositories.protocols import (
+    DaySide,
     EventFields,
     EventMeal,
     IngredientSideFields,
@@ -324,9 +325,16 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             ),
             # A flag left on a day that no longer cooks isn't shown.
             PlanDayFields(
-                day=tue, dinner=None, leftovers_servings=2, no_suitable_option=(LimitedTimeReason(max_minutes=5),)
+                day=tue,
+                dinner=None,
+                leftovers_servings=2,
+                no_suitable_option=(LimitedTimeReason(max_minutes=5),),
+                sides=(DaySide(broccoli.side, leftovers=True),),
+                sides_recipe_id=RECIPE_ID,
             ),
-            PlanDayFields(day=wed, dinner=None, leftovers_servings=4),
+            PlanDayFields(
+                day=wed, dinner=None, leftovers_servings=4, sides=(DaySide(broccoli.side),), sides_recipe_id=RECIPE_ID
+            ),
             PlanDayFields(day=thu, dinner=None),
             PlanDayFields(day=fri, dinner=None),
         ]
@@ -348,8 +356,9 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
     days = resp.json()["draft"]["days"]
     assert [day["noSuitableOption"] for day in days] == [None] * 5
     dinners = [day["dinner"] for day in days]
-    # A leftovers day shows its cooking day's sides, with what its own servings are of them (400 g with 4 servings of
-    # the stew), and a freezer day has none.
+    # Each leftovers day shows its own sides, with what its servings are of them (400 g with 4 servings of the stew):
+    # Tuesday eats the broccoli as leftovers, so Monday makes it for 6 + 2, and Wednesday makes its own. The freezer
+    # day's sides aren't picked yet.
     side = {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
     leftovers = {
         "recipeId": str(RECIPE_ID),
@@ -366,14 +375,14 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             "recipeName": "Gryta",
             "servings": 12,
             "side": side,
-            "sides": [{**side, "always": False, "amount": 1200.0, "leftovers": False}],
+            "sides": [{**side, "always": False, "amount": 800.0, "leftovers": False}],
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
             "extra": None,
         },
         {**leftovers, "servings": 2, "sides": [{**side, "always": False, "amount": 200.0, "leftovers": True}]},
-        {**leftovers, "servings": 4, "sides": [{**side, "always": False, "amount": 400.0, "leftovers": True}]},
+        {**leftovers, "servings": 4, "sides": [{**side, "always": False, "amount": 400.0, "leftovers": False}]},
         {
             "recipeId": str(RECIPE_ID),
             "recipeName": "Lasagne",
@@ -391,8 +400,11 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
     ]
 
 
-@pytest.mark.parametrize("source", [{"source_day": TODAY}, {"meal_ids": (MEAL_ID,)}])
-def test_a_leftovers_or_freezer_day_has_no_side_to_change(
+MEAL = EventMeal(id=MEAL_ID, recipe_id=RECIPE_ID, recipe_name="Gryta", servings=3)
+
+
+@pytest.mark.parametrize("source", [{"source_day": TODAY}, {"meal_ids": (MEAL_ID,), "meals": (MEAL,)}])
+def test_the_old_side_of_a_leftovers_or_freezer_day_cant_be_changed(
     client, local_auth_header, mock_plan_repository, mock_event_repository, source
 ):
     plan = _plan(

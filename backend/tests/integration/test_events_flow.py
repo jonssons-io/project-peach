@@ -497,7 +497,7 @@ def test_events_are_scoped_to_the_household(client, household, local_jwt_secret,
     assert resp.status_code == 422
 
 
-def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking_days_side(client, household, today):
+def test_event_days_say_why_they_are_empty_and_leftovers_days_make_their_own_side(client, household, today):
     _, headers = household
     # Gryta has a side, so the planner picks it. It is freezable, so a box of it can be eaten from the freezer.
     category = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": "Grönt"})
@@ -533,19 +533,19 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking
     plan = _plan(client, headers, d[0], d[4])
     days = {day["date"]: day for day in plan["days"]}
     assert days[d[0].isoformat()]["dinner"]["side"] == side
-    # The leftovers day shows the cooking day's side, and the freezer day has none.
+    # The leftovers day and the freezer day make the side themselves: a plain ingredient isn't eaten as leftovers.
     assert days[d[1].isoformat()]["dinner"] == {
         "recipeId": recipes["Gryta"],
         "recipeName": "Gryta",
         "servings": 4,
         "side": side,
-        "sides": [{**side, "always": False, "amount": None, "leftovers": True}],
+        "sides": [{**side, "always": False, "amount": None, "leftovers": False}],
         "leftoversOf": d[0].isoformat(),
         "fromFreezer": [],
         "packs": [],
         "extra": None,
     }
-    assert days[d[2].isoformat()]["dinner"]["side"] is None
+    assert days[d[2].isoformat()]["dinner"]["side"] == side
     assert [days[day.isoformat()]["noSuitableOption"] for day in d[:3]] == [None, None, None]
     # The event's limit is the reason, on an ordinary day and on a special day whose tagged recipe is too slow.
     assert days[d[3].isoformat()] == {
@@ -561,7 +561,7 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking
         "reasons": [{"rule": "limitedTime", "maxMinutes": 30, "side": None}]
     }
 
-    # Neither a leftovers day nor a freezer day has a side of its own to change; the cooking day has.
+    # The deprecated route changes only a cooking day's side, and the leftovers day keeps the one it makes itself.
     for day in (d[1], d[2]):
         resp = request(
             client,
@@ -577,7 +577,7 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking
     assert resp.status_code == 200, resp.text
     after = {day["date"]: day["dinner"] for day in resp.json()["days"]}
     assert after[d[0].isoformat()]["side"] is None
-    assert after[d[1].isoformat()]["side"] is None
+    assert after[d[1].isoformat()]["side"] == side
 
     # An event on a day that was flagged clears the flag: a no-dinner day is never No suitable option.
     limited = _list(client, headers, d[3], d[3])[0]

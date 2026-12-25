@@ -524,12 +524,17 @@ class PlanDay(Base):
     leftovers_of: Mapped[date | None] = mapped_column(Date, nullable=True)
     # A cooking day's extra servings that go to the freezer (024-leftover-days).
     extra_freezer_servings: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The recipe a leftovers day's or a freezer day's sides were picked for (037-leftovers-per-side). The sides count
+    # only while the day eats that recipe. Null on every other day, and until they are picked.
+    sides_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    # A dinner planned before 037 makes its sides for the extra that goes to the freezer too, until that extra changes.
+    sides_for_freezer: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
 
 class PlanDaySide(Base):
-    """One side of a planned dinner (036-several-sides): an ingredient or a side recipe. Shown only while it is one of
-    the dinner's recipe's sides (RecipeSide), which also has its amount and its place in the order. The row goes with
-    its day, and follows it into another plan."""
+    """One side of a planned dinner (036-several-sides), or of a leftovers day or a freezer day (037): an ingredient or
+    a side recipe. Shown only while it is one of the sides (RecipeSide) of the recipe the day cooks or eats, which also
+    has its amount and its place in the order. The row goes with its day, and follows it into another plan."""
 
     __tablename__ = "plan_day_sides"
     __table_args__ = (
@@ -560,6 +565,8 @@ class PlanDaySide(Base):
     household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
     ingredient_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     side_recipe_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    # The day eats the side as leftovers from its cooking day (037-leftovers-per-side). False when the day makes it.
+    leftovers: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
 
 class Event(Base):
