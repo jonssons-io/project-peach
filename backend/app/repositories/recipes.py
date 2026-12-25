@@ -1,4 +1,5 @@
-"""Recipe repository — concrete implementation (007-recipes, 010-recipe-tags-and-main-protein, 011-recipe-sides)."""
+"""Recipe repository — concrete implementation (007-recipes, 010-recipe-tags-and-main-protein, 011-recipe-sides,
+036-several-sides)."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, select, true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +25,7 @@ from app.repositories.protocols import (
     IngredientSideFields,
     InUseError,
     LockedRecipe,
+    MainSide,
     PreferredSideFields,
     RecipeFields,
     RecipeLineFields,
@@ -65,7 +67,7 @@ class _Children:
     main_protein_ingredient_id: UUID | None = None
     protein_ingredient_ids: list[UUID] = field(default_factory=list)
     special_tags: list[str] = field(default_factory=list)
-    sides: list[PreferredSideFields] = field(default_factory=list)
+    sides: list[MainSide] = field(default_factory=list)
 
 
 def _stored(row, children: _Children) -> StoredRecipe:
@@ -102,12 +104,20 @@ def _recipe_values(fields: RecipeFields) -> dict:
     }
 
 
-def _side_values(side: PreferredSideFields) -> dict:
+def side_columns(side: PreferredSideFields) -> dict:
+    """The columns that say which side a row is, in recipe_sides and plan_day_sides."""
     match side:
         case IngredientSideFields(ingredient_id=ingredient_id):
             return {"ingredient_id": ingredient_id, "side_recipe_id": None}
         case RecipeSideFields(recipe_id=recipe_id):
             return {"ingredient_id": None, "side_recipe_id": recipe_id}
+
+
+def side_of(ingredient_id: UUID | None, side_recipe_id: UUID | None) -> PreferredSideFields:
+    """The side a row of recipe_sides or plan_day_sides is."""
+    if ingredient_id is not None:
+        return IngredientSideFields(ingredient_id=ingredient_id)
+    return RecipeSideFields(recipe_id=side_recipe_id)
 
 
 class RecipeRepository:
@@ -214,8 +224,8 @@ class RecipeRepository:
     async def delete(self, household_id: str, recipe_id: UUID) -> bool:
         # The recipe's lines, tags and sides go with it, and so does every main's side that is this recipe (ON DELETE
         # CASCADE). Plan days keep their dinner's name, with recipe_id set to null (ON DELETE SET NULL (recipe_id),
-        # 014-plans): RecipeService has emptied the days from today on first. A day with this side recipe as its side
-        # loses it (ON DELETE SET NULL (side_recipe_id), 016-plan-day-sides). The foreign keys decide whether something
+        # 014-plans): RecipeService has emptied the days from today on first. A day with this side recipe among its
+        # sides loses it (ON DELETE CASCADE, 036-several-sides). The foreign keys decide whether something
         # else uses it, so a ready-made meal saved at the same moment still gives InUseError rather than a 500. The
         # savepoint keeps the request's transaction usable for the 409's detail.
         stmt = delete(Recipe).where(Recipe.id == recipe_id, Recipe.household_id == household_id).returning(Recipe.id)
@@ -246,11 +256,17 @@ class RecipeRepository:
         )
         return list(result.scalars())
 
-    async def names_with_ingredient_side(self, household_id: str, ingredient_id: UUID) -> list[str]:
+    async def names_with_ingredient_side(
+        self, household_id: str, ingredient_id: UUID, *, with_amount: bool = False
+    ) -> list[str]:
         result = await self._session.execute(
             select(Recipe.name)
             .join(RecipeSide, (RecipeSide.recipe_id == Recipe.id) & (RecipeSide.household_id == Recipe.household_id))
-            .where(Recipe.household_id == household_id, RecipeSide.ingredient_id == ingredient_id)
+            .where(
+                Recipe.household_id == household_id,
+                RecipeSide.ingredient_id == ingredient_id,
+                RecipeSide.amount.is_not(None) if with_amount else true(),
+            )
             .order_by(Recipe.name.collate(SORT_COLLATION), Recipe.id)
         )
         return list(result.scalars())
@@ -289,17 +305,26 @@ class RecipeRepository:
         for row in tags:
             children[row.recipe_id].special_tags.append(row.tag)
         sides = await self._session.execute(
-            select(RecipeSide.recipe_id, RecipeSide.ingredient_id, RecipeSide.side_recipe_id)
+            select(
+                RecipeSide.recipe_id,
+                RecipeSide.ingredient_id,
+                RecipeSide.side_recipe_id,
+                RecipeSide.always,
+                RecipeSide.servings,
+                RecipeSide.amount,
+            )
             .where(RecipeSide.household_id == household_id, RecipeSide.recipe_id.in_(recipe_ids))
             .order_by(RecipeSide.recipe_id, RecipeSide.position)
         )
         for row in sides:
-            side: PreferredSideFields = (
-                RecipeSideFields(recipe_id=row.side_recipe_id)
-                if row.ingredient_id is None
-                else IngredientSideFields(ingredient_id=row.ingredient_id)
+            children[row.recipe_id].sides.append(
+                MainSide(
+                    side=side_of(row.ingredient_id, row.side_recipe_id),
+                    always=row.always,
+                    servings=row.servings,
+                    amount=row.amount,
+                )
             )
-            children[row.recipe_id].sides.append(side)
         return children
 
     async def _insert_children(self, household_id: str, recipe_id: UUID, fields: RecipeFields) -> None:
@@ -325,7 +350,15 @@ class RecipeRepository:
             for position, tag in enumerate(fields.special_tags)
         ]
         sides = [
-            {"recipe_id": recipe_id, "household_id": household_id, "position": position, **_side_values(side)}
+            {
+                "recipe_id": recipe_id,
+                "household_id": household_id,
+                "position": position,
+                **side_columns(side.side),
+                "always": side.always,
+                "servings": side.servings,
+                "amount": side.amount,
+            }
             for position, side in enumerate(fields.sides)
         ]
         try:

@@ -23,7 +23,7 @@ class _Fixed(_Freezer):
 
     mode: FreezerMode = FreezerMode.LOOSE
 
-    def needs(self, recipe_id, servings, side=None):
+    def needs(self, recipe_id, servings, sides=()):
         return [Need(ingredient_id=ING, amount=servings * 100, mode=self.mode)]
 
 
@@ -32,7 +32,7 @@ def _pack(size: int, taken: int = 0) -> StoredFreezerPack:
 
 
 def _claim(day: date, servings: int = 4) -> _Claim:
-    return _Claim(plan_id=PLAN, day=day, recipe_id=RECIPE, servings=servings, side=None)
+    return _Claim(plan_id=PLAN, day=day, recipe_id=RECIPE, servings=servings, sides=())
 
 
 def _freezer(packs, held, mode=FreezerMode.LOOSE) -> _Fixed:

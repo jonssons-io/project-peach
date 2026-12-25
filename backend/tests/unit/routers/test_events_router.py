@@ -1,7 +1,9 @@
 """The event endpoints through the router, with real auth and mocked repositories. Today is 14 December 2026."""
 
 import uuid
+from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from unittest.mock import AsyncMock, call
 
 import pytest
@@ -11,11 +13,13 @@ from app.repositories.protocols import (
     EventMeal,
     IngredientSideFields,
     LimitedTimeReason,
+    MainSide,
     PlanDayFields,
     PlanDinnerFields,
     StoredEvent,
     StoredPlan,
 )
+from tests.unit.routers.test_plans_router import recipe
 
 EVENT_ID = uuid.UUID("3c9e2a7d-5b1f-4d8e-a2c6-9f0b7e1d4a58")
 MEAL_ID = uuid.UUID("7b2e4c1a-9d3f-4e8b-a6c5-2f1d0e9b8a73")
@@ -302,8 +306,10 @@ def test_a_note_only_change_proposes_nothing(client, local_auth_header, saved, m
 
 
 def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
-    client, local_auth_header, mock_plan_repository, mock_event_repository
+    client, local_auth_header, mock_plan_repository, mock_event_repository, mock_recipe_repository
 ):
+    broccoli = MainSide(IngredientSideFields(ingredient_id=BROCCOLI_ID), amount=Decimal(400))
+    mock_recipe_repository.list_for_household.return_value = [replace(recipe(RECIPE_ID, "Gryta"), sides=(broccoli,))]
     mon, tue, wed, thu, fri = (date(2026, 12, 14 + offset) for offset in range(5))
     plan = _plan(
         [
@@ -313,7 +319,7 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
                     recipe_id=RECIPE_ID,
                     recipe_name="Gryta",
                     servings=6,
-                    side=IngredientSideFields(ingredient_id=BROCCOLI_ID),
+                    sides=(IngredientSideFields(ingredient_id=BROCCOLI_ID),),
                 ),
             ),
             # A flag left on a day that no longer cooks isn't shown.
@@ -342,14 +348,13 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
     days = resp.json()["draft"]["days"]
     assert [day["noSuitableOption"] for day in days] == [None] * 5
     dinners = [day["dinner"] for day in days]
-    # A leftovers day shows its cooking day's side, and a freezer day has none.
+    # A leftovers day shows its cooking day's sides, with what its own servings are of them (400 g with 4 servings of
+    # the stew), and a freezer day has none.
     side = {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
-    sides = [{**side, "always": False, "amount": None}]
     leftovers = {
         "recipeId": str(RECIPE_ID),
         "recipeName": "Gryta",
         "side": side,
-        "sides": sides,
         "leftoversOf": "2026-12-14",
         "fromFreezer": [],
         "packs": [],
@@ -361,14 +366,14 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             "recipeName": "Gryta",
             "servings": 12,
             "side": side,
-            "sides": sides,
+            "sides": [{**side, "always": False, "amount": 1200.0}],
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
             "extra": None,
         },
-        {**leftovers, "servings": 2},
-        {**leftovers, "servings": 4},
+        {**leftovers, "servings": 2, "sides": [{**side, "always": False, "amount": 200.0}]},
+        {**leftovers, "servings": 4, "sides": [{**side, "always": False, "amount": 400.0}]},
         {
             "recipeId": str(RECIPE_ID),
             "recipeName": "Lasagne",
@@ -405,4 +410,4 @@ def test_a_leftovers_or_freezer_day_has_no_side_to_change(
 
     assert resp.status_code == 422
     assert "leftovers" in resp.json()["detail"]
-    mock_plan_repository.set_side.assert_not_awaited()
+    mock_plan_repository.set_sides.assert_not_awaited()

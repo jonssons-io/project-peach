@@ -4,6 +4,7 @@ each dinner's side, and the days' events."""
 import uuid
 from dataclasses import replace
 from datetime import date, timedelta
+from decimal import Decimal
 from random import Random
 
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from app.repositories.protocols import (
     IngredientSideFields,
     LimitedTimeReason,
+    MainSide,
     PlanDayFields,
     PlanDinnerFields,
     ProteinFamilyGapReason,
@@ -356,7 +358,8 @@ def _with_sides(candidates, side_recipes=SIDE_RECIPES, seed=1):
 
 
 def _sides(days):
-    return [day.dinner.side if day.dinner else None for day in days]
+    """Each day's one side, or None."""
+    return [day.dinner.sides[0] if day.dinner and day.dinner.sides else None for day in days]
 
 
 def test_a_dinner_without_preferred_sides_gets_none():
@@ -364,16 +367,27 @@ def test_a_dinner_without_preferred_sides_gets_none():
 
 
 def test_a_dinner_gets_one_of_its_sides():
-    pork = replace(PORK, sides=(IngredientSideFields(BROCCOLI), IngredientSideFields(RICE)))
+    pork = replace(
+        PORK,
+        sides=(
+            MainSide(IngredientSideFields(BROCCOLI)),
+            MainSide(IngredientSideFields(RICE)),
+        ),
+    )
 
     for seed in range(20):
-        assert _sides(_with_sides([pork], seed=seed))[0] in pork.sides
+        assert _sides(_with_sides([pork], seed=seed))[0] in {side.side for side in pork.sides}
 
 
 def test_a_side_that_reuses_an_ingredient_of_any_dinner_is_preferred():
     # Rice is on the tacos' lines, a day after the pork: the pork still prefers it over broccoli.
     pork = replace(
-        PORK, ingredient_ids=frozenset({POTATO}), sides=(IngredientSideFields(BROCCOLI), IngredientSideFields(RICE))
+        PORK,
+        ingredient_ids=frozenset({POTATO}),
+        sides=(
+            MainSide(IngredientSideFields(BROCCOLI)),
+            MainSide(IngredientSideFields(RICE)),
+        ),
     )
     tacos = replace(TACOS, ingredient_ids=frozenset({RICE}))
 
@@ -382,7 +396,13 @@ def test_a_side_that_reuses_an_ingredient_of_any_dinner_is_preferred():
 
 
 def test_a_side_recipe_reuses_an_ingredient_on_one_of_its_lines():
-    pork = replace(PORK, sides=(IngredientSideFields(BROCCOLI), RecipeSideFields(COLESLAW)))
+    pork = replace(
+        PORK,
+        sides=(
+            MainSide(IngredientSideFields(BROCCOLI)),
+            MainSide(RecipeSideFields(COLESLAW)),
+        ),
+    )
     tacos = replace(TACOS, ingredient_ids=frozenset({CABBAGE}))
 
     for seed in range(20):
@@ -391,8 +411,14 @@ def test_a_side_recipe_reuses_an_ingredient_on_one_of_its_lines():
 
 def test_a_side_picked_for_an_earlier_day_counts_as_needed():
     # The pork can only have coleslaw. Then the tacos prefer cabbage, which the coleslaw brings, over broccoli.
-    pork = replace(PORK, sides=(RecipeSideFields(COLESLAW),))
-    tacos = replace(TACOS, sides=(IngredientSideFields(BROCCOLI), IngredientSideFields(CABBAGE)))
+    pork = replace(PORK, sides=(MainSide(RecipeSideFields(COLESLAW)),))
+    tacos = replace(
+        TACOS,
+        sides=(
+            MainSide(IngredientSideFields(BROCCOLI)),
+            MainSide(IngredientSideFields(CABBAGE)),
+        ),
+    )
 
     for seed in range(20):
         assert _sides(_with_sides([pork, tacos], seed=seed)) == [
@@ -402,22 +428,81 @@ def test_a_side_picked_for_an_earlier_day_counts_as_needed():
 
 
 def test_without_a_reusing_side_any_of_them_can_be_picked():
-    pork = replace(PORK, sides=(IngredientSideFields(BROCCOLI), IngredientSideFields(RICE)))
+    pork = replace(
+        PORK,
+        sides=(
+            MainSide(IngredientSideFields(BROCCOLI)),
+            MainSide(IngredientSideFields(RICE)),
+        ),
+    )
 
     picked = {_sides(_with_sides([pork], seed=seed))[0] for seed in range(30)}
 
-    assert picked == set(pork.sides)
+    assert picked == {side.side for side in pork.sides}
 
 
 def test_a_day_without_a_dinner_keeps_none():
-    pork = replace(PORK, sides=(IngredientSideFields(BROCCOLI),))
+    pork = replace(PORK, sides=(MainSide(IngredientSideFields(BROCCOLI)),))
     days = [PlanDayFields(day=date(2026, 12, 14), dinner=None)]
 
     assert pick_sides(days, [pork], side_recipes={}, random=Random(1)) == days
 
 
+def _all_sides(days):
+    return [day.dinner.sides if day.dinner else None for day in days]
+
+
+def test_a_dinner_gets_every_always_served_side_and_one_varied_one():
+    # The recipe lists the varied ones first; the always served ones still come first on the dinner.
+    pork = replace(
+        PORK,
+        sides=(
+            MainSide(IngredientSideFields(BROCCOLI)),
+            MainSide(RecipeSideFields(COLESLAW), always=True, servings=5),
+            MainSide(IngredientSideFields(RICE)),
+            MainSide(IngredientSideFields(POTATO), always=True, amount=Decimal(400)),
+        ),
+    )
+
+    for seed in range(20):
+        [(first, second, varied)] = _all_sides(_with_sides([pork], seed=seed))
+        assert (first, second) == (RecipeSideFields(COLESLAW), IngredientSideFields(POTATO))
+        assert varied in (IngredientSideFields(BROCCOLI), IngredientSideFields(RICE))
+
+
+def test_only_always_served_sides_need_no_random_pick():
+    pork = replace(PORK, sides=(MainSide(RecipeSideFields(COLESLAW), always=True),))
+    days = [PlanDayFields(day=MONDAY, dinner=PlanDinnerFields(recipe_id=PORK.id, recipe_name=PORK.name, servings=4))]
+    random = Random(1)
+    before = random.getstate()
+
+    picked = pick_sides(days, [pork], side_recipes=SIDE_RECIPES, random=random)
+
+    assert _all_sides(picked) == [(RecipeSideFields(COLESLAW),)]
+    assert random.getstate() == before
+
+
+def test_an_always_served_side_of_a_later_dinner_counts_as_needed_for_an_earlier_pick():
+    # The tacos always have coleslaw, which brings cabbage, a day after the pork: the pork prefers cabbage.
+    pork = replace(PORK, sides=(MainSide(IngredientSideFields(BROCCOLI)), MainSide(IngredientSideFields(CABBAGE))))
+    tacos = replace(TACOS, sides=(MainSide(RecipeSideFields(COLESLAW), always=True),))
+
+    for seed in range(20):
+        assert _all_sides(_with_sides([pork, tacos], seed=seed)) == [
+            (IngredientSideFields(CABBAGE),),
+            (RecipeSideFields(COLESLAW),),
+        ]
+
+
 def test_the_same_seed_gives_the_same_sides():
-    pork = replace(PORK, sides=(IngredientSideFields(BROCCOLI), IngredientSideFields(RICE), RecipeSideFields(COLESLAW)))
+    pork = replace(
+        PORK,
+        sides=(
+            MainSide(IngredientSideFields(BROCCOLI)),
+            MainSide(IngredientSideFields(RICE)),
+            MainSide(RecipeSideFields(COLESLAW)),
+        ),
+    )
 
     assert _with_sides([pork], seed=7) == _with_sides([pork], seed=7)
 
@@ -511,11 +596,11 @@ def test_a_day_proposed_again_keeps_the_gaps_to_kept_days_on_both_sides():
 
 def test_only_the_days_proposed_again_get_a_new_side_and_kept_sides_count_as_needed():
     broccoli, rice = (IngredientSideFields(ingredient_id=uuid.uuid4()) for _ in range(2))
-    stew = replace(_recipe(8, "Gryta"), sides=(rice, broccoli))
-    fish = replace(_recipe(9, "Fisk"), sides=(rice, broccoli))
+    stew = replace(_recipe(8, "Gryta"), sides=(MainSide(rice), MainSide(broccoli)))
+    fish = replace(_recipe(9, "Fisk"), sides=(MainSide(rice), MainSide(broccoli)))
     days = [
         PlanDayFields(
-            day=MONDAY, dinner=PlanDinnerFields(recipe_id=stew.id, recipe_name="Gryta", servings=4, side=broccoli)
+            day=MONDAY, dinner=PlanDinnerFields(recipe_id=stew.id, recipe_name="Gryta", servings=4, sides=(broccoli,))
         ),
         PlanDayFields(day=TUESDAY, dinner=PlanDinnerFields(recipe_id=fish.id, recipe_name="Fisk", servings=4)),
         PlanDayFields(day=WEDNESDAY, dinner=None, leftovers_servings=4),
@@ -524,7 +609,7 @@ def test_only_the_days_proposed_again_get_a_new_side_and_kept_sides_count_as_nee
     for seed in range(5):
         with_sides = pick_sides(days, [stew, fish], side_recipes={}, random=Random(seed), only=[TUESDAY, WEDNESDAY])
         assert with_sides[0] == days[0]
-        assert with_sides[1].dinner.side == broccoli
+        assert with_sides[1].dinner.sides == (broccoli,)
         assert with_sides[2] == days[2]
 
 

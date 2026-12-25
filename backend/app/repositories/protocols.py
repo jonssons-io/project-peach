@@ -367,19 +367,34 @@ class UnknownSideError(Exception):
 
 @dataclass(frozen=True)
 class IngredientSideFields:
-    """A plain ingredient served as a side, with no amount."""
+    """Names a plain ingredient served as a side."""
 
     ingredient_id: UUID
 
 
 @dataclass(frozen=True)
 class RecipeSideFields:
-    """A side recipe served as a side."""
+    """Names a side recipe served as a side."""
 
     recipe_id: UUID
 
 
+# Which side it is, without how it is served: what a planned dinner stores of its sides.
 type PreferredSideFields = IngredientSideFields | RecipeSideFields
+
+
+@dataclass(frozen=True)
+class MainSide:
+    """One of a main's sides, as the recipe has it: always served, or one of those the planner varies between.
+
+    `servings` (a side recipe's, None for as many as the main's) and `amount` (a plain ingredient's) are for the main's
+    base servings. `amount` is None only for an ingredient saved before sides had amounts.
+    """
+
+    side: PreferredSideFields
+    always: bool = False
+    servings: int | None = None
+    amount: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -402,7 +417,7 @@ class RecipeFields:
     main_protein_ingredient_id: UUID | None
     emoji: str | None
     is_side: bool
-    sides: tuple[PreferredSideFields, ...]
+    sides: tuple[MainSide, ...]
 
 
 @dataclass(frozen=True)
@@ -491,8 +506,11 @@ class RecipeRepositoryProtocol(Protocol):
         """The names of the household's recipes that have this ingredient in a line, sorted A–Ö."""
         ...
 
-    async def names_with_ingredient_side(self, household_id: str, ingredient_id: UUID) -> list[str]:
-        """The names of the household's mains that have this ingredient as a preferred side, sorted A–Ö."""
+    async def names_with_ingredient_side(
+        self, household_id: str, ingredient_id: UUID, *, with_amount: bool = False
+    ) -> list[str]:
+        """The names of the household's mains that have this ingredient as a side, sorted A–Ö. With `with_amount`, only
+        those where the side has an amount."""
         ...
 
 
@@ -767,14 +785,14 @@ class FreezerMealRepositoryProtocol(Protocol):
 class PlanDinnerFields:
     """A planned dinner. `recipe_id` is None only on a past day whose recipe has been deleted.
 
-    `side` is one of the recipe's preferred sides, or None. Read from the database, it is None whenever the stored
-    side is no longer one of the recipe's sides.
+    `sides` are the recipe's sides served with it: the always served ones first, then the varied one, each in the
+    recipe's order. Read from the database, a stored side that is no longer one of the recipe's sides is left out.
     """
 
     recipe_id: UUID | None
     recipe_name: str
     servings: int
-    side: PreferredSideFields | None = None
+    sides: tuple[PreferredSideFields, ...] = ()
     # The extra servings that go to the freezer, as a planned box (#70). They are in `servings`' sense extra: the
     # API adds them to the dinner's servings.
     extra_freezer_servings: int | None = None
@@ -964,8 +982,10 @@ class PlanRepositoryProtocol(Protocol):
         onto the earlier days, which keep it once the recipe is gone."""
         ...
 
-    async def set_side(self, household_id: str, plan_id: UUID, day: date, side: PreferredSideFields | None) -> None:
-        """Store a day's side, or None for no side. The day must have a dinner."""
+    async def set_sides(
+        self, household_id: str, plan_id: UUID, day: date, sides: Sequence[PreferredSideFields]
+    ) -> None:
+        """Replace a day's sides. The day must have a dinner."""
         ...
 
     async def save_days(self, household_id: str, plan_id: UUID, days: Sequence[PlanDayFields]) -> None:
@@ -1070,12 +1090,12 @@ class StoredCalendarEntry:
 
 @dataclass(frozen=True)
 class PlannedDinner:
-    """A dinner of the active plan, for its calendar entry, with its side's name (None for no side)."""
+    """A dinner of the active plan, for its calendar entry, with its sides' names in the order the plan shows them."""
 
     day: date
     recipe_id: UUID | None
     recipe_name: str
-    side_name: str | None = None
+    side_names: tuple[str, ...] = ()
 
 
 class CalendarRepositoryProtocol(Protocol):

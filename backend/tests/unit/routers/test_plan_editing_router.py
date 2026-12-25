@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, call
 
 import pytest
 
-from app.repositories.protocols import PlanDayFields, PlanDinnerFields, StoredEvent
+from app.repositories.protocols import MainSide, PlanDayFields, PlanDinnerFields, StoredEvent
 from app.services.settings import DEFAULT_SETTINGS
 from app.weekdays import WEEKDAYS
 from tests.unit.routers.test_plans_router import (
@@ -40,7 +40,9 @@ def _dinner_path(day: date) -> str:
 
 
 def _dinner(recipe_id, name, servings=4, side=None) -> PlanDinnerFields:
-    return PlanDinnerFields(recipe_id=recipe_id, recipe_name=name, servings=servings, side=side)
+    return PlanDinnerFields(
+        recipe_id=recipe_id, recipe_name=name, servings=servings, sides=() if side is None else (side,)
+    )
 
 
 def _week():
@@ -300,7 +302,7 @@ def test_reroll_passes_over_a_recipe_deleted_or_made_a_side_meanwhile(
 def test_reroll_locks_the_plans_then_the_recipe_then_the_side(
     client, mock_plan_repository, mock_recipe_repository, local_auth_header, local_org_id
 ):
-    _recipes(mock_recipe_repository, replace(recipe(SOUP_ID, "Soppa"), sides=(COLESLAW,)))
+    _recipes(mock_recipe_repository, replace(recipe(SOUP_ID, "Soppa"), sides=(MainSide(COLESLAW),)))
     calls = MagicMock()
     calls.attach_mock(mock_plan_repository.lock_plans, "lock_plans")
     calls.attach_mock(mock_recipe_repository.get_locked, "get_locked")

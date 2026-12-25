@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -62,10 +63,10 @@ def event_id(household_id: str, day: date) -> str:
     return hashlib.sha256(f"{household_id}/{day.isoformat()}".encode()).hexdigest()[:32]
 
 
-def entry_title(emoji: str | None, recipe: str, side: str | None) -> str:
-    """The entry's title: the dinner's emoji, the recipe and its side, as "🐷 Fläskfilé + Coleslaw" (decided on #82).
-    Each name keeps its own capitalisation."""
-    title = recipe if side is None else f"{recipe} + {side}"
+def entry_title(emoji: str | None, recipe: str, sides: Sequence[str]) -> str:
+    """The entry's title: the dinner's emoji, the recipe and its sides, as "🐷 Fläskfilé + Mos, Coleslaw" (decided on
+    #82 and #337). Each name keeps its own capitalisation."""
+    title = f"{recipe} + {', '.join(sides)}" if sides else recipe
     return title if emoji is None else f"{emoji} {title}"
 
 
@@ -238,7 +239,7 @@ class CalendarSyncService:
         wanted: dict[date, _Wanted] = {}
         for dinner in dinners:
             emoji = emojis.get(dinner.recipe_id) if dinner.recipe_id else None
-            title = entry_title(emoji, dinner.recipe_name, dinner.side_name)
+            title = entry_title(emoji, dinner.recipe_name, dinner.side_names)
             link = f"{self._app_url}/?day={dinner.day.isoformat()}"
             event = entry_event(
                 day=dinner.day, title=title, color_id=calendar.color_id, link=link, thaw=thaw.get(dinner.day)

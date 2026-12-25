@@ -15,6 +15,8 @@ import pytest
 
 from app.generated.models import BaseUnit, FreezerMode
 from app.repositories.protocols import (
+    IngredientSideFields,
+    MainSide,
     RecipeLineFields,
     RecipeSideFields,
     StoredIngredient,
@@ -66,7 +68,7 @@ def replace_thaw(ingredient, days):
     return dataclasses.replace(ingredient, thaw_days_ahead=days)
 
 
-def _recipe(recipe_id, name, lines, *, servings=4, side=None):
+def _recipe(recipe_id, name, lines, *, servings=4, side=None, sides=()):
     return StoredRecipe(
         id=recipe_id,
         name=name,
@@ -81,13 +83,13 @@ def _recipe(recipe_id, name, lines, *, servings=4, side=None):
         main_protein_ingredient_id=None,
         emoji=None,
         is_side=side == "side",
-        sides=(),
+        sides=sides,
         protein_ingredient_ids=(),
     )
 
 
-def _dinner(day, recipe_id, servings=4, side=None):
-    return CookingDinner(plan_id=PLAN, day=day, recipe_id=recipe_id, servings=servings, side=side)
+def _dinner(day, recipe_id, servings=4, sides=()):
+    return CookingDinner(plan_id=PLAN, day=day, recipe_id=recipe_id, servings=servings, sides=sides)
 
 
 @dataclass
@@ -240,11 +242,30 @@ async def test_the_amount_is_rounded_up_to_a_whole_base_unit():
 async def test_a_side_recipes_freezable_lines_are_thawed_for_the_dinner_too():
     world = _world(at(D - timedelta(days=5), 12))
     world.recipes.append(_recipe(SIDE, "Köttbullar", [(MINCE, "200")], servings=4, side="side"))
-    world.dinners = [_dinner(D, WRAPS, servings=8, side=RecipeSideFields(recipe_id=SIDE))]
+    side = RecipeSideFields(recipe_id=SIDE)
+    world.recipes = [
+        dataclasses.replace(recipe, sides=(MainSide(side),)) if recipe.id == WRAPS else recipe
+        for recipe in world.recipes
+    ]
+    world.dinners = [_dinner(D, WRAPS, servings=8, sides=(side,))]
 
     wanted = await world.service().wanted(HOUSEHOLD, D - timedelta(days=5))
 
     assert wanted[at(D - timedelta(days=2), 18)].items == (ThawItem(D, "Köttfärs", "g", 400),)
+
+
+async def test_a_plain_side_with_an_amount_is_thawed_and_one_without_is_not():
+    world = _world(at(D - timedelta(days=5), 12))
+    side = IngredientSideFields(ingredient_id=MINCE)
+    world.dinners = [_dinner(D, WRAPS, servings=2, sides=(side,))]
+
+    async def mince(amount):
+        world.recipes = [_recipe(WRAPS, "Baconwraps", [(BACON, "100")], sides=(MainSide(side, amount=amount),))]
+        wanted = await world.service().wanted(HOUSEHOLD, D - timedelta(days=5))
+        return [item for reminder in wanted.values() for item in reminder.items if item.name == "Köttfärs"]
+
+    assert await mince(Decimal(300)) == [ThawItem(D, "Köttfärs", "g", 150)]
+    assert await mince(None) == []
 
 
 async def test_ingredients_due_at_the_same_moment_are_one_reminder_in_the_order_of_the_days():

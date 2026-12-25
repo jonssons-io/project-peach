@@ -12,6 +12,7 @@ from uuid import UUID
 from app.repositories.protocols import (
     IngredientSideFields,
     LimitedTimeReason,
+    MainSide,
     PlanDayFields,
     PlanDinnerFields,
     PreferredSideFields,
@@ -45,9 +46,9 @@ class Candidate:
     special_tags: tuple[str, ...] = ()
     protein_id: UUID | None = None
     family_id: UUID | None = None
-    # The ingredients on its lines, and its preferred sides in the order they are listed.
+    # The ingredients on its lines, and its sides in the order they are listed.
     ingredient_ids: frozenset[UUID] = frozenset()
-    sides: tuple[PreferredSideFields, ...] = ()
+    sides: tuple[MainSide, ...] = ()
     # Its tags: it can be cooked bigger for a leftovers day, and a box of it can go in the freezer (#70).
     leftover_friendly: bool = False
     freezable: bool = False
@@ -552,33 +553,40 @@ def pick_sides(
     only: Collection[date] | None = None,
 ) -> list[PlanDayFields]:
     """
-    One side for each dinner whose recipe has preferred sides, in date order; a dinner whose recipe has none gets
-    none.
+    The sides of each dinner, in date order: all of its recipe's always served sides, then one of its varied sides when
+    it has any. A dinner whose recipe has no sides gets none.
 
-    A side that reuses an ingredient the plan already needs is preferred: one on a line of any of the period's
-    dinners, or brought by a side picked for an earlier day. Among those, or among all the recipe's sides when none
-    reuses one, the pick is random, in the order the recipe lists them, so a seeded `random` gives the same sides.
-    `side_recipes` holds each side recipe's lines' ingredients.
+    A varied side that reuses an ingredient the plan already needs is preferred: one on a line of any of the period's
+    dinners, brought by an always served side of any of them, or by a varied side picked for an earlier day. Among
+    those, or among all the recipe's varied sides when none reuses one, the pick is random, in the order the recipe
+    lists them, so a seeded `random` gives the same sides. `side_recipes` holds each side recipe's lines' ingredients.
 
-    With `only`, just those days get a pick, when some days are proposed again: the other days keep their side, and
+    With `only`, just those days get a pick, when some days are proposed again: the other days keep their sides, and
     what their sides bring counts as needed. A leftovers day and a freezer day have no dinner of their own here, so
     they get no side.
     """
     by_id = {candidate.id: candidate for candidate in candidates}
     planned = [by_id.get(day.dinner.recipe_id) if day.dinner else None for day in days]
     needed: set[UUID] = set().union(*(recipe.ingredient_ids for recipe in planned if recipe is not None))
-    if only is not None:
-        for day in days:
-            if day.day not in only and day.dinner is not None and day.dinner.side is not None:
-                needed |= side_ingredients(day.dinner.side, side_recipes)
-    with_sides: list[PlanDayFields] = []
+    always: list[tuple[PreferredSideFields, ...]] = []
     for day, recipe in zip(days, planned, strict=True):
+        if only is not None and day.day not in only:
+            has = day.dinner.sides if day.dinner is not None else ()
+        else:
+            has = () if recipe is None else tuple(side.side for side in recipe.sides if side.always)
+        always.append(has)
+        for side in has:
+            needed |= side_ingredients(side, side_recipes)
+    with_sides: list[PlanDayFields] = []
+    for day, recipe, sides in zip(days, planned, always, strict=True):
         picks = only is None or day.day in only
         if not picks or day.dinner is None or recipe is None or not recipe.sides:
             with_sides.append(day)
             continue
-        reusing = [side for side in recipe.sides if side_ingredients(side, side_recipes) & needed]
-        side = random.choice(reusing or recipe.sides)
-        needed |= side_ingredients(side, side_recipes)
-        with_sides.append(replace(day, dinner=replace(day.dinner, side=side)))
+        if varied := [side.side for side in recipe.sides if not side.always]:
+            reusing = [side for side in varied if side_ingredients(side, side_recipes) & needed]
+            side = random.choice(reusing or varied)
+            needed |= side_ingredients(side, side_recipes)
+            sides = (*sides, side)
+        with_sides.append(replace(day, dinner=replace(day.dinner, sides=sides)))
     return with_sides

@@ -165,11 +165,9 @@ class Setup:
         )
 
     def plan(self, *dinners: tuple[int, uuid.UUID | None, str] | tuple[int, uuid.UUID | None, str, str]) -> None:
-        """Dinners by days from today, each with its side's name when it has one."""
+        """Dinners by days from today, each with its sides' names."""
         self.repo.dinners = [
-            PlannedDinner(
-                day=TODAY + timedelta(days=d[0]), recipe_id=d[1], recipe_name=d[2], side_name=(d[3:] or (None,))[0]
-            )
+            PlannedDinner(day=TODAY + timedelta(days=d[0]), recipe_id=d[1], recipe_name=d[2], side_names=tuple(d[3:]))
             for d in dinners
         ]
 
@@ -189,9 +187,10 @@ def _day(offset: int) -> str:
 
 
 def test_entry_title_has_the_emoji_the_recipe_and_the_side():
-    assert entry_title("🐷", "Fläskfilé", "Coleslaw") == "🐷 Fläskfilé + Coleslaw"
-    assert entry_title("🐷", "Fläskfilé", None) == "🐷 Fläskfilé"
-    assert entry_title(None, "Soppa", None) == "Soppa"
+    assert entry_title("🐷", "Fläskfilé", ["Coleslaw"]) == "🐷 Fläskfilé + Coleslaw"
+    assert entry_title("🐷", "Fläskfilé", []) == "🐷 Fläskfilé"
+    assert entry_title(None, "Soppa", []) == "Soppa"
+    assert entry_title("🐷", "Jerk Pork", ["Mos", "Coleslaw"]) == "🐷 Jerk Pork + Mos, Coleslaw"
 
 
 def test_entry_event_is_all_day_in_the_colour_linking_back_to_the_day():

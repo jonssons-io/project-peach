@@ -11,6 +11,7 @@ import pytest
 from app.repositories.protocols import (
     IngredientSideFields,
     LockedRecipe,
+    MainSide,
     PlanDayFields,
     PlanDinnerFields,
     RecipeLineFields,
@@ -562,16 +563,21 @@ COLESLAW = RecipeSideFields(recipe_id=COLESLAW_ID)
 SIDE_PATH = f"/api/v1/plans/{PLAN_ID}/days/2026-12-14/side"
 
 
+def _one(side) -> tuple:
+    return () if side is None else (side,)
+
+
 def locked(recipe_id: uuid.UUID, *, is_side: bool = False) -> LockedRecipe:
     return LockedRecipe(id=recipe_id, name="x", is_side=is_side, freezable=False)
 
 
 @pytest.mark.usefixtures("save_draft")
 def test_create_plan_gives_each_dinner_one_of_its_sides(client, mock_recipe_repository, local_auth_header):
-    pork = replace(recipe(PORK_ID, "Fläskfilé"), sides=(BROCCOLI, COLESLAW))
+    pork = replace(recipe(PORK_ID, "Fläskfilé"), sides=(MainSide(BROCCOLI), MainSide(COLESLAW)))
     coleslaw = replace(recipe(COLESLAW_ID, "Coleslaw"), is_side=True)
     mock_recipe_repository.list_for_planning.return_value = [pork]
     mock_recipe_repository.list_sides_for_planning.return_value = [coleslaw]
+    mock_recipe_repository.list_for_household.return_value = [coleslaw, pork]
 
     resp = client.post(
         "/api/v1/plans", json={"firstDay": "2026-12-14", "lastDay": "2026-12-14"}, headers=local_auth_header
@@ -593,15 +599,23 @@ def _side_plan(mock_plan_repository, *, side=None, days=None):
         ),
         PlanDayFields(
             day=date(2026, 12, 14),
-            dinner=PlanDinnerFields(recipe_id=PORK_ID, recipe_name="Fläskfilé", servings=4, side=side),
+            dinner=PlanDinnerFields(recipe_id=PORK_ID, recipe_name="Fläskfilé", servings=4, sides=_one(side)),
         ),
         PlanDayFields(day=date(2026, 12, 15), dinner=None),
     )
     mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), last_day=date(2026, 12, 15), days=days)
 
 
+def _main_sides(sides) -> tuple[MainSide, ...]:
+    """Varied sides without amounts, unless a MainSide says otherwise."""
+    return tuple(side if isinstance(side, MainSide) else MainSide(side) for side in sides)
+
+
 def _main_with_sides(mock_recipe_repository, *sides):
-    mock_recipe_repository.get.return_value = replace(recipe(PORK_ID, "Fläskfilé"), sides=sides)
+    """Fläskfilé with these sides, read on its own and in the household's list."""
+    main = replace(recipe(PORK_ID, "Fläskfilé"), sides=_main_sides(sides))
+    mock_recipe_repository.get.return_value = main
+    mock_recipe_repository.list_for_household.return_value = [main]
 
 
 @pytest.mark.parametrize(
@@ -631,7 +645,7 @@ def test_set_side_stores_one_of_the_recipes_sides(
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["id"] == str(PLAN_ID)
-    mock_plan_repository.set_side.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), side)
+    mock_plan_repository.set_sides.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), [side])
     calendar_sync.wake.assert_called_once_with(local_org_id)  # the side is in the day's calendar entry
 
 
@@ -644,7 +658,7 @@ def test_set_side_locks_the_plans_then_the_recipe_then_the_side_before_writing(
     calls = MagicMock()
     calls.attach_mock(mock_plan_repository.lock_plans, "lock_plans")
     calls.attach_mock(mock_recipe_repository.get_locked, "get_locked")
-    calls.attach_mock(mock_plan_repository.set_side, "set_side")
+    calls.attach_mock(mock_plan_repository.set_sides, "set_sides")
 
     resp = client.put(
         SIDE_PATH, json={"side": {"kind": "recipe", "recipeId": str(COLESLAW_ID)}}, headers=local_auth_header
@@ -656,7 +670,7 @@ def test_set_side_locks_the_plans_then_the_recipe_then_the_side_before_writing(
         call.lock_plans(local_org_id),
         call.get_locked(local_org_id, PORK_ID, for_change=False),
         call.get_locked(local_org_id, COLESLAW_ID, for_change=False),
-        call.set_side(local_org_id, PLAN_ID, date(2026, 12, 14), COLESLAW),
+        call.set_sides(local_org_id, PLAN_ID, date(2026, 12, 14), [COLESLAW]),
     ]
 
 
@@ -664,12 +678,13 @@ def test_set_side_to_null_removes_it(
     client, mock_plan_repository, mock_recipe_repository, local_auth_header, local_org_id
 ):
     _side_plan(mock_plan_repository, side=BROCCOLI)
+    _main_with_sides(mock_recipe_repository, BROCCOLI)
     mock_recipe_repository.get_locked.return_value = locked(PORK_ID)
 
     resp = client.put(SIDE_PATH, json={"side": None}, headers=local_auth_header)
 
     assert resp.status_code == 200, resp.text
-    mock_plan_repository.set_side.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), None)
+    mock_plan_repository.set_sides.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), [])
 
 
 def test_set_side_to_the_current_one_writes_nothing(
@@ -686,7 +701,7 @@ def test_set_side_to_the_current_one_writes_nothing(
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["days"][1]["dinner"]["side"] == {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
-    mock_plan_repository.set_side.assert_not_awaited()
+    mock_plan_repository.set_sides.assert_not_awaited()
     calendar_sync.wake.assert_not_called()
 
 
@@ -713,7 +728,7 @@ def test_set_side_that_isnt_one_of_the_recipes_sides_is_422(
 
     assert resp.status_code == 422
     assert resp.json()["detail"] == "side is not one of the preferred sides of Fläskfilé."
-    mock_plan_repository.set_side.assert_not_awaited()
+    mock_plan_repository.set_sides.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -733,7 +748,7 @@ def test_set_side_on_a_past_day_or_a_day_without_dinner_is_422(
 
     assert resp.status_code == 422
     assert resp.json()["detail"] == detail
-    mock_plan_repository.set_side.assert_not_awaited()
+    mock_plan_repository.set_sides.assert_not_awaited()
 
 
 def test_set_side_when_the_recipe_was_deleted_meanwhile_is_422(
@@ -778,35 +793,193 @@ def test_set_side_with_a_malformed_request_is_422(client, mock_plan_repository, 
     resp = client.put(path, json=body, headers=local_auth_header)
 
     assert resp.status_code == 422
-    mock_plan_repository.set_side.assert_not_awaited()
+    mock_plan_repository.set_sides.assert_not_awaited()
+
+
+# ───────── Several sides (#337) ─────────
+
+SIDES_PATH = f"{SIDE_PATH}s"
+MASH_ID = uuid.UUID("00000000-0000-4000-8000-0000000000c2")
+RICE = IngredientSideFields(ingredient_id=RICE_ID)
+MASH = RecipeSideFields(recipe_id=MASH_ID)
+
+
+def _ref(side) -> dict:
+    if isinstance(side, IngredientSideFields):
+        return {"kind": "ingredient", "ingredientId": str(side.ingredient_id)}
+    return {"kind": "recipe", "recipeId": str(side.recipe_id)}
+
+
+@pytest.fixture
+def jerk_pork(mock_plan_repository, mock_recipe_repository, mock_ingredient_repository):
+    """A main for 3 with broccoli and rice as varied sides, and mash and coleslaw (5 servings) always served. Answers
+    a function that gives the plan's 14 December dinner some sides."""
+    main = replace(
+        recipe(PORK_ID, "Jerk Pork"),
+        servings=3,
+        sides=(
+            MainSide(BROCCOLI, amount=Decimal(400)),
+            MainSide(MASH, always=True),
+            MainSide(RICE),
+            MainSide(COLESLAW, always=True, servings=5),
+        ),
+    )
+    mock_recipe_repository.get.return_value = main
+    mock_recipe_repository.list_for_household.return_value = [main]
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: locked(recipe_id)
+    mock_ingredient_repository.get_locked.return_value = MagicMock()
+
+    def day_with(*sides, servings=6):
+        dinner = PlanDinnerFields(recipe_id=PORK_ID, recipe_name="Jerk Pork", servings=servings, sides=sides)
+        _side_plan(mock_plan_repository, days=(PlanDayFields(day=date(2026, 12, 14), dinner=dinner),))
+
+    return day_with
+
+
+def _day_14(plan_json) -> dict:
+    return next(day for day in plan_json["days"] if day["date"] == "2026-12-14")["dinner"]
+
+
+def test_a_dinner_shows_every_side_with_what_the_day_makes_of_it(client, local_auth_header, jerk_pork):
+    jerk_pork(BROCCOLI, COLESLAW, MASH)
+
+    resp = client.put(
+        SIDES_PATH, json={"sides": [_ref(MASH), _ref(COLESLAW), _ref(BROCCOLI)]}, headers=local_auth_header
+    )
+
+    assert resp.status_code == 200, resp.text
+    dinner = _day_14(resp.json())
+    # The always served ones first, each group in the recipe's order: 3 portions cooked as 6 make 10 of the coleslaw.
+    assert dinner["sides"] == [
+        {**_ref(MASH), "always": True, "servings": 6.0},
+        {**_ref(COLESLAW), "always": True, "servings": 10.0},
+        {**_ref(BROCCOLI), "always": False, "amount": 800.0},
+    ]
+    assert dinner["side"] == _ref(BROCCOLI)
+
+
+def test_what_a_day_makes_can_be_fractional_and_a_side_without_an_amount_has_none(client, local_auth_header, jerk_pork):
+    jerk_pork(COLESLAW, RICE, servings=4)
+
+    dinner = _day_14(
+        client.put(SIDES_PATH, json={"sides": [_ref(COLESLAW), _ref(RICE)]}, headers=local_auth_header).json()
+    )
+
+    assert dinner["sides"] == [
+        {**_ref(COLESLAW), "always": True, "servings": 6.6667},
+        {**_ref(RICE), "always": False, "amount": None},
+    ]
+
+
+def test_side_is_null_on_a_dinner_with_only_always_served_sides(client, local_auth_header, jerk_pork):
+    jerk_pork(COLESLAW)
+
+    dinner = _day_14(client.put(SIDES_PATH, json={"sides": [_ref(COLESLAW)]}, headers=local_auth_header).json())
+
+    assert len(dinner["sides"]) == 1
+    assert dinner["side"] is None
 
 
 @pytest.mark.parametrize(
-    ("side", "shown"),
+    ("now", "sent"),
     [
-        (None, []),
-        (BROCCOLI, [{"kind": "ingredient", "ingredientId": str(BROCCOLI_ID), "always": False, "amount": None}]),
-        (COLESLAW, [{"kind": "recipe", "recipeId": str(COLESLAW_ID), "always": False, "servings": 4.0}]),
+        ((MASH, COLESLAW, BROCCOLI), [MASH, RICE]),
+        ((MASH, COLESLAW, BROCCOLI), []),
+        ((), [COLESLAW]),
+        # Two varied ones, after a recipe edit: either can go, and both can stay while another side changes.
+        ((BROCCOLI, RICE), [RICE]),
+        ((BROCCOLI, RICE), [BROCCOLI]),
+        ((BROCCOLI, RICE), [BROCCOLI, RICE, MASH]),
     ],
 )
-def test_a_dinners_sides_hold_its_one_side(client, mock_plan_repository, local_auth_header, side, shown):
-    """TODO(#337): every side, with its scaled amount."""
-    _side_plan(mock_plan_repository, side=side)
-    stored_plan = mock_plan_repository.get.return_value
-    mock_plan_repository.find_current.side_effect = lambda _, status, __: stored_plan if status == "active" else None
+def test_set_sides_replaces_the_days_sides(
+    client, mock_plan_repository, local_auth_header, local_org_id, calendar_sync, jerk_pork, now, sent
+):
+    jerk_pork(*now)
 
-    resp = client.get("/api/v1/plans/current", headers=local_auth_header)
+    resp = client.put(SIDES_PATH, json={"sides": [_ref(side) for side in sent]}, headers=local_auth_header)
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["active"]["days"][1]["dinner"]["sides"] == shown
+    mock_plan_repository.set_sides.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), sent)
+    calendar_sync.wake.assert_called_once_with(local_org_id)
 
 
-def test_set_sides_is_a_stub_until_it_is_built(client, local_auth_header):
-    """TODO(#337): replace with the operation's tests."""
-    body = {"sides": [{"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}]}
+def test_set_sides_to_the_ones_the_day_has_writes_nothing_and_ignores_what_a_read_side_also_holds(
+    client, mock_plan_repository, local_auth_header, calendar_sync, jerk_pork
+):
+    jerk_pork(MASH, BROCCOLI)
+    sides = [{**_ref(BROCCOLI), "always": True, "amount": 1}, {**_ref(MASH), "always": True, "servings": 6.0}]
 
-    assert client.put(f"{SIDE_PATH}s", json=body).status_code == 401
-    assert client.put(f"{SIDE_PATH}s", json=body, headers=local_auth_header).status_code == 501
+    resp = client.put(SIDES_PATH, json={"sides": sides}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    mock_plan_repository.set_sides.assert_not_awaited()
+    calendar_sync.wake.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("now", "sent", "detail"),
+    [
+        ((), [MASH, MASH], "sides[1] is already in the list. Each side is listed once."),
+        (
+            (),
+            [MASH, IngredientSideFields(ingredient_id=PORK_ID)],
+            "sides[1] is not one of the sides of Jerk Pork.",
+        ),
+        ((), [BROCCOLI, RICE], "A dinner has at most one varied side (one with always false on the recipe)."),
+        ((BROCCOLI,), [BROCCOLI, RICE], "A dinner has at most one varied side (one with always false on the recipe)."),
+    ],
+)
+def test_set_sides_that_break_the_rules_are_422(
+    client, mock_plan_repository, local_auth_header, jerk_pork, now, sent, detail
+):
+    jerk_pork(*now)
+
+    resp = client.put(SIDES_PATH, json={"sides": [_ref(side) for side in sent]}, headers=local_auth_header)
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == detail
+    mock_plan_repository.set_sides.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("now", "side", "sides"),
+    [
+        ((MASH, COLESLAW, BROCCOLI), None, [MASH, COLESLAW]),
+        ((MASH, COLESLAW, BROCCOLI), RICE, [MASH, COLESLAW, RICE]),
+        # An always served side the household removed isn't put back by a change of the varied one, only by itself.
+        ((MASH, BROCCOLI), RICE, [MASH, RICE]),
+        ((MASH, BROCCOLI), COLESLAW, [MASH, BROCCOLI, COLESLAW]),
+        ((BROCCOLI, RICE), None, []),
+    ],
+)
+def test_the_deprecated_set_side_changes_only_the_varied_side(
+    client, mock_plan_repository, local_auth_header, local_org_id, jerk_pork, now, side, sides
+):
+    jerk_pork(*now)
+
+    resp = client.put(SIDE_PATH, json={"side": side and _ref(side)}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    mock_plan_repository.set_sides.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), sides)
+
+
+def test_set_dinner_gives_the_always_served_sides_and_drops_one_deleted_meanwhile(
+    client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header
+):
+    mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: (
+        None if recipe_id == MASH_ID else locked(recipe_id)
+    )
+    mock_ingredient_repository.get_locked.return_value = MagicMock()
+    sides = (MainSide(MASH, always=True), MainSide(BROCCOLI), MainSide(COLESLAW, always=True))
+    _recipes(mock_recipe_repository, replace(recipe(SOUP_ID, "Soppa"), sides=sides))
+
+    resp = client.put(DINNER_PATH, json={"recipeId": str(SOUP_ID)}, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    [placed] = mock_plan_repository.save_days.await_args.args[2]
+    assert placed.dinner.sides == (COLESLAW, BROCCOLI)
 
 
 # ───────── getPlanLengthSuggestion ─────────
@@ -1079,7 +1252,7 @@ def _three_days(side=None):
         ),
         PlanDayFields(
             day=date(2026, 12, 14),
-            dinner=PlanDinnerFields(recipe_id=PORK_ID, recipe_name="Fläskfilé", servings=4, side=side),
+            dinner=PlanDinnerFields(recipe_id=PORK_ID, recipe_name="Fläskfilé", servings=4, sides=_one(side)),
         ),
         PlanDayFields(day=date(2026, 12, 15), dinner=None, no_suitable_option=()),
     )
@@ -1105,7 +1278,8 @@ def _recipes(mock_recipe_repository, *recipes):
 def _placed(day, recipe_id, name, servings, side=None):
     return [
         PlanDayFields(
-            day=day, dinner=PlanDinnerFields(recipe_id=recipe_id, recipe_name=name, servings=servings, side=side)
+            day=day,
+            dinner=PlanDinnerFields(recipe_id=recipe_id, recipe_name=name, servings=servings, sides=_one(side)),
         )
     ]
 
@@ -1207,6 +1381,7 @@ def test_set_dinner_to_the_recipe_the_day_has_changes_nothing(
     client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header, calendar_sync
 ):
     mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days(side=BROCCOLI))
+    _main_with_sides(mock_recipe_repository, BROCCOLI)
     _lockable(mock_recipe_repository, mock_ingredient_repository)
 
     resp = client.put(
@@ -1227,14 +1402,17 @@ def test_set_dinner_picks_a_side_that_reuses_what_the_other_days_need(
     _lockable(mock_recipe_repository, mock_ingredient_repository)
     _recipes(
         mock_recipe_repository,
-        replace(recipe(SOUP_ID, "Soppa"), sides=(IngredientSideFields(ingredient_id=RICE_ID), COLESLAW, BROCCOLI)),
+        replace(
+            recipe(SOUP_ID, "Soppa"),
+            sides=_main_sides([IngredientSideFields(ingredient_id=RICE_ID), COLESLAW, BROCCOLI]),
+        ),
     )
 
     resp = client.put(DINNER_PATH, json={"recipeId": str(SOUP_ID)}, headers=local_auth_header)
 
     assert resp.status_code == 200, resp.text
     [placed] = mock_plan_repository.save_days.await_args.args[2]
-    assert placed.dinner.side == BROCCOLI
+    assert placed.dinner.sides == (BROCCOLI,)
 
 
 def test_set_dinner_locks_the_plans_then_the_recipe_then_the_side_before_writing(
@@ -1242,7 +1420,7 @@ def test_set_dinner_locks_the_plans_then_the_recipe_then_the_side_before_writing
 ):
     mock_plan_repository.get.return_value = plan(first_day=date(2026, 12, 13), days=_three_days())
     _lockable(mock_recipe_repository, mock_ingredient_repository)
-    _recipes(mock_recipe_repository, replace(recipe(SOUP_ID, "Soppa"), sides=(COLESLAW,)))
+    _recipes(mock_recipe_repository, replace(recipe(SOUP_ID, "Soppa"), sides=(MainSide(COLESLAW),)))
     calls = MagicMock()
     calls.attach_mock(mock_plan_repository.lock_plans, "lock_plans")
     calls.attach_mock(mock_recipe_repository.get_locked, "get_locked")
@@ -1267,13 +1445,13 @@ def test_set_dinner_goes_without_a_side_that_was_deleted_meanwhile(
     mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: (
         locked(recipe_id) if recipe_id == SOUP_ID else None
     )
-    _recipes(mock_recipe_repository, replace(recipe(SOUP_ID, "Soppa"), sides=(COLESLAW,)))
+    _recipes(mock_recipe_repository, replace(recipe(SOUP_ID, "Soppa"), sides=(MainSide(COLESLAW),)))
 
     resp = client.put(DINNER_PATH, json={"recipeId": str(SOUP_ID)}, headers=local_auth_header)
 
     assert resp.status_code == 200, resp.text
     [placed] = mock_plan_repository.save_days.await_args.args[2]
-    assert placed.dinner.side is None
+    assert placed.dinner.sides == ()
 
 
 @pytest.mark.parametrize("recipe_id", [COLESLAW_ID, uuid.UUID("00000000-0000-4000-8000-0000000000ff")])
@@ -1370,7 +1548,8 @@ def _freezer_recipe(recipe_id, name, ingredient_id, amount, *, is_side=False, se
 
 def _cooks(day, recipe_id, name="Fläskfilé", *, servings=4, side=None):
     return PlanDayFields(
-        day=day, dinner=PlanDinnerFields(recipe_id=recipe_id, recipe_name=name, servings=servings, side=side)
+        day=day,
+        dinner=PlanDinnerFields(recipe_id=recipe_id, recipe_name=name, servings=servings, sides=_one(side)),
     )
 
 
@@ -1458,7 +1637,13 @@ def test_a_side_recipe_claims_its_packs_and_a_plain_ingredient_side_claims_none(
         _frozen(PEAS_ID, "loose"),
     ]
     mock_recipe_repository.list_for_household.return_value = [
-        _freezer_recipe(PORK_ID, "Fläskfilé", FILET_ID, 600, sides=[RecipeSideFields(recipe_id=side_id)]),
+        _freezer_recipe(
+            PORK_ID,
+            "Fläskfilé",
+            FILET_ID,
+            600,
+            sides=_main_sides([RecipeSideFields(recipe_id=side_id), IngredientSideFields(ingredient_id=PEAS_ID)]),
+        ),
         # 200 g of peas for 2 servings: 400 g at the dinner's 4.
         _freezer_recipe(side_id, "Ärtsallad", PEAS_ID, 200, is_side=True, servings=2),
     ]

@@ -38,8 +38,9 @@ from app.repositories.protocols import (
 from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
 from app.services.member_names import MemberNames
-from app.services.shopping_build import BIG, PLAIN_AMOUNT, QUANTUM, Wanted, WantedLine
+from app.services.shopping_build import BIG, PLAIN_AMOUNT, Wanted, WantedLine
 from app.services.shopping_leftovers import plan_carry
+from app.services.sides import QUANTUM
 
 NOT_FOUND = "Shopping list or item not found."
 TO_BUY = ShoppingItemStatus.TO_BUY.value

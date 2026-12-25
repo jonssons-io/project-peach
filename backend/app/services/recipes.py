@@ -3,6 +3,7 @@ sides."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from decimal import Decimal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -14,6 +15,7 @@ from app.repositories.protocols import (
     IngredientRepositoryProtocol,
     IngredientSideFields,
     InUseError,
+    MainSide,
     PlanRepositoryProtocol,
     PreferredSideFields,
     RecipeFields,
@@ -41,6 +43,7 @@ UNKNOWN_SIDE_INGREDIENT = "sides[{index}].ingredientId is not one of the househo
 UNKNOWN_SIDE_RECIPE = "sides[{index}].recipeId is not one of the household's recipes."
 SIDE_IS_A_MAIN = "sides[{index}].recipeId is a main, not a side. Only a recipe with isSide true can be a side."
 SIDE_IS_ITSELF = "sides[{index}].recipeId is the recipe itself. A recipe can't be its own side."
+SIDE_WITHOUT_AMOUNT = "sides[{index}].amount is required: how much of the ingredient goes with the recipe's servings."
 UNKNOWN_SIDE_SINCE = "A side is no longer one of the household's ingredients or side recipes."
 
 
@@ -55,13 +58,13 @@ def main_protein(chosen: UUID | None, proteins: tuple[UUID, ...]) -> UUID | None
     return proteins[0] if proteins else None
 
 
-def _side_json(side: PreferredSideFields) -> dict:
-    # TODO(#337): answer the stored always, servings and amount. Until then every side is varied, without amounts.
-    match side:
+def _side_json(side: MainSide) -> dict:
+    match side.side:
         case IngredientSideFields(ingredient_id=ingredient_id):
-            return {"kind": "ingredient", "ingredientId": ingredient_id, "always": False, "amount": None}
+            amount = None if side.amount is None else float(side.amount)
+            return {"kind": "ingredient", "ingredientId": ingredient_id, "always": side.always, "amount": amount}
         case RecipeSideFields(recipe_id=recipe_id):
-            return {"kind": "recipe", "recipeId": recipe_id, "always": False, "servings": None}
+            return {"kind": "recipe", "recipeId": recipe_id, "always": side.always, "servings": side.servings}
 
 
 def _model(stored: StoredRecipe) -> Recipe:
@@ -154,12 +157,42 @@ def choose_main_protein(chosen: UUID | None, proteins: list[UUID]) -> UUID | Non
 
 
 def _side_fields(side: IngredientSideInput | RecipeSideInput) -> PreferredSideFields:
-    # TODO(#337): save always, servings and amount. Until then they are accepted and dropped.
     match side:
         case IngredientSideInput():
             return IngredientSideFields(ingredient_id=side.ingredient_id)
         case RecipeSideInput():
             return RecipeSideFields(recipe_id=side.recipe_id)
+
+
+def merge_sides(
+    sides: Sequence[IngredientSideInput | RecipeSideInput], stored: Sequence[MainSide]
+) -> tuple[MainSide, ...]:
+    """The sides to store, from the body's and those the recipe already has (none for a new recipe). 422 for a plain
+    ingredient without an amount.
+
+    Two exceptions for the frontend that doesn't know the new fields yet, removed once it does (#338):
+    - A side sent without `always` is in the old form. It keeps what the recipe has stored for it, whatever else is
+      sent, and a new one is varied.
+    - An ingredient the recipe already has without an amount may stay without one.
+    """
+    known = {side.side: side for side in stored}
+    merged = []
+    for index, sent in enumerate(sides):
+        side = _side_fields(sent)
+        before = known.get(side)
+        if sent.always is None and before is not None:
+            merged.append(before)
+            continue
+        always = bool(sent.always)
+        if isinstance(sent, RecipeSideInput):
+            merged.append(MainSide(side=side, always=always, servings=sent.servings))
+            continue
+        if sent.amount is None and (before is None or before.amount is not None):
+            raise unprocessable(SIDE_WITHOUT_AMOUNT.format(index=index))
+        # From the float's shortest form, as for a line's amount.
+        amount = None if sent.amount is None else Decimal(repr(sent.amount))
+        merged.append(MainSide(side=side, always=always, amount=amount))
+    return tuple(merged)
 
 
 def check_sides(body: RecipeInput, recipe_id: UUID | None) -> None:
@@ -168,6 +201,8 @@ def check_sides(body: RecipeInput, recipe_id: UUID | None) -> None:
         raise unprocessable("sides must be empty when isSide is true. A side has no sides of its own.")
     seen: set[PreferredSideFields] = set()
     for index, side in enumerate(body.sides):
+        if side.always is None and "always" in side.model_fields_set:
+            raise unprocessable(f"sides[{index}].always must be true or false.")
         fields = _side_fields(side)
         if fields in seen:
             raise unprocessable(f"sides[{index}] is already in the recipe's sides. Each side is listed once.")
@@ -220,7 +255,7 @@ class RecipeService:
 
     async def create(self, household: Household, body: RecipeInput) -> Recipe:
         check_body(body, None)
-        fields = await self._fields(household, body)
+        fields = await self._fields(household, body, merge_sides(body.sides, ()))
         try:
             stored = await save_named(self._recipes.create(household.id, fields), duplicate=_duplicate(fields.name))
         except UnknownIngredientError:
@@ -237,7 +272,8 @@ class RecipeService:
         # waits, and then sees whether it is still a side.
         if await self._recipes.get_locked(household.id, recipe_id, for_change=True) is None:
             raise not_found(NOT_FOUND)
-        fields = await self._fields(household, body)
+        current = await self._recipes.get(household.id, recipe_id) if body.sides else None
+        fields = await self._fields(household, body, merge_sides(body.sides, current.sides if current else ()))
         try:
             stored = await save_named(
                 self._recipes.update(household.id, recipe_id, fields),
@@ -289,7 +325,7 @@ class RecipeService:
             return f"Recipe is still used by ready-made meals in the freezer: {meals}."
         return IN_USE
 
-    async def _fields(self, household: Household, body: RecipeInput) -> RecipeFields:
+    async def _fields(self, household: Household, body: RecipeInput, sides: tuple[MainSide, ...]) -> RecipeFields:
         # Each line's ingredient is locked FOR SHARE until the request ends, so its base unit can't change (and it
         # can't be deleted) between this check and the save: IngredientService waits for the lock before it counts
         # the recipes that use it. It also keeps the protein flags read here until the recipe is saved.
@@ -300,8 +336,7 @@ class RecipeService:
                 raise unprocessable(UNKNOWN_INGREDIENT.format(index=index))
             if ingredient.is_protein:
                 proteins.append(ingredient.id)
-        sides = tuple(_side_fields(side) for side in body.sides)
-        await self._lock_sides(household, sides)
+        await self._lock_sides(household, [side.side for side in sides])
         return RecipeFields(
             name=body.name,
             servings=body.servings,
@@ -322,7 +357,7 @@ class RecipeService:
             sides=sides,
         )
 
-    async def _lock_sides(self, household: Household, sides: tuple[PreferredSideFields, ...]) -> None:
+    async def _lock_sides(self, household: Household, sides: Sequence[PreferredSideFields]) -> None:
         """422 unless every side is one of the household's ingredients or side recipes.
 
         Each is locked FOR SHARE until the request ends: an ingredient so it can't be deleted, and a side recipe so it
