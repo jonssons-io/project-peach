@@ -2241,8 +2241,8 @@ components:
             The day's dinner, or null when the day has none: it has a `noDinner` event, no recipe could be placed
             there (see `noSuitableOption`), its recipe was deleted while the day was today or later, the household
             took its dinner away (`clearPlanDayDinner`) or moved it to another day (`swapPlanDays`), or it is a
-            leftovers day with nothing to eat (its cooking day has no dinner of its own or is outside the plan, or
-            its ready-made meals are gone).
+            leftovers day with nothing to eat (its cooking day has no dinner of its own, or is outside the plan and not
+            a hand-added day, or its ready-made meals are gone).
           oneOf:
             - $ref: '#/components/schemas/PlanDinner'
             - type: 'null'
@@ -2698,9 +2698,9 @@ components:
         - `noDinner`: the day has no dinner.
         - `needLeftovers`: the main isn't cooked, but the day can make sides (see **Sides on days that eat
           leftovers**). From a day, it eats that day's dinner, and the cooking day is cooked
-          bigger; the cooking day must be in the same plan, or in the plan it merges into (a draft's leftovers day
-          may eat from a day of the active plan that the merge keeps), otherwise the leftovers day has no dinner. From the
-          freezer, it eats the reserved meals. A leftovers day counts for no gap, and a day with a `noDinner` or
+          bigger. The cooking day must be in the same plan, in the plan it merges into (a draft's leftovers day may
+          eat from a day of the active plan that the merge keeps), or a hand-added day outside the plan (see
+          **Hand-added days**), otherwise the leftovers day has no dinner. From the freezer, it eats the reserved meals. A leftovers day counts for no gap, and a day with a `noDinner` or
           `needLeftovers` event is never flagged `noSuitableOption`.
         - `special`: the day's candidates are the mains with the event's tag among their special tags (compared like
           tags are), instead of the mains without a special tag.
@@ -2722,7 +2722,8 @@ components:
         no plan, it exists only while it has a dinner, and it looks like any other `PlanDay`. A hand-added dinner
         gets what any planned dinner gets: servings, sides, freezer packs (claimed like an active plan's cooking
         day, see **Freezer packs**), a Google Calendar entry and thaw reminders, and removing or replacing it gives
-        the packs back and removes the entry. Its extra is always `none`: no leftovers day and no ready-made box is
+        the packs back and removes the entry. Its extra is always `none` (null while a leftovers day eats from it, see
+        *Leftovers from a hand-added dinner* below): no leftovers day and no ready-made box is
         made around it, and a surplus from an oversized pack becomes its own servings, as for a recipe that is not
         **Shopping lists** (#76, not built yet): a hand-added dinner is a plan day like any other for them. Which list it
         lands on is decided by the shopping-list contract, which must read the hand-added days next to the active
@@ -2763,7 +2764,22 @@ components:
         active plan's own days after the period. `keepHandAddedDinners` and the replacing only concern hand-added
         days from today on: past ones stay as history in every case. A hand-added day that ends up between the
         merged plan's
-        first and last day becomes an ordinary day of it, in place of an empty gap day. The gap rules look at
+        first and last day becomes an ordinary day of it, in place of an empty gap day.
+
+        *Leftovers from a hand-added dinner.* A plan's leftovers day can eat from a hand-added dinner outside the
+        plan, by its `needLeftovers` event (a dinner added by hand the day before the plan starts, say). It is a
+        leftovers day like any other: it has a dinner, with sides of its own, and its `leftoversOf` is a date outside
+        the plan. The hand-added dinner is cooked bigger for the active plan's leftovers days, and shows it everywhere,
+        `listPlanDays` included: its `servings`, its sides' amounts and its packs are for both days, and its `extra` is
+        null, as on any day that an event takes leftovers from. A draft's leftovers day shows its dinner too, but the
+        hand-added day shows the servings for it only once the draft is confirmed, as a day of the active plan does.
+        When the hand-added dinner is given another recipe, the leftovers day eats that one. When it is taken away,
+        the leftovers day has no dinner and no sides, as when any cooking day is emptied, and nothing is bought or
+        taken from the freezer for it. When a plan's own day takes over its date, the leftovers day eats what that day
+        cooks, and has no dinner when that day cooks nothing. The planner itself never makes a leftovers day of a
+        hand-added dinner.
+
+        The gap rules look at
         hand-added days both ways, like at an active plan's days: a draft's gaps look back at them before its
         period and forward at them after it, and `listSlotCandidates` and `listDayCandidates` count them next to
         the plan's other days.
