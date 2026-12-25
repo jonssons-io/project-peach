@@ -1,7 +1,6 @@
 import { client } from '@/api/generated/client.gen'
 import type { UnusedBought } from '@/api/generated/types.gen'
 import { MEMBER_YOU } from '@/api/mock-ids'
-import { withSides } from '@/api/mock-sides-bridge'
 import { addDays, today as todayDay } from '@/features/plan/dates'
 
 /** True when VITE_MOCK_API=true: endpoints the backend lacks are faked in memory. */
@@ -187,8 +186,15 @@ export async function createMockApi(
     createMockHandler(ingredientData, {
       inUse: ingredientInUse,
       usage: (id) => ({
-        recipeLines: recipes.filter((r) =>
-          r.lines.some((l) => l.ingredientId === id)
+        recipeLines: recipes.filter(
+          (r) =>
+            r.lines.some((l) => l.ingredientId === id) ||
+            r.sides.some(
+              (s) =>
+                s.kind === 'ingredient' &&
+                s.ingredientId === id &&
+                s.amount !== null
+            )
         ).length,
         packs: packs.filter((p) => p.ingredientId === id).length
       })
@@ -226,7 +232,7 @@ export async function createMockApi(
     for (const handle of handlers) {
       const mocked = await handle(request.clone())
       if (!mocked) continue
-      if (!change || !mocked.ok) return withSides(mocked)
+      if (!change || !mocked.ok) return mocked
       const answer = await withUnusedBought(mocked, shopping.sync)
       // Like the backend, a saved change to the plan's dinners or to a list
       // reaches every open phone (#238).
@@ -236,7 +242,7 @@ export async function createMockApi(
       ) {
         options.onShoppingChanged?.()
       }
-      return withSides(answer.response)
+      return answer.response
     }
     return undefined
   }

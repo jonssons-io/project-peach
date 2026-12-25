@@ -34,8 +34,12 @@ export function RecipeDrawer({
   const { t } = useTranslation()
   // A side recipe, or a side's main, replaces the target until the drawer
   // opens again.
-  const [side, setSide] = useState<string>()
-  const recipeId = side ?? target?.recipeId
+  const [opened, setOpened] = useState<{
+    recipeId: string
+    /** What a side is made for, with its main; a main has its own. */
+    servings?: number
+  }>()
+  const { recipeId, servings } = opened ?? target ?? {}
   const recipe = useQuery({
     ...recipeQueryOptions(recipeId ?? ''),
     enabled: !!recipeId
@@ -44,7 +48,7 @@ export function RecipeDrawer({
   const families = useQuery(proteinFamiliesQueryOptions())
   const recipes = useQuery(recipesQueryOptions())
   const setOpen = (next: boolean) => {
-    if (!next) setSide(undefined)
+    if (!next) setOpened(undefined)
     onOpenChange(next)
   }
 
@@ -55,7 +59,7 @@ export function RecipeDrawer({
       title={recipe.data?.name ?? t('planForms.recipeDrawer.titleFallback')}
       // A recipe opened from the target: a side, or a side's main (#73).
       description={
-        side
+        opened
           ? recipe.data?.isSide
             ? t('planForms.recipeDrawer.side')
             : undefined
@@ -90,8 +94,13 @@ export function RecipeDrawer({
             ingredients={ingredients.data}
             families={families.data ?? []}
             recipes={recipes.data ?? []}
-            initialServings={side ? undefined : target?.servings}
-            onOpenRecipe={setSide}
+            initialServings={servings}
+            onOpenRecipe={(id, sideServings) =>
+              setOpened({
+                recipeId: id,
+                servings: sideServings
+              })
+            }
           />
         )}
       </div>

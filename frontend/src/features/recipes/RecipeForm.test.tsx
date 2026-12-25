@@ -129,8 +129,38 @@ function type(element: HTMLElement, value: string) {
   })
 }
 
-/** The side picker, told apart from the ingredient lines' pickers. */
-const sidePicker = () => control(tk('recipes.form.sides.label'))
+/** A list's side picker, told apart from the ingredient lines' pickers. */
+const sidePicker = (list: 'always' | 'varied' = 'always') =>
+  control(tk(`recipes.form.sides.${list}.label`))
+
+/** The rows of the sides picked in a list, by name. */
+const sideRow = (list: 'always' | 'varied', name: string) => {
+  const row = within(
+    screen.getByRole('list', {
+      name: tk(`recipes.form.sides.${list}.picked`)
+    })
+  )
+    .getAllByRole('listitem')
+    .find((item) => item.textContent?.startsWith(name))
+  if (!row) throw new Error(`no row for ${name}`)
+  return {
+    input: within(row).getByRole('textbox') as HTMLInputElement,
+    remove: within(row).getByRole('button', {
+      name: tk('recipes.sidePicker.remove', {
+        name
+      })
+    })
+  }
+}
+
+function pickSide(list: 'always' | 'varied', name: string) {
+  const picker = sidePicker(list)
+  fireEvent.focus(picker)
+  type(picker, name)
+  fireEvent.keyDown(picker, {
+    key: 'Enter'
+  })
+}
 
 function sideOptions() {
   return within(
@@ -379,35 +409,24 @@ describe('RecipeForm', () => {
     const { onSubmit } = renderForm({
       recipe: recipe(REC_SCHNITZEL, 'Schnitzel')
     })
-    const picker = sidePicker()
-    fireEvent.focus(picker)
-    type(picker, 'cole')
-    fireEvent.keyDown(picker, {
-      key: 'Enter'
-    })
-    type(picker, 'tortilla')
-    fireEvent.keyDown(picker, {
-      key: 'Enter'
-    })
-    type(picker, 'gräd')
-    fireEvent.keyDown(picker, {
-      key: 'Enter'
-    })
-    // Picked sides leave the options and the input is cleared.
-    expect(picker.value).toBe('')
-    expect(sideOptions().some((name) => name?.startsWith('Coleslaw'))).toBe(
-      false
-    )
-    const chips = screen.getByRole('list', {
-      name: tk('recipes.sidePicker.pickedLabel')
-    })
-    fireEvent.click(
-      within(chips).getByRole('button', {
-        name: tk('recipes.sidePicker.remove', {
-          name: 'Tortillabröd'
-        })
-      })
-    )
+    pickSide('always', 'cole')
+    pickSide('always', 'tortilla')
+    pickSide('varied', 'gräd')
+    expect(sidePicker('varied').value).toBe('')
+    fireEvent.blur(sidePicker('varied'))
+    // A side in one list isn't offered in the other.
+    for (const list of [
+      'always',
+      'varied'
+    ] as const) {
+      fireEvent.focus(sidePicker(list))
+      const names = sideOptions()
+      expect(names.some((name) => name?.startsWith('Coleslaw'))).toBe(false)
+      expect(names.some((name) => name?.startsWith('Grädde'))).toBe(false)
+      fireEvent.blur(sidePicker(list))
+    }
+    fireEvent.click(sideRow('always', 'Tortillabröd').remove)
+    type(sideRow('varied', 'Grädde').input, '1,5')
     save()
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
@@ -417,36 +436,70 @@ describe('RecipeForm', () => {
       sides: [
         {
           kind: 'recipe',
-          recipeId: REC_COLESLAW
+          recipeId: REC_COLESLAW,
+          always: true,
+          servings: null
         },
         {
           kind: 'ingredient',
-          ingredientId: ING_GRADDE
+          ingredientId: ING_GRADDE,
+          always: false,
+          amount: 1.5
         }
       ]
     })
   })
 
-  it('takes off the last side with backspace in the empty input', () => {
-    renderForm({
+  it('fills a side recipe’s servings with the main’s until changed by hand (#338)', async () => {
+    const { onSubmit } = renderForm({
+      recipe: recipe(REC_SCHNITZEL, 'Schnitzel')
+    })
+    pickSide('always', 'cole')
+    pickSide('always', 'bearn')
+    expect(sideRow('always', 'Coleslaw').input.value).toBe('4')
+    type(sideRow('always', 'Coleslaw').input, '5')
+    type(
+      screen.getAllByLabelText(
+        new RegExp(`^${tk('recipes.form.servings.label')}`)
+      )[0],
+      '3'
+    )
+    expect(sideRow('always', 'Coleslaw').input.value).toBe('5')
+    expect(sideRow('always', 'Bearnaisesås').input.value).toBe('3')
+    save()
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(
+      onSubmit.mock.calls[0][0].sides.map(
+        (side) => side.kind === 'recipe' && side.servings
+      )
+    ).toEqual([
+      5,
+      null
+    ])
+  })
+
+  it('asks for the amount of a side saved before sides had one (#338)', async () => {
+    const { onSubmit } = renderForm({
       recipe: recipe(REC_SCHNITZEL, 'Schnitzel', {
         sides: [
           {
             kind: 'ingredient',
-            ingredientId: ING_BACON
+            ingredientId: ING_BACON,
+            always: false,
+            amount: null
           }
         ]
       })
     })
-    expect(screen.getByText('Bacon')).toBeTruthy()
-    fireEvent.keyDown(sidePicker(), {
-      key: 'Backspace'
-    })
+    save()
     expect(
-      screen.queryByRole('list', {
-        name: tk('recipes.sidePicker.pickedLabel')
-      })
-    ).toBeNull()
+      await screen.findByText(tk('recipes.form.line.amountInvalid'))
+    ).toBeTruthy()
+    expect(onSubmit).not.toHaveBeenCalled()
+    type(sideRow('varied', 'Bacon').input, '140')
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
   })
 
   it('saves a side without sides, hiding the side picker', async () => {
@@ -455,7 +508,16 @@ describe('RecipeForm', () => {
         sides: [
           {
             kind: 'recipe',
-            recipeId: REC_COLESLAW
+            recipeId: REC_COLESLAW,
+            always: true,
+            servings: null
+          },
+          // One without its amount doesn't stop a side being saved.
+          {
+            kind: 'ingredient',
+            ingredientId: ING_BACON,
+            always: true,
+            amount: null
           }
         ]
       })
@@ -468,7 +530,7 @@ describe('RecipeForm', () => {
     fireEvent.click(kind(tk('recipes.form.kinds.side.label')))
     expect(
       screen.queryByRole('combobox', {
-        name: tk('recipes.form.sides.label')
+        name: tk('recipes.form.sides.always.label')
       })
     ).toBeNull()
     save()

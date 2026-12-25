@@ -27,7 +27,7 @@ import type {
   Plan,
   PlanDay,
   PlanDayExtraInput,
-  PlanDaySideInput,
+  PlanDaySidesInput,
   PlanDinner,
   PlanExtra,
   PlanInput,
@@ -81,8 +81,8 @@ export function keepsHandAdded(plan: Plan): boolean {
   return plan.keepHandAddedDinners ?? true
 }
 
-/** A day's new side: one of its recipe's preferred sides, or none (#73). */
-export type PlanDaySide = PlanDaySideInput
+/** All of a day's sides, from its recipe's preferred ones (#73, #338). */
+export type PlanDaySides = PlanDaySidesInput
 
 /**
  * The household's plans that still matter: the active plan until its last

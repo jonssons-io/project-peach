@@ -132,6 +132,7 @@ const day = (date: string, recipeId: string): PlanDay => ({
     fromFreezer: [],
     packs: [],
     side: null,
+    sides: [],
     extra: null
   },
   noSuitableOption: null,

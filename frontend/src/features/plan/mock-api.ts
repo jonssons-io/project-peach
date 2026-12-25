@@ -20,10 +20,11 @@
 // what's left. The planner doesn't prefer covered recipes yet; the picker
 // ranks by coverage and can keep proteins with an unclaimed pack.
 //
-// Sides (#73): each cooking day gets one of its recipe's preferred sides,
-// preferring one that reuses an ingredient the plan already needs, and keeps
-// it on later reads and edits while the day keeps its recipe. A leftovers
-// day has its cooking day's side; a freezer day has none.
+// Sides (#73, #338): each cooking day gets every side its recipe is always
+// served with and one of the varied ones, preferring one that reuses an
+// ingredient the plan already needs, and keeps them on later reads and edits
+// while the day keeps its recipe. A leftovers day has its cooking day's
+// sides; a freezer day has none.
 //
 // Leftover days (#71): a leftover-friendly dinner has an `extra`, where its
 // extra servings go: a day within FRIDGE_DAYS after it, the freezer, or
@@ -41,12 +42,23 @@ import {
 import type { FreezerPack } from '@/features/freezer/api'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Ingredient } from '@/features/ingredients/api'
-import type { PreferredSide, Recipe } from '@/features/recipes/api'
+import {
+  type PreferredSide,
+  type Recipe,
+  type SideRef,
+  sideKey
+} from '@/features/recipes/api'
 import {
   pickMainProtein,
   proteinIngredients,
   sameTag
 } from '@/features/recipes/protein'
+import {
+  planSide,
+  sameSide,
+  sideLines,
+  sideRef
+} from '@/features/recipes/sides'
 import { readMockSettings } from '@/features/settings/mock-api'
 import { type HouseholdSettings, WEEKDAYS } from '@/features/settings/settings'
 import {
@@ -56,7 +68,7 @@ import {
   type Plan,
   type PlanDay,
   type PlanDayExtra,
-  type PlanDaySide,
+  type PlanDaySides,
   type PlanExtra,
   type PlanPeriod,
   type PlanSwap,
@@ -162,9 +174,8 @@ type GenerateOptions = {
    */
   refreeze?: Set<string>
   /**
-   * Sides to keep, by date (#73). A day keeps its side while it cooks the
-   * same recipe and the side is still one of the recipe's; otherwise it
-   * gets a new one.
+   * Sides to keep, by date (#73). A day keeps its sides while it cooks the
+   * same recipe and they are still the recipe's; otherwise it gets new ones.
    */
   sides?: Map<string, KeptSide>
   random?: () => number
@@ -192,17 +203,10 @@ export type KeptExtra = {
   choice: PlanDayExtra
 }
 
-/** A day's side, with the recipe it was picked for. */
+/** A day's sides, with the recipe they were picked for. */
 export type KeptSide = {
   recipeId: string | null
-  side: PreferredSide | null
-}
-
-/** Whether two sides are the same ingredient or recipe. */
-export function sameSide(a: PreferredSide, b: PreferredSide): boolean {
-  return a.kind === 'ingredient'
-    ? b.kind === 'ingredient' && a.ingredientId === b.ingredientId
-    : b.kind === 'recipe' && a.recipeId === b.recipeId
+  sides: SideRef[]
 }
 
 /**
@@ -218,10 +222,11 @@ function usableSides(recipe: Recipe, recipes: Recipe[]): PreferredSide[] {
 }
 
 /**
- * Gives each cooking day one of its recipe's sides (#73), in date order:
- * a kept side when it still fits, otherwise a random one, preferring one
- * that reuses an ingredient the plan already needs (the dinners' and the
- * sides picked so far). Leftovers days get their cooking day's side.
+ * Gives each cooking day its recipe's sides (#73, #338), in date order: the
+ * kept ones that still fit, otherwise every always side and a random varied
+ * one, preferring one that reuses an ingredient the plan already needs (the
+ * dinners', their always sides' and the varied sides picked so far).
+ * Leftovers days get their cooking day's sides.
  */
 function pickSides<D extends Pick<PlanDay, 'date' | 'dinner'>>(
   days: D[],
@@ -234,47 +239,79 @@ function pickSides<D extends Pick<PlanDay, 'date' | 'dinner'>>(
     (day) =>
       day.dinner && !day.dinner.leftoversOf && !day.dinner.fromFreezer.length
   )
-  const needed = new Set(
-    cooking.flatMap(
-      (day) =>
-        recipeOf(day.dinner?.recipeId ?? '')?.lines.map(
-          (line) => line.ingredientId
-        ) ?? []
+  const ingredientsOf = (side: PreferredSide, main: Recipe) =>
+    sideLines(side, main, main.servings, recipes).map(
+      (line) => line.ingredientId
     )
+  const needed = new Set(
+    cooking.flatMap((day) => {
+      const recipe = recipeOf(day.dinner?.recipeId ?? '')
+      if (!recipe) return []
+      return [
+        ...recipe.lines.map((line) => line.ingredientId),
+        ...usableSides(recipe, recipes)
+          .filter((side) => side.always)
+          .flatMap((side) => ingredientsOf(side, recipe))
+      ]
+    })
   )
-  const ingredientsOf = (side: PreferredSide) =>
-    side.kind === 'ingredient'
-      ? [
-          side.ingredientId
-        ]
-      : (recipeOf(side.recipeId)?.lines.map((line) => line.ingredientId) ?? [])
 
   for (const day of cooking) {
     if (!day.dinner) continue
     const recipe = recipeOf(day.dinner.recipeId ?? '')
-    const options = recipe ? usableSides(recipe, recipes) : []
-    const keep = kept.get(day.date)
-    let side: PreferredSide | null
-    if (
-      keep &&
-      keep.recipeId === day.dinner.recipeId &&
-      (keep.side === null ||
-        options.some((option) => keep.side && sameSide(option, keep.side)))
-    ) {
-      side = keep.side
-    } else {
-      const reusing = options.filter((option) =>
-        ingredientsOf(option).some((id) => needed.has(id))
-      )
-      const pool = reusing.length > 0 ? reusing : options
-      side = pool[Math.floor(random() * pool.length)] ?? null
+    if (!recipe) {
+      day.dinner.sides = []
+      day.dinner.side = null
+      continue
     }
-    day.dinner.side = side
-    if (side) for (const id of ingredientsOf(side)) needed.add(id)
+    const options = usableSides(recipe, recipes)
+    const always = options.filter((side) => side.always)
+    const varied = options.filter((side) => !side.always)
+    const keep = kept.get(day.date)
+    const keeps =
+      keep?.recipeId === day.dinner.recipeId ? keep.sides : undefined
+    const isKept = (option: PreferredSide) =>
+      !!keeps?.some((side) => sameSide(option, side))
+    // Several when an always side was made varied on the recipe (#337).
+    let chosen = varied.filter(isKept)
+    // Only a new dinner gets one picked: a side taken off the recipe is
+    // gone from the day, and one added later doesn't join it.
+    if (!keeps) {
+      const reusing = varied.filter((option) =>
+        ingredientsOf(option, recipe).some((id) => needed.has(id))
+      )
+      const pool = reusing.length > 0 ? reusing : varied
+      chosen = pool.length
+        ? [
+            pool[Math.floor(random() * pool.length)]
+          ]
+        : []
+    }
+    const { servings } = day.dinner
+    day.dinner.sides = [
+      ...always.filter((side) => !keeps || isKept(side)),
+      ...chosen
+    ].map((side) => planSide(side, recipe, servings))
+    // Deprecated, but still in the answer: the first varied side.
+    day.dinner.side = chosen[0] ? sideRef(chosen[0]) : null
+    for (const side of chosen) {
+      for (const id of ingredientsOf(side, recipe)) needed.add(id)
+    }
   }
   for (const day of days) {
     if (!day.dinner?.leftoversOf) continue
     const cooked = days.find((d) => d.date === day.dinner?.leftoversOf)
+    // The same sides, in the leftovers day's own amounts.
+    const recipe = recipeOf(day.dinner.recipeId ?? '')
+    const { servings } = day.dinner
+    day.dinner.sides = (cooked?.dinner?.sides ?? []).flatMap((served) => {
+      const side = recipe?.sides.find((s) => sameSide(s, served))
+      return recipe && side
+        ? [
+            planSide(side, recipe, servings)
+          ]
+        : []
+    })
     day.dinner.side = cooked?.dinner?.side ?? null
   }
 }
@@ -724,6 +761,7 @@ export function generateDays(
         fromFreezer,
         packs: [],
         side: null,
+        sides: [],
         extra: null
       },
       noSuitableOption: null
@@ -769,6 +807,7 @@ export function generateDays(
                 fromFreezer,
                 packs: [],
                 side: null,
+                sides: [],
                 extra: null
               }
             : null,
@@ -789,6 +828,7 @@ export function generateDays(
                 fromFreezer: [],
                 packs: [],
                 side: null,
+                sides: [],
                 extra: null
               }
             : null,
@@ -810,6 +850,7 @@ export function generateDays(
           fromFreezer: [],
           packs: [],
           side: null,
+          sides: [],
           extra: null
         },
         noSuitableOption: null
@@ -861,6 +902,7 @@ export function generateDays(
               fromFreezer: [],
               packs: [],
               side: null,
+              sides: [],
               extra: extraFor(date, picked)
             }
           : null,
@@ -1036,7 +1078,7 @@ function keepExtras(plan: Plan): Map<string, KeptExtra> {
   )
 }
 
-/** Each cooking day's side, for keeping it with its recipe (#73). */
+/** Each cooking day's sides, for keeping them with its recipe (#73). */
 function keepSides(plan: Plan): Map<string, KeptSide> {
   return new Map(
     plan.days.flatMap((day) =>
@@ -1046,14 +1088,56 @@ function keepSides(plan: Plan): Map<string, KeptSide> {
               day.date,
               {
                 recipeId: day.dinner.recipeId,
-                // A plan from before #73 has no side yet: pick one.
-                side: day.dinner.side
+                sides: day.dinner.sides
               }
             ] as const
-          ].filter(([, kept]) => kept.side !== undefined)
+          ]
         : []
     )
   )
+}
+
+/**
+ * Why a day can't have the sides `wanted` (#338), of the recipe's `options`.
+ * Varied sides it already has (`current`) may all stay.
+ */
+function sidesProblem(
+  wanted: SideRef[],
+  options: PreferredSide[],
+  current: SideRef[]
+): string | undefined {
+  if (!Array.isArray(wanted)) return 'sides is required.'
+  if (new Set(wanted.map(sideKey)).size !== wanted.length) {
+    return 'a side is listed twice.'
+  }
+  const picked = wanted.map((side) =>
+    options.find((option) => sameSide(option, side))
+  )
+  if (picked.includes(undefined)) {
+    return 'every side must be one of the recipe’s preferred sides.'
+  }
+  const varied = picked.filter((side) => side && !side.always)
+  return varied.length > 1 &&
+    !varied.every((side) => side && current.some((c) => sameSide(c, side)))
+    ? 'only one varied side can be served.'
+    : undefined
+}
+
+/**
+ * The day's sides (`current`) after the deprecated route sets `side`: its
+ * always sides stay, and `side` takes the place of every varied one. An
+ * always side it already has changes nothing.
+ */
+function withVariedSide(
+  current: NonNullable<PlanDay['dinner']>['sides'],
+  side: SideRef | null
+): SideRef[] {
+  if (!side) return current.filter((s) => s.always)
+  if (current.some((s) => s.always && sameSide(s, side))) return current
+  return [
+    ...current.filter((s) => s.always),
+    side
+  ]
 }
 
 /** The events on `date`. */
@@ -1248,7 +1332,7 @@ export function createPlanMockHandler({
       day?.dinner?.recipeId ?? null,
       day?.dinner?.leftoversOf ?? null,
       day?.dinner?.fromFreezer?.length ?? 0,
-      day?.dinner?.side ?? null,
+      day?.dinner?.sides.map(sideKey) ?? [],
       day?.dinner?.extra?.use ?? null,
       day?.dinner?.extra?.date ?? null,
       day?.noSuitableOption ?? null
@@ -1652,14 +1736,14 @@ export function createPlanMockHandler({
             })
           }
         }
-        // Each dinner takes its side along (#73).
+        // Each dinner takes its sides along (#73).
         const sides = keepSides(plan)
-        const fromSide = sides.get(from)
-        const toSide = sides.get(to)
+        const fromSides = sides.get(from)
+        const toSides = sides.get(to)
         sides.delete(from)
         sides.delete(to)
-        if (fromSide) sides.set(to, fromSide)
-        if (toSide) sides.set(from, toSide)
+        if (fromSides) sides.set(to, fromSides)
+        if (toSides) sides.set(from, toSides)
         return Response.json(
           commit(
             {
@@ -1742,7 +1826,7 @@ export function createPlanMockHandler({
           }
         }
       }
-      // A copy has its recipe, servings and side, and an extra of none: no
+      // A copy has its recipe, servings and sides, and an extra of none: no
       // leftovers day is made on it.
       const noExtras = new Map<string, KeptExtra>(
         [
@@ -1955,9 +2039,9 @@ export function createPlanMockHandler({
     }
 
     // The empty-slot picker (#65): a day's candidates, and placing one.
-    // And a day's side (#73).
+    // And a day's sides (#73).
     const dayMatch = pathname.match(
-      /^\/api\/v1\/plans\/([^/]+)\/days\/([^/]+)\/(candidates|dinner|side|extra)$/
+      /^\/api\/v1\/plans\/([^/]+)\/days\/([^/]+)\/(candidates|dinner|sides|side|extra)$/
     )
     if (dayMatch) {
       const planId = decodeURIComponent(dayMatch[1])
@@ -2024,27 +2108,40 @@ export function createPlanMockHandler({
           }) satisfies SlotCandidate[]
         )
       }
-      if (dayMatch[3] === 'side' && method === 'PUT') {
-        const { side } = (await request.json()) as PlanDaySide
+      if (
+        (dayMatch[3] === 'sides' || dayMatch[3] === 'side') &&
+        method === 'PUT'
+      ) {
+        const body = await request.json()
         const day = plan.days.find((d) => d.date === date)
+        // The deprecated route (until #346) changes only the varied side.
+        const wanted =
+          dayMatch[3] === 'sides'
+            ? (body as PlanDaySides).sides
+            : withVariedSide(
+                day?.dinner?.sides ?? [],
+                (
+                  body as {
+                    side: SideRef | null
+                  }
+                ).side
+              )
         const recipe = recipes().find((r) => r.id === day?.dinner?.recipeId)
         const error =
           notEditable(plan, date) ??
           (dayAllows(kindOn(plan, date, events())).side
             ? undefined
             : `${date} doesn't cook a recipe of its own`) ??
-          (side === null ||
-          (recipe &&
-            usableSides(recipe, recipes()).some((option) =>
-              sameSide(option, side)
-            ))
-            ? undefined
-            : 'side must be one of the recipe’s preferred sides.')
+          sidesProblem(
+            wanted,
+            recipe ? usableSides(recipe, recipes()) : [],
+            day?.dinner?.sides ?? []
+          )
         if (error) return problem(422, 'Unprocessable Entity', error)
         const sides = keepSides(plan)
         sides.set(date, {
           recipeId: recipe?.id ?? '',
-          side
+          sides: wanted
         })
         return Response.json(
           commit({

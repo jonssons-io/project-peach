@@ -911,7 +911,9 @@
       "addCondition": "Lägg till villkor",
       "removeDinner": "Ta bort middagen",
       "changeSide": "Byt tillbehör",
-      "noSide": "Inget tillbehör",
+      "alwaysSides": "Tillbehör",
+      "variedSides": "Tillval",
+      "noVariedSide": "Inget tillval",
       "leftovers": "Rester"
     },
     "extra": {
@@ -923,7 +925,8 @@
       "change": "Ändra rester: {{text}}"
     },
     "side": {
-      "srPrefix": "Tillbehör:"
+      "srPrefix": "Tillbehör:",
+      "srPrefixVaried": "Tillval:"
     },
     "condition": {
       "kindWithSummary": "{{kind}}: {{summary}}",
@@ -1044,6 +1047,7 @@
     "proteinPrefix": "Protein: ",
     "tagsPrefix": "Taggar: ",
     "recipeSuffix": " (recept)",
+    "sideServings": "{{servings}} port.",
     "minutesShort": "{{minutes}} min",
     "errors": {
       "saveFailed": "Det gick inte att spara. Försök igen.",
@@ -1110,6 +1114,7 @@
       "backToServings": "Tillbaka till {{servings}}",
       "ingredients": "Ingredienser",
       "sides": "Tillbehör",
+      "variedSides": "Tillval",
       "sideFor": "Tillbehör till",
       "noMains": "Inget recept har det som tillbehör än. Lägg till det under Tillbehör på ett huvudrecept.",
       "instructions": "Gör så här",
@@ -1128,7 +1133,6 @@
       "listLabel": "Tillbehör",
       "kindRecipe": "Recept",
       "kindIngredient": "Ingrediens",
-      "pickedLabel": "Valda tillbehör",
       "remove": "Ta bort {{name}}",
       "removeUnnamed": "Ta bort tillbehöret"
     },
@@ -1249,9 +1253,18 @@
         "hint": "Flera proteiner: markera huvudproteinet. Bara det sprids ut i planen, så bacon som smaksättning stoppar inte en kycklingrätt."
       },
       "sides": {
-        "label": "Tillbehör",
-        "assistiveText": "En ingrediens eller ett recept som går att servera till",
-        "info": "Planeringen lägger till ett av dem, helst ett som använder något som redan står på inköpslistan."
+        "always": {
+          "label": "Tillbehör",
+          "assistiveText": "Serveras varje gång",
+          "info": "Planeringen lägger alltid till alla. Mängderna gäller för receptets portioner och räknas om med middagen.",
+          "picked": "Valda tillbehör"
+        },
+        "varied": {
+          "label": "Tillval",
+          "assistiveText": "Ett av dem väljs varje gång",
+          "info": "Planeringen väljer helst ett som använder något som redan står på inköpslistan.",
+          "picked": "Valda tillval"
+        }
       },
       "emoji": {
         "invalid": "Välj en emoji, eller skriv in en egen.",

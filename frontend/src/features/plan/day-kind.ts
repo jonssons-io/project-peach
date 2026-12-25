@@ -34,7 +34,7 @@ export type DayActions = {
   reroll: boolean
   /** A recipe can be placed on it (`setPlanDayDinner`). */
   pick: boolean
-  /** Its side can change (`setPlanDaySide`). */
+  /** Its side can change (`setPlanDaySides`). */
   side: boolean
   /**
    * Its extra servings can go somewhere else (`setPlanDayExtra`), when the

@@ -33,6 +33,7 @@ import {
   type Recipe,
   recipesQueryOptions
 } from '@/features/recipes/api'
+import { sideRef } from '@/features/recipes/sides'
 import {
   clearScope,
   currentPlansQueryOptions,
@@ -476,12 +477,12 @@ function PlanDays({
       planId: plan.id,
       date
     })
-  const onSetSide = (date: string, side: PreferredSide | null) =>
+  const onSetSides = (date: string, sides: PreferredSide[]) =>
     edit.run({
       kind: 'side',
       planId: plan.id,
       date,
-      side
+      sides: sides.map(sideRef)
     })
   const editError = editErrorKey(edit.state, plan)
 
@@ -521,7 +522,7 @@ function PlanDays({
             date
           })
         }
-        onSetSide={onSetSide}
+        onSetSides={onSetSides}
         onSetExtra={(date, extra) =>
           edit.run({
             kind: 'extra',

@@ -34,7 +34,6 @@ import {
   type RecipeDraft,
   recipeQueryOptions,
   recipesQueryOptions,
-  sideKey,
   useDeleteRecipe,
   useSaveRecipe
 } from './api'
@@ -44,13 +43,12 @@ import {
   FavouriteIcon,
   RecipeProteinInfo,
   RecipeTagIcons,
-  SideIcon,
   SpecialTagChips
 } from './RecipeDetails'
 import { RecipeEditor } from './RecipeEditor'
 import { SERVINGS_LIMITS } from './RecipeForm'
-import { sideName } from './SidePicker'
-import { formatAmount, scaleAmount } from './scale'
+import { SideList } from './SideList'
+import { formatAmount, formatServingCount, scaleAmount } from './scale'
 
 type FrameProps = {
   title: ReactNode
@@ -420,9 +418,9 @@ export function RecipeView({
   initialServings?: number
   /**
    * Opens a side recipe, or a side's main, in place instead of going to its
-   * page.
+   * page. A side comes with the servings that go with this recipe's.
    */
-  onOpenRecipe?: (recipeId: string) => void
+  onOpenRecipe?: (recipeId: string, servings?: number) => void
 }) {
   const { t } = useTranslation()
   const servingsId = useId()
@@ -440,10 +438,19 @@ export function RecipeView({
 
   const options = Array.from(
     {
-      length: Math.max(SERVINGS_LIMITS.max, recipe.servings, servings)
+      length: Math.max(
+        SERVINGS_LIMITS.max,
+        recipe.servings,
+        Math.floor(servings)
+      )
     },
     (_, i) => i + 1
   )
+  // A side opened from its main may be for 6,7 servings (#338).
+  if (initialServings && !options.includes(initialServings)) {
+    options.push(initialServings)
+    options.sort((x, y) => x - y)
+  }
 
   return (
     <article className="grid gap-6">
@@ -465,7 +472,7 @@ export function RecipeView({
                 key={n}
                 value={n}
               >
-                {n}
+                {formatServingCount(n)}
               </option>
             ))}
           </select>
@@ -534,66 +541,26 @@ export function RecipeView({
         </ul>
       </section>
 
-      {recipe.sides.length > 0 ? (
-        <section
-          aria-labelledby={`${servingsId}-sides`}
-          className="grid gap-2"
-        >
-          <h3
-            id={`${servingsId}-sides`}
-            className="font-medium text-muted-foreground text-sm uppercase tracking-wide"
-          >
-            {t('recipes.view.sides')}
-          </h3>
-          <ul className="flex flex-wrap gap-1.5">
-            {recipe.sides.map((side) => {
-              const name = sideName(side, ingredients, recipes)
-              const chip =
-                'inline-flex items-center gap-1.5 rounded-full border bg-secondary px-3 py-1 text-secondary-foreground text-sm'
-              return (
-                <li key={sideKey(side)}>
-                  {side.kind === 'recipe' && name && onOpenRecipe ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpenRecipe(side.recipeId)}
-                      className={`${chip} cursor-pointer outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50`}
-                    >
-                      <SideIcon className="size-3.5 shrink-0" />
-                      {name}
-                      <span className="sr-only">
-                        {t('recipes.recipeSuffix')}
-                      </span>
-                    </button>
-                  ) : side.kind === 'recipe' && name ? (
-                    <Link
-                      to="/recipes/$recipeId"
-                      params={{
-                        recipeId: side.recipeId
-                      }}
-                      className={`${chip} outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50`}
-                    >
-                      <SideIcon className="size-3.5 shrink-0" />
-                      {name}
-                      <span className="sr-only">
-                        {t('recipes.recipeSuffix')}
-                      </span>
-                    </Link>
-                  ) : (
-                    <span className={chip}>
-                      <span className={name ? undefined : 'italic'}>
-                        {name ??
-                          (side.kind === 'recipe'
-                            ? t('recipes.unknownRecipe')
-                            : t('recipes.unknownIngredient'))}
-                      </span>
-                    </span>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      ) : null}
+      <SideList
+        id={`${servingsId}-sides`}
+        title={t('recipes.view.sides')}
+        sides={recipe.sides.filter((side) => side.always)}
+        recipe={recipe}
+        servings={servings}
+        ingredients={ingredients}
+        recipes={recipes}
+        onOpenRecipe={onOpenRecipe}
+      />
+      <SideList
+        id={`${servingsId}-varied-sides`}
+        title={t('recipes.view.variedSides')}
+        sides={recipe.sides.filter((side) => !side.always)}
+        recipe={recipe}
+        servings={servings}
+        ingredients={ingredients}
+        recipes={recipes}
+        onOpenRecipe={onOpenRecipe}
+      />
 
       {recipe.isSide ? (
         <section

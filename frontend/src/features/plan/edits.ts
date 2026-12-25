@@ -39,7 +39,7 @@ import {
   type CurrentPlans,
   currentPlansQueryOptions,
   type PlanDayExtra,
-  type PlanDaySide,
+  type PlanDaySides,
   type StartPlanBody
 } from './api'
 
@@ -89,12 +89,12 @@ export type PlanEdit =
       planId?: string
       date: string
     }
-  /** Changes or removes a day's side (#73). */
+  /** Sets a day's sides, all of them at once (#73, #338). */
   | {
       kind: 'side'
       planId: string
       date: string
-      side: PlanDaySide['side']
+      sides: PlanDaySides['sides']
     }
   /** Picks where a cooking day's extra servings go (#71). */
   | {
@@ -229,13 +229,13 @@ async function send(edit: PlanEdit): Promise<unknown> {
           ).data
     case 'side':
       return (
-        await sdk.setPlanDaySide({
+        await sdk.setPlanDaySides({
           path: {
             planId: edit.planId,
             date: edit.date
           },
           body: {
-            side: edit.side
+            sides: edit.sides
           },
           ...options
         })
