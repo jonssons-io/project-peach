@@ -109,7 +109,7 @@ def test_a_new_plan_lets_a_favourite_back_after_the_favourite_gap(client, househ
 
     # Six days after the last time is too soon, and seven is not. Then seven more.
     assert _dinners(days) == [None, None, "Tacos", None, None, None, None, None, None, "Tacos"]
-    assert days[1]["noSuitableOption"] == GAP
+    assert days[1]["noSuitableOption"] == {"reasons": GAP}
 
     _put_settings(client, headers, favouriteRecipeGapDays=0)
     assert _dinners(_draft(client, headers, today, today + timedelta(days=2))) == ["Tacos"] * 3
