@@ -1,10 +1,10 @@
 """Calendar sync — makes the household's Google calendar show the active plan's dinners, from today on.
 
 It reconciles rather than replays: each run works out the entries that should exist, compares them with the entries it
-wrote before (calendar_entries), and writes, updates or deletes only what differs. There is one all-day entry per day of
-the active plan, from today on, that has a dinner to cook or, on a day that eats leftovers or ready-made meals, a side
-to make. So it doesn't matter what changed the plan, or how often a run is started: confirming, discarding or editing a
-plan, renaming a recipe or a new day all end the same way. Days before today are never changed.
+wrote before (calendar_entries), and writes, updates or deletes only what differs. There is one all-day entry for every
+day of the active plan from today on, "Ingen middag" when the day has no dinner (#363), and one for each hand-added
+dinner outside it. So it doesn't matter what changed the plan, or how often a run is started: confirming, discarding or
+editing a plan, renaming a recipe or a new day all end the same way. Days before today are never changed.
 
 Runs happen in the background (app/calendar_worker.py), after the change that started them has been committed, so
 no request waits on Google or fails because of it. A Google or Clerk outage stops the run, and the next one carries
@@ -13,9 +13,9 @@ on where it stopped. A problem only the household can fix is stored on the calen
 - `calendarUnavailable`: Google refuses the calendar (deleted, or the writer can no longer add events).
 While a calendar has a problem, its entries are left as they are. Saving a calendar again clears it.
 
-The thaw line of #244's reminders ("Kom ihåg att tina 600 g bacon") is part of the description of the dinner entry
-on the day each reminder is due, and not written when that day has no dinner entry. It is worked out by the same code
-as the push, so a swap, a re-roll, a changed thaw setting or a deleted plan changes or removes it in the next run.
+The thaw line of #244's reminders ("Kom ihåg att tina 600 g bacon") is part of the description of the entry on the day
+each reminder is due, "Ingen middag" included, and not written when that day has no entry. It is worked out by the same
+code as the push, so a swap, a re-roll, a changed thaw setting or a deleted plan changes or removes it in the next run.
 
 Entries in a calendar that is no longer the dinner calendar (changed, or the sync turned off) are deleted from today
 on, with the Google account that wrote them. If that account no longer works, they are forgotten and stay in Google.
@@ -44,7 +44,7 @@ from app.repositories.protocols import (
     StoredDinnerCalendar,
 )
 from app.services.calendar import CalendarAccessMissing, google_token
-from app.services.plans import EatenDinner
+from app.services.plans import EatenDinner, NotCookingDays
 from app.services.recipes import main_protein
 from app.services.thaw_reminders import ThawMoments
 
@@ -52,6 +52,9 @@ logger = logging.getLogger(__name__)
 
 RECONNECT = "reconnect"
 CALENDAR_UNAVAILABLE = "calendarUnavailable"
+
+# The title of a day of the active plan that has no dinner (#363), with no emoji.
+NO_DINNER_TITLE = "Ingen middag"
 
 
 class _Stop(Exception):
@@ -82,7 +85,7 @@ def eaten_entry_title(emoji: str | None, dinner: EatenDinner) -> str:
 
 
 def entry_event(*, day: date, title: str, color_id: str, link: str, thaw: str | None = None) -> dict[str, Any]:
-    """The Google event for a dinner: all day, in the calendar's dinner colour, linking back to the day's plan.
+    """The Google event for a day: all day, in the calendar's dinner colour, linking back to the day's plan.
     Transparent, so it never shows the household as busy, and with no reminders. The description is the link, with
     the day's thaw line (#246) above it, if there is one."""
     return {
@@ -109,10 +112,10 @@ class _Wanted:
     content_hash: str
 
 
-class EatenDinners(Protocol):
-    """The days that eat leftovers or ready-made meals (PlanService)."""
+class NotCooking(Protocol):
+    """The active plan's days that eat leftovers or ready-made meals, or have no dinner (PlanService)."""
 
-    async def eaten_dinners(self, household_id: str, today: date) -> list[EatenDinner]: ...
+    async def not_cooking_days(self, household_id: str, today: date) -> NotCookingDays: ...
 
 
 class CalendarSyncService:
@@ -128,7 +131,7 @@ class CalendarSyncService:
         *,
         app_url: str,
         thaw: ThawMoments | None = None,
-        plans: EatenDinners | None = None,
+        plans: NotCooking | None = None,
     ) -> None:
         self._calendar = calendar_repo
         self._settings = settings_repo
@@ -251,18 +254,21 @@ class CalendarSyncService:
 
     async def _wanted(self, household_id: str, today: date, calendar: StoredDinnerCalendar) -> dict[date, _Wanted]:
         dinners = await self._calendar.planned_dinners(household_id, today)
-        eaten_dinners = [] if self._plans is None else await self._plans.eaten_dinners(household_id, today)
-        emojis = await self._emojis(household_id) if dinners or eaten_dinners else {}
+        others = NotCookingDays() if self._plans is None else await self._plans.not_cooking_days(household_id, today)
+        emojis = await self._emojis(household_id) if dinners or others.eaten else {}
         # The line is for the whole household, whatever each member's own push switch says; it only goes on a day that
-        # has a dinner entry.
-        thaw = await self._thaw.calendar_lines(household_id, today) if self._thaw and (dinners or eaten_dinners) else {}
+        # has an entry.
+        thaw = await self._thaw.calendar_lines(household_id, today) if self._thaw and (dinners or others.eaten) else {}
         titles: dict[date, str] = {}
-        for eaten_dinner in eaten_dinners:
-            emoji = emojis.get(eaten_dinner.recipe_id) if eaten_dinner.recipe_id else None
-            titles[eaten_dinner.day] = eaten_entry_title(emoji, eaten_dinner)
         for dinner in dinners:
             emoji = emojis.get(dinner.recipe_id) if dinner.recipe_id else None
             titles[dinner.day] = entry_title(emoji, dinner.recipe_name, dinner.side_names)
+        # One title per day. These say what the plan shows, so they win over a dinner stored on a day that an event
+        # decides.
+        for eaten_dinner in others.eaten:
+            emoji = emojis.get(eaten_dinner.recipe_id) if eaten_dinner.recipe_id else None
+            titles[eaten_dinner.day] = eaten_entry_title(emoji, eaten_dinner)
+        titles |= dict.fromkeys(others.without_dinner, NO_DINNER_TITLE)
         wanted: dict[date, _Wanted] = {}
         for day, title in sorted(titles.items()):
             link = f"{self._app_url}/?day={day.isoformat()}"

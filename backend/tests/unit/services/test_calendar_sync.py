@@ -28,7 +28,7 @@ from app.services.calendar_sync import (
     entry_title,
     event_id,
 )
-from app.services.plans import EatenDinner
+from app.services.plans import EatenDinner, NotCookingDays
 from app.services.settings import DEFAULT_SETTINGS
 from tests.clerk_helpers import FakeClerk
 from tests.google_helpers import FakeGoogle
@@ -155,9 +155,9 @@ class Setup:
         self.thaw_lines: dict[date, str] = {}
         thaw = MagicMock()
         thaw.calendar_lines = AsyncMock(side_effect=lambda household_id, today: dict(self.thaw_lines))
-        self.eaten_dinners: list[EatenDinner] = []
+        self.not_cooking = NotCookingDays()
         plans = MagicMock()
-        plans.eaten_dinners = AsyncMock(side_effect=lambda household_id, today: list(self.eaten_dinners))
+        plans.not_cooking_days = AsyncMock(side_effect=lambda household_id, today: self.not_cooking)
         self.service = CalendarSyncService(
             self.repo,
             self.settings,
@@ -212,7 +212,9 @@ def test_the_title_of_a_day_that_only_makes_sides_says_what_is_left_over_and_wha
 
 async def test_a_day_that_makes_sides_gets_an_entry_with_its_thaw_line():
     setup = Setup()
-    setup.eaten_dinners = [EatenDinner(TODAY, FLASKFILE, False, eats=("Fläskfilé",), makes=("Mos",))]
+    setup.not_cooking = NotCookingDays(
+        eaten=(EatenDinner(TODAY, FLASKFILE, False, eats=("Fläskfilé",), makes=("Mos",)),)
+    )
     setup.thaw_lines = {TODAY: "Kom ihåg att tina 600 g bacon"}
 
     await setup.sync()
@@ -282,7 +284,7 @@ def test_the_thaw_line_comes_above_the_link_in_the_description():
 async def test_the_thaw_line_is_written_on_the_dinner_entry_of_the_reminder_day_only():
     setup = Setup()
     setup.plan((0, FLASKFILE, "Fläskfilé"), (1, TACOS, "Tacos"), (3, SOPPA, "Soppa"))
-    # A reminder for a day with no dinner entry (day 2) gets no line anywhere.
+    # A reminder for a day with no entry (day 2) gets no line anywhere.
     setup.thaw_lines = {TODAY + timedelta(days=1): "Kom ihåg att tina 600 g bacon", TODAY + timedelta(days=2): "Spöke"}
 
     await setup.sync()
@@ -365,12 +367,65 @@ async def test_a_changed_dinner_updates_its_entry_only():
     assert setup.titles() == {_day(0): "🐷 Fläskfilé", _day(1): "Soppa"}
 
 
-async def test_a_day_that_loses_its_dinner_loses_its_entry():
+async def test_a_day_without_a_dinner_gets_an_entry_that_becomes_the_dinners_and_back():
+    setup = Setup()
+    tomorrow = TODAY + timedelta(days=1)
+    without = NotCookingDays(without_dinner=(tomorrow,))
+    only_write = [("put", FAMILY_CAL, event_id(HOUSEHOLD, tomorrow))]
+    setup.plan((0, FLASKFILE, "Fläskfilé"))
+    setup.not_cooking = without
+    # The reminder for a later day's dinner can fall on a day without one.
+    setup.thaw_lines = {tomorrow: "Kom ihåg att tina 600 g bacon"}
+    await setup.sync()
+
+    assert setup.titles() == {_day(0): "🐷 Fläskfilé", _day(1): "Ingen middag"}
+    assert setup.google.in_calendar(FAMILY_CAL)[event_id(HOUSEHOLD, tomorrow)] == entry_event(
+        day=tomorrow,
+        title="Ingen middag",
+        color_id="6",
+        link=f"{APP_URL}/?day={_day(1)}",
+        thaw="Kom ihåg att tina 600 g bacon",
+    )
+
+    setup.google.calls.clear()
+    await setup.sync()
+    assert setup.google.calls == []
+
+    setup.plan((0, FLASKFILE, "Fläskfilé"), (1, TACOS, "Tacos"))
+    setup.not_cooking = NotCookingDays()
+    await setup.sync()
+    assert setup.titles() == {_day(0): "🐷 Fläskfilé", _day(1): "🌮 Tacos"}
+    assert setup.google.calls == only_write
+
+    setup.google.calls.clear()
+    setup.plan((0, FLASKFILE, "Fläskfilé"))
+    setup.not_cooking = without
+    await setup.sync()
+    assert setup.titles() == {_day(0): "🐷 Fläskfilé", _day(1): "Ingen middag"}
+    assert setup.google.calls == only_write
+
+
+async def test_a_day_has_one_entry_and_it_says_what_the_plan_shows():
+    """A dinner stored on a day that an event decides isn't shown by the plan, so the calendar doesn't show it."""
+    setup = Setup()
+    setup.plan((0, FLASKFILE, "Fläskfilé"), (1, TACOS, "Tacos"))
+    setup.not_cooking = NotCookingDays(
+        eaten=(EatenDinner(TODAY, FLASKFILE, False, eats=("Fläskfilé",), makes=()),),
+        without_dinner=(TODAY + timedelta(days=1),),
+    )
+
+    await setup.sync()
+
+    assert setup.titles() == {_day(0): "🐷 Rester: Fläskfilé", _day(1): "Ingen middag"}
+    assert len(setup.google.calls) == 2
+
+
+async def test_a_day_that_leaves_the_plan_loses_its_entry():
     setup = Setup()
     setup.plan((0, FLASKFILE, "Fläskfilé"), (1, TACOS, "Tacos"))
     await setup.sync()
 
-    setup.plan((0, FLASKFILE, "Fläskfilé"))  # tomorrow became a no-dinner day, or the plan was cut short
+    setup.plan((0, FLASKFILE, "Fläskfilé"))  # the plan was cut short
     await setup.sync()
 
     assert setup.titles() == {_day(0): "🐷 Fläskfilé"}

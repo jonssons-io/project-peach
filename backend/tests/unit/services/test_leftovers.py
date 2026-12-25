@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from random import Random
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -20,6 +21,7 @@ from app.repositories.protocols import (
     ReadyMeal,
     RecipeSideFields,
     StoredEvent,
+    StoredPlan,
     WeekdayTimeReason,
 )
 from app.services.leftovers import eating_days, side_servings_made
@@ -36,7 +38,7 @@ from app.services.planner import (
     pick_sides,
     propose,
 )
-from app.services.plans import CookingDinner, _signature
+from app.services.plans import CookingDinner, NotCookingDays, PlanService, _signature, to_model
 from app.services.ready_meals import ReadyStock
 from app.services.shopping_build import dinner_lines
 from app.services.sides import MadeSide, unmeasured
@@ -425,3 +427,39 @@ def test_the_longest_side_the_day_makes_breaks_the_time_rule():
     assert broken_by_sides(sides[:3], limited, SIDE_RECIPES) == (SideTimeReason(LimitedTimeReason(20), MASH, 30),)
     assert broken_by_sides(sides[:2], ordinary, SIDE_RECIPES) == ()
     assert broken_by_sides(sides, DayRules(TUESDAY, None), SIDE_RECIPES) == ()
+
+
+# ── The days without a dinner, for the calendar (#363) ──
+
+
+async def test_the_days_without_a_dinner_are_exactly_those_the_plan_shows_without_one():
+    days = [MONDAY + timedelta(days=n) for n in range(8)]
+    planned = (
+        PlanDayFields(day=days[0], dinner=None),  # before today
+        _cooking(days[1]),
+        _leftovers(days[2], of=days[1]),
+        PlanDayFields(day=days[3], dinner=None, emptied_by_hand=True),
+        _leftovers(days[4], of=days[3]),  # its cooking day was emptied
+        PlanDayFields(day=days[5], dinner=None, no_suitable_option=()),
+        _cooking(days[6]),  # an event decides the day
+        PlanDayFields(day=days[7], dinner=None),  # ready-made meals
+    )
+    events = [_event(days[6], kind="noDinner"), _event(days[7], meals=(_box(),))]
+    plan = StoredPlan(id=uuid.uuid4(), first_day=days[0], last_day=days[7], status="active", days=planned)
+    plans, event_repo, recipes, ingredients = MagicMock(), MagicMock(), MagicMock(), MagicMock()
+    plans.find_current = AsyncMock(return_value=plan)
+    plans.get_hand = AsyncMock(return_value=None)
+    event_repo.list_between = AsyncMock(return_value=events)
+    recipes.list_for_household = AsyncMock(return_value=[])
+    ingredients.list_for_household = AsyncMock(return_value=[])
+    service = PlanService(plans, recipes, MagicMock(), ingredients, MagicMock(), event_repo, MagicMock())
+
+    found = await service.not_cooking_days("org_1", days[1])
+
+    assert found.without_dinner == (days[3], days[4], days[5], days[6])
+    assert [dinner.day for dinner in found.eaten] == [days[2], days[7]]
+    shown = to_model(plan, events)
+    assert found.without_dinner == tuple(d.date for d in shown.days if d.dinner is None and d.date >= days[1])
+
+    plans.find_current = AsyncMock(return_value=None)
+    assert await service.not_cooking_days("org_1", days[1]) == NotCookingDays()

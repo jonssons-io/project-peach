@@ -26,9 +26,15 @@ from app.repositories.protocols import (
 NOT_COOKING = {"noDinner", "needLeftovers"}
 
 
+def has_own_dinner(day: PlanDayFields, kinds: Collection[str]) -> bool:
+    """Whether the day shows a dinner of its own: it has one, and no event decides the day. A day that has none and
+    isn't in `eating_days` either is a day without a dinner."""
+    return day.dinner is not None and not set(kinds) & NOT_COOKING
+
+
 def cooks(day: PlanDayFields, kinds: Collection[str]) -> bool:
-    """Whether the day cooks a recipe of its own: it has a dinner with a recipe, and no event decides the day."""
-    return day.dinner is not None and day.dinner.recipe_id is not None and not set(kinds) & NOT_COOKING
+    """Whether the day cooks a recipe of its own: a dinner of its own, whose recipe is still there."""
+    return has_own_dinner(day, kinds) and day.dinner.recipe_id is not None
 
 
 def planner_eaters(days: Sequence[PlanDayFields], events: Sequence[StoredEvent]) -> dict[date, list[PlanDayFields]]:

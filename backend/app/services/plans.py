@@ -70,7 +70,15 @@ from app.services.errors import conflict, not_found, unprocessable
 from app.services.extras import DAY, FREEZER, FRIDGE_DAYS, MEAL_MAX, Settled, settle
 from app.services.extras import NONE as NO_USE
 from app.services.household import Household
-from app.services.leftovers import NOT_COOKING, Eating, cooks, eating_days, planner_eaters, side_servings_made
+from app.services.leftovers import (
+    NOT_COOKING,
+    Eating,
+    cooks,
+    eating_days,
+    has_own_dinner,
+    planner_eaters,
+    side_servings_made,
+)
 from app.services.packs import (
     COVERAGE_RANK,
     Need,
@@ -330,7 +338,7 @@ def to_model(
         taken = packs.get(day.day, ())
         if eaten is not None:
             dinners[day.day] = _eaten_dinner(eaten, taken)
-        elif day.dinner is not None and not by_day[day.day].keys() & NOT_COOKING:
+        elif has_own_dinner(day, by_day[day.day]):
             dinners[day.day] = _dinner(day.dinner.recipe_id, day.dinner.recipe_name, day.dinner.servings, packs=taken)
         else:
             dinners[day.day] = None
@@ -483,6 +491,15 @@ class EatenDinner:
     from_freezer: bool
     eats: tuple[str, ...]
     makes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NotCookingDays:
+    """The active plan's days that cook no main, for their calendar entries: the leftovers days and freezer days, and
+    the days without a dinner. No day is in both."""
+
+    eaten: tuple[EatenDinner, ...] = ()
+    without_dinner: tuple[date, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1945,41 +1962,47 @@ class PlanService:
                 changed = True
         return changed
 
-    async def eaten_dinners(self, household_id: str, today: date) -> list[EatenDinner]:
-        """The active plan's leftovers days and freezer days from `today` on, for their calendar entries
-        (app/services/calendar_sync.py)."""
+    async def not_cooking_days(self, household_id: str, today: date) -> NotCookingDays:
+        """The active plan's days from `today` on that cook no main, for their calendar entries
+        (app/services/calendar_sync.py). What a day has is decided as `to_model` decides it."""
         plan = await self._plans.find_current(household_id, ACTIVE, today)
         if plan is None:
-            return []
+            return NotCookingDays()
         events = await self._events.list_between(household_id, plan.first_day, plan.last_day)
+        kinds: dict[date, set[str]] = defaultdict(set)
+        for event in events:
+            kinds[event.day].add(event.kind)
         eating = eating_days(plan.days, events, await self._days_outside(household_id, plan))
+        without_dinner = tuple(
+            day.day
+            for day in plan.days
+            if day.day >= today and day.day not in eating and not has_own_dinner(day, kinds[day.day])
+        )
         meals = [meal for day, meal in eating.items() if day >= today]
         if not meals:
-            return []
+            return NotCookingDays(without_dinner=without_dinner)
         names = {recipe.id: recipe.name for recipe in await self._recipes.list_for_household(household_id)}
         names |= {i.id: i.name for i in await self._ingredients.list_for_household(household_id)}
 
         def name(side: PreferredSideFields) -> str:
             return names[side.recipe_id if isinstance(side, RecipeSideFields) else side.ingredient_id]
 
-        return sorted(
-            (
-                EatenDinner(
-                    day=meal.day.day,
-                    recipe_id=meal.recipe_id,
-                    from_freezer=meal.cooking_day is None,
-                    # Two boxes of one recipe are one name.
-                    eats=tuple(dict.fromkeys(eaten.recipe_name for eaten in meal.meals))
-                    or (
-                        meal.recipe_name,
-                        *(name(side.side) for side in meal.sides if side.leftovers),
-                    ),
-                    makes=tuple(map(name, meal.made)),
-                )
-                for meal in meals
-            ),
-            key=lambda dinner: dinner.day,
+        eaten_dinners = (
+            EatenDinner(
+                day=meal.day.day,
+                recipe_id=meal.recipe_id,
+                from_freezer=meal.cooking_day is None,
+                # Two boxes of one recipe are one name.
+                eats=tuple(dict.fromkeys(eaten.recipe_name for eaten in meal.meals))
+                or (
+                    meal.recipe_name,
+                    *(name(side.side) for side in meal.sides if side.leftovers),
+                ),
+                makes=tuple(map(name, meal.made)),
+            )
+            for meal in meals
         )
+        return NotCookingDays(tuple(sorted(eaten_dinners, key=lambda dinner: dinner.day)), without_dinner)
 
     async def _hold_packs(self, household_id: str) -> None:
         """Make what the active plan's days have deducted match their dinners. A day whose dinner is what its rows
