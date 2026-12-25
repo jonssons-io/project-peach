@@ -76,6 +76,8 @@ export type MealFormProps = {
   onSubmit: (values: MealFormValues) => Promise<void>
   onCancel: () => void
   saveFailed?: boolean
+  /** The save failed because there was no signal (#354). */
+  offline?: boolean
   /** The save was refused because the meal is a planned box (409). */
   plannedBox?: boolean
 }
@@ -92,6 +94,7 @@ export function MealForm({
   onSubmit,
   onCancel,
   saveFailed = false,
+  offline = false,
   plannedBox = false
 }: MealFormProps) {
   const { t } = useTranslation()
@@ -234,7 +237,9 @@ export function MealForm({
           >
             {plannedBox
               ? t('freezer.form.savePlannedBox')
-              : t('freezer.form.saveFailed')}
+              : offline
+                ? t('offline.notSaved')
+                : t('freezer.form.saveFailed')}
           </p>
         ) : null}
         <form.Subscribe

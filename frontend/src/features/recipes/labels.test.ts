@@ -34,7 +34,7 @@ describe('recipe error messages', () => {
     expect(recipeDeleteErrorMessage(conflict('inUse'), 'Tacos')).toBe(inUse)
     expect(recipeDeleteErrorMessage(conflict(), 'Tacos')).toBe(inUse)
     expect(recipeDeleteErrorMessage(new TypeError('offline'), 'Tacos')).toBe(
-      tk('recipes.errors.deleteFailed')
+      tk('offline.notRemoved')
     )
   })
 })

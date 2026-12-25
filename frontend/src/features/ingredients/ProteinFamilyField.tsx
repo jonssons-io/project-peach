@@ -2,6 +2,7 @@ import type { AnyFieldApi } from '@tanstack/react-form'
 import { PencilIcon, PlusIcon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { offlineSaveMessage } from '@/api/offline'
 import { isConflict } from '@/api/problem'
 import { Field, fieldError, RequiredMark } from '@/components/form/Field'
 import { Button } from '@/components/ui/button'
@@ -311,9 +312,10 @@ function FamilyEditor({
       setSaveError(
         isConflict(error)
           ? duplicateFamilyMessage(trimmed, Boolean(family))
-          : family
-            ? t('ingredients.family.saveFailed')
-            : t('ingredients.family.addFailed')
+          : (offlineSaveMessage(error) ??
+              (family
+                ? t('ingredients.family.saveFailed')
+                : t('ingredients.family.addFailed')))
       )
       setPending(false)
     }

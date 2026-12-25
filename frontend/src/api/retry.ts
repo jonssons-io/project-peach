@@ -1,4 +1,4 @@
-import { problemStatus } from './problem'
+import { isNetworkFailure, problemStatus } from './problem'
 
 /**
  * How many times a query is tried again after a network failure (a dropped
@@ -20,7 +20,7 @@ export function retryNetworkFailure(
   failureCount: number,
   error: unknown
 ): boolean {
-  return failureCount < NETWORK_RETRIES && error instanceof TypeError
+  return failureCount < NETWORK_RETRIES && isNetworkFailure(error)
 }
 
 /** How many times a queued change is tried again after a network failure. */
