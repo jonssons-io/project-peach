@@ -593,6 +593,11 @@ def _recipe_side(recipe: dict) -> dict:
     return {"kind": "recipe", "recipeId": recipe["id"]}
 
 
+def _answered(side: dict) -> dict:
+    """A side as the API answers it. TODO(#337): the stored values."""
+    return {**side, "always": False, "amount" if side["kind"] == "ingredient" else "servings": None}
+
+
 def test_a_main_lists_ingredients_and_side_recipes_as_its_sides(client, household):
     _, headers = household
     pork = _ingredient(client, headers, "Fläskfilé")
@@ -606,18 +611,18 @@ def test_a_main_lists_ingredients_and_side_recipes_as_its_sides(client, househol
     main = _create(client, headers, _recipe("Fläskfilé", (pork["id"], 600), sides=sides))
 
     assert main["isSide"] is False
-    assert main["sides"] == sides
+    assert main["sides"] == [_answered(side) for side in sides]
     assert request(client, "GET", f"/api/v1/recipes/{main['id']}", headers=headers).json() == main
     listed = request(client, "GET", "/api/v1/recipes", headers=headers).json()
     assert [(recipe["name"], recipe["isSide"], recipe["sides"]) for recipe in listed] == [
         ("Coleslaw", True, []),
-        ("Fläskfilé", False, sides),
+        ("Fläskfilé", False, main["sides"]),
     ]
 
     # Update replaces the sides, in the order sent.
     resp = _put(client, headers, main, sides=[_ingredient_side(broccoli)])
     assert resp.status_code == 200, resp.text
-    assert resp.json()["sides"] == [_ingredient_side(broccoli)]
+    assert resp.json()["sides"] == [_answered(_ingredient_side(broccoli))]
     rows = _fetch("SELECT ingredient_id, side_recipe_id FROM recipe_sides WHERE recipe_id = $1", uuid.UUID(main["id"]))
     assert [(str(row["ingredient_id"]), row["side_recipe_id"]) for row in rows] == [(broccoli["id"], None)]
 
@@ -679,7 +684,7 @@ def test_deleting_a_side_recipe_takes_it_off_every_main(client, household):
 
     for main in mains:
         resp = request(client, "GET", f"/api/v1/recipes/{main['id']}", headers=headers)
-        assert resp.json()["sides"] == [_ingredient_side(broccoli)]
+        assert resp.json()["sides"] == [_answered(_ingredient_side(broccoli))]
     # Deleting a main deletes its own sides.
     assert request(client, "DELETE", f"/api/v1/recipes/{mains[0]['id']}", headers=headers).status_code == 204
     assert _fetch("SELECT 1 FROM recipe_sides WHERE recipe_id = $1", uuid.UUID(mains[0]["id"])) == []
@@ -700,7 +705,7 @@ def test_a_side_changed_into_a_main_leaves_every_main_and_a_main_becomes_a_side_
     assert resp.status_code == 200, resp.text
     assert resp.json()["isSide"] is False
     assert request(client, "GET", f"/api/v1/recipes/{main['id']}", headers=headers).json()["sides"] == [
-        _ingredient_side(broccoli)
+        _answered(_ingredient_side(broccoli))
     ]
 
     # A main with sides becomes a side only when the same body empties its sides.

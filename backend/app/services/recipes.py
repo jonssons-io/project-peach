@@ -7,7 +7,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from app.generated.models import IngredientSide, ProblemCode, Recipe, RecipeInput, RecipeSide
+from app.generated.models import IngredientSideInput, ProblemCode, Recipe, RecipeInput, RecipeSideInput
 from app.repositories.protocols import (
     DuplicateTagError,
     FreezerMealRepositoryProtocol,
@@ -56,11 +56,12 @@ def main_protein(chosen: UUID | None, proteins: tuple[UUID, ...]) -> UUID | None
 
 
 def _side_json(side: PreferredSideFields) -> dict:
+    # TODO(#337): answer the stored always, servings and amount. Until then every side is varied, without amounts.
     match side:
         case IngredientSideFields(ingredient_id=ingredient_id):
-            return {"kind": "ingredient", "ingredientId": ingredient_id}
+            return {"kind": "ingredient", "ingredientId": ingredient_id, "always": False, "amount": None}
         case RecipeSideFields(recipe_id=recipe_id):
-            return {"kind": "recipe", "recipeId": recipe_id}
+            return {"kind": "recipe", "recipeId": recipe_id, "always": False, "servings": None}
 
 
 def _model(stored: StoredRecipe) -> Recipe:
@@ -153,11 +154,12 @@ def choose_main_protein(chosen: UUID | None, proteins: list[UUID]) -> UUID | Non
     return chosen
 
 
-def _side_fields(side: IngredientSide | RecipeSide) -> PreferredSideFields:
+def _side_fields(side: IngredientSideInput | RecipeSideInput) -> PreferredSideFields:
+    # TODO(#337): save always, servings and amount. Until then they are accepted and dropped.
     match side:
-        case IngredientSide():
+        case IngredientSideInput():
             return IngredientSideFields(ingredient_id=side.ingredient_id)
-        case RecipeSide():
+        case RecipeSideInput():
             return RecipeSideFields(recipe_id=side.recipe_id)
 
 

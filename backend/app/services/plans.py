@@ -14,7 +14,7 @@ from uuid import UUID
 from app.generated.models import (
     CurrentPlans,
     FreezerMode,
-    IngredientSide,
+    IngredientSideRef,
     Plan,
     PlanDay,
     PlanDayDinnerInput,
@@ -24,7 +24,7 @@ from app.generated.models import (
     PlanLengthSuggestion,
     PlanSwap,
     ProblemCode,
-    RecipeSide,
+    RecipeSideRef,
     SlotCandidate,
     UnusedBought,
 )
@@ -191,11 +191,23 @@ def _side_json(side: PreferredSideFields | None) -> dict | None:
             return None
 
 
-def _side_fields(side: IngredientSide | RecipeSide | None) -> PreferredSideFields | None:
+def _sides_json(dinner: dict) -> list[dict]:
+    """TODO(#337): every side of the dinner, scaled by its recipe's amounts. Until then a dinner has the one side it
+    stores, always varied: a side recipe at the dinner's servings, or a plain ingredient without an amount."""
+    match dinner["side"]:
+        case None:
+            return []
+        case {"kind": "recipe"} as side:
+            return [{**side, "always": False, "servings": float(dinner["servings"])}]
+        case side:
+            return [{**side, "always": False, "amount": None}]
+
+
+def _side_fields(side: IngredientSideRef | RecipeSideRef | None) -> PreferredSideFields | None:
     match side:
-        case IngredientSide():
+        case IngredientSideRef():
             return IngredientSideFields(ingredient_id=side.ingredient_id)
-        case RecipeSide():
+        case RecipeSideRef():
             return RecipeSideFields(recipe_id=side.recipe_id)
         case None:
             return None
@@ -365,6 +377,10 @@ def to_model(
             dinner["extra"] = {"use": FREEZER, "servings": freezer, "date": None}
         elif day.dinner.recipe_id in leftover_friendly:
             dinner["extra"] = {"use": NO_USE, "servings": 0, "date": None}
+    # Last, since a cooking day's servings grow above and its sides follow them.
+    for dinner in dinners.values():
+        if dinner is not None:
+            dinner["sides"] = _sides_json(dinner)
 
     return Plan.model_validate(
         {

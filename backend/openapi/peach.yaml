@@ -111,7 +111,8 @@ tags:
     description: >-
       The household's recipes, typed in by hand or read from a recipe page (`importRecipe`). Each recipe has its base servings, its cooking time, the total
       amount of each ingredient for those servings, and the tags and main protein the planner uses. A recipe is
-      either a main, with its preferred sides, or a side that mains list.
+      either a main, with its sides (those always served and those the planner picks one of), or a side that mains
+      list.
   - name: FreezerMeals
     description: >-
       Ready-made meals in the household's freezer: a cooked recipe in a box or bag of a number of servings. Several
@@ -182,7 +183,8 @@ components:
         - `duplicateName`: the household already has something of the same kind with that name (see `Name`).
         - `inUse`: something in the household still uses what is being removed.
         - `frozenInUse`: an ingredient's `canBeFrozen` can't become false while it has packs in the freezer.
-        - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines or freezer packs use it.
+        - `unitInUse`: an ingredient's `baseUnit` can't change while recipe lines, a main's sides with an amount or
+          freezer packs use it.
         - `freshAndFreezable`: an ingredient can't have both `fresh` and `canBeFrozen` (a `422`).
         - `planActive`: no longer sent. A plan can be started and confirmed while the household has an active plan:
           confirming merges the draft into it (see `confirmPlan`). The value stays so that existing clients keep
@@ -220,8 +222,8 @@ components:
           its recipe with JavaScript, such as Coop's, or one that isn't a recipe).
         - `atHomeTooLarge` (`422`): the amount found at home is more than the shopping item's amount
           (`setShoppingItemAtHome`).
-        - `atHomeNotApplicable` (`422`): a shopping item with no amount (a plain ingredient side) can't have an amount
-          at home (`setShoppingItemAtHome`).
+        - `atHomeNotApplicable` (`422`): a shopping item with no amount (a plain ingredient side that has none, or an extra
+          item) can't have an amount at home (`setShoppingItemAtHome`).
         - `moveToSameList` (`422`): a shopping item can't be moved to the list it is on (`moveShoppingItem`).
         - `notExtraItem` (`409`): only a free-text (extra) shopping item can be removed; an item that comes from a
           recipe can't (`removeShoppingItem`).
@@ -384,9 +386,9 @@ components:
         request waits on a push service. They follow the household's **active plan** and need no other call.
 
 
-        *What is due when.* Each cooking day of the active plan, from today on, has a dinner (its recipe, and its
-        side recipe if it has one). Each of their lines whose ingredient can be frozen and has a `thawDaysAhead`
-        gives one reminder moment, in the time zone Europe/Stockholm and fixed, never a setting: `thawDaysAhead` 1–7
+        *What is due when.* Each cooking day of the active plan, from today on, has a dinner: its recipe and
+        all its sides. Each line of the recipe and of the side recipes, and each plain ingredient side with an amount,
+        whose ingredient can be frozen and has a `thawDaysAhead` gives one reminder moment, in the time zone Europe/Stockholm and fixed, never a setting: `thawDaysAhead` 1–7
         is 18:00 that many days before the cooking day, 0 ("Samma dag") is 09:00 on the cooking day itself, and null
         gives none. Leftovers days and freezer-meal days don't cook, so they give none. A draft plan gives none. All
         the ingredients due at one moment, from one cooking day or several, are one reminder.
@@ -412,7 +414,7 @@ components:
 
 
         *How the amount is worked out.* From the recipe's need: each line's amount is scaled by the dinner's servings
-        divided by the recipe's own servings, with the side recipe's lines at the same servings, and each
+        divided by the recipe's own servings, with the sides' amounts as **Sides** in `Plan` works them out, and each
         ingredient's amounts are added and rounded up to a whole base unit. The dinner's servings are what
         `PlanDinner.servings` says on a cooking day: its own, plus those of the leftovers days that eat from it,
         and plus any extra servings a cooking day is cooked for (#70) once those exist. Amounts of one ingredient
@@ -1261,8 +1263,9 @@ components:
 
     PreferredSide:
       description: >-
-        One of a main's preferred sides: a plain ingredient (broccoli) or a side recipe (coleslaw), told apart by
-        `kind`.
+        One of a main's sides, as the API answers it: a plain ingredient (broccoli) or a side recipe (coleslaw), told
+        apart by `kind`. `always` says which of the main's two lists it is on. The body's form is
+        `PreferredSideInput`.
       oneOf:
         - $ref: '#/components/schemas/IngredientSide'
         - $ref: '#/components/schemas/RecipeSide'
@@ -1275,8 +1278,9 @@ components:
     IngredientSide:
       type: object
       description: >-
-        A plain ingredient served as a side. It has no amount: how much to buy is the planner's call. While a main
-        has it as a side, the ingredient can't be deleted (`409` with `code` `inUse`), as with a recipe line.
+        A plain ingredient served as a side. While a main has it as a side, the ingredient can't be deleted (`409`
+        with `code` `inUse`), as with a recipe line, and while the side has an amount the ingredient's `baseUnit`
+        can't change (`409` with `code` `unitInUse`).
       properties:
         kind:
           type: string
@@ -1284,8 +1288,20 @@ components:
         ingredientId:
           type: string
           format: uuid
-          description: One of the household's ingredients. An id the household doesn't have is `422`.
-      required: [kind, ingredientId]
+          description: One of the household's ingredients.
+        always:
+          $ref: '#/components/schemas/SideAlways'
+        amount:
+          type: [number, 'null']
+          exclusiveMinimum: 0
+          maximum: 100000
+          description: >-
+            How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit (400 g
+            broccoli with a main for 4). Null only for a side saved without one, before sides had amounts or in the
+            old form (see `PreferredSideInput`): it is listed for shopping without an amount, and claims no freezer
+            packs, until the household sets one. A client asks for the amount when it is null.
+          examples: [400]
+      required: [kind, ingredientId, always, amount]
 
     RecipeSide:
       type: object
@@ -1299,17 +1315,142 @@ components:
         recipeId:
           type: string
           format: uuid
+          description: One of the household's recipes, with `isSide` true.
+        always:
+          $ref: '#/components/schemas/SideAlways'
+        servings:
+          $ref: '#/components/schemas/SideServings'
+      required: [kind, recipeId, always, servings]
+
+    PreferredSideInput:
+      description: >-
+        One of a main's sides in a recipe's body: a plain ingredient or a side recipe, told apart by `kind`.
+
+
+        **Temporary, until the frontend sends the new fields (#338).** A side sent without `always` is in the old
+        form. If the recipe already has that side, it keeps its stored `always`, `servings` and `amount`, and any
+        `servings` or `amount` sent with it is ignored. If it is new, it is saved with `always` false, and a plain
+        ingredient may then have no `amount`, so that today's form can still add one. A new client always sends
+        `always`; it becomes required when this exception is removed.
+      oneOf:
+        - $ref: '#/components/schemas/IngredientSideInput'
+        - $ref: '#/components/schemas/RecipeSideInput'
+      discriminator:
+        propertyName: kind
+        mapping:
+          ingredient: '#/components/schemas/IngredientSideInput'
+          recipe: '#/components/schemas/RecipeSideInput'
+
+    IngredientSideInput:
+      type: object
+      description: A plain ingredient served as a side, in a recipe's body.
+      properties:
+        kind:
+          type: string
+          enum: [ingredient]
+        ingredientId:
+          type: string
+          format: uuid
+          description: One of the household's ingredients. An id the household doesn't have is `422`.
+        always:
+          $ref: '#/components/schemas/SideAlways'
+        amount:
+          type: [number, 'null']
+          exclusiveMinimum: 0
+          maximum: 100000
+          description: >-
+            How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit. A client
+            must ask for it: null, or leaving it out, is `422` for a side sent with `always`.
+
+
+            **Temporary, two exceptions.** Null or left out is accepted for a side this recipe already has without an
+            amount, so such a recipe can still be saved, and for a side sent without `always` (the old form, see
+            `PreferredSideInput`), new or not. It is never accepted for a side sent with `always` that is new on the
+            recipe or already has an amount. The amount becomes required when the exceptions are removed.
+          examples: [400]
+      required: [kind, ingredientId]
+
+    RecipeSideInput:
+      type: object
+      description: A side recipe served as a side, in a recipe's body.
+      properties:
+        kind:
+          type: string
+          enum: [recipe]
+        recipeId:
+          type: string
+          format: uuid
           description: >-
             One of the household's recipes, with `isSide: true`. An id the household doesn't have, a main, or the
             recipe itself is `422`.
+        always:
+          $ref: '#/components/schemas/SideAlways'
+        servings:
+          $ref: '#/components/schemas/SideServings'
       required: [kind, recipeId]
 
-    RecipeInput:
+    SideAlways:
+      type: boolean
+      description: >-
+        `true` for a side always served with the main (Tillbehör): every dinner of the main gets all of them.
+        `false` for a varied side (Tillval): the planner picks one of them for each dinner. A side is on one of the
+        two lists, never both.
+      examples: [true]
+
+    SideServings:
+      type: [integer, 'null']
+      format: int32
+      minimum: 1
+      maximum: 20
+      description: >-
+        How many servings of the side recipe go with the main's base `servings`, or null for as many as the main's.
+        A main for 3 with `servings` 5 makes 5 servings of the side when 3 are cooked, and 10 when 6 are. In a body,
+        leaving it out means null.
+      examples: [5]
+
+    SideRef:
+      description: >-
+        Names one of a main's sides, without its amounts: a plain ingredient or a side recipe, told apart by `kind`.
+        In a body, any other property (such as those of a `PreferredSide` or a `PlanSide`) is ignored, so a side can
+        be sent as it was read.
+      oneOf:
+        - $ref: '#/components/schemas/IngredientSideRef'
+        - $ref: '#/components/schemas/RecipeSideRef'
+      discriminator:
+        propertyName: kind
+        mapping:
+          ingredient: '#/components/schemas/IngredientSideRef'
+          recipe: '#/components/schemas/RecipeSideRef'
+
+    IngredientSideRef:
+      type: object
+      description: A plain ingredient side, by its ingredient.
+      properties:
+        kind:
+          type: string
+          enum: [ingredient]
+        ingredientId:
+          type: string
+          format: uuid
+      required: [kind, ingredientId]
+
+    RecipeSideRef:
+      type: object
+      description: A side recipe, by its id.
+      properties:
+        kind:
+          type: string
+          enum: [recipe]
+        recipeId:
+          type: string
+          format: uuid
+      required: [kind, recipeId]
+
+    RecipeBase:
       type: object
       description: >-
-        The body of create and update: every field of the recipe except `id`. Update replaces the whole recipe,
-        including all its lines, so every field is sent each time. The one exception is `favourite`, which keeps its
-        saved value when it is left out.
+        What a recipe's body (`RecipeInput`) and its answer (`Recipe`) have in common: every field except `id` and
+        `sides`.
       properties:
         name:
           $ref: '#/components/schemas/Name'
@@ -1427,19 +1568,6 @@ components:
 
             Changing a side into a main takes it off every main's `sides` in the same save, with no `409`. Changing
             a main into a side needs its `sides` to be empty in the same body.
-        sides:
-          type: array
-          maxItems: 50
-          description: >-
-            A main's preferred sides, each a plain ingredient or a side recipe. They have no order and no amounts;
-            they are returned in the order they were sent. The planner adds one of them to each dinner. Always
-            empty for a side: a side with sides is `422`.
-
-
-            Each is `422` when it isn't one of the household's ingredients or recipes, when the same side is listed
-            twice, when a recipe lists itself, or when a side recipe has `isSide: false`.
-          items:
-            $ref: '#/components/schemas/PreferredSide'
       required:
         - name
         - servings
@@ -1453,7 +1581,32 @@ components:
         - mainProteinIngredientId
         - emoji
         - isSide
-        - sides
+
+    RecipeInput:
+      description: >-
+        The body of create and update: every field of the recipe except `id`. Update replaces the whole recipe,
+        including all its lines and sides, so every field is sent each time. The one exception is `favourite`, which
+        keeps its saved value when it is left out.
+      allOf:
+        - $ref: '#/components/schemas/RecipeBase'
+        - type: object
+          properties:
+            sides:
+              type: array
+              maxItems: 50
+              description: >-
+                A main's sides, each a plain ingredient or a side recipe: those always served (`always` true) and the
+                varied ones the planner picks one of for each dinner (`always` false), in one list and in the order
+                they are shown. Always empty for a side: a side with sides is `422`.
+
+
+                Each is `422` when it isn't one of the household's ingredients or recipes, when the same side is
+                listed twice (also once as always and once as varied), when a recipe lists itself, or when a side
+                recipe has `isSide: false`. Saving a recipe never changes which sides a planned dinner has, except
+                that a side taken off the recipe is also gone from its dinners (see **Sides** in `Plan`).
+              items:
+                $ref: '#/components/schemas/PreferredSideInput'
+          required: [sides]
 
     SpecialTag:
       type: string
@@ -1475,13 +1628,21 @@ components:
               format: uuid
               description: Assigned by the backend.
               examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
+            sides:
+              type: array
+              maxItems: 50
+              description: >-
+                A main's sides, the always served and the varied ones in one list, in the order they were sent.
+                Always empty for a side.
+              items:
+                $ref: '#/components/schemas/PreferredSide'
             favourite:
               type: boolean
               description: >-
                 Whether it is one of the household's favourites, always present in an answer. `false` for a recipe
                 nobody has made a favourite.
-          required: [id, favourite]
-        - $ref: '#/components/schemas/RecipeInput'
+          required: [id, sides, favourite]
+        - $ref: '#/components/schemas/RecipeBase'
 
     # ───────── Freezer meals ─────────
     MealServings:
@@ -1785,7 +1946,7 @@ components:
           event, and only the planner's can be given a dinner of its own again.
         - **A freezer day** (a `needLeftovers` event from the freezer, or the planner's, with no event) eats
           ready-made meals: `fromFreezer` lists them, `recipeId` and `recipeName` are the first meal's, `servings` is
-          their total, `packs` is empty, `side` and `extra` are null, and `leftoversOf` is null. The two look the
+          their total, `packs` and `sides` are empty, `side` and `extra` are null, and `leftoversOf` is null. The two look the
           same here. A client tells them apart by the day's `needLeftovers` event, and only the planner's can be
           given a dinner of its own again (see **Ready-made meals the planner uses** in `Plan`).
 
@@ -1818,18 +1979,34 @@ components:
             A cooking day's servings can also follow the pack (see **Extra servings and packs** in `Plan`): beyond the
             pack tolerance they are what the pack gives, worked out when the dinner is placed or proposed, like its
             own servings, so they don't change when the freezer does.
-        side:
+        sides:
+          type: array
           description: >-
-            The side served with the dinner: one of the recipe's preferred `sides`, or null when the recipe has
-            none, when the household removed it (`setPlanDaySide`), or when it is no longer one of the recipe's
-            `sides`. A side stops being one when it is taken off the recipe's `sides`, when its side recipe is
-            deleted or made a main, and when the dinner's recipe is deleted (`recipeId` null). The planner picks it
-            (see `Plan`). A side recipe is cooked at the dinner's `servings`: its amounts scale by `servings`
-            divided by the side recipe's own servings, and its ingredients join the plan's shopping. A leftovers
-            day from a day shows its cooking day's side, and a freezer day has none (null); neither has a side of
-            its own to change.
+            Every side served with the dinner, with what the day makes of each: first the recipe's always served
+            sides, then the varied one, each in the order of the recipe's `sides`. Empty when the recipe has none,
+            when the household removed them (`setPlanDaySides`), and when the dinner's recipe is deleted (`recipeId`
+            null). The planner picks them (see **Sides** in `Plan`).
+
+
+            The dinner stores which sides it has; `always` and the amounts follow the recipe as it is now. A side is
+            gone from the dinner when it is taken off the recipe's `sides`, or when its side recipe is deleted or
+            made a main. A side added to the recipe later doesn't join dinners already planned. A dinner can have
+            more than one varied side only when an always served side of it was made varied on the recipe.
+
+
+            A leftovers day from a day shows its cooking day's sides, with the amounts of its own `servings`, and a
+            freezer day has none; neither has sides of its own to change.
+          items:
+            $ref: '#/components/schemas/PlanSide'
+        side:
+          deprecated: true
+          description: >-
+            Use `sides`. Kept until the frontend reads `sides` (#338), then removed. It is the dinner's varied side
+            only, without its amounts: null when the dinner has none, **also when it has always served sides**, so
+            a client that reads only `side` sees no side on such a dinner. When the dinner has several varied sides,
+            it is the first of them in the recipe's order.
           oneOf:
-            - $ref: '#/components/schemas/PreferredSide'
+            - $ref: '#/components/schemas/SideRef'
             - type: 'null'
         leftoversOf:
           type: [string, 'null']
@@ -1853,9 +2030,9 @@ components:
           description: >-
             The freezer packs the dinner uses: the packs an active day holds (`deducted` true), or as `Plan` works
             them out every time the plan is read (see **Freezer packs** and **Stash deduction** there). Only a cooking day from today on lists packs: a leftovers day, a freezer day, a day
-            without a dinner and a day before today have none, and a cooking day whose recipe (or side recipe) has
+            without a dinner and a day before today have none, and a cooking day whose recipe (and sides) have
             no freezable ingredient in stock has none either. A cooking day's packs cover `servings`: its own servings,
-            those of the leftovers days eating from it and its `extra`'s, and its side recipe's freezable lines too.
+            those of the leftovers days eating from it and its `extra`'s, and what its sides need too.
             They are chosen for the servings before the pack adjusts them (see **Extra servings and packs** in
             `Plan`), and `servings` then follows the pack. In the order the freezer
             lists its packs (`listFreezerPacks`): by ingredient A–Ö, and each ingredient's packs oldest first.
@@ -1871,7 +2048,65 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PlanExtra'
             - type: 'null'
-      required: [recipeId, recipeName, servings, side, leftoversOf, fromFreezer, packs, extra]
+      required: [recipeId, recipeName, servings, sides, side, leftoversOf, fromFreezer, packs, extra]
+
+    PlanSide:
+      description: >-
+        One side of a planned dinner, with what the day makes of it: a plain ingredient or a side recipe, told apart
+        by `kind`. The amounts are already scaled to the dinner's `servings`, so a client shows them as they are.
+        They can be fractional and are rounded to 4 decimals.
+      oneOf:
+        - $ref: '#/components/schemas/PlanIngredientSide'
+        - $ref: '#/components/schemas/PlanRecipeSide'
+      discriminator:
+        propertyName: kind
+        mapping:
+          ingredient: '#/components/schemas/PlanIngredientSide'
+          recipe: '#/components/schemas/PlanRecipeSide'
+
+    PlanIngredientSide:
+      type: object
+      description: A plain ingredient side of a planned dinner.
+      properties:
+        kind:
+          type: string
+          enum: [ingredient]
+        ingredientId:
+          type: string
+          format: uuid
+        always:
+          $ref: '#/components/schemas/SideAlways'
+        amount:
+          type: [number, 'null']
+          minimum: 0
+          description: >-
+            How much of the ingredient the day makes, in its base unit: the recipe's amount for the side × the
+            dinner's `servings` ÷ the recipe's own servings. 400 g with a main for 4 is 200 g on a dinner for 2. Null
+            when the side has no amount on the recipe (see `IngredientSide`).
+          examples: [200]
+      required: [kind, ingredientId, always, amount]
+
+    PlanRecipeSide:
+      type: object
+      description: A side recipe of a planned dinner.
+      properties:
+        kind:
+          type: string
+          enum: [recipe]
+        recipeId:
+          type: string
+          format: uuid
+        always:
+          $ref: '#/components/schemas/SideAlways'
+        servings:
+          type: number
+          minimum: 0
+          description: >-
+            How many servings of the side recipe the day makes: the side's servings on the recipe (the recipe's own
+            when null) × the dinner's `servings` ÷ the recipe's own servings. 5 servings of coleslaw with a main for
+            3 are 10 on a dinner for 6. It can be fractional: 5 with a main for 3 is 6.6667 on a dinner for 4.
+          examples: [10]
+      required: [kind, recipeId, always, servings]
 
     PlanExtra:
       type: object
@@ -1959,8 +2194,8 @@ components:
         packs** in `Plan`). `full`: every freezable ingredient of the recipe is covered at the
         day's servings. A `wholePack` ingredient counts as covered by any pack, since the dinner follows the pack.
         `partial`: at least one is covered, at least in part, but not all. `none`: nothing is covered, or the recipe
-        has no freezable ingredient. A candidate's side isn't picked until the dinner is placed, so only the recipe's
-        own lines count; a placed dinner's `packs` also hold its side recipe's.
+        has no freezable ingredient. A candidate's sides don't count, only the recipe's
+        own lines; a placed dinner's `packs` also hold its sides'.
 
     PlanDay:
       type: object
@@ -2200,10 +2435,10 @@ components:
           active plan's day doesn't, because confirming the draft replaces it. The days the active plan has after the
           draft's period keep claiming when the draft's `keepLaterDinners` is true, and stop claiming when it is
           false, since confirming deletes them.
-        - *What a dinner needs.* Each line of its recipe, and of its side recipe when the side is one, whose
-          ingredient `canBeFrozen` and has a `freezerMode`, at the cooking day's servings (its own plus its leftovers
-          days') divided by the recipe's servings, rounded up to a whole base unit. A plain ingredient side has no
-          amount and claims nothing. Ingredients that can't be frozen, ready-made meals and ingredients without a
+        - *What a dinner needs.* Each line of its recipe and of its side recipes, and each plain ingredient side with an
+          amount, whose ingredient `canBeFrozen` and has a `freezerMode`, at the cooking day's servings (its own plus
+          its leftovers days'), scaled as **Sides** says. An ingredient's amounts are added and then rounded up to a
+          whole base unit. A plain ingredient side without an amount claims nothing. Ingredients that can't be frozen, ready-made meals and ingredients without a
           pack in the freezer need nothing from it.
         - *The order.* Only needs for the same ingredient compete for its packs, so per ingredient: the largest
           need first, then the earlier day. A day with more servings thus gets its pick of the packs before an
@@ -2328,7 +2563,7 @@ components:
           such weekday after the big shop. A day's distance is the days since the latest shopping day on or before
           it: 0 on the shopping day itself. A day before the big shop has no preference.
         - *Fresh recipes.* A recipe is fresh when any line of the recipe itself has an ingredient with `fresh`
-          true (perishable). Its sides don't count: the side is picked after the dinner.
+          true (perishable). Its sides don't count: the varied side is picked after the dinner.
         - *The windows.* Up to `early` days after a shopping day, recipes with fresh ingredients are favoured. From
           `late` days after, recipes without any are favoured. Between the two, nothing is favoured. The two
           windows are the server's configuration, not a household setting (the environment variables
@@ -2341,13 +2576,20 @@ components:
           (`listSlotCandidates`) lists the favoured recipes before the others among those that break equally many
           rules and have the same `coverage` and surplus placement. Nothing else changes: `setPlanDayDinner` takes whatever recipe the household picks.
 
-        **Sides:** every dinner whose recipe has preferred `sides` gets exactly one of them, and a dinner whose
-        recipe has none gets none. The planner prefers a side that reuses an ingredient the plan already needs: one
-        on a line of any of the period's dinners, or in a side already picked for an earlier day of the period. A
-        plain ingredient side reuses its ingredient, and a side recipe reuses one when one of its lines has it.
-        Among the sides that reuse one, or among all of the recipe's sides when none does, it picks at random.
-        Nothing carries over from an earlier plan. The household can change or remove a day's side with
-        `setPlanDaySide`.
+        **Sides:** every dinner gets all of its recipe's always served sides (`always` true), and exactly one of its
+        varied sides (`always` false) when it has any. A dinner whose recipe has no sides gets none. The planner
+        prefers a varied side that reuses an ingredient the plan already needs: one on a line of any of the period's
+        dinners, in an always served side of any of them, or in a varied side already picked for an earlier day of
+        the period. A plain ingredient side reuses its ingredient, and a side recipe reuses one when one of its lines
+        has it. Among the varied sides that reuse one, or among all of them when none does, it picks at random.
+        Nothing carries over from an earlier plan. The household can change a day's sides with `setPlanDaySides`.
+
+        *How much of each side.* Everything follows the dinner's `servings`. A side recipe's line is its amount ×
+        (the side's `servings` on the main, or the main's own servings when null) ÷ the side recipe's own servings ×
+        the dinner's `servings` ÷ the main's own servings. A plain ingredient side is its `amount` × the dinner's
+        `servings` ÷ the main's own servings. An ingredient in the main and in several sides is added up first and
+        rounded once. Shopping, freezer packs and thaw reminders all use these amounts. The sides affect neither
+        which recipe the planner picks nor how a dinner's servings follow a pack: those look at the main's own lines.
 
         **Events** (`PlanEvent`) on the plan's days decide them:
         - `noDinner`: the day has no dinner.
@@ -2364,7 +2606,7 @@ components:
 
         Events on days from today on can be added, changed and removed at any time, with or without a plan. Each
         change proposes the days it touches again, in the draft and in the active plan that have them: the event's
-        date, and its earlier date when it moves. Every other day keeps its recipe and its side, and the gaps are
+        date, and its earlier date when it moves. Every other day keeps its recipe and its sides, and the gaps are
         then kept towards the days on both sides. A cooking day's servings follow its leftovers days, and a
         leftovers day eats whatever its cooking day cooks, as the plan is read.
 
@@ -2374,7 +2616,7 @@ components:
         day of that plan, and the day-level operations edit it exactly as `setPlanDayDinner` and
         `clearPlanDayDinner` would. A date outside the span is a hand-added day: it belongs to the household and
         no plan, it exists only while it has a dinner, and it looks like any other `PlanDay`. A hand-added dinner
-        gets what any planned dinner gets: servings, a side, freezer packs (claimed like an active plan's cooking
+        gets what any planned dinner gets: servings, sides, freezer packs (claimed like an active plan's cooking
         day, see **Freezer packs**), a Google Calendar entry and thaw reminders, and removing or replacing it gives
         the packs back and removes the entry. Its extra is always `none`: no leftovers day and no ready-made box is
         made around it, and a surplus from an oversized pack becomes its own servings, as for a recipe that is not
@@ -2399,13 +2641,13 @@ components:
         with a `noDinner` or `needLeftovers` event takes no dinner. A draft never lists or changes a hand-added
         day, and a hand-added day is no `PlanDay` of a draft until the draft is started with it kept (below).
         Starting a plan with `keepHandAddedDinners` true (the default) copies the hand-added days of its period from
-        today on into the draft as ordinary days, with their recipe, servings and side (an extra is always `none`),
+        today on into the draft as ordinary days, with their recipe, servings and sides (an extra is always `none`),
         and proposes the other days around them. The hand-added days themselves stay as they are, so discarding
         the draft changes nothing. A copy that no draft operation has touched is still the hand-added day: at
         confirm it takes the hand-added day as it is then, so one changed since the start takes the draft's day on
         its date, and one taken away meanwhile becomes an empty day, never a dinner again. **Any edit of a copy
         through the draft's operations** (`clearPlanDayDinner`, `rerollPlanDay`, `swapPlanDays`, `setPlanDayDinner`,
-        `setPlanDaySide`, `setPlanDayExtra`, and the planner proposing the day again for an event) makes it an
+        `setPlanDaySides`, `setPlanDaySide`, `setPlanDayExtra`, and the planner proposing the day again for an event) makes it an
         ordinary draft day: at confirm the draft's day wins on that date and the hand-added day there is replaced,
         whatever it has become since. A hand-added day added after the draft started, on a date where the draft
         has an unedited (proposed) day, replaces that day at confirm with `true`, and is replaced by the draft's day
@@ -2424,8 +2666,8 @@ components:
 
         **Editing by hand**, on the draft and the active plan, from today on: `swapPlanDays` swaps two days'
         dinners or moves one to an empty day, `rerollPlanDay` gives a day another recipe that passes its rules,
-        `setPlanDayDinner` places any main, `clearPlanDayDinner` takes a dinner away, and `setPlanDaySide` changes
-        a side. A dinner placed by hand is kept when other days are proposed again, and `brokenRules` shows any
+        `setPlanDayDinner` places any main, `clearPlanDayDinner` takes a dinner away, and `setPlanDaySides`
+        changes its sides. A dinner placed by hand is kept when other days are proposed again, and `brokenRules` shows any
         rule it breaks. A day emptied by hand (`clearPlanDayDinner`, or the day a dinner was moved away from) stays
         empty, unflagged, until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or
         `swapPlanDays`): proposing the day again after an event change leaves it empty.
@@ -2464,7 +2706,7 @@ components:
         - It never takes a box another day has reserved (an event, or another planner day of the draft or the active
           plan), and never a planned box (`plannedFrom`) that isn't cooked yet.
         - The day is a freezer day with no event: `dinner.fromFreezer` lists the boxes, `servings` is their total
-          (more than the day's if the boxes are bigger), `packs` is empty, `side` and `extra` are null and
+          (more than the day's if the boxes are bigger), `packs` and `sides` are empty, `side` and `extra` are null and
           `leftoversOf` is null, as for a freezer day from an event. Its `noSuitableOption` is null, and
           `brokenRules` is empty. It counts for no protein, family or recipe gap and takes no freezer packs. It
           has no Google Calendar entry, as for an event's freezer day. The boxes have `plannedFor` set to the day in
@@ -2545,16 +2787,30 @@ components:
             $ref: '#/components/schemas/PlanDay'
       required: [id, firstDay, lastDay, status, keepLaterDinners, keepHandAddedDinners, days]
 
+    PlanDaySidesInput:
+      type: object
+      description: The body of `setPlanDaySides`.
+      properties:
+        sides:
+          type: array
+          maxItems: 50
+          description: >-
+            Every side the day is to have, in any order; empty for none. Each is one of the dinner's recipe's `sides`,
+            and at most one of them is varied (`always` false). Varied sides the day already has may all stay.
+          items:
+            $ref: '#/components/schemas/SideRef'
+      required: [sides]
+
     PlanDaySideInput:
       type: object
-      description: The body of `setPlanDaySide`.
+      description: The body of `setPlanDaySide`, which is deprecated.
       properties:
         side:
           description: >-
-            The day's new side: one of its dinner's recipe's preferred `sides`, or null for no side. Anything else
-            is `422`: a side the recipe doesn't list, including an id the household doesn't have.
+            One of the dinner's recipe's `sides`, or null for no varied side. Anything else is `422`: a side the
+            recipe doesn't list, including an id the household doesn't have.
           oneOf:
-            - $ref: '#/components/schemas/PreferredSide'
+            - $ref: '#/components/schemas/SideRef'
             - type: 'null'
       required: [side]
 
@@ -3172,9 +3428,11 @@ components:
         change queued on a phone still finds it. A moved row keeps its `id` on the list it moves to, unless it is
         merged into a row that list already has, and then that row's `id` stays (see `moveShoppingItem`).
 
-        **A plain ingredient side** (broccoli served with a dinner) adds its ingredient with no amount: an item with
-        `amount` null and `unit` null. A list has one such item per ingredient, merged over all its dinners, apart from
-        the ingredient's item with an amount, if it has one, and it is never added into a sum of real amounts. It is
+        **A plain ingredient side** (broccoli served with a dinner) with an amount is like a recipe line: it is added
+        into the ingredient's ordinary item. One without an amount (see `IngredientSide`) adds its ingredient with no
+        amount: an item with `amount` null and `unit` null. A list has one such item per ingredient, merged over all
+        its dinners, apart from the ingredient's item with an amount, if it has one, and it is never added into a sum
+        of real amounts. It is
         always listed until it is bought (`finishShoppingList`) or found at home (`confirmShoppingInventory`); its
         `status` works as for other items, but `atHomeAmount` doesn't apply (`setShoppingItemAtHome` answers `422`).
       properties:
@@ -3195,7 +3453,7 @@ components:
           description: >-
             What is left to buy, in `unit`, not rounded: the need of the list's dinners less what the freezer covers
             (`PlanDinner.packs`), less what was bought or found at home for good. Above 0 for an item with an amount
-            (a row with nothing left is not listed). Null for a plain ingredient side (see above) and for a free-text
+            (a row with nothing left is not listed). Null for a plain ingredient side without an amount (see above) and for a free-text
             item without an amount.
           examples: [1000]
         unit:
@@ -3273,8 +3531,8 @@ components:
         like any plan dinner. One before the plan's first day lands on the big list. One after the plan's last day
         lands on the plan's last weekly list when it is in that week, and otherwise on a list that is not the plan's
         own, dry goods too. A leftovers day, a freezer day and a day with no dinner need nothing. A cooking day needs
-        its recipe's lines and its side recipe's lines scaled to `PlanDinner.servings`, and its plain ingredient side
-        adds that ingredient with no amount (see `ShoppingItem`).
+        its recipe's lines and all its sides, scaled to `PlanDinner.servings` as **Sides** in `Plan` says. A plain
+        ingredient side without an amount adds that ingredient with no amount (see `ShoppingItem`).
 
         **The freezer.** What a dinner's `PlanDinner.packs` cover is taken off its need, per ingredient, and never
         below 0. A line has no freezer fields. The lists are rebuilt whenever a day settles, also without a request
@@ -3306,7 +3564,7 @@ components:
 
         **Size.** A plan is at most 42 days when it is made, and merging can make it longer; expect at most 100 days:
         a big list and up to 15 weekly lists, and a few more for hand-added dinners. A list has at most one item for
-        each of the household's ingredients, one more for each ingredient served as a plain side, and one
+        each of the household's ingredients, one more for each ingredient served as a plain side without an amount, and one
         `previouslyBought` row for each ingredient carried from an earlier shop, so a list is
         some tens of items and at most a few hundred. `listShoppingLists` answers `ETag` and `304` for a client that
         polls.
@@ -3843,7 +4101,8 @@ paths:
 
         **The entries.** While a calendar is set, the backend writes one all-day entry for each day of the active
         plan, from today on, that has a dinner. The title is the dinner's emoji (the recipe's own, or its main
-        protein's family's), the recipe and its side; the colour is `colorId`; the description links back to
+        protein's family's), the recipe and its sides, all of them and in the
+        order of `PlanDinner.sides` (`🐷 Jerk Pork + Mos, Coleslaw`); the colour is `colorId`; the description links back to
         `/?day=YYYY-MM-DD` in the app. Entries follow the plan: they change when a day's dinner changes and are
         removed when a day loses its dinner or leaves the active plan. Changing the calendar, or turning the sync
         off, removes the entries from today on from the old calendar. Days before today are never changed. The
@@ -4201,8 +4460,8 @@ paths:
 
 
         While something in the household still uses the ingredient, some changes are `409`. `baseUnit` can't
-        change while a recipe line or a pack in the freezer uses it, because their amounts and sizes are in the old
-        unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code`
+        change while a recipe line, a main's side with an amount or a pack in the freezer uses it, because their
+        amounts and sizes are in the old unit (`code` `unitInUse`), and `canBeFrozen` can't become false while it has packs in the freezer (`code`
         `frozenInUse`). Remove those uses first. When a change breaks both rules, the answer is `frozenInUse`. A
         duplicate name (`duplicateName`) is reported only when neither rule is broken.
 
@@ -4247,7 +4506,7 @@ paths:
       summary: Remove an ingredient from the household's list.
       description: >-
         An ingredient that something in the household still uses can't be removed, and gives `409` with `code`
-        `inUse`. For now that means a recipe line, a main's preferred side or a pack in the freezer.
+        `inUse`. For now that means a recipe line, a main's side or a pack in the freezer.
       tags: [Ingredients]
       responses:
         '204':
@@ -5272,7 +5531,7 @@ paths:
       summary: Swap two days' dinners, or move a dinner to an empty day.
       description: |-
         Works on the draft and the active plan, on two days from today on. Only the recipes move, each with its
-        side: events stay on their dates, and servings follow the day. Each day keeps its own servings (its
+        sides: events stay on their dates, and servings follow the day. Each day keeps its own servings (its
         more-servings event's, or the default it was planned with), and a leftovers day that names a day as its
         source keeps it, so it eats whatever that day now cooks.
 
@@ -5338,6 +5597,62 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/plans/{planId}/days/{date}/sides:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    put:
+      operationId: setPlanDaySides
+      summary: Set the sides of a planned dinner.
+      description: >-
+        Replaces the day's sides with the ones sent: every side the day is to have, so a side left out is removed,
+        also an always served one, and an empty list removes them all. Sending the same sides again changes nothing,
+        so a queued change can be sent again. The rest of the plan stays as it is. It works on the draft and on the
+        active plan, on a day from today on that has a dinner.
+
+
+        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
+        today, a day with no dinner, a leftovers day or a freezer day (neither has sides of its own), a side that
+        isn't one of the recipe's `sides`, the same side twice, or more than one varied side. Varied sides the day
+        already has are the exception to the last: when the recipe was changed so that a day has several, they can
+        all stay, or be removed one at a time, but a varied side the day doesn't have can only be the day's only
+        varied one.
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDaySidesInput'
+      responses:
+        '200':
+          description: The whole plan, with the day's new sides.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanWithUnusedBought'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/plans/{planId}/days/{date}/side:
     parameters:
       - name: planId
@@ -5355,11 +5670,17 @@ paths:
           format: date
     put:
       operationId: setPlanDaySide
-      summary: Change or remove the side of a planned dinner.
+      deprecated: true
+      summary: Change or remove the varied side of a planned dinner.
       description: >-
-        Sets the day's side to another of its recipe's preferred `sides`, or removes it with `side: null`. The rest
-        of the plan stays as it is. It works on the draft and on the active plan, on a day from today on that has a
-        dinner. Sending the side the day already has changes nothing.
+        Use `setPlanDaySides`. Kept until the frontend uses it (#338), then removed.
+
+
+        It changes the dinner's varied side only, as `PlanDinner.side` reads it, and never removes an always served
+        side. A varied side takes the place of every varied side the day has, `side: null` removes them, and an always
+        served side is put back if it was removed and otherwise changes nothing. The rest of the plan stays as it is.
+        It works on the draft and on the active plan, on a day from today on that has a dinner. Sending the side the
+        day already has changes nothing.
 
 
         `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
@@ -5374,7 +5695,7 @@ paths:
               $ref: '#/components/schemas/PlanDaySideInput'
       responses:
         '200':
-          description: The whole plan, with the day's new side.
+          description: The whole plan, with the day's sides as they are now.
           content:
             application/json:
               schema:
@@ -5411,7 +5732,7 @@ paths:
       description: |-
         Sets the `extra` of a cooking day's dinner (`PlanExtra`): a leftovers day within 2 days after it, the freezer
         (a freezable recipe only), or nowhere. It works on the draft and the active plan, on a day from today on, and
-        changes nothing else: every other day keeps its dinner and its side.
+        changes nothing else: every other day keeps its dinner and its sides.
 
         - `day`: the chosen day gives up its own dinner, if it has one, and becomes the leftovers day, with
           `leftoversOf` set to this day. The extra's servings are that day's own servings (the household's
@@ -5737,11 +6058,11 @@ paths:
         Puts a main recipe on a day of the draft or the active plan, from today on, replacing the dinner the day
         had. Any main can be placed, whatever rules it breaks (`listSlotCandidates` names them). The dinner gets the
         day's servings: its more-servings event's, and otherwise the household's `defaultServings` as the settings
-        have it now. It gets a new side, picked as the planner picks one (see `Plan`), with the plan's other days as
+        have it now. It gets new sides, picked as the planner picks them (see **Sides** in `Plan`), with the plan's other days as
         what the plan already needs. The day's `noSuitableOption` becomes null. Every other day keeps its dinner; a
         leftovers day that eats this day's dinner follows it, and the day is cooked bigger by its servings, as for
         any cooking day (see `PlanDinner`). Placing the recipe the day already has changes
-        nothing: the dinner keeps its servings, its side and its extra.
+        nothing: the dinner keeps its servings, its sides and its extra.
 
         The dinner gets a fresh proposal for its extra and its servings from the pack (see **Extra servings and
         packs** in `Plan`), and the extra of the dinner the day had is gone: a leftovers day it fed is planned again,
@@ -5783,7 +6104,7 @@ paths:
       operationId: clearPlanDayDinner
       summary: Take a day's dinner away.
       description: >-
-        Empties a day of the draft or the active plan, from today on: its `dinner` becomes null, with its side, and
+        Empties a day of the draft or the active plan, from today on: its `dinner` becomes null, with its sides, and
         its `noSuitableOption` null. The day stays empty until a dinner is placed there by hand
         (`setPlanDayDinner`, `rerollPlanDay` or `swapPlanDays`): proposing it again after an event change leaves it
         empty (see `Plan`). Every other day keeps its dinner. A leftovers day that eats from this day has nothing
@@ -5847,7 +6168,7 @@ paths:
         replaces the weekday's, and on a special day only the mains with its tag pass. The day's own dinner
         doesn't count for its gaps, every other day of the plan does, both ways, and so do the active plans' days
         outside this plan's period. The
-        dinner gets the day's servings and a new side, as `setPlanDayDinner` gives them, with a fresh proposal
+        dinner gets the day's servings and new sides, as `setPlanDayDinner` gives them, with a fresh proposal
         for its extra and its servings from the pack (see **Extra servings and packs** in `Plan`), and the day's
         `noSuitableOption` becomes null. The recipes are ranked after coverage and before the fresh-first ordering by
         whether a pack's surplus would have somewhere to go, so a recipe whose oversized pack would leave servings
@@ -6008,7 +6329,7 @@ paths:
         span is edited exactly as `setPlanDayDinner` does it for the active plan, and every other day of the plan
         keeps its dinner (a leftovers day that eats this day follows it; read the range again with `listPlanDays`
         to see such changes). Any other date gets a hand-added dinner, replacing the one the day had: the day's
-        servings (its more-servings event's, else `defaultServings`), a side picked as the planner picks one, and
+        servings (its more-servings event's, else `defaultServings`), sides picked as the planner picks them, and
         no extra (see **Hand-added days** in `Plan`). Any main can be placed, whatever rules it breaks. Placing the
         recipe the day already has changes nothing.
 
@@ -6357,7 +6678,7 @@ paths:
         two rows. A rebuild of the lists from the plan never changes, hides or removes an extra item. Adding an item to
         a finished list makes it not finished, as it shows an item.
 
-        An item without an amount (`amount` and `unit` null) behaves as a plain ingredient side does: it is listed
+        An item without an amount (`amount` and `unit` null) behaves as a plain ingredient side without one does: it is listed
         until it is bought or found at home, and `setShoppingItemAtHome` answers `422` `atHomeNotApplicable`.
 
         **Safe to send again.** If the household already has an item with this `id`, on any of its lists, nothing is
@@ -6511,7 +6832,7 @@ paths:
         Set, not toggled; the last write wins. The amount is the part of the item's `amount` found at home in the
         inventory; null or 0 clears it. It changes only the amount: the status stays. An amount above the item's
         `amount` is `422` with `code` `atHomeTooLarge`, an amount above 0 for an item with no `amount` (a plain
-        ingredient side) is `422` with `code` `atHomeNotApplicable`, and one below 0 is `422`. An unknown list or item
+        ingredient side without one, or an extra item) is `422` with `code` `atHomeNotApplicable`, and one below 0 is `422`. An unknown list or item
         is `404`.
       tags: [ShoppingLists]
       requestBody:
@@ -6556,8 +6877,8 @@ paths:
       operationId: moveShoppingItem
       summary: Move an item to another list.
       description: >-
-        If the other list has an ordinary row for the same ingredient and unit (a plain side, with no amount, only
-        meets a plain side), the amounts, and the at-home amounts, are added into that row, which keeps its `id`, and its status
+        If the other list has an ordinary row for the same ingredient and unit (a plain side with no amount only
+        meets another), the amounts, and the at-home amounts, are added into that row, which keeps its `id`, and its status
         becomes `toBuy`. Otherwise the item moves there as its own row with the same `id`, with status `toBuy`. The
         item's amount leaves the list it came from, and stays away when that list is rebuilt. A `previouslyBought` row
         is never merged: it moves as its own row, with its `id` and its flag, whatever the target list holds, and an

@@ -344,10 +344,12 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
     dinners = [day["dinner"] for day in days]
     # A leftovers day shows its cooking day's side, and a freezer day has none.
     side = {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
+    sides = [{**side, "always": False, "amount": None}]
     leftovers = {
         "recipeId": str(RECIPE_ID),
         "recipeName": "Gryta",
         "side": side,
+        "sides": sides,
         "leftoversOf": "2026-12-14",
         "fromFreezer": [],
         "packs": [],
@@ -359,6 +361,7 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             "recipeName": "Gryta",
             "servings": 12,
             "side": side,
+            "sides": sides,
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
@@ -371,6 +374,7 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             "recipeName": "Lasagne",
             "servings": 3,
             "side": None,
+            "sides": [],
             "leftoversOf": None,
             "fromFreezer": [
                 {"mealId": str(MEAL_ID), "recipeId": str(RECIPE_ID), "recipeName": "Lasagne", "servings": 3}

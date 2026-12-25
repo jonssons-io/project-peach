@@ -98,6 +98,11 @@ def no_recipe_exists(mock_recipe_repository):
 
 INGREDIENT_SIDE = {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
 RECIPE_SIDE = {"kind": "recipe", "recipeId": str(COLESLAW_ID)}
+# TODO(#337): the stored values.
+ANSWERED_SIDES = [
+    {**INGREDIENT_SIDE, "always": False, "amount": None},
+    {**RECIPE_SIDE, "always": False, "servings": None},
+]
 SIDES = (IngredientSideFields(ingredient_id=BROCCOLI_ID), RecipeSideFields(recipe_id=COLESLAW_ID))
 
 
@@ -276,6 +281,12 @@ def test_create_recipe_ignores_unknown_fields(client, mock_recipe_repository, lo
         ({"sides": [{"kind": "recipe", "ingredientId": str(BROCCOLI_ID)}]}, "recipeId"),
         ({"sides": [{"kind": "ingredient", "ingredientId": "ing-broccoli"}]}, "ingredientId"),
         ({"sides": [{"kind": "ingredient", "ingredientId": str(uuid.uuid4())} for _ in range(51)]}, "sides"),
+        ({"sides": [{**INGREDIENT_SIDE, "always": "true"}]}, "always"),
+        ({"sides": [{**INGREDIENT_SIDE, "always": True, "amount": 0}]}, "amount"),
+        ({"sides": [{**INGREDIENT_SIDE, "always": True, "amount": 100000.5}]}, "amount"),
+        ({"sides": [{**RECIPE_SIDE, "always": True, "servings": 0}]}, "servings"),
+        ({"sides": [{**RECIPE_SIDE, "always": True, "servings": 21}]}, "servings"),
+        ({"sides": [{**RECIPE_SIDE, "always": True, "servings": 2.5}]}, "servings"),
         (
             {"isSide": True, "sides": [INGREDIENT_SIDE]},
             "sides must be empty when isSide is true. A side has no sides of its own.",
@@ -670,11 +681,21 @@ def test_create_main_with_sides_locks_each_side_and_stores_them_in_order(
     )
 
     assert resp.status_code == 201
-    assert resp.json()["sides"] == [INGREDIENT_SIDE, RECIPE_SIDE]
+    assert resp.json()["sides"] == ANSWERED_SIDES
     # The side ingredient is locked FOR SHARE so it can't be deleted, and the side recipe so it stays a side.
     assert call(local_org_id, BROCCOLI_ID, for_change=False) in mock_ingredient_repository.get_locked.await_args_list
     mock_recipe_repository.get_locked.assert_awaited_once_with(local_org_id, COLESLAW_ID, for_change=False)
     mock_recipe_repository.create.assert_awaited_once_with(local_org_id, replace(FIELDS, sides=SIDES))
+
+
+def test_a_side_can_be_sent_with_always_servings_and_amount(client, mock_recipe_repository, local_auth_header):
+    """TODO(#337): they are stored. Until then they are accepted and dropped."""
+    mock_recipe_repository.create.return_value = stored(sides=SIDES)
+    sides = [{**INGREDIENT_SIDE, "always": True, "amount": 400}, {**RECIPE_SIDE, "always": False, "servings": 5}]
+
+    resp = client.post("/api/v1/recipes", json=recipe_body(sides=sides), headers=local_auth_header)
+
+    assert resp.status_code == 201, resp.text
 
 
 def test_create_side_is_stored_as_a_side(client, mock_recipe_repository, local_auth_header, local_org_id):
@@ -745,7 +766,7 @@ def test_update_recipe_locks_it_for_change_before_its_sides(
     )
 
     assert resp.status_code == 200
-    assert resp.json()["sides"] == [INGREDIENT_SIDE, RECIPE_SIDE]
+    assert resp.json()["sides"] == ANSWERED_SIDES
     assert mock_recipe_repository.get_locked.await_args_list == [
         call(local_org_id, RECIPE_ID, for_change=True),
         call(local_org_id, COLESLAW_ID, for_change=False),
