@@ -1182,9 +1182,11 @@ class PlanService:
                 await self._plans.delete_hand_day(household_id, planned.day)
                 continue
             [day_rules] = event_rules([planned.day], _rules(settings), events)
-            sides = self._sides_for(day_rules, recipe, dinner.sides, SideRecipes.of(stored), hand.days, stored)
+            sides = self._sides_for(
+                day_rules, recipe, dinner.sides, SideRecipes.of(stored), hand.days, stored, chosen=True
+            )
             if sides is None:
-                # The dinner needs cooking, and the day got a noCooking event (#343).
+                # The main needs cooking, and the day got a noCooking event (#343).
                 await self._plans.delete_hand_day(household_id, planned.day)
                 continue
             await self._place_day(
@@ -1205,13 +1207,17 @@ class PlanService:
         side_recipes: SideRecipes,
         days: Sequence[PlanDayFields],
         recipes: Sequence[StoredRecipe],
+        *,
+        chosen: bool = False,
     ) -> tuple[PreferredSideFields, ...] | None:
         """The sides a dinner arrives with on a day: its own, but on a day without cooking (#343) another varied side
-        when only that one needs cooking. None when such a day can't have the dinner."""
+        when one doesn't need cooking. None when such a day can't have the dinner. `chosen` is a dinner the household
+        put on the day before it got its event: only its main can rule it out, and a side that needs cooking stays, for
+        `_broken` to flag."""
         if not day_rules.no_cooking:
             return tuple(sides)
         main = _candidate(recipe, {})
-        if recipe.cooking_minutes > 0 or not side_recipes.without_cooking(main, sides):
+        if recipe.cooking_minutes > 0 or not (chosen or side_recipes.without_cooking(main, sides)):
             return None
         found = varied_without_cooking(main, [DaySide(side) for side in sides], side_recipes)
         if found is None:

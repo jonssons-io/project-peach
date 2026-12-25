@@ -449,3 +449,39 @@ def test_a_hand_added_dinner_stays_only_when_the_day_can_have_it(home, today, to
     assert [(day["date"], day["dinner"]["recipeId"]) for day in listed] == [(tomorrow.isoformat(), toast)]
     refused = home.call("PUT", f"{DAYS}/{today.isoformat()}/dinner", {"recipeId": stew})
     _refused(refused, 422, "needsCooking")
+
+
+def test_a_hand_added_dinner_with_a_side_that_needs_cooking_is_kept_and_flagged(home, today, tomorrow):
+    home.make("Toast", "Bröd", minutes=0, always=["Mos"], varied=["Rostade morötter", "Tomatsallad"])
+    home.make("Skål", "Tomat", minutes=0, varied=["Rostade morötter"])
+    for day, name in ((today, "Toast"), (tomorrow, "Skål")):
+        home._send("PUT", f"{DAYS}/{day.isoformat()}/dinner", {"recipeId": home.recipes[name]}, 200)
+
+    home.event(today)
+    home.event(tomorrow)
+
+    listed = home._send("GET", f"{DAYS}?from={today.isoformat()}&to={tomorrow.isoformat()}", None, 200)
+    sides = [[side["recipeId"] for side in day["dinner"]["sides"]] for day in listed]
+    # Only the varied side is picked again, when the recipe has another.
+    assert sides == [[home.recipes["Mos"], home.recipes["Tomatsallad"]], [home.recipes["Rostade morötter"]]]
+    assert [day["brokenRules"] for day in listed] == [
+        [{**RULE, "sides": [{"recipeId": home.recipes[name], "cookingMinutes": minutes}]}]
+        for name, minutes in (("Mos", 30), ("Rostade morötter", 25))
+    ]
+
+
+def test_an_extra_moved_to_the_day_by_hand_is_kept_and_flags_the_side(home, today, tomorrow):
+    home.make("Jerk Pork", always=["Coleslaw", "Mos"])
+    home.settings(alwaysMakeLeftovers=True)
+    after = tomorrow + timedelta(days=1)
+    home.event(after)
+    plan = home.plan(today, 3)
+    assert home.day(today)["dinner"]["extra"]["date"] == tomorrow.isoformat()
+
+    path = f"/api/v1/plans/{plan['id']}/days/{today.isoformat()}/extra"
+    home._send("PUT", path, {"use": "day", "date": after.isoformat()}, 200)
+
+    assert home.day(after)["dinner"]["leftoversOf"] == today.isoformat()
+    assert home.sides(after) == {"Coleslaw": True, "Mos": False}
+    mash = {"recipeId": home.recipes["Mos"], "cookingMinutes": 30}
+    assert home.day(after)["brokenRules"] == [{**RULE, "sides": [mash]}]
