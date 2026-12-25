@@ -485,3 +485,26 @@ def test_an_extra_moved_to_the_day_by_hand_is_kept_and_flags_the_side(home, toda
     assert home.sides(after) == {"Coleslaw": True, "Mos": False}
     mash = {"recipeId": home.recipes["Mos"], "cookingMinutes": 30}
     assert home.day(after)["brokenRules"] == [{**RULE, "sides": [mash]}]
+
+
+def test_a_new_plan_keeps_a_hand_added_dinner_and_its_flag(home, today):
+    toast = home.make("Toast", "Bröd", minutes=0, always=["Mos"])
+    home._send("PUT", f"{DAYS}/{today.isoformat()}/dinner", {"recipeId": toast}, 200)
+    home.event(today)
+
+    home.plan(today, 1)
+
+    assert home.day(today)["dinner"]["recipeId"] == toast
+    mash = {"recipeId": home.recipes["Mos"], "cookingMinutes": 30}
+    assert home.day(today)["brokenRules"] == [{**RULE, "sides": [mash]}]
+
+
+def test_a_dinner_placed_by_hand_in_the_plan_is_proposed_again_like_for_any_event(home, today):
+    home.make("Toast", "Bröd", minutes=0, always=["Mos"])
+    bowl = home.make("Skål", "Tomat", minutes=0)
+    home.plan(today, 1)
+    home._send("PUT", f"{DAYS}/{today.isoformat()}/dinner", {"recipeId": home.recipes["Toast"]}, 200)
+
+    home.event(today)
+
+    assert (home.day(today)["dinner"]["recipeId"], home.day(today)["brokenRules"]) == (bowl, [])
