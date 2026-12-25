@@ -9,10 +9,10 @@ import {
 import * as sdk from '@/api/generated/sdk.gen'
 import type {
   IngredientLineDraft,
-  PreferredSide,
   Recipe,
   RecipeDraft,
-  RecipeInput
+  RecipeInput,
+  SideRef
 } from '@/api/generated/types.gen'
 import { isConflict } from '@/api/problem'
 import { cachedKeys } from '@/api/stale'
@@ -28,6 +28,7 @@ export type {
   RecipeInput,
   RecipeLine,
   RecipeSide,
+  SideRef,
   SpecialTag
 } from '@/api/generated/types.gen'
 
@@ -41,7 +42,7 @@ export const RECIPE_LIMITS = {
 } as const
 
 /** Tells two sides apart, e.g. as a React key. */
-export function sideKey(side: PreferredSide): string {
+export function sideKey(side: SideRef): string {
   return side.kind === 'ingredient'
     ? `ingredient:${side.ingredientId}`
     : `recipe:${side.recipeId}`

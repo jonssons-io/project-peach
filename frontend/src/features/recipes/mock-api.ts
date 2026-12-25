@@ -20,8 +20,15 @@ import {
 import type { Ingredient } from '@/features/ingredients/api'
 import { sameName } from '@/features/ingredients/labels'
 import { isSingleEmoji } from '@/features/ingredients/ProteinFamilyField'
-import { RECIPE_LIMITS, type Recipe, type RecipeInput, sideKey } from './api'
+import {
+  type PreferredSide,
+  RECIPE_LIMITS,
+  type Recipe,
+  type RecipeInput,
+  sideKey
+} from './api'
 import { proteinIngredients, sameTag } from './protein'
+import { sameSide } from './sides'
 
 export function seedRecipes(): Recipe[] {
   return [
@@ -54,7 +61,9 @@ export function seedRecipes(): Recipe[] {
       sides: [
         {
           kind: 'recipe',
-          recipeId: REC_ROSTAD_BROCCOLI
+          recipeId: REC_ROSTAD_BROCCOLI,
+          always: true,
+          servings: null
         }
       ],
       specialTags: [],
@@ -117,7 +126,9 @@ export function seedRecipes(): Recipe[] {
       sides: [
         {
           kind: 'ingredient',
-          ingredientId: ING_BROCCOLI
+          ingredientId: ING_BROCCOLI,
+          always: true,
+          amount: 600
         }
       ],
       specialTags: [],
@@ -175,6 +186,33 @@ function problem(
 
 const MAX_TAG_LENGTH = 30
 
+/**
+ * The body's sides as they're saved. TEMPORARY in the contract (#337): a side
+ * without `always`, as an older app sends it, keeps what the recipe has for
+ * it, and a new one becomes varied.
+ */
+function sidesToSave(
+  body: RecipeInput,
+  saved: PreferredSide[]
+): PreferredSide[] {
+  return body.sides.map((side) => {
+    const before = saved.find((s) => sameSide(s, side))
+    if (side.always === undefined && before) return before
+    const always = side.always ?? false
+    return side.kind === 'ingredient'
+      ? {
+          ...side,
+          always,
+          amount: side.amount ?? null
+        }
+      : {
+          ...side,
+          always,
+          servings: side.servings ?? null
+        }
+  })
+}
+
 function invalid(
   body: RecipeInput,
   recipes: Recipe[],
@@ -217,8 +255,28 @@ function invalid(
   }
   const keys = body.sides.map(sideKey)
   if (new Set(keys).size !== keys.length) return 'a side is listed twice'
-  for (const side of body.sides) {
-    if (side.kind !== 'recipe') continue
+  const saved = recipes.find((r) => r.id === id)?.sides ?? []
+  for (const [index, side] of sidesToSave(body, saved).entries()) {
+    if (side.kind === 'ingredient') {
+      // TEMPORARY in the contract (#337): none is fine for a side the recipe
+      // already has without an amount, and for one from an older app.
+      const before = saved.find((s) => sameSide(s, side))
+      const older = body.sides[index].always === undefined
+      const without = before?.kind === 'ingredient' && before.amount === null
+      if (side.amount === null && (older || without)) continue
+      if (side.amount === null || side.amount <= 0 || side.amount > 100_000) {
+        return 'an ingredient side needs an amount above 0'
+      }
+      continue
+    }
+    if (
+      side.servings !== null &&
+      (!Number.isInteger(side.servings) ||
+        side.servings < 1 ||
+        side.servings > 20)
+    ) {
+      return 'a side recipe’s servings must be 1–20, or null for the main’s'
+    }
     if (side.recipeId === id) return 'a recipe cannot be its own side'
     const sideRecipe = recipes.find((r) => r.id === side.recipeId)
     if (!sideRecipe?.isSide) return 'a side recipe must exist and be a side'
@@ -313,6 +371,7 @@ export function createRecipeMockHandler(
         const recipe = {
           ...body,
           favourite: body.favourite ?? false,
+          sides: sidesToSave(body, []),
           id: crypto.randomUUID()
         }
         recipes.push(recipe)
@@ -353,6 +412,7 @@ export function createRecipeMockHandler(
         ...body,
         // Left out, the saved value is kept (#328).
         favourite: body.favourite ?? recipes[index].favourite,
+        sides: sidesToSave(body, recipes[index].sides),
         id
       }
       recipes[index] = recipe

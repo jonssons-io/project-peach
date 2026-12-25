@@ -40,6 +40,11 @@ export function formatAmount(amount: number, unit: BaseUnit): string {
   return `${formatNumber(amount, unit)} ${unitShort(unit)}`
 }
 
+/** Servings as text, with one decimal when a side's don't come out even. */
+export function formatServingCount(servings: number): string {
+  return decimal.format(servings)
+}
+
 /**
  * Reads an amount typed in the form, with a decimal comma or point.
  * Undefined unless it's a number.

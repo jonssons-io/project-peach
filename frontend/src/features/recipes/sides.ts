@@ -1,0 +1,94 @@
+import type { PlanSide } from '@/api/generated/types.gen'
+import { type PreferredSide, type Recipe, type SideRef, sideKey } from './api'
+import { scaleAmount } from './scale'
+
+/** Only what tells which side it is, the way a plan day's sides are sent. */
+export function sideRef(side: SideRef): SideRef {
+  return side.kind === 'ingredient'
+    ? {
+        kind: 'ingredient',
+        ingredientId: side.ingredientId
+      }
+    : {
+        kind: 'recipe',
+        recipeId: side.recipeId
+      }
+}
+
+/** Whether two sides are the same ingredient or recipe. */
+export const sameSide = (a: SideRef, b: SideRef): boolean =>
+  sideKey(a) === sideKey(b)
+
+/**
+ * How much of a side goes with `servings` of its main (#338): servings of a
+ * side recipe, or an amount of an ingredient. Null for an ingredient saved
+ * before sides had amounts. Not rounded: that's done once, when it's shown.
+ */
+export function sideQuantity(
+  side: PreferredSide,
+  main: Pick<Recipe, 'servings'>,
+  servings: number
+): number | null {
+  const own =
+    side.kind === 'recipe' ? (side.servings ?? main.servings) : side.amount
+  return own === null ? null : scaleAmount(own, main.servings, servings)
+}
+
+/**
+ * A side as a planned dinner answers it (#337): what `servings` of the main
+ * make of it, rounded to 4 decimals. Only the mocks work it out; the app shows
+ * what the backend sends.
+ */
+export function planSide(
+  side: PreferredSide,
+  main: Pick<Recipe, 'servings'>,
+  servings: number
+): PlanSide {
+  const quantity = sideQuantity(side, main, servings)
+  const rounded = quantity === null ? null : Number(quantity.toFixed(4))
+  return side.kind === 'ingredient'
+    ? {
+        kind: 'ingredient',
+        ingredientId: side.ingredientId,
+        always: side.always,
+        amount: rounded
+      }
+    : {
+        kind: 'recipe',
+        recipeId: side.recipeId,
+        always: side.always,
+        servings: rounded ?? servings
+      }
+}
+
+/**
+ * The ingredients one of the main's sides needs with `servings` of the main,
+ * not rounded. None for a side the main no longer has.
+ */
+export function sideLines(
+  ref: SideRef,
+  main: Pick<Recipe, 'servings' | 'sides'>,
+  servings: number,
+  recipes: Recipe[]
+): {
+  ingredientId: string
+  amount: number | null
+}[] {
+  const side = main.sides.find((s) => sameSide(s, ref))
+  if (!side) return []
+  const quantity = sideQuantity(side, main, servings)
+  if (side.kind === 'ingredient') {
+    return [
+      {
+        ingredientId: side.ingredientId,
+        amount: quantity
+      }
+    ]
+  }
+  const recipe = recipes.find((r) => r.id === side.recipeId)
+  if (!recipe || quantity === null) return []
+  return recipe.lines.map((line) => ({
+    ingredientId: line.ingredientId,
+    amount: scaleAmount(line.amount, recipe.servings, quantity)
+  }))
+}

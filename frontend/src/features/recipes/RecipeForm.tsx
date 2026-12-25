@@ -25,7 +25,9 @@ import {
   RECIPE_LIMITS,
   type Recipe,
   type RecipeDraft,
-  type RecipeInput
+  type RecipeInput,
+  type SideRef,
+  sideKey
 } from './api'
 import { IngredientPicker } from './IngredientPicker'
 import {
@@ -42,11 +44,12 @@ import {
 import { duplicateRecipeMessage } from './labels'
 import { PasteIngredients } from './PasteIngredients'
 import { PLATE_EMOJI, pickMainProtein, proteinIngredients } from './protein'
-import { FavouriteIcon, LeftoverIcon } from './RecipeDetails'
+import { FavouriteIcon, LeftoverIcon, MainSideIcon } from './RecipeDetails'
 import { RecipeEmojiField } from './RecipeEmojiField'
-import { SidePicker } from './SidePicker'
+import { SidePicker, sideName } from './SidePicker'
 import { SpecialTagsField } from './SpecialTagsField'
 import { amountText, parseAmount } from './scale'
+import { sideRef } from './sides'
 
 export const SERVINGS_LIMITS = LIMITS.defaultServings
 const MINUTES_LIMITS = LIMITS.cookingMinutes
@@ -60,6 +63,16 @@ type LineValues = {
   amount: string
   /** Set on a line read from a page or a paste (#249): a review line. */
   source?: LineSource
+}
+
+/** A side of the recipe, in one of the form's two lists (#338). */
+type SideValues = {
+  side: SideRef
+  always: boolean
+  /** A side recipe's servings, or an ingredient's amount, as text. */
+  quantity: string
+  /** A side recipe's servings are the main's until changed by hand. */
+  followsMain: boolean
 }
 
 /** A main is planned as a dinner; a side is served with one. */
@@ -81,7 +94,7 @@ type FormValues = {
   leftoverFriendly: boolean
   freezable: boolean
   favourite: boolean
-  sides: PreferredSide[]
+  sides: SideValues[]
   specialTags: string[]
   /** Only asked for when the lines have several protein ingredients. */
   mainProteinIngredientId: string
@@ -145,11 +158,40 @@ function toFormValues(
     leftoverFriendly: recipe?.leftoverFriendly ?? false,
     freezable: recipe?.freezable ?? false,
     favourite: recipe?.favourite ?? false,
-    sides: recipe?.sides ?? [],
+    sides: (recipe?.sides ?? []).map((side) => ({
+      side: sideRef(side),
+      always: side.always,
+      quantity:
+        side.kind === 'recipe'
+          ? (side.servings ?? servings ?? '').toString()
+          : side.amount === null
+            ? ''
+            : amountText(side.amount),
+      followsMain: side.kind === 'recipe' && side.servings === null
+    })),
     specialTags: recipe?.specialTags ?? [],
     mainProteinIngredientId: recipe?.mainProteinIngredientId ?? '',
     emoji: recipe?.emoji ?? ''
   }
+}
+
+function toSide({
+  side,
+  always,
+  quantity,
+  followsMain
+}: SideValues): PreferredSide {
+  return side.kind === 'recipe'
+    ? {
+        ...side,
+        always,
+        servings: followsMain ? null : Number(quantity.trim())
+      }
+    : {
+        ...side,
+        always,
+        amount: parseAmount(quantity) ?? null
+      }
 }
 
 /** The protein ingredients among the form's lines. */
@@ -186,7 +228,7 @@ export function toInput(
     isSide: values.kind === 'side',
     favourite: values.favourite,
     // A side has no sides; any picked before switching are dropped.
-    sides: values.kind === 'side' ? [] : values.sides,
+    sides: values.kind === 'side' ? [] : values.sides.map(toSide),
     specialTags: values.specialTags,
     mainProteinIngredientId:
       pickMainProtein(
@@ -264,6 +306,7 @@ type QuickAdd = {
       }
     | {
         kind: 'side'
+        always: boolean
       }
   name?: string
 }
@@ -361,6 +404,157 @@ export function RecipeForm({
     (other) => other.isSide && other.id !== recipe?.id
   )
   const kind = useStore(form.store, (state) => state.values.kind)
+  const sides = useStore(form.store, (state) => state.values.sides)
+  const addSide = (side: SideRef, always: boolean) =>
+    form.setFieldValue('sides', (current) => [
+      ...current,
+      {
+        side,
+        always,
+        quantity:
+          side.kind === 'recipe' ? form.getFieldValue('servings').trim() : '',
+        followsMain: side.kind === 'recipe'
+      }
+    ])
+  // One of the two lists of sides (#338): its picker, and a row for each
+  // picked side with how much of it goes with the recipe.
+  const sideFields = (list: 'always' | 'varied') => {
+    const always = list === 'always'
+    return (
+      <div className="grid gap-2">
+        <Field
+          label={t(`recipes.form.sides.${list}.label`)}
+          assistiveText={t(`recipes.form.sides.${list}.assistiveText`)}
+          info={t(`recipes.form.sides.${list}.info`)}
+        >
+          {(control) => (
+            <SidePicker
+              control={control}
+              ingredients={allIngredients}
+              sideRecipes={sideRecipes}
+              picked={sides.map(({ side }) => side)}
+              onPick={(side) => addSide(side, always)}
+              onAddNew={(name) =>
+                setQuickAdd({
+                  open: true,
+                  target: {
+                    kind: 'side',
+                    always
+                  },
+                  name
+                })
+              }
+            />
+          )}
+        </Field>
+        {sides.some((side) => side.always === always) ? (
+          <ul
+            aria-label={t(`recipes.form.sides.${list}.picked`)}
+            className="divide-y rounded-md border"
+          >
+            {sides.map(({ side, always: inAlways }, index) => {
+              if (inAlways !== always) return null
+              const isRecipe = side.kind === 'recipe'
+              const name = sideName(side, allIngredients, recipes)
+              const ingredient = isRecipe
+                ? undefined
+                : ingredientById(side.ingredientId)
+              return (
+                <li
+                  key={sideKey(side)}
+                  className="grid grid-cols-[1fr_7rem_auto] items-start gap-2 p-3"
+                >
+                  <span className="mt-7 flex min-w-0 items-center gap-1.5 text-sm">
+                    <MainSideIcon
+                      always={always}
+                      className="size-3.5 shrink-0"
+                    />
+                    <span
+                      className={cn('min-w-0 break-words', !name && 'italic')}
+                    >
+                      {name ??
+                        (isRecipe
+                          ? t('recipes.unknownRecipe')
+                          : t('recipes.unknownIngredient'))}
+                    </span>
+                    {isRecipe ? (
+                      <span className="sr-only">
+                        {t('recipes.recipeSuffix')}
+                      </span>
+                    ) : null}
+                  </span>
+                  <form.Field
+                    name={`sides[${index}].quantity`}
+                    listeners={{
+                      // Typing the main's own number follows it again.
+                      onChange: ({ value }) => {
+                        if (!isRecipe) return
+                        form.setFieldValue(
+                          `sides[${index}].followsMain`,
+                          value.trim() === form.getFieldValue('servings').trim()
+                        )
+                      }
+                    }}
+                    validators={{
+                      onChange: ({ value }) => {
+                        if (isRecipe) {
+                          return wholeNumberError(value, SERVINGS_LIMITS)
+                            ? t('recipes.form.servings.invalid', {
+                                min: SERVINGS_LIMITS.min,
+                                max: SERVINGS_LIMITS.max
+                              })
+                            : undefined
+                        }
+                        const amount = parseAmount(value)
+                        return amount === undefined ||
+                          amount <= 0 ||
+                          amount > MAX_AMOUNT
+                          ? t('recipes.form.line.amountInvalid')
+                          : undefined
+                      }
+                    }}
+                  >
+                    {(field) => (
+                      <NumberField
+                        field={field}
+                        label={
+                          isRecipe
+                            ? t('recipes.form.servings.label')
+                            : t('recipes.form.line.amountLabel')
+                        }
+                        required
+                        inputMode={isRecipe ? 'numeric' : 'decimal'}
+                        unit={
+                          isRecipe
+                            ? t('recipes.form.servings.unit')
+                            : ingredient && unitShort(ingredient.baseUnit)
+                        }
+                      />
+                    )}
+                  </form.Field>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="mt-6"
+                    aria-label={
+                      name
+                        ? t('recipes.sidePicker.remove', {
+                            name
+                          })
+                        : t('recipes.sidePicker.removeUnnamed')
+                    }
+                    onClick={() => void form.removeFieldValue('sides', index)}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : null}
+      </div>
+    )
+  }
   const familyById = (id: string | null) =>
     families.find((family) => family.id === id)
   const proteins = lineProteins(lines, allIngredients)
@@ -446,6 +640,17 @@ export function RecipeForm({
                 onChange: ({ value }) => {
                   const servings = servingsNumber(value, SERVINGS_LIMITS)
                   if (servings === undefined) return
+                  // So do the side recipes' servings, until changed (#338).
+                  form.getFieldValue('sides').forEach((side, index) => {
+                    if (!side.followsMain) return
+                    form.setFieldValue(
+                      `sides[${index}].quantity`,
+                      servings.toString(),
+                      {
+                        dontRunListeners: true
+                      }
+                    )
+                  })
                   form.getFieldValue('lines').forEach((line, index) => {
                     if (!line.source?.measured) return
                     const amount = reviewAmount(
@@ -940,36 +1145,10 @@ export function RecipeForm({
           </form.Field>
 
           {kind === 'main' ? (
-            <form.Field name="sides">
-              {(field) => (
-                <Field
-                  label={t('recipes.form.sides.label')}
-                  assistiveText={t('recipes.form.sides.assistiveText')}
-                  info={t('recipes.form.sides.info')}
-                >
-                  {(control) => (
-                    <SidePicker
-                      control={control}
-                      ingredients={allIngredients}
-                      recipes={recipes}
-                      sideRecipes={sideRecipes}
-                      value={field.state.value}
-                      onChange={field.handleChange}
-                      onBlur={field.handleBlur}
-                      onAddNew={(name) =>
-                        setQuickAdd({
-                          open: true,
-                          target: {
-                            kind: 'side'
-                          },
-                          name
-                        })
-                      }
-                    />
-                  )}
-                </Field>
-              )}
-            </form.Field>
+            <>
+              {sideFields('always')}
+              {sideFields('varied')}
+            </>
           ) : null}
 
           <form.Field
@@ -1091,13 +1270,13 @@ export function RecipeForm({
           ])
           const target = quickAdd.target
           if (target?.kind === 'side') {
-            form.setFieldValue('sides', (sides) => [
-              ...sides,
+            addSide(
               {
                 kind: 'ingredient',
                 ingredientId: ingredient.id
-              }
-            ])
+              },
+              target.always
+            )
             return
           }
           const index = form

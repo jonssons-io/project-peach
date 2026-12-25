@@ -1,4 +1,4 @@
-import { HeartIcon, Repeat2Icon, SaladIcon } from 'lucide-react'
+import { HeartIcon, PlusIcon, Repeat2Icon, SaladIcon } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FrozenIcon } from '@/features/ingredients/icons'
@@ -39,7 +39,7 @@ export function FavouriteIcon({
 
 export const SIDE_TEXT = 'text-violet-700 dark:text-violet-400'
 
-/** A side recipe: a violet salad bowl (#53). */
+/** A side: a violet salad bowl (#53). */
 export function SideIcon({
   className,
   ...props
@@ -50,6 +50,27 @@ export function SideIcon({
       className={cn(SIDE_TEXT, className)}
       {...props}
     />
+  )
+}
+
+/**
+ * A side in one of a main's two lists (#338): a dimmed plus for one that's
+ * always served, the salad bowl for a varied one.
+ */
+export function MainSideIcon({
+  always,
+  className
+}: {
+  always: boolean
+  className?: string
+}) {
+  return always ? (
+    <PlusIcon
+      aria-hidden
+      className={cn('text-muted-foreground/70', className)}
+    />
+  ) : (
+    <SideIcon className={className} />
   )
 }
 

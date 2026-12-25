@@ -1,4 +1,4 @@
-import { PlusIcon, XIcon } from 'lucide-react'
+import { PlusIcon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ControlProps } from '@/components/form/Field'
@@ -6,8 +6,7 @@ import { Input } from '@/components/ui/input'
 import type { Ingredient } from '@/features/ingredients/api'
 import { sameName } from '@/features/ingredients/labels'
 import { cn } from '@/lib/utils'
-import { type PreferredSide, RECIPE_LIMITS, type Recipe, sideKey } from './api'
-import { SideIcon } from './RecipeDetails'
+import { RECIPE_LIMITS, type Recipe, type SideRef, sideKey } from './api'
 
 const MAX_OPTIONS = 8
 const collator = new Intl.Collator('sv')
@@ -15,7 +14,7 @@ const collator = new Intl.Collator('sv')
 type Option =
   | {
       kind: 'side'
-      side: PreferredSide
+      side: SideRef
       name: string
     }
   | {
@@ -28,7 +27,7 @@ type Option =
  * when that no longer exists.
  */
 export function sideName(
-  side: PreferredSide,
+  side: SideRef,
   ingredients: Ingredient[],
   recipes: Recipe[]
 ): string | undefined {
@@ -41,31 +40,27 @@ type SidePickerProps = {
   /** From the surrounding `Field`, so the input is labelled and described. */
   control: ControlProps
   ingredients: Ingredient[]
-  /** Every recipe, to name the picked sides. */
-  recipes: Recipe[]
   /** The recipes the picker offers: those usable as a side. */
   sideRecipes: Recipe[]
-  value: PreferredSide[]
-  onChange: (sides: PreferredSide[]) => void
-  onBlur: () => void
+  /** The recipe's sides so far, in both its lists: none is offered twice. */
+  picked: SideRef[]
+  onPick: (side: SideRef) => void
   /** Opens the quick-add for an ingredient that isn't in the list yet. */
   onAddNew: (name: string) => void
 }
 
 /**
- * Picks any number of sides by typing part of a name: ingredients and side
- * recipes in one list. The picked sides show as chips under the input.
+ * Picks sides one at a time by typing part of a name: ingredients and side
+ * recipes in one list. The form shows the picked ones under it (#338).
  * When no ingredient has the typed name, the last option adds it as a new
  * ingredient.
  */
 export function SidePicker({
   control,
   ingredients,
-  recipes,
   sideRecipes,
-  value,
-  onChange,
-  onBlur,
+  picked,
+  onPick,
   onAddNew
 }: SidePickerProps) {
   const { t } = useTranslation()
@@ -74,7 +69,7 @@ export function SidePicker({
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
 
-  const picked = new Set(value.map(sideKey))
+  const taken = new Set(picked.map(sideKey))
   const search = query.trim().toLocaleLowerCase('sv')
   const candidates: Option[] = [
     ...ingredients.map((ingredient) => ({
@@ -96,7 +91,7 @@ export function SidePicker({
   ]
   const matches = candidates
     .filter(
-      (option) => option.kind === 'side' && !picked.has(sideKey(option.side))
+      (option) => option.kind === 'side' && !taken.has(sideKey(option.side))
     )
     .filter((option) => option.name.toLocaleLowerCase('sv').includes(search))
     .sort((a, b) => {
@@ -111,7 +106,7 @@ export function SidePicker({
     .slice(0, MAX_OPTIONS)
   const exact = ingredients.some((i) => sameName(i.name, query))
   // The contract's cap: with that many sides, one must go first.
-  const full = value.length >= RECIPE_LIMITS.sides
+  const full = picked.length >= RECIPE_LIMITS.sides
   const options: Option[] = full
     ? []
     : [
@@ -130,10 +125,7 @@ export function SidePicker({
 
   const choose = (option: Option) => {
     if (option.kind === 'side') {
-      onChange([
-        ...value,
-        option.side
-      ])
+      onPick(option.side)
       setQuery('')
       setActive(0)
     } else {
@@ -142,161 +134,102 @@ export function SidePicker({
     }
   }
 
-  const remove = (side: PreferredSide) =>
-    onChange(value.filter((other) => sideKey(other) !== sideKey(side)))
-
   return (
-    <div className="grid gap-2">
-      <div className="relative">
-        <Input
-          {...control}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-activedescendant={open ? optionId(activeIndex) : undefined}
-          autoComplete="off"
-          placeholder={
-            full
-              ? t('recipes.sidePicker.placeholderFull', {
-                  max: RECIPE_LIMITS.sides
-                })
-              : t('recipes.sidePicker.placeholder')
-          }
-          value={query}
-          onFocus={() => setOpen(true)}
-          onClick={() => setOpen(true)}
-          onChange={(event) => {
-            setQuery(event.target.value)
-            setActive(0)
+    <div className="relative">
+      <Input
+        {...control}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={open ? optionId(activeIndex) : undefined}
+        autoComplete="off"
+        placeholder={
+          full
+            ? t('recipes.sidePicker.placeholderFull', {
+                max: RECIPE_LIMITS.sides
+              })
+            : t('recipes.sidePicker.placeholder')
+        }
+        value={query}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        onChange={(event) => {
+          setQuery(event.target.value)
+          setActive(0)
+          setOpen(true)
+        }}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
             setOpen(true)
-          }}
-          onBlur={() => {
-            setOpen(false)
-            onBlur()
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault()
-              setOpen(true)
-              const step = event.key === 'ArrowDown' ? 1 : -1
-              setActive(
-                (activeIndex + step + options.length) %
-                  Math.max(options.length, 1)
-              )
-            } else if (event.key === 'Enter') {
-              // Enter picks the option instead of submitting the form.
-              event.preventDefault()
-              const option = open ? options[activeIndex] : undefined
-              if (option) choose(option)
-              else setOpen(true)
-            } else if (event.key === 'Escape' && open) {
-              event.preventDefault()
-              event.stopPropagation()
-              setOpen(false)
-            } else if (
-              event.key === 'Backspace' &&
-              query === '' &&
-              value.length > 0
-            ) {
-              // Backspace in the empty input takes off the last side.
-              remove(value[value.length - 1])
-            }
-          }}
-        />
-        {open && options.length > 0 ? (
-          <div
-            id={listId}
-            role="listbox"
-            aria-label={t('recipes.sidePicker.listLabel')}
-            className="absolute top-full right-0 left-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
-          >
-            {options.map((option, index) => (
-              // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard stays in the input, which picks the active option (aria-activedescendant).
-              <div
-                key={option.kind === 'side' ? sideKey(option.side) : 'add'}
-                id={optionId(index)}
-                role="option"
-                aria-selected={index === activeIndex}
-                tabIndex={-1}
-                className={cn(
-                  'flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm',
-                  index === activeIndex && 'bg-accent text-accent-foreground'
-                )}
-                // Keep focus in the input, so blur doesn't close the list first.
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseMove={() => setActive(index)}
-                onClick={() => choose(option)}
-              >
-                {option.kind === 'side' ? (
-                  <>
-                    <span className="flex-1 truncate">{option.name}</span>
-                    <span className="text-muted-foreground text-xs">
-                      {option.side.kind === 'recipe'
-                        ? t('recipes.sidePicker.kindRecipe')
-                        : t('recipes.sidePicker.kindIngredient')}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <PlusIcon className="size-4 text-muted-foreground" />
-                    <span className="truncate">
-                      {option.name
-                        ? t('recipes.newIngredientOption.named', {
-                            name: option.name
-                          })
-                        : t('recipes.newIngredientOption.unnamed')}
-                    </span>
-                  </>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : null}
-      </div>
-
-      {value.length > 0 ? (
-        <ul
-          aria-label={t('recipes.sidePicker.pickedLabel')}
-          className="flex flex-wrap gap-1.5"
-        >
-          {value.map((side) => {
-            const name = sideName(side, ingredients, recipes)
-            return (
-              <li
-                key={sideKey(side)}
-                className="inline-flex items-center gap-1 rounded-full border bg-secondary py-0.5 pr-0.5 pl-2.5 text-secondary-foreground text-sm"
-              >
-                {side.kind === 'recipe' ? (
-                  <SideIcon className="size-3.5 shrink-0" />
-                ) : null}
-                <span className={name ? undefined : 'italic'}>
-                  {name ??
-                    (side.kind === 'recipe'
-                      ? t('recipes.unknownRecipe')
-                      : t('recipes.unknownIngredient'))}
-                </span>
-                {side.kind === 'recipe' ? (
-                  <span className="sr-only">{t('recipes.recipeSuffix')}</span>
-                ) : null}
-                <button
-                  type="button"
-                  aria-label={
-                    name
-                      ? t('recipes.sidePicker.remove', {
-                          name
-                        })
-                      : t('recipes.sidePicker.removeUnnamed')
-                  }
-                  className="flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  onClick={() => remove(side)}
-                >
-                  <XIcon className="size-3.5" />
-                </button>
-              </li>
+            const step = event.key === 'ArrowDown' ? 1 : -1
+            setActive(
+              (activeIndex + step + options.length) %
+                Math.max(options.length, 1)
             )
-          })}
-        </ul>
+          } else if (event.key === 'Enter') {
+            // Enter picks the option instead of submitting the form.
+            event.preventDefault()
+            const option = open ? options[activeIndex] : undefined
+            if (option) choose(option)
+            else setOpen(true)
+          } else if (event.key === 'Escape' && open) {
+            event.preventDefault()
+            event.stopPropagation()
+            setOpen(false)
+          }
+        }}
+      />
+      {open && options.length > 0 ? (
+        <div
+          id={listId}
+          role="listbox"
+          aria-label={t('recipes.sidePicker.listLabel')}
+          className="absolute top-full right-0 left-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {options.map((option, index) => (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard stays in the input, which picks the active option (aria-activedescendant).
+            <div
+              key={option.kind === 'side' ? sideKey(option.side) : 'add'}
+              id={optionId(index)}
+              role="option"
+              aria-selected={index === activeIndex}
+              tabIndex={-1}
+              className={cn(
+                'flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm',
+                index === activeIndex && 'bg-accent text-accent-foreground'
+              )}
+              // Keep focus in the input, so blur doesn't close the list first.
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseMove={() => setActive(index)}
+              onClick={() => choose(option)}
+            >
+              {option.kind === 'side' ? (
+                <>
+                  <span className="flex-1 truncate">{option.name}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {option.side.kind === 'recipe'
+                      ? t('recipes.sidePicker.kindRecipe')
+                      : t('recipes.sidePicker.kindIngredient')}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <PlusIcon className="size-4 text-muted-foreground" />
+                  <span className="truncate">
+                    {option.name
+                      ? t('recipes.newIngredientOption.named', {
+                          name: option.name
+                        })
+                      : t('recipes.newIngredientOption.unnamed')}
+                  </span>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
       ) : null}
     </div>
   )

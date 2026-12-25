@@ -83,6 +83,14 @@ describe('RecipeDrawer (#67)', () => {
       })
     ).toBeTruthy()
     expect(screen.getByText(tk('planForms.recipeDrawer.side'))).toBeTruthy()
+    // For as many as its main is shown for (#338).
+    expect(
+      (
+        screen.getByRole('combobox', {
+          name: tk('recipes.view.servingsLabel')
+        }) as HTMLSelectElement
+      ).value
+    ).toBe('6')
 
     // The side lists its mains, which open in place too (#73).
     fireEvent.click(
