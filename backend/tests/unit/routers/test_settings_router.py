@@ -55,6 +55,7 @@ def test_get_settings_returns_the_saved_settings(client, mock_settings_repositor
         "proteinGapDays": 5,
         "proteinFamilyGapDays": 1,
         "recipeGapDays": 21,
+        "favouriteRecipeGapDays": 14,
         "bigShoppingDay": "friday",
         "weeklyShoppingDay": "sunday",
         "alwaysMakeLeftovers": True,
@@ -250,3 +251,15 @@ def test_update_settings_is_500_when_google_cant_be_reached(
     assert resp.headers["content-type"] == "application/problem+json"
     assert "code" not in resp.json()
     mock_settings_repository.save.assert_not_awaited()
+
+
+def test_update_settings_without_the_favourite_gap_is_accepted(client, mock_settings_repository, local_auth_header):
+    """An app from before favourites doesn't send it, and must still be able to save the settings (#328)."""
+    mock_settings_repository.get.return_value = None
+    body = settings_body()
+    del body["favouriteRecipeGapDays"]
+
+    resp = client.put("/api/v1/settings", json=body, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["favouriteRecipeGapDays"] == 14

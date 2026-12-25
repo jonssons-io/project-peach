@@ -604,9 +604,10 @@ components:
       type: object
       description: >-
         The body of `updateSettings`: the household's whole settings, replacing what is saved. Every field is
-        required. The default on each field is what `getSettings` returns for a household that has never saved its
-        settings. A `HouseholdSettings` can be changed and sent back as it is: its dinner calendar's `calendarName`
-        and `connectedByUserId` are ignored, as is any property a request body doesn't define.
+        required, except `favouriteRecipeGapDays`, which keeps its saved value when it is left out. The default on
+        each field is what `getSettings` returns for a household that has never saved its settings. A
+        `HouseholdSettings` can be changed and sent back as it is: its dinner calendar's `calendarName` and
+        `connectedByUserId` are ignored, as is any property a request body doesn't define.
       properties:
         maxCookingMinutes:
           $ref: '#/components/schemas/MaxCookingMinutes'
@@ -618,7 +619,18 @@ components:
           description: Days before the same protein family (pork) may come back. Default 2.
         recipeGapDays:
           $ref: '#/components/schemas/GapDays'
-          description: Days before the same recipe may come back. Default 14.
+          description: >-
+            Days before the same recipe may come back, for a recipe that isn't a favourite. Default 14.
+        favouriteRecipeGapDays:
+          $ref: '#/components/schemas/GapDays'
+          description: >-
+            Days before the same recipe may come back, for a favourite (`Recipe.favourite`). It replaces
+            `recipeGapDays` for those recipes, whether it is shorter or longer. Default 14.
+
+
+            Optional in the body, unlike the other settings: left out, the saved value is kept (14 when the
+            household has none). An app from before this field doesn't know it, and must still be able to save the
+            settings without resetting it.
         bigShoppingDay:
           $ref: '#/components/schemas/Weekday'
           description: The big shop for the whole plan, on the last of this weekday before the plan starts. Default saturday.
@@ -665,7 +677,12 @@ components:
               oneOf:
                 - $ref: '#/components/schemas/DinnerCalendar'
                 - type: 'null'
-          required: [dinnerCalendar]
+            favouriteRecipeGapDays:
+              $ref: '#/components/schemas/GapDays'
+              description: >-
+                Days before a favourite may come back, always present in an answer. 14 for a household that never set
+                it.
+          required: [dinnerCalendar, favouriteRecipeGapDays]
 
     # ───────── Names ─────────
     Name:
@@ -1291,7 +1308,8 @@ components:
       type: object
       description: >-
         The body of create and update: every field of the recipe except `id`. Update replaces the whole recipe,
-        including all its lines, so every field is sent each time.
+        including all its lines, so every field is sent each time. The one exception is `favourite`, which keeps its
+        saved value when it is left out.
       properties:
         name:
           $ref: '#/components/schemas/Name'
@@ -1382,6 +1400,23 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Emoji'
             - type: 'null'
+        favourite:
+          type: boolean
+          description: >-
+            One of the household's favourites (a heart). A favourite is spaced by the household's
+            `favouriteRecipeGapDays` instead of `recipeGapDays`, so it can come back sooner, or later. The planner
+            doesn't prefer it in any other way. A side can be a favourite too, but it makes no difference to the
+            plan, since the gaps are only for mains.
+
+
+            Optional in the body, unlike the other fields: left out, a new recipe isn't a favourite, and an update
+            keeps the saved value. An app from before this field doesn't know it, and must still be able to save a
+            recipe without taking its heart away.
+
+
+            Changing it never changes a planned dinner. The gap is read from the recipe as it is when it is
+            checked, so a `recipeGap` in `PlanDay.brokenRules`, which is worked out on every read, can come or go,
+            as when a gap in the settings changes.
         isSide:
           type: boolean
           description: >-
@@ -1440,7 +1475,12 @@ components:
               format: uuid
               description: Assigned by the backend.
               examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
-          required: [id]
+            favourite:
+              type: boolean
+              description: >-
+                Whether it is one of the household's favourites, always present in an answer. `false` for a recipe
+                nobody has made a favourite.
+          required: [id, favourite]
         - $ref: '#/components/schemas/RecipeInput'
 
     # ───────── Freezer meals ─────────
@@ -1956,7 +1996,8 @@ components:
           description: >-
             The rules the day's own dinner breaks, worked out every time the plan is read, from the plan as it
             stands: the household's settings, the day's events, each recipe's main protein and family now, and the
-            other days' dinners. So it follows changes to other days, to recipes and to the settings, and is empty
+            other days' dinners. So it follows changes to other days, to recipes (making one a favourite included,
+            see `RecipeGapRule`) and to the settings, and is empty
             again once the dinner no longer breaks anything. They are the rules `listSlotCandidates` gives the
             day's recipe there, checked the same way and in the same order (see `CandidateRule`): the gaps look
             both ways, to the plan's other cooking days and the active plans' days outside this plan's period, so
@@ -2110,7 +2151,10 @@ components:
 
     RecipeGapRule:
       type: object
-      description: 'The recipe gap (`recipeGapDays` in the settings): a recipe planned too recently is ruled out.'
+      description: >-
+        The recipe gap: a recipe planned too recently is ruled out. The gap is `recipeGapDays` in the settings, or
+        `favouriteRecipeGapDays` for a recipe that is a favourite now (`Recipe.favourite`). It is the same rule for
+        both, and it doesn't say which gap applied.
       properties:
         rule:
           type: string
@@ -2130,7 +2174,9 @@ components:
         the limit for the day's weekday, and a weekday whose limit is null has none. The exact-protein gap
         (`proteinGapDays`): a recipe whose main protein (bacon) was planned on an earlier day doesn't come back until
         that many days later. The protein-family gap (`proteinFamilyGapDays`): the same for the main protein's
-        family (pork). The recipe gap (`recipeGapDays`): the same for the recipe itself.
+        family (pork). The recipe gap: the same for the recipe itself, with `favouriteRecipeGapDays` for a favourite
+        (`Recipe.favourite`) and `recipeGapDays` for any other recipe. A favourite is only allowed back sooner, or
+        later: it isn't picked more often in any other way, and both protein gaps still apply to it.
 
         Recipes without a main protein skip both protein gaps. A gap of N days lets the recipe, protein or family
         come back N days later at the earliest: with a recipe gap of 14, a recipe planned on 20 December can come
@@ -4648,7 +4694,9 @@ paths:
     put:
       operationId: updateRecipe
       summary: Replace a recipe, for example to change an amount or add an ingredient.
-      description: Every field is replaced, lines included, so the whole recipe is sent even when only one field changes.
+      description: >-
+        Every field is replaced, lines included, so the whole recipe is sent even when only one field changes. Only
+        `favourite` can be left out, and then keeps its saved value.
       tags: [Recipes]
       requestBody:
         required: true
@@ -5599,8 +5647,9 @@ paths:
         dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a
         recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of
         N days when it, its main protein or that protein's family is planned fewer than N days before or after the
-        day. Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a
-        main protein skip both protein gaps.
+        day. The recipe gap of a favourite is `favouriteRecipeGapDays` (see `RecipeGapRule`). Days that eat leftovers
+        or ready-made meals from the freezer count for no gap, and recipes without a main protein skip both protein
+        gaps.
 
 
         **Bought goods (#80):** after a shop, a recipe that uses an ingredient that was bought and that no dinner
