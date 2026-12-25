@@ -672,30 +672,44 @@ class PlanRepository:
     async def cooking_days_around(
         self, household_id: str, plan: StoredPlan, since: date, until: date
     ) -> list[tuple[date, UUID]]:
+        # An ended plan stays active with its last day in the past, so its days count like the current plan's (#360).
         # Another plan's days inside this plan's period are left out: when both have the day, this plan's counts. So
         # are the active plan's days after the period of a draft that deletes them when it is confirmed
-        # (keep_later_dinners). The hand-added days are never replaced, except inside a draft's period.
-        after = PlanDay.day > plan.last_day if plan.keep_later_dinners else false()
+        # (keep_later_dinners). Hand-added days have no period of their own: only the dates they have are theirs.
+        before, after = PlanDay.day < plan.first_day, PlanDay.day > plan.last_day
         if plan.status == HAND:
             others = Plan.status == ACTIVE
         elif plan.status == DRAFT:
             others = or_(
-                and_(Plan.status == ACTIVE, or_(PlanDay.day < plan.first_day, after)),
-                and_(Plan.status == HAND, or_(PlanDay.day < plan.first_day, PlanDay.day > plan.last_day)),
+                and_(Plan.status == ACTIVE, or_(before, after if plan.keep_later_dinners else false())),
+                and_(Plan.status == HAND, or_(before, after)),
             )
         else:
-            others = Plan.status == HAND
-        result = await self._session.execute(
+            others = and_(Plan.status.in_(CONFIRMED_STATUSES), or_(before, after))
+        # Several plans can still have a date: a draft confirmed after the active plan ended keeps its days before
+        # today. The date counts once: from this plan, else from the plan confirmed last, else as hand-added. Which one
+        # is settled before the days without a recipe are dropped, since an empty day replaces a dinner too.
+        dates = (
             select(PlanDay.day, PlanDay.recipe_id)
+            .distinct(PlanDay.day)
             .join(Plan, and_(Plan.id == PlanDay.plan_id, Plan.household_id == PlanDay.household_id))
             .where(
                 PlanDay.household_id == household_id,
-                PlanDay.recipe_id.is_not(None),
                 PlanDay.day >= since,
                 PlanDay.day <= until,
                 or_(PlanDay.plan_id == plan.id, others),
             )
-            .order_by(PlanDay.day, PlanDay.plan_id)
+            .order_by(
+                PlanDay.day,
+                (PlanDay.plan_id == plan.id).desc(),
+                Plan.status == HAND,
+                Plan.confirmed_at.desc(),
+                PlanDay.plan_id,
+            )
+            .subquery()
+        )
+        result = await self._session.execute(
+            select(dates.c.day, dates.c.recipe_id).where(dates.c.recipe_id.is_not(None)).order_by(dates.c.day)
         )
         return [(day, recipe_id) for day, recipe_id in result]
 
