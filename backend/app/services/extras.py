@@ -63,6 +63,7 @@ def settle(
     make_leftovers: bool,
     free: Sequence[date],
     fit: Callable[[int], int | None],
+    feeds: Extra = NO_EXTRA,
 ) -> Settled:
     """The extra a dinner gets and the servings it ends up with.
 
@@ -76,9 +77,15 @@ def settle(
     the freezer when it is freezable, and otherwise (not leftover friendly) the surplus is the dinner's own servings
     (`stranded`): a recipe that isn't leftover friendly sends nothing to the freezer either. A smaller pack's
     shortfall comes off the extra first, then off the dinner's own servings, never below 1.
+
+    `feeds` is a day without cooking (#343) that can eat this dinner's leftovers, with that day's servings. It gets them
+    before anything else, whatever `make_leftovers` says, and a small pack never takes from it.
     """
     choice = NO_EXTRA
-    if leftover_friendly and fixed == 0 and make_leftovers:
+    needed = 0
+    if leftover_friendly and fixed == 0 and feeds.use == DAY:
+        choice, needed = feeds, feeds.servings
+    elif leftover_friendly and fixed == 0 and make_leftovers:
         if freezable:
             choice = Extra(FREEZER, min(own, MEAL_MAX))
         elif free:
@@ -102,7 +109,7 @@ def settle(
                 return Settled(own + surplus, choice, before, stranded=True)
         return Settled(own, choice, before)
     short = before - pack
-    cut = min(short, choice.servings)
+    cut = min(short, choice.servings - needed)
     short -= cut
     choice = replace(choice, servings=choice.servings - cut)
     if choice.servings == 0:

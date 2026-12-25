@@ -14,6 +14,7 @@ from app.repositories.protocols import (
     IngredientSideFields,
     LimitedTimeReason,
     MainSide,
+    NoCookingReason,
     PlanDayFields,
     PlanDinnerFields,
     PreferredSideFields,
@@ -27,7 +28,7 @@ from app.repositories.protocols import (
     StoredRecipe,
     WeekdayTimeReason,
 )
-from app.services.extras import DAY, FREEZER, FRIDGE_DAYS, Settled, settle
+from app.services.extras import DAY, FREEZER, FRIDGE_DAYS, NO_EXTRA, Extra, Settled, settle
 from app.services.leftovers import Eating
 from app.services.packs import COVERAGE_RANK, RunningStock
 from app.services.ready_meals import ReadyStock
@@ -241,6 +242,18 @@ class DayRules:
     has_event: bool = False
     # For a day that eats an event's leftovers from an earlier day, that day.
     leftovers_from: date | None = None
+    # A noCooking event's day (#343): nothing that needs cooking is made. It has no `max_minutes`.
+    no_cooking: bool = False
+
+    @property
+    def side_minutes(self) -> int | None:
+        """The longest a side recipe made that day may take: 0 on a day without cooking."""
+        return 0 if self.no_cooking else self.max_minutes
+
+    @property
+    def wants_food(self) -> bool:
+        """A day without cooking that the planner has to find something for: no event says what it eats."""
+        return self.no_cooking and self.kind == COOK
 
 
 def weekday_rules(days: Sequence[date], rules: Rules) -> list[DayRules]:
@@ -271,6 +284,8 @@ def event_rules(days: Sequence[date], rules: Rules, events: Iterable[StoredEvent
                 day = replace(day, special_tag=event.tag)
             case "limitedTime":
                 day = replace(day, max_minutes=event.max_minutes, limited_time=True)
+            case "noCooking":
+                day = replace(day, max_minutes=None, no_cooking=True)
         by_day[event.day] = day
     return [by_day[day] for day in days]
 
@@ -322,12 +337,77 @@ class SideRecipes:
             all(map(self.is_friendly, varied)) or any(self.within(side, max_minutes) for side in varied)
         )
 
+    def without_cooking(self, recipe: Candidate, made: Iterable[PreferredSideFields]) -> bool:
+        """Whether a day without cooking (#343) can make these sides of the recipe. None may need cooking, except a
+        varied one when the recipe has another that doesn't, which the day then gets instead (`pick_varied`)."""
+        varied = _varied(recipe)
+        # One that was taken off the recipe is gone from the day too.
+        on_recipe = {side.side for side in recipe.sides}
+        cooked = [side for side in made if side in on_recipe and not self.within(side, 0)]
+        return all(side in varied for side in cooked) and (not cooked or any(self.within(side, 0) for side in varied))
 
-def ready_recipes(day: DayRules, mains: Sequence[Candidate]) -> set[UUID]:
+    def fit_without_cooking(
+        self,
+        recipe: Candidate,
+        *,
+        cooked: Collection[PreferredSideFields] | None = None,
+        had: PlanDayFields | None = None,
+    ) -> bool:
+        """Whether a day without cooking can eat the recipe's leftovers. `cooked` is the sides its cooking day has, None
+        while they aren't picked. `had` is the day as it was: the sides it has for this recipe are what counts, so one
+        the household set to be leftovers, or removed, rules nothing out."""
+        if had is not None and had.leftovers_servings is not None and had.sides_recipe_id == recipe.id:
+            made = [side.side for side in had.sides if not side.leftovers]
+        else:
+            made = [
+                side.side
+                for side in recipe.sides
+                if (cooked is None or side.side in cooked) and not self.is_friendly(side.side)
+            ]
+        return self.without_cooking(recipe, made)
+
+
+def _varied(recipe: Candidate) -> list[PreferredSideFields]:
+    return [side.side for side in recipe.sides if not side.always]
+
+
+def can_have(recipe: Candidate, day: DayRules, side_recipes: SideRecipes) -> bool:
+    """Whether a day can make the recipe at all: on a day without cooking (#343) neither the main nor its sides may need
+    cooking. Every other rule only ranks a recipe for the household, and doesn't count here."""
+    return not day.no_cooking or (
+        recipe.cooking_minutes == 0 and side_recipes.without_cooking(recipe, [side.side for side in recipe.sides])
+    )
+
+
+def ready_recipes(
+    day: DayRules, mains: Sequence[Candidate], side_recipes: SideRecipes, had: PlanDayFields | None = None
+) -> set[UUID]:
     """The recipes whose ready-made meals a day may get when no recipe passes (#239): the mains it could cook, apart
     from the rules that cooking brings (time and gaps), so a special day takes only its tag's. A side that takes too
-    long doesn't rule its main out: the day goes without it (`eating_sides`)."""
-    return {recipe.id for recipe in _candidates_of(day, mains)}
+    long doesn't rule its main out: the day goes without it (`eating_sides`). On a day without cooking (#343) a side
+    that needs cooking does: it is never left out there. `had` is the day as it was, whose sides count when it already
+    ate this recipe's meals."""
+
+    def made(recipe: Candidate) -> list[PreferredSideFields]:
+        if had is not None and had.leftovers_servings is None and had.sides_recipe_id == recipe.id:
+            return [side.side for side in had.sides]
+        return [side.side for side in recipe.sides]
+
+    return {
+        recipe.id
+        for recipe in _candidates_of(day, mains)
+        if not day.no_cooking or side_recipes.without_cooking(recipe, made(recipe))
+    }
+
+
+@dataclass(frozen=True)
+class Feeder:
+    """A cooking day that keeps its dinner while other days are proposed, and could be cooked bigger for a day without
+    cooking (#343): its recipe is leftover friendly, and no other day eats from it."""
+
+    day: date
+    recipe: Candidate
+    sides: tuple[PreferredSideFields, ...]
 
 
 @dataclass(frozen=True)
@@ -358,7 +438,7 @@ def _reasons(day: DayRules, checked: Sequence[tuple[Candidate, _Broken]]) -> tup
     """Every rule that ruled out at least one candidate, in the API's order. Ids are sorted, so a plan repeats."""
     if day.special_tag is not None and not checked:
         return (SpecialReason(tag=day.special_tag),)
-    reasons: list[SlotReason] = []
+    reasons: list[SlotReason] = [NoCookingReason()] if day.no_cooking else []
     if day.max_minutes is not None and any(broken.too_long for _, broken in checked):
         reasons.append(_time_reason(day, day.max_minutes))
     proteins = {recipe.protein_id for recipe, broken in checked if broken.protein_gap and recipe.protein_id}
@@ -399,6 +479,7 @@ class SideTimeReason:
 CandidateReason = (
     LimitedTimeReason
     | WeekdayTimeReason
+    | NoCookingReason
     | MissingTagReason
     | SpecialRecipeReason
     | ProteinGapReason
@@ -410,6 +491,19 @@ CandidateReason = (
 
 def _time_reason(day: DayRules, max_minutes: int) -> LimitedTimeReason | WeekdayTimeReason:
     return (LimitedTimeReason if day.limited_time else WeekdayTimeReason)(max_minutes=max_minutes)
+
+
+def broken_by_cooking(
+    made: Iterable[PreferredSideFields], side_recipes: SideRecipes, main_minutes: int = 0
+) -> tuple[CandidateReason, ...]:
+    """The rule of a day without cooking (#343), when something the day makes needs cooking: its main, at
+    `main_minutes` (0 on a day that cooks none), or any of its side recipes, in the order given."""
+    sides = tuple(
+        (side.recipe_id, side_recipes.minutes[side.recipe_id])
+        for side in made
+        if isinstance(side, RecipeSideFields) and not side_recipes.within(side, 0)
+    )
+    return (NoCookingReason(main_minutes or None, sides),) if main_minutes or sides else ()
 
 
 def broken_by_sides(
@@ -493,6 +587,8 @@ def propose(
     freshness: Freshness = Freshness(),
     ready: ReadyStock | None = None,
     side_recipes: SideRecipes = SideRecipes(),
+    feeders: Sequence[Feeder] = (),
+    had: Mapping[date, PlanDayFields] | None = None,
 ) -> list[PlanDayFields]:
     """
     A proposal for each day, in date order.
@@ -525,7 +621,14 @@ def propose(
 
     `side_recipes` keeps a day from becoming a leftovers day, or getting ready-made meals, when the sides it would then
     make take longer than its limit (#340).
+
+    A day without cooking (`DayRules.wants_food`, #343) gets the first of these that its sides don't rule out:
+    leftovers, ready-made meals, a main with a cooking time of 0. The leftovers are those of a cooking day proposed
+    here, which prefers a recipe this day can eat and is cooked bigger for it whatever `rules.always_make_leftovers`
+    says, or of one of the `feeders`, the nearest first; each feeds one such day. `had` holds the days as they
+    were, since the sides a day has for a recipe decide whether it can eat it.
     """
+    had = had or {}
     nearby = _Nearby()
     for planned, latest in (
         (nearby.recipes, history.recipes),
@@ -555,6 +658,30 @@ def propose(
             if day in by_day and by_day[day].kind == COOK and not by_day[day].has_event and day not in reserved
         ]
 
+    def feeds(recipe: Candidate, cooking_day: date) -> Extra:
+        """The day without cooking that would eat the recipe's leftovers, if it is cooked on this day."""
+        if not recipe.leftover_friendly or fixed_by_day[cooking_day]:
+            return NO_EXTRA
+        for offset in range(1, FRIDGE_DAYS + 1):
+            eater = by_day.get(cooking_day + timedelta(days=offset))
+            if eater is None or not eater.wants_food or eater.day in reserved:
+                continue
+            if side_recipes.fit_without_cooking(recipe, had=had.get(eater.day)):
+                return Extra(DAY, eater.servings or servings, eater.day)
+        return NO_EXTRA
+
+    unused = sorted(feeders, key=lambda feeder: feeder.day, reverse=True)
+
+    def fed_by(day: date) -> date | None:
+        """The feeder whose leftovers this day without cooking eats, which then feeds no other day."""
+        for feeder in unused:
+            if 1 <= (day - feeder.day).days <= FRIDGE_DAYS and side_recipes.fit_without_cooking(
+                feeder.recipe, cooked=feeder.sides, had=had.get(day)
+            ):
+                unused.remove(feeder)
+                return feeder.day
+        return None
+
     def settled(recipe: Candidate, day: DayRules, own_servings: int) -> Settled:
         return settle(
             leftover_friendly=recipe.leftover_friendly,
@@ -565,6 +692,7 @@ def propose(
             make_leftovers=rules.always_make_leftovers,
             free=[free for free in free_after(day.day) if side_recipes.fit_leftovers(recipe, by_day[free].max_minutes)],
             fit=(lambda total: None) if freezer is None else (lambda total: freezer.fit(recipe.id, total)),
+            feeds=feeds(recipe, day.day),
         )
 
     proposed: list[PlanDayFields] = []
@@ -580,16 +708,30 @@ def propose(
         if day.kind == LEFTOVERS:
             proposed.append(PlanDayFields(day=day.day, dinner=None, leftovers_servings=own_servings))
             continue
-        checked = [(recipe, _broken(recipe, day, rules, nearby)) for recipe in _candidates_of(day, candidates)]
+        if day.no_cooking and (source := fed_by(day.day)) is not None:
+            proposed.append(
+                PlanDayFields(day=day.day, dinner=None, leftovers_servings=own_servings, leftovers_of=source)
+            )
+            continue
+        checked = [
+            (recipe, _broken(recipe, day, rules, nearby))
+            for recipe in _candidates_of(day, candidates)
+            if can_have(recipe, day, side_recipes)
+        ]
         passing = [recipe for recipe, broken in checked if not broken.any]
-        if not passing:
-            meals = None if ready is None else ready.take(own_servings, ready_recipes(day, candidates))
+        # The ready-made meals are the last resort, but on a day without cooking they come before a recipe.
+        meals = None
+        if ready is not None and (day.no_cooking or not passing):
+            meals = ready.take(own_servings, ready_recipes(day, candidates, side_recipes, had.get(day.day)))
+        if meals is not None or not passing:
             proposed.append(
                 PlanDayFields(day=day.day, dinner=None, no_suitable_option=_reasons(day, checked))
                 if meals is None
                 else PlanDayFields(day=day.day, dinner=None, meals=meals)
             )
             continue
+        # A day without cooking after this one eats first: a recipe it can eat goes before freezer coverage.
+        passing = [recipe for recipe in passing if feeds(recipe, day.day) != NO_EXTRA] or passing
         if freezer is not None:
             ranks = {recipe.id: COVERAGE_RANK[freezer.coverage(recipe.id, own_servings)] for recipe in passing}
             best = min(ranks.values())
@@ -660,7 +802,7 @@ def eating_sides(
     A day whose sides were picked for this recipe keeps them, except a varied side eaten as leftovers that the cooking
     day no longer has while it has another: the day gets a varied side again as above.
     """
-    varied = [side.side for side in recipe.sides if not side.always]
+    varied = _varied(recipe)
     cooked = None if eating.cooking_day is None else eating.cooked
     sides: list[DaySide]
     if eating.picked:
@@ -681,27 +823,69 @@ def eating_sides(
             return tuple(sides)
         if friendly := [side for side in cooked_varied if side_recipes.is_friendly(side)]:
             return (*sides, *(DaySide(side, leftovers=True) for side in friendly))
-    if not varied:
+    options = [side for side in varied if side_recipes.within(side, max_minutes)]
+    if not options and not eating.by_planner:
+        options = varied
+    if not options:
         return tuple(sides)
+    cooking_day = None if eating.cooking_day is None else eating.cooking_day.day
+    return pick_varied(
+        eating.day.day,
+        sides,
+        options,
+        varied,
+        days=days,
+        candidates=candidates,
+        side_ingredient_ids=side_ingredient_ids,
+        random=random,
+        cooking_day=cooking_day,
+    )
 
+
+def pick_varied(
+    eating_day: date,
+    sides: Sequence[DaySide],
+    options: Sequence[PreferredSideFields],
+    varied: Collection[PreferredSideFields],
+    *,
+    days: Sequence[PlanDayFields],
+    candidates: Mapping[UUID, Candidate],
+    side_ingredient_ids: Mapping[UUID, frozenset[UUID]],
+    random: Random,
+    cooking_day: date | None = None,
+) -> tuple[DaySide, ...]:
+    """`sides`, the others that `eating_day` has, with one of `options` made that day: preferably one that reuses an
+    ingredient the plan already needs, as `pick_sides` prefers it. What only the varied side of the `cooking_day` it
+    eats from brings doesn't count."""
     needed: set[UUID] = set()
     for day in days:
         main = None if day.dinner is None else candidates.get(day.dinner.recipe_id)
         needed |= frozenset() if main is None else main.ingredient_ids
         made = _made(day)
-        if day.day == eating.day.day:
+        if day.day == eating_day:
             made = tuple(side.side for side in sides if not side.leftovers)
-        elif eating.cooking_day is not None and day.day == eating.cooking_day.day:
+        elif day.day == cooking_day:
             made = tuple(side for side in made if side not in varied)
         for side in made:
             needed |= side_ingredients(side, side_ingredient_ids)
-    options = [side for side in varied if side_recipes.within(side, max_minutes)]
-    if not options:
-        if eating.by_planner:
-            return tuple(sides)
-        options = varied
     reusing = [side for side in options if side_ingredients(side, side_ingredient_ids) & needed]
     return (*sides, DaySide(random.choice(reusing or options)))
+
+
+def varied_without_cooking(
+    recipe: Candidate, sides: Iterable[DaySide], side_recipes: SideRecipes
+) -> tuple[list[DaySide], list[PreferredSideFields]] | None:
+    """On a day without cooking (#343): the day's sides without the varied one it makes that needs cooking, and the
+    recipe's varied sides that don't, one of which it gets instead. None when there is nothing to change."""
+    sides = list(sides)
+    varied = _varied(recipe)
+    cooked = [
+        side for side in sides if not side.leftovers and side.side in varied and not side_recipes.within(side.side, 0)
+    ]
+    options = [side for side in varied if side_recipes.within(side, 0)]
+    if not cooked or not options:
+        return None
+    return [side for side in sides if side not in cooked], options
 
 
 def _replaced(eating: Eating, varied: Collection[PreferredSideFields]) -> list[DaySide]:
@@ -716,7 +900,7 @@ def _replaced(eating: Eating, varied: Collection[PreferredSideFields]) -> list[D
 def outdated(eating: Eating, recipe: Candidate) -> bool:
     """Whether the day's sides have to be picked again (`eating_sides`): none were picked for what it eats now, or its
     cooking day has replaced a varied side that it eats as leftovers."""
-    return not eating.picked or bool(_replaced(eating, [side.side for side in recipe.sides if not side.always]))
+    return not eating.picked or bool(_replaced(eating, _varied(recipe)))
 
 
 def pick_sides(
@@ -726,6 +910,8 @@ def pick_sides(
     side_recipes: Mapping[UUID, frozenset[UUID]],
     random: Random,
     only: Collection[date] | None = None,
+    no_cooking: Collection[date] = (),
+    side_times: SideRecipes = SideRecipes(),
 ) -> list[PlanDayFields]:
     """
     The sides of each dinner, in date order: all of its recipe's always served sides, then one of its varied sides when
@@ -739,6 +925,8 @@ def pick_sides(
     With `only`, just those days get a pick, when some days are proposed again: the other days keep their sides, and
     what their sides bring counts as needed, and so does what a leftovers day or a freezer day makes itself. Those days
     get no pick here: theirs follows what they eat (`eating_sides`).
+
+    On the days in `no_cooking` (#343) a varied side is picked among those that don't need cooking, by `side_times`.
     """
     by_id = {candidate.id: candidate for candidate in candidates}
     planned = [by_id.get(day.dinner.recipe_id) if day.dinner else None for day in days]
@@ -758,7 +946,9 @@ def pick_sides(
         if not picks or day.dinner is None or recipe is None or not recipe.sides:
             with_sides.append(day)
             continue
-        if varied := [side.side for side in recipe.sides if not side.always]:
+        if varied := _varied(recipe):
+            if day.day in no_cooking:
+                varied = [side for side in varied if side_times.within(side, 0)] or varied
             reusing = [side for side in varied if side_ingredients(side, side_recipes) & needed]
             side = random.choice(reusing or varied)
             needed |= side_ingredients(side, side_recipes)

@@ -5,7 +5,7 @@ from app.services.extras import DAY, FREEZER, NO_EXTRA, Extra, settle
 D1, D2 = date(2026, 12, 14), date(2026, 12, 15)
 
 
-def _settle(*, friendly=False, freezable=False, own=4, fixed=0, make=False, free=(D1,), pack=None):
+def _settle(*, friendly=False, freezable=False, own=4, fixed=0, make=False, free=(D1,), pack=None, feeds=NO_EXTRA):
     return settle(
         leftover_friendly=friendly,
         freezable=freezable,
@@ -15,6 +15,7 @@ def _settle(*, friendly=False, freezable=False, own=4, fixed=0, make=False, free
         make_leftovers=make,
         free=list(free),
         fit=lambda servings: pack,
+        feeds=feeds,
     )
 
 
@@ -43,3 +44,17 @@ def test_a_smaller_pack_comes_off_the_extra_first_then_the_own_servings():
     assert (settled.own, settled.extra) == (4, Extra(FREEZER, 2))
     assert _settle(pack=2).own == 2
     assert _settle(pack=0).own == 1
+
+
+def test_a_day_without_cooking_eats_first_and_a_small_pack_never_takes_from_it():
+    feeds = Extra(DAY, 3, D2)
+
+    # Whatever the setting says, and before the freezer.
+    assert _settle(friendly=True, make=False, feeds=feeds).extra == feeds
+    assert _settle(friendly=True, freezable=True, make=True, feeds=feeds).extra == feeds
+    # Not without the tag, nor when an event's leftovers day already eats from the dinner.
+    assert _settle(feeds=feeds).extra == NO_EXTRA
+    assert _settle(friendly=True, fixed=4, feeds=feeds).extra == NO_EXTRA
+    small = _settle(friendly=True, feeds=feeds, pack=5)
+    assert (small.own, small.extra) == (2, feeds)
+    assert _settle(friendly=True, feeds=feeds, pack=9).extra == Extra(DAY, 5, D2)

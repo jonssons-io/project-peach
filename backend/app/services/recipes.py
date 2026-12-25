@@ -334,9 +334,6 @@ class RecipeService:
         self, household: Household, body: RecipeInput, sides: tuple[MainSide, ...], *, favourite: bool
     ) -> RecipeFields:
         """The recipe to store. `favourite` is what it is when the body leaves it out."""
-        if body.cooking_minutes == 0:
-            # TODO(#343): save it, once the database allows it.
-            raise unprocessable("cookingMinutes can't be 0 yet.")
         # Each line's ingredient is locked FOR SHARE until the request ends, so its base unit can't change (and it
         # can't be deleted) between this check and the save: IngredientService waits for the lock before it counts
         # the recipes that use it. It also keeps the protein flags read here until the recipe is saved.

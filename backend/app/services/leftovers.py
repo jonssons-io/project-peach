@@ -37,17 +37,23 @@ def cooks(day: PlanDayFields, kinds: Collection[str]) -> bool:
     return has_own_dinner(day, kinds) and day.dinner.recipe_id is not None
 
 
+def may_eat_extra(kinds: Collection[str]) -> bool:
+    """Whether a day with these events can eat leftovers the planner gave it: one without events, or a day without
+    cooking (#343), whose event only says what can be made there."""
+    return not kinds or ("noCooking" in kinds and set(kinds) <= {"noCooking", "moreServings"})
+
+
 def planner_eaters(days: Sequence[PlanDayFields], events: Sequence[StoredEvent]) -> dict[date, list[PlanDayFields]]:
     """The leftovers days the planner made, by the cooking day each eats from (#70). A link counts only while its
-    cooking day cooks a recipe of its own and the day itself has no event: an event decides its day, and a cooking day
-    that was emptied has nothing to eat."""
+    cooking day cooks a recipe of its own and no event decides the day itself (`may_eat_extra`): a cooking day that was
+    emptied has nothing to eat."""
     kinds: dict[date, set[str]] = defaultdict(set)
     for event in events:
         kinds[event.day].add(event.kind)
     stored = {day.day: day for day in days}
     eaters: dict[date, list[PlanDayFields]] = defaultdict(list)
     for day in days:
-        if day.leftovers_of is None or day.leftovers_servings is None or kinds[day.day]:
+        if day.leftovers_of is None or day.leftovers_servings is None or not may_eat_extra(kinds[day.day]):
             continue
         source = stored.get(day.leftovers_of)
         if source is not None and cooks(source, kinds[source.day]):

@@ -33,6 +33,7 @@ from app.repositories.protocols import (
     DaySide,
     EventMeal,
     LimitedTimeReason,
+    NoCookingReason,
     PlanDayFields,
     PlanDinnerFields,
     PreferredSideFields,
@@ -68,6 +69,8 @@ def _reason_json(reason: SlotReason) -> dict[str, Any]:
             return {"rule": "limitedTime", "maxMinutes": minutes}
         case WeekdayTimeReason(max_minutes=minutes):
             return {"rule": "weekdayTime", "maxMinutes": minutes}
+        case NoCookingReason():
+            return {"rule": "noCooking"}
         case SpecialReason(tag=tag):
             return {"rule": "special", "tag": tag}
         case ProteinGapReason(ingredient_ids=ids):
@@ -84,6 +87,8 @@ def _reason(stored: dict[str, Any]) -> SlotReason:
             return LimitedTimeReason(max_minutes=stored["maxMinutes"])
         case "weekdayTime":
             return WeekdayTimeReason(max_minutes=stored["maxMinutes"])
+        case "noCooking":
+            return NoCookingReason()
         case "special":
             return SpecialReason(tag=stored["tag"])
         case "proteinGap":

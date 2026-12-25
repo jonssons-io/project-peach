@@ -18,6 +18,7 @@ from app.generated.models import (
     LimitedTimeEventInput,
     MoreServingsEventInput,
     NeedLeftoversEventInput,
+    NoCookingEventInput,
     NoDinnerEventInput,
     ProteinFamilyInput,
     RecipeImportInput,
@@ -100,7 +101,10 @@ class NoDinnerEventBody(NoDinnerEventInput):
     model_config = _TRIMMED
 
 
-# TODO(#343): take noCooking events, once the planner follows them. Until then they are 422.
+class NoCookingEventBody(NoCookingEventInput):
+    model_config = _TRIMMED
+
+
 class PlanEventBody(
     RootModel[
         Annotated[
@@ -108,7 +112,8 @@ class PlanEventBody(
             | LimitedTimeEventBody
             | NeedLeftoversEventBody
             | SpecialEventBody
-            | NoDinnerEventBody,
+            | NoDinnerEventBody
+            | NoCookingEventBody,
             Field(discriminator="kind"),
         ]
     ]

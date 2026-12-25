@@ -12,6 +12,8 @@ export interface IngredientSpec {
 
 export interface RecipeSpec {
   servings?: number
+  /** 30 when left out. */
+  cookingMinutes?: number
   freezable?: boolean
   isSide?: boolean
   leftoverFriendly?: boolean
@@ -95,7 +97,7 @@ export async function kitchen(household: Household): Promise<Kitchen> {
       recipes[name] = await created('/api/v1/recipes', {
         name,
         servings: spec.servings ?? 4,
-        cookingMinutes: 30,
+        cookingMinutes: spec.cookingMinutes ?? 30,
         lines: Object.entries(lines).map(([ingredient, amount]) => ({
           ingredientId: ingredients[ingredient],
           amount
