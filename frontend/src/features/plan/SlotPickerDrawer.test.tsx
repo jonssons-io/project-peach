@@ -153,7 +153,7 @@ const plan: Plan = {
   ]
 }
 
-function renderDrawer(drawerPlan: Plan = plan) {
+function renderDrawer(drawerPlan: Plan = plan, recipes = seedRecipes()) {
   const { ingredients, proteinFamilies } = seedData()
   render(
     <QueryClientProvider client={createQueryClient()}>
@@ -162,7 +162,7 @@ function renderDrawer(drawerPlan: Plan = plan) {
         onOpenChange={onOpenChange}
         plan={drawerPlan}
         date="2026-12-15"
-        recipes={seedRecipes()}
+        recipes={recipes}
         ingredients={ingredients}
         proteinFamilies={proteinFamilies}
       />
@@ -375,5 +375,36 @@ describe('SlotPickerDrawer (#65)', () => {
     expect(backend.requests).toContain(
       'PUT /api/v1/plans/plan-1/days/2026-12-15/dinner'
     )
+  })
+
+  it('shows the heart on favourites and filters to them with the search (#330)', async () => {
+    renderDrawer(
+      plan,
+      seedRecipes().map((recipe) => ({
+        ...recipe,
+        favourite: recipe.id !== REC_WRAPS
+      }))
+    )
+    await screen.findByRole('list', {
+      name: tk('planForms.slotPicker.listLabel')
+    })
+    expect(
+      screen.getAllByText(tk('planForms.slotPicker.favourite'))
+    ).toHaveLength(2)
+    const filter = screen.getByRole('button', {
+      name: tk('planForms.slotPicker.favouritesFilter', {
+        recipes: 2
+      })
+    })
+    fireEvent.click(filter)
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
+    expect(recipeNames()).toHaveLength(2)
+    expect(screen.queryByText(/Baconwraps/)).toBeNull()
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: {
+        value: 'köttfärs'
+      }
+    })
+    expect(recipeNames()).toHaveLength(1)
   })
 })

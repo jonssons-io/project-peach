@@ -519,6 +519,23 @@ export function SettingsForm({
               />
             )}
           </form.Field>
+          <form.Field
+            name="favouriteRecipeGapDays"
+            validators={{
+              onChange: ({ value }) => wholeNumberError(value, LIMITS.gapDays)
+            }}
+          >
+            {(field) => (
+              <NumberField
+                field={field}
+                label={t('settings.variety.favouriteLabel')}
+                required
+                unit={t('settings.units.days')}
+                info={t('settings.variety.favouriteInfo')}
+                assistiveText={t('settings.variety.favouriteAssistive')}
+              />
+            )}
+          </form.Field>
         </Section>
 
         <Section title={t('settings.shopping.title')}>

@@ -381,7 +381,10 @@ export function ruleChecker({
         ),
       recipeGap: plannedNear(
         date,
-        settings.recipeGapDays,
+        // A favourite has a gap of its own, shorter or longer (#327).
+        recipe.favourite
+          ? settings.favouriteRecipeGapDays
+          : settings.recipeGapDays,
         (id) => id === recipe.id
       )
     }
