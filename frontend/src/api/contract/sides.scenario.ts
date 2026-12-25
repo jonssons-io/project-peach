@@ -2,7 +2,7 @@
 // the planner picks one of, what a day makes of each, and what reads them.
 import { expect } from 'vitest'
 import { amounts, type Kitchen, kitchen, lists } from './kitchen'
-import { backendBehaviour, type Household, scenario } from './scenario'
+import { behaviour, type Household, scenario } from './scenario'
 
 const ingredient = (k: Kitchen, name: string) => ({
   kind: 'ingredient',
@@ -86,7 +86,7 @@ async function jerkPork(household: Household) {
   }
 }
 
-backendBehaviour('Several sides', '#338', () => {
+behaviour('Several sides', () => {
   scenario(
     'a recipe answers its sides as they were sent, and a save in the old form keeps them',
     async (household) => {

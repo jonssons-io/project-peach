@@ -40,6 +40,7 @@ const days: PlanDay[] = [
       fromFreezer: [],
       packs: [],
       side: null,
+      sides: [],
       extra: null
     },
     noSuitableOption: null

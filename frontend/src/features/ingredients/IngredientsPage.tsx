@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { offlineRemoveMessage, offlineSaveMessage } from '@/api/offline'
 import { isConflict } from '@/api/problem'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
@@ -210,7 +211,8 @@ export function IngredientsPage() {
             ? undefined
             : isConflict(remove.error)
               ? ingredientInUseMessage(remove.variables.name)
-              : t('ingredients.page.confirmRemove.failed')
+              : (offlineRemoveMessage(remove.error) ??
+                t('ingredients.page.confirmRemove.failed'))
         }
         onConfirm={() => {
           if (!deleting) return
@@ -351,9 +353,10 @@ function IngredientGroups({
           role="alert"
           className="text-destructive text-sm"
         >
-          {t('ingredients.page.moveFailed', {
-            name: move.variables?.ingredient.name ?? ''
-          })}
+          {offlineSaveMessage(move.error) ??
+            t('ingredients.page.moveFailed', {
+              name: move.variables?.ingredient.name ?? ''
+            })}
         </p>
       ) : null}
       <div className="grid gap-6">

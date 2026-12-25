@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { REC_WRAPS } from '@/api/mock-ids'
-import type { RecipeInput } from './api'
+import {
+  ING_BROCCOLI,
+  ING_RIS,
+  REC_ROSTAD_BROCCOLI,
+  REC_WRAPS
+} from '@/api/mock-ids'
+import type { PreferredSide, RecipeInput } from './api'
 import { createRecipeMockHandler, seedRecipes } from './mock-api'
 
 const url = (path = '') => `https://api.test/api/v1/recipes${path}`
@@ -70,7 +75,9 @@ describe('the recipe mock', () => {
         input('Tacos', {
           sides: many(51, (i) => ({
             kind: 'ingredient' as const,
-            ingredientId: `ingredient-${i}`
+            ingredientId: `ingredient-${i}`,
+            always: false,
+            amount: 100
           }))
         })
       )
@@ -100,5 +107,125 @@ describe('the recipe mock', () => {
     expect(hearted.favourite).toBe(true)
     // An app from before the field doesn't take the heart away.
     expect((await update(without)).favourite).toBe(true)
+  })
+
+  it('keeps what a side has when an older app saves it, and an old one without an amount (#337)', async () => {
+    const [main] = seedRecipes()
+    const old = {
+      kind: 'ingredient' as const,
+      ingredientId: ING_BROCCOLI,
+      always: true,
+      amount: null
+    }
+    const handle = createRecipeMockHandler([
+      {
+        ...main,
+        sides: [
+          old
+        ]
+      }
+    ])
+    const put = async (side: RecipeInput['sides'][number]) => {
+      const response = await send(
+        handle,
+        new Request(url(`/${main.id}`), {
+          method: 'PUT',
+          body: JSON.stringify({
+            ...main,
+            sides: [
+              side
+            ]
+          })
+        })
+      )
+      return response.ok ? (await response.json()).sides[0] : response.status
+    }
+    expect(await put(old)).toEqual(old)
+    const withAmount = {
+      ...old,
+      amount: 400
+    }
+    expect(await put(withAmount)).toEqual(withAmount)
+    // Now that it has one, it can't lose it.
+    expect(await put(old)).toBe(422)
+    expect(
+      await put({
+        kind: 'ingredient',
+        ingredientId: ING_BROCCOLI
+      })
+    ).toEqual(withAmount)
+    // The older app can still add one, as a varied side.
+    expect(
+      await put({
+        kind: 'ingredient',
+        ingredientId: ING_RIS
+      })
+    ).toEqual({
+      kind: 'ingredient',
+      ingredientId: ING_RIS,
+      always: false,
+      amount: null
+    })
+  })
+
+  it('refuses a side without a valid amount or servings (#338)', async () => {
+    const status = async (side: object) =>
+      (
+        await send(
+          createRecipeMockHandler(),
+          post(
+            input('Tacos', {
+              sides: [
+                {
+                  always: true,
+                  ...side
+                } as PreferredSide
+              ]
+            })
+          )
+        )
+      ).status
+    const broccoli = {
+      kind: 'ingredient',
+      ingredientId: ING_BROCCOLI
+    }
+    const roasted = {
+      kind: 'recipe',
+      recipeId: REC_ROSTAD_BROCCOLI
+    }
+    for (const amount of [
+      null,
+      0
+    ]) {
+      expect(
+        await status({
+          ...broccoli,
+          amount
+        })
+      ).toBe(422)
+    }
+    expect(
+      await status({
+        ...broccoli,
+        amount: 400
+      })
+    ).toBe(201)
+    expect(
+      await status({
+        ...roasted,
+        servings: 0
+      })
+    ).toBe(422)
+    for (const servings of [
+      null,
+      6
+    ]) {
+      expect(
+        await status({
+          ...roasted,
+          servings
+        })
+      ).toBe(201)
+    }
   })
 })

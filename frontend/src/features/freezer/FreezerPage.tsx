@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { offlineRemoveMessage } from '@/api/offline'
 import { problemCode } from '@/api/problem'
 import { ConfirmDialog } from '@/components/dialog/ConfirmDialog'
 import { Button } from '@/components/ui/button'
@@ -279,11 +280,12 @@ export function FreezerPage() {
         pending={remove.isPending}
         error={
           remove.isError
-            ? deleting?.kind === 'meal'
-              ? problemCode(remove.error) === 'plannedMeal'
-                ? t('freezer.confirmRemove.failedPlanned')
-                : t('freezer.confirmRemove.failedMeal')
-              : t('freezer.confirmRemove.failedPack')
+            ? (offlineRemoveMessage(remove.error) ??
+              (deleting?.kind === 'meal'
+                ? problemCode(remove.error) === 'plannedMeal'
+                  ? t('freezer.confirmRemove.failedPlanned')
+                  : t('freezer.confirmRemove.failedMeal')
+                : t('freezer.confirmRemove.failedPack')))
             : undefined
         }
         onConfirm={() => {

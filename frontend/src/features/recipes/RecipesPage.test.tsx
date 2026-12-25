@@ -83,6 +83,22 @@ afterEach(() => {
 })
 
 describe('RecipesPage', () => {
+  it('keeps the list behind the open pane from scrolling on a phone (#356)', async () => {
+    const locked = () =>
+      document.documentElement.classList.contains('max-lg:overflow-hidden')
+    renderPage()
+    await screen.findByText('Baconwraps')
+    expect(locked()).toBe(false)
+    cleanup()
+    renderPage({
+      kind: 'new'
+    })
+    await screen.findByText('Baconwraps')
+    expect(locked()).toBe(true)
+    cleanup()
+    expect(locked()).toBe(false)
+  })
+
   it('lists recipes A–Ö with time and servings', async () => {
     renderPage()
     await screen.findByText('Baconwraps')

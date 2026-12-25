@@ -34,6 +34,7 @@ import type {
 } from './api'
 import { emptyDraft } from './import'
 import { RecipeForm, type RecipeFormProps } from './RecipeForm'
+import type { RecipeStep } from './steps'
 
 const ingredient = (
   id: string,
@@ -129,8 +130,38 @@ function type(element: HTMLElement, value: string) {
   })
 }
 
-/** The side picker, told apart from the ingredient lines' pickers. */
-const sidePicker = () => control(tk('recipes.form.sides.label'))
+/** A list's side picker, told apart from the ingredient lines' pickers. */
+const sidePicker = (list: 'always' | 'varied' = 'always') =>
+  control(tk(`recipes.form.sides.${list}.label`))
+
+/** The rows of the sides picked in a list, by name. */
+const sideRow = (list: 'always' | 'varied', name: string) => {
+  const row = within(
+    screen.getByRole('list', {
+      name: tk(`recipes.form.sides.${list}.picked`)
+    })
+  )
+    .getAllByRole('listitem')
+    .find((item) => item.textContent?.startsWith(name))
+  if (!row) throw new Error(`no row for ${name}`)
+  return {
+    input: within(row).getByRole('textbox') as HTMLInputElement,
+    remove: within(row).getByRole('button', {
+      name: tk('recipes.sidePicker.remove', {
+        name
+      })
+    })
+  }
+}
+
+function pickSide(list: 'always' | 'varied', name: string) {
+  const picker = sidePicker(list)
+  fireEvent.focus(picker)
+  type(picker, name)
+  fireEvent.keyDown(picker, {
+    key: 'Enter'
+  })
+}
 
 function sideOptions() {
   return within(
@@ -141,6 +172,32 @@ function sideOptions() {
     .getAllByRole('option')
     .map((option) => option.textContent)
 }
+
+/** Opens a step from the step bar (#356). */
+const openStep = (step: RecipeStep) => fireEvent.click(stepButton(step))
+
+const stepButton = (step: RecipeStep) =>
+  within(
+    screen.getByRole('navigation', {
+      name: tk('recipes.form.steps.label')
+    })
+  ).getByRole('button', {
+    name: new RegExp(`^${tk(`recipes.form.steps.${step}.name`)}`)
+  })
+
+const isIncomplete = (step: RecipeStep) =>
+  within(stepButton(step)).queryByText(tk('recipes.form.steps.incomplete')) !==
+  null
+
+/** One of the Nej/Ja buttons of a question. */
+const answer = (question: string, yes: boolean) =>
+  within(
+    screen.getByRole('group', {
+      name: question
+    })
+  ).getByRole('radio', {
+    name: yes ? tk('common.yes') : tk('common.no')
+  }) as HTMLInputElement
 
 const save = () =>
   fireEvent.click(
@@ -186,6 +243,7 @@ describe('RecipeForm', () => {
     const { onSubmit } = renderForm()
     type(control(tk('recipes.form.name.label')), ' Pasta carbonara ')
     type(control(tk('recipes.form.cookingMinutes.label')), '25')
+    openStep('ingredients')
     const picker = control(tk('recipes.form.line.ingredientLabel'))
     fireEvent.focus(picker)
     type(picker, 'bac')
@@ -196,8 +254,9 @@ describe('RecipeForm', () => {
     // The amount field shows the ingredient's unit.
     expect(screen.getByText(unitShort('g'))).toBeTruthy()
     type(control(tk('recipes.form.line.amountLabel')), '1,5')
-    fireEvent.click(control(tk('recipes.form.favourite.label')))
-    fireEvent.click(control(tk('recipes.form.leftoverFriendly.label')))
+    openStep('planning')
+    fireEvent.click(answer(tk('recipes.form.favourite.label'), true))
+    fireEvent.click(answer(tk('recipes.form.leftoverFriendly.label'), true))
     save()
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
@@ -226,6 +285,7 @@ describe('RecipeForm', () => {
 
   it('offers to add an ingredient that is not in the list', () => {
     renderForm()
+    openStep('ingredients')
     const picker = control(tk('recipes.form.line.ingredientLabel'))
     fireEvent.focus(picker)
     type(picker, 'Parmesan')
@@ -264,6 +324,7 @@ describe('RecipeForm', () => {
         emoji: null
       }
     })
+    openStep('ingredients')
     fireEvent.click(
       screen.getByRole('button', {
         name: tk('recipes.form.lines.add')
@@ -365,6 +426,7 @@ describe('RecipeForm', () => {
 
   it('offers ingredients and side recipes, but not mains', () => {
     renderForm()
+    openStep('sides')
     fireEvent.focus(sidePicker())
     const names = sideOptions()
     expect(names).toContain(
@@ -379,35 +441,40 @@ describe('RecipeForm', () => {
     const { onSubmit } = renderForm({
       recipe: recipe(REC_SCHNITZEL, 'Schnitzel')
     })
-    const picker = sidePicker()
-    fireEvent.focus(picker)
-    type(picker, 'cole')
-    fireEvent.keyDown(picker, {
-      key: 'Enter'
-    })
-    type(picker, 'tortilla')
-    fireEvent.keyDown(picker, {
-      key: 'Enter'
-    })
-    type(picker, 'gräd')
-    fireEvent.keyDown(picker, {
-      key: 'Enter'
-    })
-    // Picked sides leave the options and the input is cleared.
-    expect(picker.value).toBe('')
-    expect(sideOptions().some((name) => name?.startsWith('Coleslaw'))).toBe(
-      false
-    )
-    const chips = screen.getByRole('list', {
-      name: tk('recipes.sidePicker.pickedLabel')
-    })
+    openStep('sides')
+    pickSide('always', 'cole')
+    pickSide('always', 'tortilla')
+    fireEvent.blur(sidePicker('always'))
+    pickSide('varied', 'gräd')
+    // The added side stays in the open list, marked as added (#356).
+    const added = () =>
+      sideOptions().filter((name) =>
+        name?.includes(tk('recipes.sidePicker.added'))
+      )
+    expect(added()).toHaveLength(1)
+    expect(added()[0]).toContain('Grädde')
+    // Tapping it again doesn't add it twice.
     fireEvent.click(
-      within(chips).getByRole('button', {
-        name: tk('recipes.sidePicker.remove', {
-          name: 'Tortillabröd'
-        })
+      screen.getByRole('option', {
+        name: /^Grädde/
       })
     )
+    fireEvent.blur(sidePicker('varied'))
+    expect(sidePicker('varied').value).toBe('')
+    // A side in one list isn't offered in the other.
+    const offered = (list: 'always' | 'varied', name: string) => {
+      type(sidePicker(list), name)
+      const found = screen
+        .queryAllByRole('option')
+        .some((option) => option.textContent?.startsWith(name))
+      type(sidePicker(list), '')
+      fireEvent.blur(sidePicker(list))
+      return found
+    }
+    expect(offered('varied', 'Coleslaw')).toBe(false)
+    expect(offered('always', 'Grädde')).toBe(false)
+    fireEvent.click(sideRow('always', 'Tortillabröd').remove)
+    type(sideRow('varied', 'Grädde').input, '1,5')
     save()
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
@@ -417,36 +484,72 @@ describe('RecipeForm', () => {
       sides: [
         {
           kind: 'recipe',
-          recipeId: REC_COLESLAW
+          recipeId: REC_COLESLAW,
+          always: true,
+          servings: null
         },
         {
           kind: 'ingredient',
-          ingredientId: ING_GRADDE
+          ingredientId: ING_GRADDE,
+          always: false,
+          amount: 1.5
         }
       ]
     })
   })
 
-  it('takes off the last side with backspace in the empty input', () => {
-    renderForm({
+  it('fills a side recipe’s servings with the main’s until changed by hand (#338)', async () => {
+    const { onSubmit } = renderForm({
+      recipe: recipe(REC_SCHNITZEL, 'Schnitzel')
+    })
+    openStep('sides')
+    pickSide('always', 'cole')
+    pickSide('always', 'bearn')
+    expect(sideRow('always', 'Coleslaw').input.value).toBe('4')
+    type(sideRow('always', 'Coleslaw').input, '5')
+    type(
+      screen.getAllByLabelText(
+        new RegExp(`^${tk('recipes.form.servings.label')}`)
+      )[0],
+      '3'
+    )
+    expect(sideRow('always', 'Coleslaw').input.value).toBe('5')
+    expect(sideRow('always', 'Bearnaisesås').input.value).toBe('3')
+    save()
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(
+      onSubmit.mock.calls[0][0].sides.map(
+        (side) => side.kind === 'recipe' && side.servings
+      )
+    ).toEqual([
+      5,
+      null
+    ])
+  })
+
+  it('asks for the amount of a side saved before sides had one (#338)', async () => {
+    const { onSubmit } = renderForm({
       recipe: recipe(REC_SCHNITZEL, 'Schnitzel', {
         sides: [
           {
             kind: 'ingredient',
-            ingredientId: ING_BACON
+            ingredientId: ING_BACON,
+            always: false,
+            amount: null
           }
         ]
       })
     })
-    expect(screen.getByText('Bacon')).toBeTruthy()
-    fireEvent.keyDown(sidePicker(), {
-      key: 'Backspace'
-    })
+    openStep('sides')
+    save()
     expect(
-      screen.queryByRole('list', {
-        name: tk('recipes.sidePicker.pickedLabel')
-      })
-    ).toBeNull()
+      await screen.findByText(tk('recipes.form.line.amountInvalid'))
+    ).toBeTruthy()
+    expect(onSubmit).not.toHaveBeenCalled()
+    type(sideRow('varied', 'Bacon').input, '140')
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
   })
 
   it('saves a side without sides, hiding the side picker', async () => {
@@ -455,11 +558,21 @@ describe('RecipeForm', () => {
         sides: [
           {
             kind: 'recipe',
-            recipeId: REC_COLESLAW
+            recipeId: REC_COLESLAW,
+            always: true,
+            servings: null
+          },
+          // One without its amount doesn't stop a side being saved.
+          {
+            kind: 'ingredient',
+            ingredientId: ING_BACON,
+            always: true,
+            amount: null
           }
         ]
       })
     })
+    openStep('dish')
     const kind = (name: string) =>
       screen.getByRole('radio', {
         name: new RegExp(`^${name}`)
@@ -468,7 +581,7 @@ describe('RecipeForm', () => {
     fireEvent.click(kind(tk('recipes.form.kinds.side.label')))
     expect(
       screen.queryByRole('combobox', {
-        name: tk('recipes.form.sides.label')
+        name: tk('recipes.form.sides.always.label')
       })
     ).toBeNull()
     save()
@@ -483,6 +596,7 @@ describe('RecipeForm', () => {
 
   it('offers to add an unknown side as a new ingredient', () => {
     renderForm()
+    openStep('sides')
     const picker = sidePicker()
     fireEvent.focus(picker)
     type(picker, 'Ris')
@@ -588,11 +702,14 @@ describe('RecipeForm', () => {
         ingredients: proteinIngredients,
         families
       })
-      expect(
-        screen.getAllByRole('radio', {
-          name: new RegExp(`^${tk('recipes.form.mainProtein.label')}`)
-        })
-      ).toHaveLength(2)
+      openStep('ingredients')
+      const choices = () =>
+        within(
+          screen.getByRole('group', {
+            name: new RegExp(`^${tk('recipes.form.mainProtein.label')}`)
+          })
+        ).getAllByRole('radio')
+      expect(choices()).toHaveLength(2)
       save()
       expect(
         await screen.findByText(tk('recipes.form.mainProtein.required'))
@@ -647,6 +764,7 @@ describe('RecipeForm', () => {
           'Kräftskiva'
         ]
       })
+      openStep('planning')
       const tagBox = control(tk('recipes.specialTags.label'))
       type(tagBox, ' Midsommar ')
       fireEvent.keyDown(tagBox, {
@@ -678,6 +796,7 @@ describe('RecipeForm', () => {
           })
         })
       )
+      openStep('dish')
       // The default emoji is the main protein family's.
       expect(
         screen.getByRole('button', {
@@ -806,6 +925,7 @@ describe('RecipeForm reviewing an import (#249)', () => {
     renderForm({
       draft: draft()
     })
+    openStep('ingredients')
     fireEvent.click(
       screen.getByRole('button', {
         name: tk('recipes.form.line.removeHeading', {
@@ -820,6 +940,7 @@ describe('RecipeForm reviewing an import (#249)', () => {
     renderForm({
       draft: draft()
     })
+    openStep('ingredients')
     expect(screen.getByText(tk('recipes.form.line.flagged'))).toBeTruthy()
     expect(
       screen.getByRole('button', {
@@ -937,10 +1058,187 @@ describe('RecipeForm reviewing an import (#249)', () => {
       'https://www.coop.se/recept/x'
     )
     expect(screen.getByText(tk('recipes.import.manualNotice'))).toBeTruthy()
+    openStep('ingredients')
     expect(
       screen.getByRole('button', {
         name: tk('recipes.paste.open')
       })
     ).toBeTruthy()
+  })
+})
+
+describe('RecipeForm steps (#356)', () => {
+  const isCurrent = (step: RecipeStep) =>
+    stepButton(step).getAttribute('aria-current') === 'step'
+  const heading = (step: RecipeStep) =>
+    screen.queryByRole('heading', {
+      name: tk(`recipes.form.steps.${step}.title`)
+    })
+
+  it('opens a new recipe on the first step and an existing one on the summary', () => {
+    renderForm()
+    expect(isCurrent('dish')).toBe(true)
+    expect(heading('dish')).toBeTruthy()
+    expect(heading('review')).toBeNull()
+    cleanup()
+    renderForm({
+      recipe: recipe('rec', 'Gräddsås')
+    })
+    expect(isCurrent('review')).toBe(true)
+    expect(screen.getByText('Gräddsås')).toBeTruthy()
+    expect(screen.getByText(`Grädde 100 ${unitShort('ml')}`)).toBeTruthy()
+  })
+
+  it('opens any step from the bar with nothing filled in, unmarked', () => {
+    renderForm()
+    for (const step of [
+      'review',
+      'sides',
+      'planning',
+      'ingredients',
+      'dish'
+    ] as const) {
+      openStep(step)
+      expect(heading(step)).toBeTruthy()
+      expect(isIncomplete(step)).toBe(false)
+    }
+  })
+
+  it('goes on with Nästa, and back to a step from the summary', () => {
+    renderForm()
+    const next = () =>
+      screen.queryByRole('button', {
+        name: tk('common.next')
+      })
+    for (const step of [
+      'ingredients',
+      'sides',
+      'planning',
+      'review'
+    ] as const) {
+      fireEvent.click(next() as HTMLElement)
+      expect(isCurrent(step)).toBe(true)
+      expect(document.activeElement).toBe(heading(step))
+    }
+    expect(next()).toBeNull()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('recipes.form.summary.changeStep', {
+          step: tk('recipes.form.steps.planning.name')
+        })
+      })
+    )
+    expect(isCurrent('planning')).toBe(true)
+  })
+
+  it('marks every step that misses something, and leads to it', async () => {
+    const { onSubmit } = renderForm()
+    // An error from typing doesn't hide what else is missing.
+    type(control(tk('recipes.form.servings.label')), '0')
+    openStep('review')
+    save()
+    await waitFor(() => expect(isIncomplete('dish')).toBe(true))
+    expect(isIncomplete('ingredients')).toBe(true)
+    expect(isIncomplete('sides')).toBe(false)
+    expect(isIncomplete('planning')).toBe(false)
+    expect(isIncomplete('review')).toBe(false)
+    expect(isCurrent('review')).toBe(true)
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    // What is missing is only read out; the steps and the summary show it.
+    const alert = screen.getByRole('alert')
+    expect(alert.className).toBe('sr-only')
+    for (const field of [
+      'name',
+      'servings',
+      'cookingMinutes'
+    ] as const) {
+      expect(alert.textContent).toContain(tk(`recipes.form.${field}.label`))
+    }
+    // The summary leads to the first field that needs fixing.
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('recipes.form.summary.changeStep', {
+          step: tk('recipes.form.steps.dish.name')
+        })
+      })
+    )
+    expect(isCurrent('dish')).toBe(true)
+    expect(document.activeElement).toBe(control(tk('recipes.form.name.label')))
+
+    type(control(tk('recipes.form.name.label')), 'Gryta')
+    type(control(tk('recipes.form.servings.label')), '4')
+    type(control(tk('recipes.form.cookingMinutes.label')), '30')
+    await waitFor(() => expect(isIncomplete('dish')).toBe(false))
+    expect(isIncomplete('ingredients')).toBe(true)
+  })
+
+  it('can be saved again once what was missing is filled in', async () => {
+    const { onSubmit } = renderForm({
+      recipe: recipe('rec', 'Gräddsås')
+    })
+    type(control(tk('recipes.form.cookingMinutes.label')), '')
+    save()
+    await waitFor(() => expect(isIncomplete('dish')).toBe(true))
+    type(control(tk('recipes.form.cookingMinutes.label')), '15')
+    await waitFor(() => expect(isIncomplete('dish')).toBe(false))
+    expect(screen.queryByRole('alert')).toBeNull()
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+  })
+
+  it('has no step for sides on a side, also after a save that missed an amount', async () => {
+    const { onSubmit } = renderForm({
+      recipe: recipe('rec', 'Gräddsås')
+    })
+    openStep('sides')
+    pickSide('always', 'tortilla')
+    save()
+    await waitFor(() => expect(isIncomplete('sides')).toBe(true))
+    openStep('dish')
+    fireEvent.click(
+      screen.getByRole('radio', {
+        name: new RegExp(`^${tk('recipes.form.kinds.side.label')}`)
+      })
+    )
+    expect(
+      screen.queryByRole('button', {
+        name: new RegExp(`^${tk('recipes.form.steps.sides.name')}`)
+      })
+    ).toBeNull()
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0].sides).toEqual([])
+  })
+
+  it('answers the yes/no questions with Nej until changed', () => {
+    renderForm()
+    openStep('planning')
+    for (const question of [
+      tk('recipes.form.favourite.label'),
+      tk('recipes.form.leftoverFriendly.label'),
+      tk('recipes.form.freezable.label')
+    ]) {
+      expect(answer(question, false).checked).toBe(true)
+      fireEvent.click(answer(question, true))
+      expect(answer(question, true).checked).toBe(true)
+      expect(answer(question, false).checked).toBe(false)
+    }
+  })
+
+  it('shows why the last save failed on every step, keeping what was typed', () => {
+    renderForm({
+      saveError: 'Ingen uppkoppling'
+    })
+    type(control(tk('recipes.form.name.label')), 'Gryta')
+    for (const step of [
+      'ingredients',
+      'review',
+      'dish'
+    ] as const) {
+      openStep(step)
+      expect(screen.getByRole('alert').textContent).toBe('Ingen uppkoppling')
+    }
+    expect(control(tk('recipes.form.name.label')).value).toBe('Gryta')
   })
 })

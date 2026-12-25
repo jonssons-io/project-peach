@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { isNetworkFailure } from '@/api/problem'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Button } from '@/components/ui/button'
 import { ingredientsQueryOptions } from '@/features/ingredients/api'
@@ -91,6 +92,7 @@ function PackPanel({
       initialIngredientId={ingredientId}
       ingredients={ingredients.data}
       saveFailed={save.isError}
+      offline={isNetworkFailure(save.error)}
       onCancel={onClose}
       onSubmit={async ({ input, count }) => {
         try {

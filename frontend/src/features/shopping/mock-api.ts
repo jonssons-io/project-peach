@@ -15,13 +15,14 @@
 //   fresh goods for the dinners up to the next one.
 // - The same ingredient is added up, scaled to each dinner's servings.
 // Changes follow the rules in ops.ts. Lists are never removed.
-// - A side recipe's ingredients are added for its dinner, scaled to the
-//   dinner's servings (#73). An ingredient side has no amount: it is one row
+// - Each side's ingredients are added for its dinner, scaled with the main
+//   (#73, #338). An ingredient side saved before sides had amounts is one row
 //   per ingredient with `amount: null`, never added into a sum (#289).
 // - Dinners added by hand outside the plan, or with no plan at all, get a
 //   list of their own for each shopping week, with `planId: null`, dry
 //   goods too (#289).
-// The mock doesn't take the freezer stash into account.
+// - What a dinner takes from the freezer (`PlanDinner.packs`) is taken off
+//   its ingredients (#277), and amounts are rounded to four decimals.
 //
 // Shopping together (#168): whoever sets a status on a list is one of its
 // shoppers until they press Handla klart, and the basket is bought when the
@@ -43,6 +44,8 @@ import { addDays, today, weekdayIndex } from '@/features/plan/dates'
 import { dayKind } from '@/features/plan/day-kind'
 import type { UnusedBought } from '@/features/plan/unused-bought'
 import type { Recipe } from '@/features/recipes/api'
+import { scaleAmount } from '@/features/recipes/scale'
+import { sideLines } from '@/features/recipes/sides'
 import { readMockSettings } from '@/features/settings/mock-api'
 import {
   type HouseholdSettings,
@@ -124,7 +127,7 @@ export function buildShoppingLists({
 
   /**
    * Each ingredient's amount for the dinners of `days` in the period, and
-   * the ingredients served as a plain side, which have no amount.
+   * the ingredients served as a plain side without an amount.
    */
   function needs(days: PlanDay[], firstDay: string, lastDay: string) {
     const amounts = new Map<string, number>()
@@ -135,25 +138,48 @@ export function buildShoppingLists({
       // all (#61). Only a cooking day is bought for; the day's events can't
       // make it one, since a day they decide cooks nothing (#315).
       if (dayKind(day.dinner, []) !== 'cooking') continue
-      const side = day.dinner.side
-      if (side?.kind === 'ingredient') plain.add(side.ingredientId)
-      const cooked = [
-        day.dinner.recipeId ? recipeById.get(day.dinner.recipeId) : undefined,
-        side?.kind === 'recipe' ? recipeById.get(side.recipeId) : undefined
+      const { recipeId, servings, sides, packs } = day.dinner
+      const recipe = recipeId ? recipeById.get(recipeId) : undefined
+      if (!recipe) continue
+      const lines = [
+        ...recipe.lines.map((line) => ({
+          ingredientId: line.ingredientId,
+          amount: scaleAmount(line.amount, recipe.servings, servings)
+        })),
+        ...sides.flatMap((side) => sideLines(side, recipe, servings, recipes))
       ]
-      for (const recipe of cooked) {
-        if (!recipe) continue
-        const scale = day.dinner.servings / recipe.servings
-        for (const line of recipe.lines) {
+      const dinner = new Map<string, number>()
+      for (const { ingredientId, amount } of lines) {
+        if (amount === null) plain.add(ingredientId)
+        else dinner.set(ingredientId, (dinner.get(ingredientId) ?? 0) + amount)
+      }
+      for (const [ingredientId, amount] of dinner) {
+        // Per dinner: what is over of a big pack covers no other day's need.
+        const covered = packs
+          .filter((pack) => pack.ingredientId === ingredientId)
+          .reduce((sum, pack) => sum + pack.amount, 0)
+        if (amount > covered) {
           amounts.set(
-            line.ingredientId,
-            (amounts.get(line.ingredientId) ?? 0) + line.amount * scale
+            ingredientId,
+            (amounts.get(ingredientId) ?? 0) + amount - covered
           )
         }
       }
     }
     return {
-      amounts,
+      amounts: new Map(
+        [
+          ...amounts
+        ]
+          .map(
+            ([id, amount]) =>
+              [
+                id,
+                Math.round(amount * 10_000) / 10_000
+              ] as const
+          )
+          .filter(([, amount]) => amount > 0)
+      ),
       plain
     }
   }
@@ -189,7 +215,7 @@ export function buildShoppingLists({
         previouslyBought: false
       })
     }
-    // A plain ingredient side: one row per ingredient, never added to a sum.
+    // A plain side without an amount: one row, never added to a sum.
     for (const ingredientId of plain) {
       items.push({
         id: plainRowId(id, ingredientId),
@@ -907,8 +933,8 @@ function dinnersOf(plan: Plan | null, hand: PlanDay[]): string {
       day.dinner?.servings,
       day.dinner?.leftoversOf,
       day.dinner?.fromFreezer.length,
-      // A side recipe's ingredients are on the lists too (#73).
-      day.dinner?.side ?? null
+      // The sides' ingredients are on the lists too (#73).
+      day.dinner?.sides ?? []
     ])
   )
 }

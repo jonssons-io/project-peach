@@ -68,6 +68,8 @@ export type PackFormProps = {
   onSubmit: (values: PackFormValues) => Promise<void>
   onCancel: () => void
   saveFailed?: boolean
+  /** The save failed because there was no signal (#354). */
+  offline?: boolean
 }
 
 /**
@@ -81,7 +83,8 @@ export function PackForm({
   ingredients,
   onSubmit,
   onCancel,
-  saveFailed = false
+  saveFailed = false,
+  offline = false
 }: PackFormProps) {
   const { t } = useTranslation()
   const freezable = freezableIngredients(ingredients)
@@ -225,7 +228,7 @@ export function PackForm({
             role="alert"
             className="text-destructive text-sm"
           >
-            {t('freezer.form.saveFailed')}
+            {offline ? t('offline.notSaved') : t('freezer.form.saveFailed')}
           </p>
         ) : null}
         <form.Subscribe

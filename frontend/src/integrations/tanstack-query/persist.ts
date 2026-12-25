@@ -13,7 +13,8 @@ export const OFFLINE_CACHE_KEY = 'peach.offline-cache'
 // for stash deduction (#277), and again for the shopping lists on the generated
 // client (#286): queued changes were saved in the old shape. Bumped for plan
 // edits (#326), which are now saved under one key and sent after a reload.
-const BUSTER = 'shopping-6'
+// Bumped for several sides (#338): a waiting plan edit held one side.
+const BUSTER = 'shopping-7'
 
 /** The queries kept on the phone, so the shopping list works offline. */
 const OFFLINE_QUERIES = new Set([

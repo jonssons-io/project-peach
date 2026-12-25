@@ -33,8 +33,11 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -59,10 +62,12 @@ import { FROZEN_TEXT, FrozenIcon } from '@/features/ingredients/icons'
 import {
   type PreferredSide,
   type Recipe,
+  type SideRef,
   sideKey
 } from '@/features/recipes/api'
-import { SideIcon } from '@/features/recipes/RecipeDetails'
+import { MainSideIcon, SideIcon } from '@/features/recipes/RecipeDetails'
 import { sideName } from '@/features/recipes/SidePicker'
+import { sameSide } from '@/features/recipes/sides'
 import { t as translate } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { Plan, PlanDay, PlanDayExtra } from './api'
@@ -118,8 +123,8 @@ type PlanWeeksProps = {
   onReroll?: (date: string) => void
   /** Takes the day's dinner away, leaving the day empty. */
   onClear?: (date: string) => void
-  /** Byt tillbehör: another of the recipe's sides, or none (#73). */
-  onSetSide?: (date: string, side: PreferredSide | null) => void
+  /** Byt tillbehör: the day's sides, of the recipe's (#73, #338). */
+  onSetSides?: (date: string, sides: PreferredSide[]) => void
   /** Picks where a day's extra servings go (#71). */
   onSetExtra?: (date: string, extra: PlanDayExtra) => void
   /**
@@ -194,7 +199,7 @@ export function PlanWeeks({
   onSwap,
   onReroll,
   onClear,
-  onSetSide,
+  onSetSides,
   onSetExtra,
   plannedMeals = [],
   busy = false,
@@ -399,9 +404,9 @@ export function PlanWeeks({
                         ? () => onClear(date)
                         : undefined
                     }
-                    onSetSide={
-                      onSetSide && editable(day) && allows(day).side
-                        ? (side) => onSetSide(date, side)
+                    onSetSides={
+                      onSetSides && editable(day) && allows(day).side
+                        ? (sides) => onSetSides(date, sides)
                         : undefined
                     }
                     changeExtra={extraChangeFor(date)}
@@ -502,7 +507,7 @@ function DayMenu({
   move?: DayMove
   onReroll?: () => void
   onClear?: () => void
-  /** The sides to choose between, and the day's side (#73). */
+  /** The sides to choose between, and the day's sides (#73). */
   changeSide?: SideChange
   changeExtra?: ExtraChange
   onPickRecipe?: () => void
@@ -623,25 +628,32 @@ function DayMenu({
   )
 }
 
-/** What Byt tillbehör offers on a day (#73). */
+/** What Byt tillbehör offers on a day (#73, #338). */
 type SideChange = {
   /** The recipe's sides, with their names. */
   options: {
     side: PreferredSide
     name: string
   }[]
-  current: PreferredSide | null
-  onChange: (side: PreferredSide | null) => void
+  current: SideRef[]
+  onChange: (sides: PreferredSide[]) => void
 }
 
 const NO_SIDE = 'none'
 
 /**
- * Byt tillbehör: the recipe's sides and Inget tillbehör, the day's side
- * checked (#73).
+ * Byt tillbehör (#338): the sides served every time, each switched on or
+ * off for the day, and the varied ones to choose one of, or none.
  */
 function SideItem({ options, current, onChange }: SideChange) {
   const { t } = useTranslation()
+  const isOn = (side: PreferredSide) => current.some((c) => sameSide(c, side))
+  const always = options.filter(({ side }) => side.always)
+  const varied = options.filter(({ side }) => !side.always)
+  const chosen = varied.find(({ side }) => isOn(side))
+  // Always all of the day's sides, in the recipe's order.
+  const set = (on: (side: PreferredSide) => boolean) =>
+    onChange(options.map((option) => option.side).filter(on))
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
@@ -649,28 +661,54 @@ function SideItem({ options, current, onChange }: SideChange) {
         {t('planWeeks.menu.changeSide')}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="max-h-72">
-        <DropdownMenuRadioGroup
-          value={current ? sideKey(current) : NO_SIDE}
-          onValueChange={(value) =>
-            onChange(
-              options.find((option) => sideKey(option.side) === value)?.side ??
-                null
-            )
-          }
-        >
-          {options.map((option) => (
-            <DropdownMenuRadioItem
-              key={sideKey(option.side)}
-              value={sideKey(option.side)}
-            >
-              <span className="truncate">{option.name}</span>
-            </DropdownMenuRadioItem>
-          ))}
+        {always.length > 0 ? (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>
+              {t('planWeeks.menu.alwaysSides')}
+            </DropdownMenuLabel>
+            {always.map(({ side, name }) => (
+              <DropdownMenuCheckboxItem
+                key={sideKey(side)}
+                checked={isOn(side)}
+                onCheckedChange={(checked) =>
+                  set((other) =>
+                    sameSide(other, side) ? checked : isOn(other)
+                  )
+                }
+              >
+                <span className="truncate">{name}</span>
+              </DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuGroup>
+        ) : null}
+        {always.length > 0 && varied.length > 0 ? (
           <DropdownMenuSeparator />
-          <DropdownMenuRadioItem value={NO_SIDE}>
-            {t('planWeeks.menu.noSide')}
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
+        ) : null}
+        {varied.length > 0 ? (
+          <DropdownMenuRadioGroup
+            value={chosen ? sideKey(chosen.side) : NO_SIDE}
+            onValueChange={(value) =>
+              set((other) =>
+                other.always ? isOn(other) : sideKey(other) === value
+              )
+            }
+          >
+            <DropdownMenuLabel>
+              {t('planWeeks.menu.variedSides')}
+            </DropdownMenuLabel>
+            {varied.map(({ side, name }) => (
+              <DropdownMenuRadioItem
+                key={sideKey(side)}
+                value={sideKey(side)}
+              >
+                <span className="truncate">{name}</span>
+              </DropdownMenuRadioItem>
+            ))}
+            <DropdownMenuRadioItem value={NO_SIDE}>
+              {t('planWeeks.menu.noVariedSide')}
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        ) : null}
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   )
@@ -924,22 +962,32 @@ function RecipeName({
  */
 function SideLine({
   name,
+  always,
   onOpen
 }: {
   name: string
+  /** Always served with the main, or the varied one (#338). */
+  always: boolean
   /** Opens the side recipe, or its id to link to; none for an ingredient. */
   onOpen?: (() => void) | string
 }) {
   const { t } = useTranslation()
   const label = (
     <>
-      <span className="sr-only">{t('planWeeks.side.srPrefix')} </span>
+      <span className="sr-only">
+        {t(
+          always ? 'planWeeks.side.srPrefix' : 'planWeeks.side.srPrefixVaried'
+        )}{' '}
+      </span>
       {name}
     </>
   )
   return (
     <p className="flex items-start gap-1 text-muted-foreground leading-snug">
-      <SideIcon className="mt-px size-3.5 shrink-0" />
+      <MainSideIcon
+        always={always}
+        className="mt-px size-3.5 shrink-0"
+      />
       {typeof onOpen === 'function' ? (
         <button
           type="button"
@@ -1112,7 +1160,7 @@ function DayCell({
   move,
   onReroll,
   onClear,
-  onSetSide,
+  onSetSides,
   changeExtra,
   receive = false
 }: {
@@ -1145,8 +1193,8 @@ function DayCell({
   onReroll?: () => void
   /** Takes the day's dinner away. */
   onClear?: () => void
-  /** Changes the day's side (#73); given when the day can change. */
-  onSetSide?: (side: PreferredSide | null) => void
+  /** Changes the day's sides (#73); given when the day can change. */
+  onSetSides?: (sides: PreferredSide[]) => void
   /** Where the dinner's extra servings can go (#71). */
   changeExtra?: ExtraChange
   /** Whether a dinner being dragged can be dropped here. */
@@ -1190,11 +1238,11 @@ function DayCell({
   })
   // A plan cached before #67 has no broken rules yet.
   const brokenRules = day.brokenRules ?? []
-  // The dinner's side (#73): a cooking or leftovers day's, never a
-  // freezer day's. A plan cached before #73 has none yet.
-  const side = fromFreezer.length === 0 ? (day.dinner?.side ?? null) : null
+  // The dinner's sides (#73): a cooking or leftovers day's, never a
+  // freezer day's. A plan cached before #338 has none yet.
+  const sides = fromFreezer.length === 0 ? (day.dinner?.sides ?? []) : []
   const ingredients = names?.ingredients ?? []
-  const nameOf = (option: PreferredSide) =>
+  const nameOf = (option: SideRef) =>
     sideName(option, ingredients, recipes) ?? t('planWeeks.unknownSide')
   const sideOptions = recipe?.sides.flatMap((option) =>
     option.kind === 'ingredient' ||
@@ -1208,11 +1256,11 @@ function DayCell({
       : []
   )
   const changeSide =
-    onSetSide && sideOptions && (sideOptions.length > 0 || side)
+    onSetSides && sideOptions && sideOptions.length > 0
       ? {
           options: sideOptions,
-          current: side,
-          onChange: onSetSide
+          current: sides,
+          onChange: onSetSides
         }
       : undefined
   // The picker (#65) fills an empty day, or replaces the dinner of a day
@@ -1567,23 +1615,22 @@ function DayCell({
                   {day.dinner?.recipeName || t('planWeeks.removedRecipe')}
                 </p>
               )}
-              {side ? (
+              {sides.map((side) => (
                 <SideLine
+                  key={sideKey(side)}
                   name={nameOf(side)}
+                  always={side.always}
                   onOpen={
                     side.kind === 'recipe' &&
                     recipes.some((r) => r.id === side.recipeId)
                       ? onOpenRecipe
-                        ? () =>
-                            onOpenRecipe(
-                              side.recipeId,
-                              day.dinner?.servings ?? 0
-                            )
+                        ? // The servings the day makes of the side (#338).
+                          () => onOpenRecipe(side.recipeId, side.servings)
                         : side.recipeId
                       : undefined
                   }
                 />
-              ) : null}
+              ))}
               <p className="text-muted-foreground">
                 {recipe && !leftoversOf
                   ? t('planWeeks.day.servingsAndMinutes', {

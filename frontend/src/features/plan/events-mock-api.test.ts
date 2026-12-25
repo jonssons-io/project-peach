@@ -6,6 +6,7 @@ import {
   REC_WRAPS
 } from '@/api/mock-ids'
 import { seedRecipes } from '@/features/recipes/mock-api'
+import { planSide } from '@/features/recipes/sides'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
 import { tk } from '@/test/tk'
 import { addDays, today } from './dates'
@@ -182,10 +183,15 @@ describe('generateDays with events', () => {
       leftoversOf: null,
       fromFreezer: [],
       packs: [],
-      side: {
-        kind: 'recipe',
-        recipeId: REC_ROSTAD_BROCCOLI
-      },
+      side: null,
+      sides: [
+        {
+          kind: 'recipe',
+          recipeId: REC_ROSTAD_BROCCOLI,
+          always: true,
+          servings: 8
+        }
+      ],
       // Leftover friendly, with "always make leftovers" off (#71).
       extra: {
         use: 'none',
@@ -217,6 +223,10 @@ describe('generateDays with events', () => {
     ])
     const cooked = days[0].dinner
     expect(cooked?.servings).toBe(4 + 4 + 2)
+    const main = seedRecipes().find((r) => r.id === cooked?.recipeId)
+    if (!main) throw new Error('no recipe')
+    const servedAt = (servings: number) =>
+      main.sides.map((side) => planSide(side, main, servings))
     expect(days[1].dinner).toEqual({
       recipeId: cooked?.recipeId,
       recipeName: cooked?.recipeName,
@@ -224,8 +234,9 @@ describe('generateDays with events', () => {
       leftoversOf: '2026-12-14',
       fromFreezer: [],
       packs: [],
-      // The cooking day's side (#73).
-      side: cooked?.side,
+      side: null,
+      // The cooking day's sides (#73), in the day's own amounts.
+      sides: servedAt(4),
       extra: null
     })
     expect(days[2].dinner).toEqual({
@@ -235,8 +246,9 @@ describe('generateDays with events', () => {
       leftoversOf: '2026-12-14',
       fromFreezer: [],
       packs: [],
-      // The cooking day's side (#73).
-      side: cooked?.side,
+      side: null,
+      // The cooking day's sides (#73), in the day's own amounts.
+      sides: servedAt(2),
       extra: null
     })
   })
@@ -288,6 +300,7 @@ describe('generateDays with events', () => {
       ],
       packs: [],
       side: null,
+      sides: [],
       extra: null
     })
     expect(days[0].dinner?.servings).toBe(4)

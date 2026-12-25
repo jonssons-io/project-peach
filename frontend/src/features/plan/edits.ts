@@ -39,7 +39,7 @@ import {
   type CurrentPlans,
   currentPlansQueryOptions,
   type PlanDayExtra,
-  type PlanDaySide,
+  type PlanDaySides,
   type StartPlanBody
 } from './api'
 
@@ -89,12 +89,12 @@ export type PlanEdit =
       planId?: string
       date: string
     }
-  /** Changes or removes a day's side (#73). */
+  /** Sets a day's sides, all of them at once (#73, #338). */
   | {
       kind: 'side'
       planId: string
       date: string
-      side: PlanDaySide['side']
+      sides: PlanDaySides['sides']
     }
   /** Picks where a cooking day's extra servings go (#71). */
   | {
@@ -229,13 +229,13 @@ async function send(edit: PlanEdit): Promise<unknown> {
           ).data
     case 'side':
       return (
-        await sdk.setPlanDaySide({
+        await sdk.setPlanDaySides({
           path: {
             planId: edit.planId,
             date: edit.date
           },
           body: {
-            side: edit.side
+            sides: edit.sides
           },
           ...options
         })
@@ -323,6 +323,8 @@ export function planEditOptions(
     // Sent in order with ticks and Handla klart (#81 review): what the
     // server works out from an edit depends on what was bought before it.
     scope: SHOPPING_QUEUE,
+    // Waits on the phone while offline, as a queued change does.
+    networkMode: 'online',
     // A dropped signal and an expired token are tried again, as for any
     // queued change; the server's own refusal is final.
     retry: retryQueuedChange,

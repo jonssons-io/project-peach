@@ -33,6 +33,7 @@ function plan(
         fromFreezer: [],
         packs: [],
         side: null,
+        sides: [],
         extra: null
       },
       noSuitableOption: null,

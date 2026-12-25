@@ -76,6 +76,7 @@ const day = (
         fromFreezer: [],
         packs: [],
         side: null,
+        sides: [],
         extra: null
       }
     : null,
@@ -108,6 +109,7 @@ const plan: Plan = {
         fromFreezer: [],
         packs: [],
         side: null,
+        sides: [],
         extra: null
       }
     }

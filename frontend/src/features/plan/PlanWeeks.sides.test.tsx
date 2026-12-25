@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ING_BROCCOLI,
+  ING_GRADDE,
   REC_FLASKFILE,
   REC_KOTTFARSSAS,
   REC_ROSTAD_BROCCOLI,
@@ -13,6 +14,7 @@ import {
 import { seedData } from '@/features/ingredients/mock-api'
 import type { PreferredSide } from '@/features/recipes/api'
 import { seedRecipes } from '@/features/recipes/mock-api'
+import { planSide } from '@/features/recipes/sides'
 import { tk } from '@/test/tk'
 import type { Plan, PlanDay } from './api'
 import { formatDay, formatWeekdayAndDay, weekdayShort } from './dates'
@@ -53,17 +55,31 @@ const sideName = (name: string) =>
 
 const broccoli: PreferredSide = {
   kind: 'ingredient',
-  ingredientId: ING_BROCCOLI
+  ingredientId: ING_BROCCOLI,
+  always: true,
+  amount: 600
 }
 const rostad: PreferredSide = {
   kind: 'recipe',
-  recipeId: REC_ROSTAD_BROCCOLI
+  recipeId: REC_ROSTAD_BROCCOLI,
+  always: true,
+  servings: 6
 }
+
+/** The side on a dinner for 4 of a recipe for 4. */
+const served = (side: PreferredSide) =>
+  planSide(
+    side,
+    {
+      servings: 4
+    },
+    4
+  )
 
 const day = (
   date: string,
   recipeId: string,
-  side: PreferredSide | null,
+  sides: PreferredSide[],
   extra: Partial<NonNullable<PlanDay['dinner']>> = {}
 ): PlanDay => ({
   date,
@@ -74,7 +90,8 @@ const day = (
     leftoversOf: null,
     fromFreezer: [],
     packs: [],
-    side,
+    side: null,
+    sides: sides.map(served),
     extra: null,
     ...extra
   },
@@ -92,13 +109,24 @@ const plan: Plan = {
   keepLaterDinners: true,
   keepHandAddedDinners: true,
   days: [
-    day('2026-12-21', REC_FLASKFILE, rostad),
-    day('2026-12-22', REC_KOTTFARSSAS, broccoli),
-    day('2026-12-23', REC_KOTTFARSSAS, broccoli, {
-      leftoversOf: '2026-12-22'
-    }),
-    day('2026-12-24', REC_WRAPS, null),
-    day('2026-12-25', REC_FLASKFILE, null, {
+    day('2026-12-21', REC_FLASKFILE, [
+      rostad
+    ]),
+    day('2026-12-22', REC_KOTTFARSSAS, [
+      broccoli
+    ]),
+    day(
+      '2026-12-23',
+      REC_KOTTFARSSAS,
+      [
+        broccoli
+      ],
+      {
+        leftoversOf: '2026-12-22'
+      }
+    ),
+    day('2026-12-24', REC_WRAPS, []),
+    day('2026-12-25', REC_FLASKFILE, [], {
       fromFreezer: [
         {
           mealId: 'm1',
@@ -166,7 +194,7 @@ describe('PlanWeeks sides (#73)', () => {
     )
   })
 
-  it('opens a side recipe like the dinner, and links to it without a drawer', () => {
+  it('opens a side recipe for what the day makes of it, and links to it without a drawer', () => {
     const onOpenRecipe = vi.fn()
     renderPlan({
       onOpenRecipe
@@ -179,7 +207,8 @@ describe('PlanWeeks sides (#73)', () => {
     expect(onOpenRecipe).toHaveBeenCalledWith(
       REC_ROSTAD_BROCCOLI,
       '2026-12-21',
-      4
+      // Six for the main's four servings, which is what the day cooks.
+      6
     )
     // An ingredient side is plain text.
     expect(
@@ -199,34 +228,143 @@ describe('PlanWeeks sides (#73)', () => {
     ).toBe(`/recipes/${REC_ROSTAD_BROCCOLI}`)
   })
 
-  it('changes or removes a side from the day’s menu', () => {
-    const onSetSide = vi.fn()
-    renderPlan({
-      onSetSide
-    })
-    openMenu('2026-12-22')
-    fireEvent.keyDown(
-      screen.getByRole('menuitem', {
-        name: tk('planWeeks.menu.changeSide')
-      }),
-      {
-        key: 'ArrowRight'
+  it('switches the always sides and picks one varied, or none (#338)', () => {
+    const onSetSides = vi.fn()
+    const cream: PreferredSide = {
+      kind: 'ingredient',
+      ingredientId: ING_GRADDE,
+      always: false,
+      amount: 100
+    }
+    const variedRostad: PreferredSide = {
+      ...rostad,
+      always: false
+    }
+    const openSides = (sides: PreferredSide[]) => {
+      cleanup()
+      onSetSides.mockClear()
+      renderPlan({
+        onSetSides,
+        recipes: seedRecipes().map((recipe) =>
+          recipe.id === REC_KOTTFARSSAS
+            ? {
+                ...recipe,
+                sides: [
+                  broccoli,
+                  cream,
+                  variedRostad
+                ]
+              }
+            : recipe
+        ),
+        plan: {
+          ...plan,
+          days: plan.days.map((d) =>
+            d.date === '2026-12-22' && d.dinner
+              ? {
+                  ...d,
+                  dinner: {
+                    ...d.dinner,
+                    sides: sides.map(served)
+                  }
+                }
+              : d
+          )
+        }
+      })
+      openMenu('2026-12-22')
+      fireEvent.keyDown(
+        screen.getByRole('menuitem', {
+          name: tk('planWeeks.menu.changeSide')
+        }),
+        {
+          key: 'ArrowRight'
+        }
+      )
+      return {
+        always: screen.getAllByRole('menuitemcheckbox'),
+        varied: screen.getAllByRole('menuitemradio')
       }
-    )
-    const options = screen.getAllByRole('menuitemradio')
-    expect(options.map((o) => o.textContent)).toEqual([
-      'Broccoli',
-      tk('planWeeks.menu.noSide')
+    }
+
+    const { always, varied } = openSides([
+      broccoli,
+      cream
     ])
-    expect(options[0].getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(options[1])
-    expect(onSetSide).toHaveBeenCalledWith('2026-12-22', null)
+    expect(always.map((o) => o.textContent)).toEqual([
+      'Broccoli'
+    ])
+    expect(varied.map((o) => o.textContent)).toEqual([
+      'Grädde',
+      'Ugnsrostad broccoli',
+      tk('planWeeks.menu.noVariedSide')
+    ])
+    expect(always[0].getAttribute('aria-checked')).toBe('true')
+    expect(varied[0].getAttribute('aria-checked')).toBe('true')
+    // Another varied one replaces the first, and the always side stays.
+    fireEvent.click(varied[1])
+    expect(onSetSides).toHaveBeenCalledWith('2026-12-22', [
+      broccoli,
+      variedRostad
+    ])
+
+    fireEvent.click(
+      openSides([
+        broccoli,
+        cream
+      ]).varied[2]
+    )
+    expect(onSetSides).toHaveBeenCalledWith('2026-12-22', [
+      broccoli
+    ])
+
+    fireEvent.click(
+      openSides([
+        broccoli,
+        cream
+      ]).always[0]
+    )
+    expect(onSetSides).toHaveBeenCalledWith('2026-12-22', [
+      cream
+    ])
+
+    fireEvent.click(openSides([]).always[0])
+    expect(onSetSides).toHaveBeenCalledWith('2026-12-22', [
+      broccoli
+    ])
+  })
+
+  it('tells an always side from a varied one (#338)', () => {
+    renderPlan({
+      plan: {
+        ...plan,
+        days: [
+          day('2026-12-21', REC_KOTTFARSSAS, [
+            broccoli,
+            {
+              ...rostad,
+              always: false
+            }
+          ])
+        ]
+      }
+    })
+    const iconOf = (prefix: string) =>
+      screen.getByText(prefix).closest('p')?.querySelector('svg')
+    expect(
+      iconOf(tk('planWeeks.side.srPrefix'))?.classList.contains('lucide-plus')
+    ).toBe(true)
+    expect(
+      iconOf(tk('planWeeks.side.srPrefixVaried'))?.classList.contains(
+        'lucide-salad'
+      )
+    ).toBe(true)
   })
 
   // Which kinds of day have a side to change is the day-kind table's (#315).
   it('offers no side change for a recipe without sides', () => {
     renderPlan({
-      onSetSide: vi.fn(),
+      onSetSides: vi.fn(),
       onPickRecipe: vi.fn()
     })
     openMenu('2026-12-24')

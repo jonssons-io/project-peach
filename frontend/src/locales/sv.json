@@ -10,7 +10,11 @@
     "changesNotSaved": "Några ändringar kunde inte sparas. Försök igen.",
     "remove": "Ta bort",
     "add": "Lägg till",
-    "edit": "Redigera"
+    "edit": "Redigera",
+    "yes": "Ja",
+    "no": "Nej",
+    "next": "Nästa",
+    "back": "Tillbaka"
   },
   "app": {
     "name": "Foodie",
@@ -194,7 +198,9 @@
     }
   },
   "offline": {
-    "connectionFailed": "Foodie kunde inte ansluta. Kontrollera uppkopplingen och försök igen."
+    "connectionFailed": "Foodie kunde inte ansluta. Kontrollera uppkopplingen och försök igen.",
+    "notSaved": "Det gick inte att spara eftersom ni saknar uppkoppling. Försök igen när ni är online.",
+    "notRemoved": "Det gick inte att ta bort eftersom ni saknar uppkoppling. Försök igen när ni är online."
   },
   "auth": {
     "signingIn": "Loggar in…",
@@ -909,7 +915,9 @@
       "addCondition": "Lägg till villkor",
       "removeDinner": "Ta bort middagen",
       "changeSide": "Byt tillbehör",
-      "noSide": "Inget tillbehör",
+      "alwaysSides": "Tillbehör",
+      "variedSides": "Tillval",
+      "noVariedSide": "Inget tillval",
       "leftovers": "Rester"
     },
     "extra": {
@@ -921,7 +929,8 @@
       "change": "Ändra rester: {{text}}"
     },
     "side": {
-      "srPrefix": "Tillbehör:"
+      "srPrefix": "Tillbehör:",
+      "srPrefixVaried": "Tillval:"
     },
     "condition": {
       "kindWithSummary": "{{kind}}: {{summary}}",
@@ -1042,6 +1051,7 @@
     "proteinPrefix": "Protein: ",
     "tagsPrefix": "Taggar: ",
     "recipeSuffix": " (recept)",
+    "sideServings": "{{servings}} port.",
     "minutesShort": "{{minutes}} min",
     "errors": {
       "saveFailed": "Det gick inte att spara. Försök igen.",
@@ -1108,6 +1118,7 @@
       "backToServings": "Tillbaka till {{servings}}",
       "ingredients": "Ingredienser",
       "sides": "Tillbehör",
+      "variedSides": "Tillval",
       "sideFor": "Tillbehör till",
       "noMains": "Inget recept har det som tillbehör än. Lägg till det under Tillbehör på ett huvudrecept.",
       "instructions": "Gör så här",
@@ -1121,12 +1132,13 @@
       "listLabel": "Ingredienser"
     },
     "sidePicker": {
+      "added": "Tillagd",
+      "addedNamed": "{{name}} tillagd",
       "placeholder": "Sök ingrediens eller recept",
       "placeholderFull": "Högst {{max}} tillbehör",
       "listLabel": "Tillbehör",
       "kindRecipe": "Recept",
       "kindIngredient": "Ingrediens",
-      "pickedLabel": "Valda tillbehör",
       "remove": "Ta bort {{name}}",
       "removeUnnamed": "Ta bort tillbehöret"
     },
@@ -1144,6 +1156,8 @@
     },
     "emojiField": {
       "legend": "Emoji",
+      "change": "Byt emoji, nu {{emoji}}",
+      "changeShort": "Byt",
       "default": "Standard",
       "defaultLabel": "Standard: {{label}}",
       "custom": "Egen emoji",
@@ -1167,6 +1181,50 @@
       }
     },
     "form": {
+      "steps": {
+        "label": "Steg",
+        "position": "Steg {{step}} av {{count}}: {{name}}",
+        "incomplete": "saknar något",
+        "dish": {
+          "name": "Rätten",
+          "title": "Vad är det för rätt?"
+        },
+        "ingredients": {
+          "name": "Ingredienser",
+          "title": "Vad behövs?"
+        },
+        "sides": {
+          "name": "Tillbehör",
+          "title": "Vad serveras den med?"
+        },
+        "planning": {
+          "name": "Planering",
+          "title": "Hur får den planeras?"
+        },
+        "review": {
+          "name": "Granska",
+          "title": "Stämmer allt?"
+        }
+      },
+      "problems": {
+        "title": "Inte sparat än. Det här saknas eller behöver rättas:",
+        "step": "{{step}}: {{fields}}",
+        "amountOf": "Mängd för {{name}}",
+        "other": "Övrigt"
+      },
+      "summary": {
+        "change": "Ändra",
+        "changeStep": "Ändra {{step}}",
+        "servings": "{{servings}} port.",
+        "minutes": "{{minutes}} min",
+        "empty": "Inget ifyllt än",
+        "mainProtein": "Huvudprotein: {{name}}",
+        "always": "Varje gång: {{names}}",
+        "varied": "Ett av dem: {{names}}",
+        "noSides": "Inga tillbehör",
+        "answer": "{{question}}: {{answer}}",
+        "tags": "Taggar: {{tags}}"
+      },
       "name": {
         "label": "Namn",
         "placeholder": "t.ex. Fläskfilé med gräddsås",
@@ -1242,14 +1300,22 @@
       },
       "mainProtein": {
         "label": "Huvudprotein",
-        "labelName": ": {{name}}",
         "required": "Markera vilket protein receptet planeras efter.",
         "hint": "Flera proteiner: markera huvudproteinet. Bara det sprids ut i planen, så bacon som smaksättning stoppar inte en kycklingrätt."
       },
       "sides": {
-        "label": "Tillbehör",
-        "assistiveText": "En ingrediens eller ett recept som går att servera till",
-        "info": "Planeringen lägger till ett av dem, helst ett som använder något som redan står på inköpslistan."
+        "always": {
+          "label": "Tillbehör",
+          "assistiveText": "Serveras varje gång",
+          "info": "Planeringen lägger alltid till alla. Mängderna gäller för receptets portioner och räknas om med middagen.",
+          "picked": "Valda tillbehör"
+        },
+        "varied": {
+          "label": "Tillval",
+          "assistiveText": "Ett av dem väljs varje gång",
+          "info": "Planeringen väljer helst ett som använder något som redan står på inköpslistan.",
+          "picked": "Valda tillval"
+        }
       },
       "emoji": {
         "invalid": "Välj en emoji, eller skriv in en egen.",

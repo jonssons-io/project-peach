@@ -7,7 +7,9 @@
 // servings from an oversized pack go nowhere.
 import type { FreezerPack } from '@/features/freezer/api'
 import type { Ingredient } from '@/features/ingredients/api'
-import type { Recipe } from '@/features/recipes/api'
+import type { Recipe, SideRef } from '@/features/recipes/api'
+import { scaleAmount } from '@/features/recipes/scale'
+import { sideLines } from '@/features/recipes/sides'
 import type { FreezerCoverage, Plan, PlannedPack } from '../api'
 
 /**
@@ -38,19 +40,39 @@ type Need = {
   amount: number
 }
 
-/** The freezable ingredients of a recipe at the given servings. */
+/**
+ * The freezable ingredients of a recipe and its sides at the given servings.
+ * An ingredient in several of them is one need, rounded up once.
+ */
 function needsOf(
   recipe: Recipe,
   servings: number,
-  ingredients: Ingredient[]
+  ingredients: Ingredient[],
+  sides: SideRef[] = [],
+  recipes: Recipe[] = []
 ): Omit<Need, 'key'>[] {
-  return recipe.lines.flatMap((line) => {
-    const ingredient = ingredients.find((i) => i.id === line.ingredientId)
+  const amounts = new Map<string, number>()
+  const add = (ingredientId: string, amount: number) =>
+    amounts.set(ingredientId, (amounts.get(ingredientId) ?? 0) + amount)
+  for (const line of recipe.lines) {
+    add(line.ingredientId, scaleAmount(line.amount, recipe.servings, servings))
+  }
+  for (const side of sides) {
+    for (const line of sideLines(side, recipe, servings, recipes)) {
+      // A plain side from before amounts (#338) claims nothing.
+      if (line.amount !== null) add(line.ingredientId, line.amount)
+    }
+  }
+  return [
+    ...amounts
+  ].flatMap(([ingredientId, amount]) => {
+    const ingredient = ingredients.find((i) => i.id === ingredientId)
     if (!ingredient?.canBeFrozen || !ingredient.freezerMode) return []
     return [
       {
         ingredient,
-        amount: Math.ceil((line.amount * servings) / recipe.servings)
+        // Less a hair, so 6.67 servings of a side doesn't round 500 g to 501.
+        amount: Math.ceil(amount - 1e-6)
       }
     ]
   })
@@ -157,7 +179,13 @@ export function assignPacks<P extends Plan>(
         continue
       const recipe = recipes.find((r) => r.id === dinner.recipeId)
       if (!recipe) continue
-      for (const need of needsOf(recipe, dinner.servings, ingredients)) {
+      for (const need of needsOf(
+        recipe,
+        dinner.servings,
+        ingredients,
+        dinner.sides,
+        recipes
+      )) {
         needs.push({
           ...need,
           key: day.date
