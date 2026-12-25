@@ -1,4 +1,4 @@
-import { Repeat2Icon, SaladIcon } from 'lucide-react'
+import { HeartIcon, Repeat2Icon, SaladIcon } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FrozenIcon } from '@/features/ingredients/icons'
@@ -18,6 +18,20 @@ export function LeftoverIcon({
     <Repeat2Icon
       aria-hidden
       className={cn(LEFTOVER_TEXT, className)}
+      {...props}
+    />
+  )
+}
+
+/** A favourite: a filled heart (#327). */
+export function FavouriteIcon({
+  className,
+  ...props
+}: ComponentProps<typeof HeartIcon>) {
+  return (
+    <HeartIcon
+      aria-hidden
+      className={cn('fill-current text-rose-600 dark:text-rose-400', className)}
       {...props}
     />
   )

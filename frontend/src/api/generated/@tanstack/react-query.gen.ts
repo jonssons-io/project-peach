@@ -761,7 +761,7 @@ export const getRecipeOptions = (options: Options<GetRecipeData>) => queryOption
 /**
  * Replace a recipe, for example to change an amount or add an ingredient.
  *
- * Every field is replaced, lines included, so the whole recipe is sent even when only one field changes.
+ * Every field is replaced, lines included, so the whole recipe is sent even when only one field changes. Only `favourite` can be left out, and then keeps its saved value.
  */
 export const updateRecipeMutation = (options?: Partial<Options<UpdateRecipeData>>): UseMutationOptions<UpdateRecipeResponse, UpdateRecipeError, Options<UpdateRecipeData>> => {
     const mutationOptions: UseMutationOptions<UpdateRecipeResponse, UpdateRecipeError, Options<UpdateRecipeData>> = {
@@ -1370,7 +1370,7 @@ export const listSlotCandidatesQueryKey = (options: Options<ListSlotCandidatesDa
  *
  * The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then better freezer coverage (`full`, `partial`, `none`), then recipes whose oversized pack's surplus has somewhere to go before those where it has none (see **Extra servings and packs** in `Plan`), then recipes that use goods that were bought and are left over (see below) before those that don't, then the recipes the day's fresh-first ordering favours (see `Plan`: recipes with fresh ingredients just after a shopping day, ones without them late in the week), then the recipe's name A–Ö (Swedish order).
  *
- * **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings, the day's events and each recipe's main protein and family. The day is ranked as if it were empty: the dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of N days when it, its main protein or that protein's family is planned fewer than N days before or after the day. Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a main protein skip both protein gaps.
+ * **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings, the day's events and each recipe's main protein and family. The day is ranked as if it were empty: the dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of N days when it, its main protein or that protein's family is planned fewer than N days before or after the day. The recipe gap of a favourite is `favouriteRecipeGapDays` (see `RecipeGapRule`). Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a main protein skip both protein gaps.
  *
  * **Bought goods (#80):** after a shop, a recipe that uses an ingredient that was bought and that no dinner needs any more (what `UnusedBought` reports, as it stands now) ranks before one that doesn't. It only orders the list: nothing is filtered out, and `setPlanDayDinner` accepts any recipe that is valid, as before. `rerollPlanDay` ranks the same way.
  *

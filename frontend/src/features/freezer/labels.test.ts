@@ -281,6 +281,7 @@ describe('ready-made meals', () => {
       leftoverFriendly: false,
       freezable,
       isSide: false,
+      favourite: false,
       sides: [],
       specialTags: [],
       mainProteinIngredientId: null,

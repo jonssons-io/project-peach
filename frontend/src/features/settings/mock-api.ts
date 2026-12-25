@@ -48,28 +48,23 @@ export function readMockSettings(): HouseholdSettings {
   return DEFAULT_SETTINGS
 }
 
-/**
- * The settings as the contract answers them: `favouriteRecipeGapDays` is
- * always there. TODO(#328): drop this once the settings have it (#330).
- */
-const answer = (settings: HouseholdSettings) => ({
-  favouriteRecipeGapDays: 14,
-  ...settings
-})
-
 export function createSettingsMockHandler() {
   return async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
     if (pathname !== '/api/v1/settings') return undefined
     const method = request.method.toUpperCase()
-    if (method === 'GET') return Response.json(answer(readMockSettings()))
+    if (method === 'GET') return Response.json(readMockSettings())
     if (method !== 'PUT') return undefined
     // The form sends the dinner calendar's read-only fields as well, so they
     // are stored as they come, much as the backend would fill them in.
     const body = (await request.json()) as HouseholdSettings
     // Saving a calendar checks it again, which clears a problem.
-    const settings: HouseholdSettings = {
+    const settings = {
       ...body,
+      // Left out, the saved value is kept (#328).
+      favouriteRecipeGapDays:
+        body.favouriteRecipeGapDays ??
+        readMockSettings().favouriteRecipeGapDays,
       dinnerCalendar: body.dinnerCalendar && {
         ...body.dinnerCalendar,
         problem: null
@@ -77,6 +72,6 @@ export function createSettingsMockHandler() {
     }
     localStorage.removeItem(PROBLEM_KEY)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
-    return Response.json(answer(settings))
+    return Response.json(settings)
   }
 }

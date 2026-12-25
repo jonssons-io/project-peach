@@ -78,6 +78,7 @@ const recipe = (
   leftoverFriendly: false,
   freezable: false,
   isSide: false,
+  favourite: false,
   sides: [],
   specialTags: [],
   mainProteinIngredientId: null,
@@ -195,6 +196,7 @@ describe('RecipeForm', () => {
     // The amount field shows the ingredient's unit.
     expect(screen.getByText(unitShort('g'))).toBeTruthy()
     type(control(tk('recipes.form.line.amountLabel')), '1,5')
+    fireEvent.click(control(tk('recipes.form.favourite.label')))
     fireEvent.click(control(tk('recipes.form.leftoverFriendly.label')))
     save()
 
@@ -214,6 +216,7 @@ describe('RecipeForm', () => {
       leftoverFriendly: true,
       freezable: false,
       isSide: false,
+      favourite: true,
       sides: [],
       specialTags: [],
       mainProteinIngredientId: null,
@@ -254,6 +257,7 @@ describe('RecipeForm', () => {
         leftoverFriendly: false,
         freezable: false,
         isSide: false,
+        favourite: false,
         sides: [],
         specialTags: [],
         mainProteinIngredientId: null,
@@ -341,6 +345,7 @@ describe('RecipeForm', () => {
       leftoverFriendly: false,
       freezable: true,
       isSide: false,
+      favourite: false,
       sides: [],
       specialTags: [],
       mainProteinIngredientId: null,
@@ -408,6 +413,7 @@ describe('RecipeForm', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
       isSide: false,
+      favourite: false,
       sides: [
         {
           kind: 'recipe',
@@ -470,6 +476,7 @@ describe('RecipeForm', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
       isSide: true,
+      favourite: false,
       sides: []
     })
   })
@@ -533,6 +540,7 @@ describe('RecipeForm', () => {
       leftoverFriendly: false,
       freezable: false,
       isSide: false,
+      favourite: false,
       sides: [],
       specialTags: [],
       mainProteinIngredientId: ING_NOTFARS,

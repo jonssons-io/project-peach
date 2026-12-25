@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS: HouseholdSettings = {
   proteinGapDays: 7,
   proteinFamilyGapDays: 2,
   recipeGapDays: 14,
+  favouriteRecipeGapDays: 14,
   bigShoppingDay: 'saturday',
   weeklyShoppingDay: 'saturday',
   alwaysMakeLeftovers: false,

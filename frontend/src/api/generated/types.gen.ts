@@ -404,7 +404,7 @@ export type GoogleCalendar = {
 };
 
 /**
- * The body of `updateSettings`: the household's whole settings, replacing what is saved. Every field is required. The default on each field is what `getSettings` returns for a household that has never saved its settings. A `HouseholdSettings` can be changed and sent back as it is: its dinner calendar's `calendarName` and `connectedByUserId` are ignored, as is any property a request body doesn't define.
+ * The body of `updateSettings`: the household's whole settings, replacing what is saved. Every field is required, except `favouriteRecipeGapDays`, which keeps its saved value when it is left out. The default on each field is what `getSettings` returns for a household that has never saved its settings. A `HouseholdSettings` can be changed and sent back as it is: its dinner calendar's `calendarName` and `connectedByUserId` are ignored, as is any property a request body doesn't define.
  */
 export type HouseholdSettingsInput = {
     maxCookingMinutes: MaxCookingMinutes;
@@ -417,9 +417,15 @@ export type HouseholdSettingsInput = {
      */
     proteinFamilyGapDays: GapDays;
     /**
-     * Days before the same recipe may come back. Default 14.
+     * Days before the same recipe may come back, for a recipe that isn't a favourite. Default 14.
      */
     recipeGapDays: GapDays;
+    /**
+     * Days before the same recipe may come back, for a favourite (`Recipe.favourite`). It replaces `recipeGapDays` for those recipes, whether it is shorter or longer. Default 14.
+     *
+     * Optional in the body, unlike the other settings: left out, the saved value is kept (14 when the household has none). An app from before this field doesn't know it, and must still be able to save the settings without resetting it.
+     */
+    favouriteRecipeGapDays?: GapDays;
     /**
      * The big shop for the whole plan, on the last of this weekday before the plan starts. Default saturday.
      */
@@ -454,6 +460,10 @@ export type HouseholdSettings = HouseholdSettingsInput & {
      * The Google calendar dinners are written to, or null for no sync. Default null.
      */
     dinnerCalendar: DinnerCalendar | null;
+    /**
+     * Days before a favourite may come back, always present in an answer. 14 for a household that never set it.
+     */
+    favouriteRecipeGapDays: GapDays;
 };
 
 /**
@@ -863,7 +873,7 @@ export type RecipeSide = {
 };
 
 /**
- * The body of create and update: every field of the recipe except `id`. Update replaces the whole recipe, including all its lines, so every field is sent each time.
+ * The body of create and update: every field of the recipe except `id`. Update replaces the whole recipe, including all its lines, so every field is sent each time. The one exception is `favourite`, which keeps its saved value when it is left out.
  */
 export type RecipeInput = {
     name: Name;
@@ -914,6 +924,14 @@ export type RecipeInput = {
      */
     emoji: Emoji | null;
     /**
+     * One of the household's favourites (a heart). A favourite is spaced by the household's `favouriteRecipeGapDays` instead of `recipeGapDays`, so it can come back sooner, or later. The planner doesn't prefer it in any other way. A side can be a favourite too, but it makes no difference to the plan, since the gaps are only for mains.
+     *
+     * Optional in the body, unlike the other fields: left out, a new recipe isn't a favourite, and an update keeps the saved value. An app from before this field doesn't know it, and must still be able to save a recipe without taking its heart away.
+     *
+     * Changing it never changes a planned dinner. The gap is read from the recipe as it is when it is checked, so a `recipeGap` in `PlanDay.brokenRules`, which is worked out on every read, can come or go, as when a gap in the settings changes.
+     */
+    favourite?: boolean;
+    /**
      * `true` for a side (coleslaw), `false` for a main. A recipe is one or the other, never both. A side is only served with a main: the planner never plans it as a dinner of its own, and it has no sides of its own. It is offered as a side recipe in a main's `sides`.
      *
      * Changing a side into a main takes it off every main's `sides` in the same save, with no `409`. Changing a main into a side needs its `sides` to be empty in the same body.
@@ -940,6 +958,10 @@ export type Recipe = {
      * Assigned by the backend.
      */
     id: string;
+    /**
+     * Whether it is one of the household's favourites, always present in an answer. `false` for a recipe nobody has made a favourite.
+     */
+    favourite: boolean;
 } & RecipeInput;
 
 /**
@@ -1259,7 +1281,7 @@ export type PlanDay = {
      */
     noSuitableOption: NoSuitableOption | null;
     /**
-     * The rules the day's own dinner breaks, worked out every time the plan is read, from the plan as it stands: the household's settings, the day's events, each recipe's main protein and family now, and the other days' dinners. So it follows changes to other days, to recipes and to the settings, and is empty again once the dinner no longer breaks anything. They are the rules `listSlotCandidates` gives the day's recipe there, checked the same way and in the same order (see `CandidateRule`): the gaps look both ways, to the plan's other cooking days and the active plans' days outside this plan's period, so two days too close together both list the gap. The day's time rule carries the day's own limit in `maxMinutes`: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with its weekday's limit as the settings have it now. A day with a `limitedTime` event never lists `weekdayTime`, because the event's limit replaces the weekday's, longer or shorter. On a special day a recipe without its tag lists `missingTag`; on an ordinary day a recipe with special tags lists `specialRecipe`.
+     * The rules the day's own dinner breaks, worked out every time the plan is read, from the plan as it stands: the household's settings, the day's events, each recipe's main protein and family now, and the other days' dinners. So it follows changes to other days, to recipes (making one a favourite included, see `RecipeGapRule`) and to the settings, and is empty again once the dinner no longer breaks anything. They are the rules `listSlotCandidates` gives the day's recipe there, checked the same way and in the same order (see `CandidateRule`): the gaps look both ways, to the plan's other cooking days and the active plans' days outside this plan's period, so two days too close together both list the gap. The day's time rule carries the day's own limit in `maxMinutes`: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with its weekday's limit as the settings have it now. A day with a `limitedTime` event never lists `weekdayTime`, because the event's limit replaces the weekday's, longer or shorter. On a special day a recipe without its tag lists `missingTag`; on an ordinary day a recipe with special tags lists `specialRecipe`.
      *
      * Empty on a day that cooks no recipe of its own: a day without a dinner, a leftovers day and a freezer day. The planner's own proposals break nothing, so a dinner breaks a rule only after a change by hand (`swapPlanDays`, `setPlanDayDinner`, a dinner kept while other days were proposed again) or a change to a recipe or the settings. A dinner whose recipe has been deleted (`recipeId` null) breaks nothing.
      */
@@ -1351,7 +1373,7 @@ export type ProteinFamilyGapRule = {
 };
 
 /**
- * The recipe gap (`recipeGapDays` in the settings): a recipe planned too recently is ruled out.
+ * The recipe gap: a recipe planned too recently is ruled out. The gap is `recipeGapDays` in the settings, or `favouriteRecipeGapDays` for a recipe that is a favourite now (`Recipe.favourite`). It is the same rule for both, and it doesn't say which gap applied.
  */
 export type RecipeGapRule = {
     rule: 'recipeGap';
@@ -1368,7 +1390,9 @@ export type RecipeGapRule = {
  * the limit for the day's weekday, and a weekday whose limit is null has none. The exact-protein gap
  * (`proteinGapDays`): a recipe whose main protein (bacon) was planned on an earlier day doesn't come back until
  * that many days later. The protein-family gap (`proteinFamilyGapDays`): the same for the main protein's
- * family (pork). The recipe gap (`recipeGapDays`): the same for the recipe itself.
+ * family (pork). The recipe gap: the same for the recipe itself, with `favouriteRecipeGapDays` for a favourite
+ * (`Recipe.favourite`) and `recipeGapDays` for any other recipe. A favourite is only allowed back sooner, or
+ * later: it isn't picked more often in any other way, and both protein gaps still apply to it.
  *
  * Recipes without a main protein skip both protein gaps. A gap of N days lets the recipe, protein or family
  * come back N days later at the earliest: with a recipe gap of 14, a recipe planned on 20 December can come

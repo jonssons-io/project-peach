@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import {
   ClockIcon,
   EllipsisVerticalIcon,
+  HeartIcon,
   LinkIcon,
   PencilIcon,
   PlusIcon,
@@ -36,7 +37,12 @@ import {
 import { ImportDrawer } from './ImportDrawer'
 import { recipeDeleteErrorMessage } from './labels'
 import { recipeEmoji, recipeProtein } from './protein'
-import { LeftoverIcon, RecipeEmoji, SpecialTagChips } from './RecipeDetails'
+import {
+  FavouriteIcon,
+  LeftoverIcon,
+  RecipeEmoji,
+  SpecialTagChips
+} from './RecipeDetails'
 import { NewRecipePane, RecipePane } from './RecipePane'
 
 const collator = new Intl.Collator('sv')
@@ -59,10 +65,15 @@ function samePane(a: RecipePaneTarget | null, b: RecipePaneTarget | null) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-/** Recipes whose name contains the search, A–Ö. */
-export function filterRecipes(recipes: Recipe[], search: string): Recipe[] {
+/** Recipes whose name contains the search, or only its favourites, A–Ö. */
+export function filterRecipes(
+  recipes: Recipe[],
+  search: string,
+  favouritesOnly = false
+): Recipe[] {
   const query = search.trim().toLocaleLowerCase('sv')
   return recipes
+    .filter((r) => !favouritesOnly || r.favourite)
     .filter((r) => !query || r.name.toLocaleLowerCase('sv').includes(query))
     .sort((a, b) => collator.compare(a.name, b.name))
 }
@@ -77,6 +88,7 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
   const navigate = useNavigate()
   const recipes = useQuery(recipesQueryOptions())
   const [search, setSearch] = useState('')
+  const [favouritesOnly, setFavouritesOnly] = useState(false)
   const [deleting, setDeleting] = useState<Recipe>()
   // "Import from link" (#249): its drawer, and the draft it read, which the
   // new-recipe pane then shows for review. A second import
@@ -193,22 +205,41 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
             </div>
           ) : (
             <>
-              <div className="relative max-w-sm">
-                <SearchIcon
-                  aria-hidden
-                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                />
-                <Input
-                  type="search"
-                  aria-label={t('recipes.page.search')}
-                  placeholder={t('recipes.page.search')}
-                  className="pl-9"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
+              <div className="flex max-w-lg flex-wrap items-center gap-2">
+                <div className="relative min-w-48 max-w-sm flex-1">
+                  <SearchIcon
+                    aria-hidden
+                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    type="search"
+                    aria-label={t('recipes.page.search')}
+                    placeholder={t('recipes.page.search')}
+                    className="pl-9"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  aria-pressed={favouritesOnly}
+                  className={cn(
+                    favouritesOnly &&
+                      'border-rose-500/60 bg-rose-500/15 hover:bg-rose-500/20'
+                  )}
+                  onClick={() => setFavouritesOnly((on) => !on)}
+                >
+                  {favouritesOnly ? <FavouriteIcon /> : <HeartIcon />}
+                  {t('recipes.page.favourites')}
+                </Button>
               </div>
               <RecipeSections
-                recipes={filterRecipes(recipes.data, search)}
+                recipes={filterRecipes(recipes.data, search, favouritesOnly)}
+                emptyText={
+                  favouritesOnly
+                    ? t('recipes.page.noFavourites')
+                    : t('recipes.page.noMatches')
+                }
                 compact={open}
                 activeId={pane?.kind === 'recipe' ? pane.recipeId : undefined}
                 onEdit={(recipe) => openRecipe(recipe.id, true)}
@@ -316,15 +347,20 @@ type RecipeListProps = {
  * The mains, then the sides (#53), each under its own heading. A section
  * with no recipes (e.g. none match the search) is left out.
  */
-function RecipeSections({ recipes, ...props }: RecipeListProps) {
+function RecipeSections({
+  recipes,
+  emptyText,
+  ...props
+}: RecipeListProps & {
+  /** Shown when no recipe passes the filters. */
+  emptyText: string
+}) {
   const { t } = useTranslation()
   const mains = recipes.filter((recipe) => !recipe.isSide)
   const sides = recipes.filter((recipe) => recipe.isSide)
 
   if (recipes.length === 0) {
-    return (
-      <p className="text-muted-foreground">{t('recipes.page.noMatches')}</p>
-    )
+    return <p className="text-muted-foreground">{emptyText}</p>
   }
 
   return (
@@ -364,8 +400,8 @@ function RecipeSections({ recipes, ...props }: RecipeListProps) {
 /**
  * The recipes as light rows, in two columns from `sm` up (one when
  * `compact`). Each row: the recipe's emoji, the name, and one line of
- * facts under it (time, servings, the main protein, then the leftover and
- * freezer icons, so rows line up). Every item in the facts line is as tall
+ * facts under it (time, servings, the main protein, then the heart, leftover
+ * and freezer icons, so rows line up). Every item in the facts line is as tall
  * as the line, with its icon centred.
  */
 function RecipeList({
@@ -441,6 +477,12 @@ function RecipeList({
                         {protein.ingredient.name}
                       </span>
                     </span>
+                  ) : null}
+                  {recipe.favourite ? (
+                    <Fact
+                      icon={<FavouriteIcon />}
+                      label={t('recipes.tags.favourite')}
+                    />
                   ) : null}
                   {recipe.leftoverFriendly ? (
                     <Fact
