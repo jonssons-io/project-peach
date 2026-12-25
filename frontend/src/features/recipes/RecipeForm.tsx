@@ -42,7 +42,7 @@ import {
 import { duplicateRecipeMessage } from './labels'
 import { PasteIngredients } from './PasteIngredients'
 import { PLATE_EMOJI, pickMainProtein, proteinIngredients } from './protein'
-import { LeftoverIcon } from './RecipeDetails'
+import { FavouriteIcon, LeftoverIcon } from './RecipeDetails'
 import { RecipeEmojiField } from './RecipeEmojiField'
 import { SidePicker } from './SidePicker'
 import { SpecialTagsField } from './SpecialTagsField'
@@ -517,6 +517,17 @@ export function RecipeForm({
           </div>
 
           <div className="grid gap-4">
+            <form.Field name="favourite">
+              {(field) => (
+                <CheckboxField
+                  field={field}
+                  label={t('recipes.form.favourite.label')}
+                  icon={<FavouriteIcon />}
+                  assistiveText={t('recipes.form.favourite.assistiveText')}
+                  info={t('recipes.form.favourite.info')}
+                />
+              )}
+            </form.Field>
             <form.Field name="leftoverFriendly">
               {(field) => (
                 <CheckboxField

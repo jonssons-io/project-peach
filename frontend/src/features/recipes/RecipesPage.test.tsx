@@ -19,7 +19,7 @@ import { client } from '@/api/generated/client.gen'
 import { REC_WRAPS } from '@/api/mock-ids'
 import { createMockHandler } from '@/features/ingredients/mock-api'
 import { tk } from '@/test/tk'
-import { createRecipeMockHandler } from './mock-api'
+import { createRecipeMockHandler, seedRecipes } from './mock-api'
 import { type RecipePaneTarget, RecipesPage } from './RecipesPage'
 
 vi.mock('@clerk/react', () => ({
@@ -28,10 +28,13 @@ vi.mock('@clerk/react', () => ({
   })
 }))
 
-function renderPage(pane: RecipePaneTarget | null = null) {
+function renderPage(
+  pane: RecipePaneTarget | null = null,
+  recipes = seedRecipes()
+) {
   const handlers = [
     createMockHandler(),
-    createRecipeMockHandler()
+    createRecipeMockHandler(recipes)
   ]
   client.setConfig({
     baseUrl: 'https://api.test',
@@ -186,5 +189,42 @@ describe('RecipesPage', () => {
       })
     ).toBeTruthy()
     expect(await within(pane).findByDisplayValue('Baconwraps')).toBeTruthy()
+  })
+
+  it('shows a heart on favourites only, and filters to them with the search', async () => {
+    const recipes = seedRecipes().map((recipe) => ({
+      ...recipe,
+      favourite: recipe.id !== REC_WRAPS
+    }))
+    renderPage(null, recipes)
+    const heart = tk('recipes.tags.favourite')
+    expect(within(await row('Köttfärssås')).getByText(heart)).toBeTruthy()
+    expect(within(await row('Baconwraps')).queryByText(heart)).toBeNull()
+
+    const filter = screen.getByRole('button', {
+      name: tk('recipes.page.favourites')
+    })
+    fireEvent.click(filter)
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByText('Baconwraps')).toBeNull()
+    expect(screen.getByText('Köttfärssås')).toBeTruthy()
+
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, {
+      target: {
+        value: 'fläsk'
+      }
+    })
+    expect(screen.queryByText('Köttfärssås')).toBeNull()
+    expect(screen.getByText('Fläskfilé med gräddsås')).toBeTruthy()
+    fireEvent.change(search, {
+      target: {
+        value: 'bacon'
+      }
+    })
+    expect(screen.getByText(tk('recipes.page.noFavourites'))).toBeTruthy()
+
+    fireEvent.click(filter)
+    expect(screen.getByText('Baconwraps')).toBeTruthy()
   })
 })

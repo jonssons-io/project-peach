@@ -196,6 +196,7 @@ describe('RecipeForm', () => {
     // The amount field shows the ingredient's unit.
     expect(screen.getByText(unitShort('g'))).toBeTruthy()
     type(control(tk('recipes.form.line.amountLabel')), '1,5')
+    fireEvent.click(control(tk('recipes.form.favourite.label')))
     fireEvent.click(control(tk('recipes.form.leftoverFriendly.label')))
     save()
 
@@ -215,7 +216,7 @@ describe('RecipeForm', () => {
       leftoverFriendly: true,
       freezable: false,
       isSide: false,
-      favourite: false,
+      favourite: true,
       sides: [],
       specialTags: [],
       mainProteinIngredientId: null,

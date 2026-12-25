@@ -20,15 +20,18 @@ import { REC_FLASKFILE, REC_ROSTAD_BROCCOLI, REC_WRAPS } from '@/api/mock-ids'
 import { unitShort } from '@/features/ingredients/labels'
 import { createMockHandler } from '@/features/ingredients/mock-api'
 import { tk } from '@/test/tk'
-import { createRecipeMockHandler } from './mock-api'
+import { createRecipeMockHandler, seedRecipes } from './mock-api'
 import { RecipePane } from './RecipePane'
 
 // Tested against the provisional mock backends, which also checks that the
 // request paths in api.ts match what the mocks serve.
-function mockBackend(inUse?: (recipeId: string) => boolean) {
+function mockBackend(
+  inUse?: (recipeId: string) => boolean,
+  recipes = seedRecipes()
+) {
   const handlers = [
     createMockHandler(),
-    createRecipeMockHandler(undefined, undefined, {
+    createRecipeMockHandler(recipes, undefined, {
       inUse
     })
   ]
@@ -219,5 +222,43 @@ describe('RecipePane', () => {
       )
     ).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('hearts and un-hearts the recipe, and saves it', async () => {
+    const recipes = seedRecipes()
+    mockBackend(undefined, recipes)
+    renderPage(REC_WRAPS)
+    const saved = () => recipes.find((r) => r.id === REC_WRAPS)?.favourite
+    const heart = await screen.findByRole('button', {
+      name: tk('recipes.pane.favourite')
+    })
+    expect(heart.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(heart)
+    await waitFor(() => expect(saved()).toBe(true))
+    await waitFor(() => {
+      expect(heart.getAttribute('aria-pressed')).toBe('true')
+      expect(heart.getAttribute('aria-disabled')).toBe('false')
+    })
+    fireEvent.click(heart)
+    await waitFor(() => expect(saved()).toBe(false))
+    await waitFor(() =>
+      expect(heart.getAttribute('aria-pressed')).toBe('false')
+    )
+  })
+
+  it('goes back and says so when the heart could not be saved', async () => {
+    const recipes = seedRecipes()
+    mockBackend(undefined, recipes)
+    renderPage(REC_WRAPS)
+    const heart = await screen.findByRole('button', {
+      name: tk('recipes.pane.favourite')
+    })
+    // Another member removed it meanwhile.
+    recipes.splice(0)
+    fireEvent.click(heart)
+    expect(
+      await screen.findByText(tk('recipes.pane.favouriteFailed'))
+    ).toBeTruthy()
+    expect(heart.getAttribute('aria-pressed')).toBe('false')
   })
 })
