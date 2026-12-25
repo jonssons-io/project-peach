@@ -46,7 +46,12 @@ function filled(value: unknown): unknown {
       ...object,
       sides: object.side
         ? [
-            planSide(object.side as Json, object.servings)
+            {
+              ...planSide(object.side as Json, object.servings),
+              // TODO(#341): a leftovers day has sides of its own, and makes
+              // some of them. Until then it eats its cooking day's side.
+              leftovers: Boolean(object.leftoversOf)
+            }
           ]
         : []
     }

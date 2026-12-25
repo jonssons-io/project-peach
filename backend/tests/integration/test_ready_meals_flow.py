@@ -175,7 +175,9 @@ def test_boxes_that_dont_cover_the_day_leave_it_flagged(client, household, today
     plan = kitchen.start(day, 1)
 
     assert _dinner(plan, day) is None
-    assert _days(plan)[day.isoformat()]["noSuitableOption"] == {"reasons": [{"rule": "limitedTime", "maxMinutes": 10}]}
+    assert _days(plan)[day.isoformat()]["noSuitableOption"] == {
+        "reasons": [{"rule": "limitedTime", "maxMinutes": 10, "side": None}]
+    }
     assert _planned_for(client, headers).popitem()[1] is None
 
 

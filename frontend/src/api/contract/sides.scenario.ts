@@ -170,12 +170,14 @@ backendBehaviour('Several sides', '#338', () => {
         {
           ...recipe(k, 'Coleslaw'),
           always: true,
-          servings: 6.6667
+          servings: 6.6667,
+          leftovers: false
         },
         {
           ...ingredient(k, 'Ris'),
           always: false,
-          amount: 400
+          amount: 400,
+          leftovers: false
         }
       ])
       expect(dinner.side).toEqual(ingredient(k, 'Ris'))
@@ -220,7 +222,8 @@ backendBehaviour('Several sides', '#338', () => {
         {
           ...recipe(k, 'Coleslaw'),
           always: true,
-          servings: 6.6667
+          servings: 6.6667,
+          leftovers: false
         }
       ])
     }

@@ -282,7 +282,9 @@ def test_broken_rules_follow_the_settings_as_the_plan_is_read(client, household,
 
     limits = request(client, "GET", "/api/v1/settings", headers=headers).json()["maxCookingMinutes"]
     _put_settings(client, headers, maxCookingMinutes=limits | {WEEKDAYS[stew_day.weekday()]: 40})
-    assert _active(client, headers)[stew_day.isoformat()]["brokenRules"] == [{"rule": "weekdayTime", "maxMinutes": 40}]
+    assert _active(client, headers)[stew_day.isoformat()]["brokenRules"] == [
+        {"rule": "weekdayTime", "maxMinutes": 40, "side": None}
+    ]
 
     # A limited-time event replaces the weekday's limit. Added to the day, it proposes the day again, so the
     # limit is lifted in the settings instead, and the rule is gone on the next read.

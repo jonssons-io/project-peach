@@ -406,7 +406,7 @@ def test_broken_rules_are_worked_out_as_the_plan_is_read(
     assert resp.status_code == 200, resp.text
     assert [day["brokenRules"] for day in resp.json()["draft"]["days"]] == [
         [{"rule": "recipeGap"}],
-        [{"rule": "weekdayTime", "maxMinutes": 20}, {"rule": "recipeGap"}],
+        [{"rule": "weekdayTime", "maxMinutes": 20, "side": None}, {"rule": "recipeGap"}],
         [],
         [],
     ]
