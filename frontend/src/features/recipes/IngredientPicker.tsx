@@ -115,6 +115,8 @@ export function IngredientPicker({
         aria-controls={listId}
         aria-activedescendant={open ? optionId(activeIndex) : undefined}
         autoComplete="off"
+        // Plain text in the row until it's focused or has an error.
+        className="text-ellipsis border-transparent bg-transparent px-2 shadow-none dark:bg-transparent"
         placeholder={t('recipes.ingredientPicker.placeholder')}
         value={query}
         onFocus={() => setOpen(true)}

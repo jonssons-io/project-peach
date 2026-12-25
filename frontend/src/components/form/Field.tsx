@@ -26,6 +26,12 @@ export type FieldProps = {
   /** Help under the control. A validation error replaces it. */
   assistiveText?: ReactNode
   error?: string
+  /**
+   * For a field in a row of a list: the control is a cell in the row's grid,
+   * the label is only read out, and the help or error gets a line of its own
+   * under the row. The row must be a `relative` grid.
+   */
+  inRow?: boolean
   className?: string
   children: (control: ControlProps) => ReactNode
 }
@@ -46,6 +52,7 @@ export function Field({
   info,
   assistiveText,
   error,
+  inRow = false,
   className,
   children
 }: FieldProps) {
@@ -54,8 +61,8 @@ export function Field({
   const description = error ?? assistiveText
 
   return (
-    <div className={cn('grid gap-1.5', className)}>
-      <div className="flex items-center gap-1.5">
+    <div className={cn(inRow ? 'contents' : 'grid gap-1.5', className)}>
+      <div className={inRow ? 'sr-only' : 'flex items-center gap-1.5'}>
         <label
           htmlFor={id}
           className="font-medium text-sm"
@@ -76,6 +83,7 @@ export function Field({
           id={descriptionId}
           className={cn(
             'text-xs',
+            inRow && 'order-1 col-span-full px-2 pb-1',
             error ? 'text-destructive' : 'text-muted-foreground'
           )}
         >

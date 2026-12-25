@@ -17,6 +17,7 @@ assistive text, or the validation error
 ```
 
 - A required field gets a red `*` right after its label, with no space.
+- A field in a row of a list (a recipe's ingredients and sides) uses `inRow`: no visible label or frame, the label is only read out, and an error gets its own line under the row. The list's heading or the control's placeholder must say what the value is.
 - A unit (`min`, `%`, `st`) goes inside the input, after the value, in the muted text colour.
 
 ### Where help text goes

@@ -1,4 +1,5 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
+import { cn } from '@/lib/utils'
 import { Field, type FieldProps, fieldError } from './Field'
 
 type NumberFieldProps = Omit<FieldProps, 'children' | 'error'> & {
@@ -26,7 +27,12 @@ export function NumberField({
     >
       {(control) => (
         <div
-          className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-transparent px-3 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 has-[[aria-invalid=true]]:border-destructive dark:bg-input/30"
+          className={cn(
+            'flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-transparent px-3 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 has-[[aria-invalid=true]]:border-destructive dark:bg-input/30',
+            // A soft fill instead of a frame, so a list isn't a stack of boxes.
+            fieldProps.inRow &&
+              'gap-1.5 border-transparent bg-muted px-2 shadow-none dark:bg-muted'
+          )}
           // Clicking the unit or the padding focuses the input.
           onPointerDown={(event) => {
             if (event.target instanceof HTMLInputElement) return
