@@ -80,6 +80,7 @@ def _recipe(recipe_id, name, lines, *, servings=4, side=None):
         special_tags=(),
         main_protein_ingredient_id=None,
         emoji=None,
+        favourite=False,
         is_side=side == "side",
         sides=(),
         protein_ingredient_ids=(),
