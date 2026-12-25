@@ -15,7 +15,7 @@ A line of queued changes that must reach the server in the order they were made,
 _Avoid_: queue (for the line itself), scope
 
 **Plan edit**:
-A change to what the household's days eat: starting, confirming, discarding or clearing a plan, picking, clearing, swapping or re-rolling a day's dinner, changing its side or extra servings, eating ready-made boxes, or adding, changing or removing an event. The member names the edit; whether it goes to a plan's day or to a day added by hand follows from the day. Plan edits are sent in the same lane as ticks and Handla klart, and one made offline is sent after a reload.
+A change to what the household's days eat: starting, confirming, discarding or clearing a plan, picking, clearing, swapping or re-rolling a day's dinner, changing its sides or extra servings, eating ready-made boxes, or adding, changing or removing an event. The member names the edit; whether it goes to a plan's day or to a day added by hand follows from the day. Plan edits are sent in the same lane as ticks and Handla klart, and one made offline is sent after a reload.
 _Avoid_: mutation, plan change (for an event or a hand-added day too)
 
 **Stale**:
@@ -39,10 +39,10 @@ _Avoid_: constraint
 An event that decides what a day eats: no dinner, or need leftovers. A day with one changes only through that event.
 
 **Day kind**:
-What a planned day is, from its dinner and its events. A day is exactly one of the kinds below, and its kind says what the household can do with it: move its dinner, move another dinner onto it, re-roll it, pick a recipe for it, change its side or its extra servings.
+What a planned day is, from its dinner and its events. A day is exactly one of the kinds below, and its kind says what the household can do with it: move its dinner, move another dinner onto it, re-roll it, pick a recipe for it, change its sides or its extra servings.
 
 **Cooking day**:
-A day that cooks a recipe of its own.
+A day that cooks a recipe of its own, with all its sides.
 
 **Empty day**:
 A day with no dinner and no deciding event: the planner found no recipe for it, the household emptied it, or its recipe was deleted.
@@ -51,17 +51,21 @@ A day with no dinner and no deciding event: the planner found no recipe for it, 
 A day with a no-dinner event: the household eats out or is away.
 
 **Planner leftovers day**:
-A day that eats a cooking day's extra servings because the planner, or the cooking day's extra-servings choice, put them there, with no event. Anything can replace it.
+A day that eats a cooking day's extra servings because the planner, or the cooking day's extra-servings choice, put them there, with no event. It can cook sides. Anything can replace it.
 _Avoid_: planned leftovers
 
 **Planner freezer day**:
-A day that eats ready-made meals the planner chose because no recipe fit it, with no event. Anything can replace it.
+A day that eats ready-made meals the planner chose because no recipe fit it, with no event. It can cook sides. Anything can replace it.
 
 **Condition leftovers day**:
-A day whose need-leftovers event takes leftovers from another day. It eats what that day cooks, or nothing if that day cooks nothing.
+A day whose need-leftovers event takes leftovers from another day. It eats what that day cooks, or nothing if that day cooks nothing, and it can cook sides. The day it eats from can be a dinner added by hand outside the plan.
 
 **Condition freezer day**:
-A day whose need-leftovers event takes ready-made meals from the freezer.
+A day whose need-leftovers event takes ready-made meals from the freezer. It can cook sides.
+
+**Side made fresh**:
+A side that a leftovers day or a freezer day cooks itself ("Laga"), at that day's own servings and bought for that day. On a leftovers day each side is either this or eaten as leftovers ("Rester"), cooked bigger on the cooking day. The side recipe's leftover-friendly tag decides at first, and the household can switch it per day.
+_Avoid_: new side, extra side
 
 ### The contract and its adapters
 

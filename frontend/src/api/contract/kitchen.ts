@@ -12,7 +12,7 @@ export interface IngredientSpec {
 
 export interface RecipeSpec {
   servings?: number
-  /** 30 when left out. */
+  /** 30 minutes by default. */
   cookingMinutes?: number
   freezable?: boolean
   isSide?: boolean

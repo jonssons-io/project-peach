@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -14,10 +20,15 @@ import {
 import { seedData } from '@/features/ingredients/mock-api'
 import type { PreferredSide } from '@/features/recipes/api'
 import { seedRecipes } from '@/features/recipes/mock-api'
-import { planSide } from '@/features/recipes/sides'
+import { planSide, sideRef } from '@/features/recipes/sides'
 import { tk } from '@/test/tk'
 import type { Plan, PlanDay } from './api'
-import { formatDay, formatWeekdayAndDay, weekdayShort } from './dates'
+import {
+  formatDay,
+  formatWeekdayAndDay,
+  weekdayShort,
+  weekdayShortLower
+} from './dates'
 import { PlanWeeks } from './PlanWeeks'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -168,6 +179,12 @@ const cell = (date: string) =>
     .getAllByRole('listitem')
     .find((item) => item.textContent?.startsWith(dayLabel(date))) as HTMLElement
 
+/** What `date`'s day says, in order, without its heading and footer. */
+const textsOf = (date: string) =>
+  [
+    ...cell(date).querySelectorAll('p')
+  ].map((p) => p.textContent)
+
 const openMenu = (date: string) =>
   fireEvent.keyDown(
     screen.getByRole('button', {
@@ -179,7 +196,7 @@ const openMenu = (date: string) =>
   )
 
 describe('PlanWeeks sides (#73)', () => {
-  it('shows each dinner’s side, a leftovers day’s too, but no freezer day’s', () => {
+  it('shows each dinner’s side, a leftovers day’s too', () => {
     renderPlan()
     expect(cell('2026-12-21').textContent).toContain(
       sideText('Ugnsrostad broccoli')
@@ -304,8 +321,8 @@ describe('PlanWeeks sides (#73)', () => {
     // Another varied one replaces the first, and the always side stays.
     fireEvent.click(varied[1])
     expect(onSetSides).toHaveBeenCalledWith('2026-12-22', [
-      broccoli,
-      variedRostad
+      sideRef(broccoli),
+      sideRef(variedRostad)
     ])
 
     fireEvent.click(
@@ -315,7 +332,7 @@ describe('PlanWeeks sides (#73)', () => {
       ]).varied[2]
     )
     expect(onSetSides).toHaveBeenCalledWith('2026-12-22', [
-      broccoli
+      sideRef(broccoli)
     ])
 
     fireEvent.click(
@@ -325,12 +342,12 @@ describe('PlanWeeks sides (#73)', () => {
       ]).always[0]
     )
     expect(onSetSides).toHaveBeenCalledWith('2026-12-22', [
-      cream
+      sideRef(cream)
     ])
 
     fireEvent.click(openSides([]).always[0])
     expect(onSetSides).toHaveBeenCalledWith('2026-12-22', [
-      broccoli
+      sideRef(broccoli)
     ])
   })
 
@@ -359,6 +376,158 @@ describe('PlanWeeks sides (#73)', () => {
         'lucide-salad'
       )
     ).toBe(true)
+  })
+
+  describe('leftovers per side (#341)', () => {
+    const cooking = '2026-12-22'
+    const eating = '2026-12-23'
+    const leftoverPlan = (
+      eaten: boolean,
+      brokenRules: PlanDay['brokenRules'] = []
+    ): Plan => ({
+      ...plan,
+      days: [
+        day(cooking, REC_KOTTFARSSAS, [
+          rostad,
+          broccoli
+        ]),
+        {
+          ...day(eating, REC_KOTTFARSSAS, [], {
+            leftoversOf: cooking,
+            sides: [
+              {
+                ...served(rostad),
+                leftovers: eaten
+              },
+              served(broccoli)
+            ]
+          }),
+          brokenRules
+        }
+      ]
+    })
+    const recipes = seedRecipes().map((recipe) =>
+      recipe.id === REC_KOTTFARSSAS
+        ? {
+            ...recipe,
+            sides: [
+              rostad,
+              broccoli
+            ]
+          }
+        : recipe
+    )
+
+    it('tells what a leftovers day eats from what it makes', () => {
+      renderPlan({
+        plan: leftoverPlan(true),
+        recipes
+      })
+      expect(textsOf(eating).slice(0, 6)).toEqual([
+        tk('planWeeks.day.partLeftovers'),
+        'Köttfärssås',
+        sideText('Ugnsrostad broccoli'),
+        tk('planWeeks.day.partMake'),
+        sideText('Broccoli'),
+        tk('planWeeks.day.servings', {
+          servings: 4
+        })
+      ])
+      // The cooking day names the side it makes for both days.
+      expect(textsOf(cooking)).toContain(
+        tk('planWeeks.day.leftoversToWith', {
+          days: tk('planWeeks.shortDay', {
+            weekday: weekdayShortLower(eating),
+            date: 23
+          }),
+          sides: 'Ugnsrostad broccoli'
+        })
+      )
+    })
+
+    it('shows what a freezer day makes', () => {
+      renderPlan({
+        plan: {
+          ...plan,
+          days: [
+            day(
+              '2026-12-25',
+              REC_FLASKFILE,
+              [
+                rostad
+              ],
+              {
+                fromFreezer: plan.days[4].dinner?.fromFreezer
+              }
+            )
+          ]
+        }
+      })
+      expect(textsOf('2026-12-25').slice(2, 4)).toEqual([
+        tk('planWeeks.day.partMake'),
+        sideText('Ugnsrostad broccoli')
+      ])
+    })
+
+    it('says which side takes too long, its time and the limit', () => {
+      renderPlan({
+        plan: leftoverPlan(false, [
+          {
+            rule: 'weekdayTime',
+            maxMinutes: 10,
+            side: {
+              recipeId: REC_ROSTAD_BROCCOLI,
+              cookingMinutes: 20
+            }
+          }
+        ]),
+        recipes
+      })
+      expect(textsOf(eating)).toContain(
+        tk('plan.slotRules.sideTime', {
+          side: 'Ugnsrostad broccoli',
+          minutes: 20,
+          max: 10
+        })
+      )
+    })
+
+    it('switches a side between leftovers and made that day', () => {
+      const onSetSides = vi.fn()
+      renderPlan({
+        plan: leftoverPlan(true),
+        recipes,
+        onSetSides
+      })
+      openMenu(eating)
+      fireEvent.keyDown(
+        screen.getByRole('menuitem', {
+          name: tk('planWeeks.menu.changeSide')
+        }),
+        {
+          key: 'ArrowRight'
+        }
+      )
+      const choices = within(
+        screen.getByRole('group', {
+          name: tk('planWeeks.menu.eatOrMake', {
+            side: 'Ugnsrostad broccoli'
+          })
+        })
+      ).getAllByRole('menuitemradio')
+      expect(choices.map((c) => c.getAttribute('aria-checked'))).toEqual([
+        'true',
+        'false'
+      ])
+      fireEvent.click(choices[1])
+      expect(onSetSides).toHaveBeenCalledWith(eating, [
+        {
+          ...sideRef(rostad),
+          leftovers: false
+        },
+        sideRef(broccoli)
+      ])
+    })
   })
 
   // Which kinds of day have a side to change is the day-kind table's (#315).

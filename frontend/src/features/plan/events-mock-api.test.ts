@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ING_BROCCOLI,
   REC_FLASKFILE,
   REC_KOTTFARSSAS,
   REC_ROSTAD_BROCCOLI,
@@ -189,7 +190,8 @@ describe('generateDays with events', () => {
           kind: 'recipe',
           recipeId: REC_ROSTAD_BROCCOLI,
           always: true,
-          servings: 8
+          servings: 8,
+          leftovers: false
         }
       ],
       // Leftover friendly, with "always make leftovers" off (#71).
@@ -300,7 +302,16 @@ describe('generateDays with events', () => {
       ],
       packs: [],
       side: null,
-      sides: [],
+      // The day makes the first meal's recipe's side (#341).
+      sides: [
+        {
+          kind: 'ingredient',
+          ingredientId: ING_BROCCOLI,
+          always: true,
+          amount: 500,
+          leftovers: false
+        }
+      ],
       extra: null
     })
     expect(days[0].dinner?.servings).toBe(4)

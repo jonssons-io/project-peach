@@ -719,6 +719,7 @@
       },
       "limitedTime": "Tidsgräns: max {{minutes}} min",
       "weekdayTime": "Max {{minutes}} min på {{weekdays}}",
+      "sideTime": "{{side}} tar {{minutes}} min, gränsen är {{max}} min",
       "special": "Inget recept har taggen {{tag}}",
       "proteinGap": "Samma protein nyligen",
       "proteinGapNamed": "Samma protein nyligen: {{names}}",
@@ -918,6 +919,9 @@
       "alwaysSides": "Tillbehör",
       "variedSides": "Tillval",
       "noVariedSide": "Inget tillval",
+      "eatOrMake": "{{side}}: rester eller laga ny",
+      "eatLeftovers": "Rester",
+      "makeFresh": "Laga ny",
       "leftovers": "Rester"
     },
     "extra": {
@@ -957,6 +961,10 @@
       "toFreezer": "{{servings}} port till frysen",
       "toFreezerEatenOn": "{{servings}} port till frysen, äts {{day}}",
       "leftoversTo": "Rester till {{days}}",
+      "leftoversToWith": "Rester till {{days}}, med {{sides}}",
+      "partLeftovers": "Rester",
+      "partFreezer": "Från frysen",
+      "partMake": "Laga",
       "packsTitle": "Från frysen"
     }
   },
@@ -1266,7 +1274,7 @@
       "leftoverFriendly": {
         "label": "Restvänlig",
         "assistiveText": "Blir lika gott att äta dagen efter",
-        "info": "Planeringen kan lägga in en restdag efter den."
+        "info": "Planeringen kan lägga in en restdag efter den. Ett restvänligt tillbehör lagas då till båda dagarna, medan andra tillbehör lagas nya på restdagen."
       },
       "freezable": {
         "label": "Går att frysa",
