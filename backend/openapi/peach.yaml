@@ -1280,9 +1280,9 @@ components:
           maximum: 100000
           description: >-
             How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit (400 g
-            broccoli with a main for 4). Null only for a side saved before sides had amounts: it is listed for
-            shopping without an amount, and claims no freezer packs, until the household sets one. A client asks for
-            the amount when it is null.
+            broccoli with a main for 4). Null only for a side saved without one, before sides had amounts or in the
+            old form (see `PreferredSideInput`): it is listed for shopping without an amount, and claims no freezer
+            packs, until the household sets one. A client asks for the amount when it is null.
           examples: [400]
       required: [kind, ingredientId, always, amount]
 
@@ -1312,8 +1312,9 @@ components:
 
         **Temporary, until the frontend sends the new fields (#338).** A side sent without `always` is in the old
         form. If the recipe already has that side, it keeps its stored `always`, `servings` and `amount`, and any
-        `servings` or `amount` sent with it is ignored. If it is new, it is saved with `always` false. A new client
-        always sends `always`; it becomes required when this exception is removed.
+        `servings` or `amount` sent with it is ignored. If it is new, it is saved with `always` false, and a plain
+        ingredient may then have no `amount`, so that today's form can still add one. A new client always sends
+        `always`; it becomes required when this exception is removed.
       oneOf:
         - $ref: '#/components/schemas/IngredientSideInput'
         - $ref: '#/components/schemas/RecipeSideInput'
@@ -1342,13 +1343,13 @@ components:
           maximum: 100000
           description: >-
             How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit. A client
-            must ask for it: null, or leaving it out, is `422`.
+            must ask for it: null, or leaving it out, is `422` for a side sent with `always`.
 
 
-            **Temporary, one exception.** Null or left out is accepted for a side this recipe already has without an
-            amount (one saved before sides had amounts), so such a recipe can still be saved. It is never accepted
-            for a side that is new on the recipe, or for one that has an amount and is sent with `always`. The
-            amount becomes required when the exception is removed.
+            **Temporary, two exceptions.** Null or left out is accepted for a side this recipe already has without an
+            amount, so such a recipe can still be saved, and for a side sent without `always` (the old form, see
+            `PreferredSideInput`), new or not. It is never accepted for a side sent with `always` that is new on the
+            recipe or already has an amount. The amount becomes required when the exceptions are removed.
           examples: [400]
       required: [kind, ingredientId]
 
@@ -3382,9 +3383,10 @@ components:
         merged into a row that list already has, and then that row's `id` stays (see `moveShoppingItem`).
 
         **A plain ingredient side** (broccoli served with a dinner) with an amount is like a recipe line: it is added
-        into the ingredient's ordinary item. One without an amount (saved before sides had amounts, see
-        `IngredientSide`) adds its ingredient with no amount: an item with `amount` null and `unit` null. A list has one such item per ingredient, merged over all its dinners, apart from
-        the ingredient's item with an amount, if it has one, and it is never added into a sum of real amounts. It is
+        into the ingredient's ordinary item. One without an amount (see `IngredientSide`) adds its ingredient with no
+        amount: an item with `amount` null and `unit` null. A list has one such item per ingredient, merged over all
+        its dinners, apart from the ingredient's item with an amount, if it has one, and it is never added into a sum
+        of real amounts. It is
         always listed until it is bought (`finishShoppingList`) or found at home (`confirmShoppingInventory`); its
         `status` works as for other items, but `atHomeAmount` doesn't apply (`setShoppingItemAtHome` answers `422`).
       properties:

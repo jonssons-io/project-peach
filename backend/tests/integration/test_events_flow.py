@@ -325,7 +325,7 @@ def test_the_planner_follows_the_events(client, household, today):
     _add(client, headers, _event(d[4], "needLeftovers", source=_from_day(d[2])))
 
     dinners = _dinners(_plan(client, headers, d[0], d[5]))
-    fresh = {"side": None, "leftoversOf": None, "fromFreezer": [], "packs": [], "extra": None}
+    fresh = {"side": None, "sides": [], "leftoversOf": None, "fromFreezer": [], "packs": [], "extra": None}
     assert dinners[d[0].isoformat()] == {
         "recipeId": recipes["Snabbpasta"],
         "recipeName": "Snabbpasta",
@@ -346,6 +346,7 @@ def test_the_planner_follows_the_events(client, household, today):
             "recipeName": "Kräftor",
             "servings": servings,
             "side": None,
+            "sides": [],
             "leftoversOf": d[2].isoformat(),
             "fromFreezer": [],
             "packs": [],
@@ -375,6 +376,7 @@ def test_a_freezer_day_eats_its_reserved_meals(client, household, today):
         "recipeName": "Soppa",
         "servings": 5,
         "side": None,
+        "sides": [],
         "leftoversOf": None,
         "fromFreezer": [
             {"mealId": soup, "recipeId": recipes["Soppa"], "recipeName": "Soppa", "servings": 3},
