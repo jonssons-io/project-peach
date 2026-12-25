@@ -1145,17 +1145,24 @@ describe('RecipeForm steps (#356)', () => {
     expect(isCurrent('review')).toBe(true)
     expect(onSubmit).not.toHaveBeenCalled()
 
-    const problem = within(screen.getByRole('alert')).getByRole('button', {
-      name: /steps\.dish\.name/
-    })
+    // What is missing is only read out; the steps and the summary show it.
+    const alert = screen.getByRole('alert')
+    expect(alert.className).toBe('sr-only')
     for (const field of [
       'name',
       'servings',
       'cookingMinutes'
     ] as const) {
-      expect(problem.textContent).toContain(tk(`recipes.form.${field}.label`))
+      expect(alert.textContent).toContain(tk(`recipes.form.${field}.label`))
     }
-    fireEvent.click(problem)
+    // The summary leads to the first field that needs fixing.
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('recipes.form.summary.changeStep', {
+          step: tk('recipes.form.steps.dish.name')
+        })
+      })
+    )
     expect(isCurrent('dish')).toBe(true)
     expect(document.activeElement).toBe(control(tk('recipes.form.name.label')))
 

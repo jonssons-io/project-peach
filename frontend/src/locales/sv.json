@@ -1207,7 +1207,6 @@
       "problems": {
         "title": "Inte sparat än. Det här saknas eller behöver rättas:",
         "step": "{{step}}: {{fields}}",
-        "more": "{{fields}} och {{count}} till",
         "amountOf": "Mängd för {{name}}",
         "other": "Övrigt"
       },

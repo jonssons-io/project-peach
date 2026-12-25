@@ -322,9 +322,6 @@ type QuickAdd = {
 /** Where the focus goes when a step opens. */
 type StepFocus = 'stay' | 'heading' | 'problem'
 
-/** The most field names listed for one step after a failed save. */
-const MAX_PROBLEM_LABELS = 3
-
 /** A row in the lists of ingredients and sides: name, amount, remove. */
 const ROW_CLASS =
   'relative grid grid-cols-[minmax(0,1fr)_7rem_auto] items-center gap-x-2 gap-y-1 py-1'
@@ -1429,7 +1426,12 @@ export function RecipeForm({
                   <RecipeSummary
                     rows={summaryRows(values)}
                     incomplete={incomplete}
-                    onChange={(step) => go(step)}
+                    onChange={(step) =>
+                      go(
+                        step,
+                        incomplete.includes(step) ? 'problem' : 'heading'
+                      )
+                    }
                   />
                 )}
               </form.Subscribe>
@@ -1490,37 +1492,23 @@ export function RecipeForm({
               {saveError}
             </p>
           ) : null}
+          {/* The steps and the summary show what is missing; this says it to
+              screen readers, wherever the save was tried. */}
           {problems.length > 0 ? (
-            <div
+            <p
               role="alert"
-              className="grid gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-900 text-sm dark:text-amber-200"
+              className="sr-only"
             >
-              <p>{t('recipes.form.problems.title')}</p>
-              <ul className="grid gap-1">
-                {problems.map(({ step, labels }) => (
-                  <li key={step}>
-                    <button
-                      type="button"
-                      onClick={() => go(step, 'problem')}
-                      className="cursor-pointer rounded-sm text-left font-medium underline underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                    >
-                      {t('recipes.form.problems.step', {
-                        step: t(`recipes.form.steps.${step}.name`),
-                        fields:
-                          labels.length > MAX_PROBLEM_LABELS
-                            ? t('recipes.form.problems.more', {
-                                fields: labels
-                                  .slice(0, MAX_PROBLEM_LABELS)
-                                  .join(', '),
-                                count: labels.length - MAX_PROBLEM_LABELS
-                              })
-                            : labels.join(', ')
-                      })}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
+              {[
+                t('recipes.form.problems.title'),
+                ...problems.map(({ step, labels }) =>
+                  t('recipes.form.problems.step', {
+                    step: t(`recipes.form.steps.${step}.name`),
+                    fields: labels.join(', ')
+                  })
+                )
+              ].join(' ')}
+            </p>
           ) : null}
           <form.Subscribe selector={(state) => state.isSubmitting}>
             {(isSubmitting) => (
