@@ -90,6 +90,38 @@ export function DropdownMenuRadioItem({
   )
 }
 
+/**
+ * A radio item that looks like a `ButtonGroup` button, for an either-or
+ * choice on a row of a menu. Its group is a `DropdownMenuButtonGroup`.
+ */
+export function DropdownMenuButtonItem({
+  className,
+  ...props
+}: ComponentProps<typeof DropdownMenuPrimitive.RadioItem>) {
+  return (
+    <DropdownMenuPrimitive.RadioItem
+      className={cn(
+        'cursor-pointer select-none rounded-sm px-2 py-1 font-medium text-muted-foreground text-xs outline-hidden hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+/** `DropdownMenuButtonItem`s joined in one frame. */
+export function DropdownMenuButtonGroup({
+  className,
+  ...props
+}: ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>) {
+  return (
+    <DropdownMenuPrimitive.RadioGroup
+      className={cn('inline-flex shrink-0 rounded-md border p-0.5', className)}
+      {...props}
+    />
+  )
+}
+
 export function DropdownMenuLabel({
   className,
   ...props

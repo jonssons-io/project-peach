@@ -34,7 +34,10 @@ export type DayActions = {
   reroll: boolean
   /** A recipe can be placed on it (`setPlanDayDinner`). */
   pick: boolean
-  /** Its side can change (`setPlanDaySides`). */
+  /**
+   * Its sides can change (`setPlanDaySides`), when it has a dinner. A
+   * leftovers day's can also switch between leftovers and made that day (#341).
+   */
   side: boolean
   /**
    * Its extra servings can go somewhere else (`setPlanDayExtra`), when the
@@ -60,6 +63,18 @@ const REPLACEABLE: DayActions = {
   pick: true
 }
 
+/** The planner's leftovers or ready-made meals, with sides of their own. */
+const REPLACEABLE_WITH_SIDES: DayActions = {
+  ...REPLACEABLE,
+  side: true
+}
+
+/** A Rester condition decides the main, but not the sides. */
+const ONLY_SIDES: DayActions = {
+  ...NONE,
+  side: true
+}
+
 const ACTIONS: Record<DayKind, DayActions> = {
   cooking: {
     swapFrom: true,
@@ -70,12 +85,12 @@ const ACTIONS: Record<DayKind, DayActions> = {
     extra: true
   },
   empty: REPLACEABLE,
-  plannerLeftovers: REPLACEABLE,
-  plannerFreezer: REPLACEABLE,
-  // Those change only through their event.
+  plannerLeftovers: REPLACEABLE_WITH_SIDES,
+  plannerFreezer: REPLACEABLE_WITH_SIDES,
+  // Those change only through their event, except the sides.
   noDinner: NONE,
-  conditionLeftovers: NONE,
-  conditionFreezer: NONE
+  conditionLeftovers: ONLY_SIDES,
+  conditionFreezer: ONLY_SIDES
 }
 
 /**

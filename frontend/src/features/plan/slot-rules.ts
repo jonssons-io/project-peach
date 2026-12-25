@@ -32,8 +32,19 @@ export function weekdayPlural(date: string): string {
 export function slotRuleLabel(
   rule: SlotRule,
   date: string,
-  { ingredients = [], proteinFamilies = [] }: Names = {}
+  { ingredients = [], proteinFamilies = [], recipes = [] }: Names = {}
 ): string {
+  // A leftovers or freezer day's own side that takes too long (#341).
+  if ('side' in rule && rule.side) {
+    const { recipeId, cookingMinutes } = rule.side
+    return t('plan.slotRules.sideTime', {
+      side:
+        recipes.find((r) => r.id === recipeId)?.name ??
+        t('planWeeks.unknownSide'),
+      minutes: cookingMinutes,
+      max: rule.maxMinutes
+    })
+  }
   switch (rule.rule) {
     case 'limitedTime':
       return t('plan.slotRules.limitedTime', {

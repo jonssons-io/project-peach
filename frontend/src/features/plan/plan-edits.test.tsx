@@ -21,7 +21,13 @@ import {
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DroppedChangesNotice } from '@/api/DroppedChangesNotice'
-import { REC_CHILI, REC_KOTTFARSSAS } from '@/api/mock-ids'
+import {
+  REC_CHILI,
+  REC_COLESLAW,
+  REC_JERK_PORK,
+  REC_KOTTFARSSAS,
+  REC_MOS
+} from '@/api/mock-ids'
 import {
   registerShoppingMutations,
   useShoppingOp
@@ -408,6 +414,69 @@ describe('an edit made offline', () => {
       `/api/v1/plans/days?from=${day(6)}&to=${day(6)}`
     )) as Plan['days']
     expect(saved.dinner?.recipeId).toBe(REC_KOTTFARSSAS)
+  })
+
+  it('switches a leftovers day’s side to Laga ny once there is a signal (#341)', async () => {
+    const { id } = await startPlan()
+    const path = `/api/v1/plans/${id}/days`
+    await backend.send('PUT', `${path}/${day(1)}/dinner`, {
+      recipeId: REC_JERK_PORK
+    })
+    await backend.send('POST', '/api/v1/events', {
+      date: day(2),
+      kind: 'needLeftovers',
+      source: {
+        from: 'day',
+        date: day(1)
+      },
+      note: null
+    })
+    const eaten = async () => {
+      const { draft } = (await backend.send(
+        'GET',
+        '/api/v1/plans/current'
+      )) as CurrentPlans
+      return draft?.days[1].dinner?.sides.map((side) => side.leftovers)
+    }
+    expect(await eaten()).toEqual([
+      true,
+      false
+    ])
+
+    onlineManager.setOnline(false)
+    const { result, queryClient, unmount } = setup(() => usePlanEdit())
+    act(() => {
+      void result.current.run({
+        kind: 'side',
+        planId: id,
+        date: day(2),
+        sides: [
+          {
+            kind: 'recipe',
+            recipeId: REC_COLESLAW,
+            leftovers: false
+          },
+          {
+            kind: 'recipe',
+            recipeId: REC_MOS
+          }
+        ]
+      })
+    })
+    await waitFor(() =>
+      expect(result.current.state).toMatchObject({
+        status: 'pending'
+      })
+    )
+    unmount()
+    const restored = reload(queryClient)
+    onlineManager.setOnline(true)
+    await restored.resumePausedMutations()
+
+    expect(await eaten()).toEqual([
+      false,
+      false
+    ])
   })
 })
 

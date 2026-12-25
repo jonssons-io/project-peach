@@ -244,13 +244,13 @@ export type TestPushResult = {
  *
  * **Thaw reminders.** The backend sends them from a background job, not inline like `sendTestPush`, so no request waits on a push service. They follow the household's **active plan** and need no other call.
  *
- * *What is due when.* Each cooking day of the active plan, from today on, has a dinner: its recipe and all its sides. Each line of the recipe and of the side recipes, and each plain ingredient side with an amount, whose ingredient can be frozen and has a `thawDaysAhead` gives one reminder moment, in the time zone Europe/Stockholm and fixed, never a setting: `thawDaysAhead` 1–7 is 18:00 that many days before the cooking day, 0 ("Samma dag") is 09:00 on the cooking day itself, and null gives none. Leftovers days and freezer-meal days don't cook, so they give none. A draft plan gives none. All the ingredients due at one moment, from one cooking day or several, are one reminder.
+ * *What is due when.* Each day of the active plan, from today on, that makes something: a cooking day's recipe and all its sides, and the sides that a leftovers day or a freezer day makes itself. Below, the cooking day is the day that makes it. Each line of the recipe and of the side recipes, and each plain ingredient side with an amount, whose ingredient can be frozen and has a `thawDaysAhead` gives one reminder moment, in the time zone Europe/Stockholm and fixed, never a setting: `thawDaysAhead` 1–7 is 18:00 that many days before the cooking day, 0 ("Samma dag") is 09:00 on the cooking day itself, and null gives none. A side eaten as leftovers is due on the day that makes it. A draft plan gives none. All the ingredients due at one moment, from one cooking day or several, are one reminder.
  *
  * *Who gets it.* At a moment, every member of the household with `enabled` true (the default) who has at least one subscribed device gets one push, to all their devices in the household: one push per user and moment, never one per ingredient or device. A device whose push service answers 404 or 410 is deleted from the subscriptions, and one slow push service never holds up another's.
  *
  * *What it says.* The push's JSON is `{title, body, url}`, which the service worker shows as it comes. The text is Swedish and decided by the backend. `title` is `Ta fram från frysen`. `body` is `Kom ihåg att tina ` followed by each ingredient as amount, unit and name, ordered by cooking day and then by ingredient name A–Ö, joined by commas and a last ` och `: `Kom ihåg att tina 600 g bacon`, `Kom ihåg att tina 600 g bacon och 8 st tortillas`. The unit is the ingredient's base unit, `g`, `ml` or `st` for pieces, with no conversion (1500 g stays `1500 g`), and the name is written in lower case, except a word with two capitals in a row (`BBQ-sås`). **Long lists:** up to 6 items are all listed. With 7 or more, the first 5 are listed and the rest are counted: `Kom ihåg att tina 600 g bacon, …, 250 ml bbq-sås och 3 till` (the count is at least 2), so the body stays far below a push service's payload limit (about 4 KB) and the items that come first, those of the earliest cooking day, are the ones a phone shows. `url` is `/?day=YYYY-MM-DD`: the cooking day, or the earliest of them when several share the moment. It opens the plan there.
  *
- * *How the amount is worked out.* From the recipe's need: each line's amount is scaled by the dinner's servings divided by the recipe's own servings, with the sides' amounts as **Sides** in `Plan` works them out, and each ingredient's amounts are added and rounded up to a whole base unit. The dinner's servings are what `PlanDinner.servings` says on a cooking day: its own, plus those of the leftovers days that eat from it, and plus any extra servings a cooking day is cooked for (#70) once those exist. Amounts of one ingredient due at the same moment for different cooking days are added. **Not covered:** what the freezer holds. The amount is the recipe's need, not the size of the packs the dinner claims (`PlanDinner.packs`), so a `wholePack` ingredient can be thawed in a different amount than the reminder says, and an ingredient with no pack in the freezer still gets its reminder.
+ * *How the amount is worked out.* From the recipe's need: each line's amount is scaled by the dinner's servings divided by the recipe's own servings, with the sides' amounts as **Sides** in `Plan` works them out, and each ingredient's amounts are added and rounded up to a whole base unit. The dinner's servings are what `PlanDinner.servings` says on a cooking day: its own, plus those of the leftovers days that eat from it, and plus any extra servings a cooking day is cooked for (#70). A side's are the ones it is made for (`PlanSide`). Amounts of one ingredient due at the same moment for different cooking days are added. **Not covered:** what the freezer holds. The amount is the recipe's need, not the size of the packs the dinner claims (`PlanDinner.packs`), so a `wholePack` ingredient can be thawed in a different amount than the reminder says, and an ingredient with no pack in the freezer still gets its reminder.
  *
  * *At most once, never late.* Each moment of a household is sent at most once, also if the plan changes back and forth, the backend restarts or two workers run at once. A moment that has already passed when the plan is confirmed or changed is skipped, never sent late, and days before today get nothing. A moment is also skipped when the backend was down at it and finds it more than 30 minutes past.
  *
@@ -984,7 +984,7 @@ export type RecipeBase = {
      */
     sourceUrl: string | null;
     /**
-     * Good eaten again the next day. The planner can cook it bigger and plan the next day as leftovers, and extra servings from an oversized freezer pack become a leftovers day.
+     * Good eaten again the next day. The planner can cook it bigger and plan the next day as leftovers, and extra servings from an oversized freezer pack become a leftovers day. On a side it says how the side starts on a leftovers day: a leftover-friendly side is cooked bigger with the main, and any other side is made again that day (see **Sides on days that eat leftovers** in `Plan`). A leftover-friendly side never makes a leftovers day on its own: the main decides that.
      */
     leftoverFriendly: boolean;
     /**
@@ -1240,12 +1240,14 @@ export type FreezerPortion = {
  * and `recipeName` are that day's, and `fromFreezer` is empty. Either a `needLeftovers` event from a day
  * makes it (the event decides the day), or the planner does, as the cooking day's `extra` (`use` `day`, no
  * event; see `PlanExtra`). The two look the same here. A client tells them apart by the day's `needLeftovers`
- * event, and only the planner's can be given a dinner of its own again.
+ * event, and only the planner's can be given a dinner of its own again. The main isn't cooked again, but the
+ * day has sides of its own, and it makes those with `leftovers` false.
  * - **A freezer day** (a `needLeftovers` event from the freezer, or the planner's, with no event) eats
  * ready-made meals: `fromFreezer` lists them, `recipeId` and `recipeName` are the first meal's, `servings` is
- * their total, `packs` and `sides` are empty, `side` and `extra` are null, and `leftoversOf` is null. The two look the
- * same here. A client tells them apart by the day's `needLeftovers` event, and only the planner's can be
- * given a dinner of its own again (see **Ready-made meals the planner uses** in `Plan`).
+ * their total, and `extra` and `leftoversOf` are null. The day makes the sides of the first meal's recipe
+ * (`sides`). The two look the same here. A client tells them apart by the day's `needLeftovers` event, and
+ * only the planner's can be given a dinner of its own again (see **Ready-made meals the planner uses** in
+ * `Plan`).
  *
  * A dinner keeps its recipe's name, so a past day still reads correctly after the recipe is deleted: deleting a
  * recipe empties the days from today on that cook it (their `dinner` becomes null), while the days before
@@ -1261,7 +1263,7 @@ export type PlanDinner = {
      */
     recipeName: string;
     /**
-     * How many servings the day's dinner is. A day's own servings are its `moreServings` event's, or else the household's `defaultServings` from the settings when the day was proposed. A cooking day adds the servings of every leftovers day that eats from it, since it is cooked bigger for them, and its `extra`'s servings, whether they go to a leftovers day or to the freezer. A freezer day's servings are its meals' total. A leftovers day's servings are its own: the extra's, when the planner made it.
+     * How many servings the day's dinner is. A day's own servings are its `moreServings` event's, or else the household's `defaultServings` from the settings when the day was proposed. A cooking day adds the servings of every leftovers day that eats from it, since it is cooked bigger for them, and its `extra`'s servings, whether they go to a leftovers day or to the freezer. A freezer day's servings are its meals' total. A leftovers day's servings are its own: the extra's, when the planner made it. These are the servings of the main. A side can be made for fewer of them (see `sides`).
      * A cooking day's servings can also follow the pack (see **Extra servings and packs** in `Plan`): beyond the pack tolerance they are what the pack gives, worked out when the dinner is placed or proposed, like its own servings, so they don't change when the freezer does.
      */
     servings: PlanServings;
@@ -1270,11 +1272,11 @@ export type PlanDinner = {
      *
      * The dinner stores which sides it has; `always` and the amounts follow the recipe as it is now. A side is gone from the dinner when it is taken off the recipe's `sides`, or when its side recipe is deleted or made a main. A side added to the recipe later doesn't join dinners already planned. A dinner can have more than one varied side only when an always served side of it was made varied on the recipe.
      *
-     * A leftovers day from a day shows its cooking day's sides, with the amounts of its own `servings`, and a freezer day has none; neither has sides of its own to change.
+     * Leftovers days and freezer days have sides of their own, each with `leftovers`: whether it is eaten as leftovers from the cooking day or made that day (see **Sides on days that eat leftovers** in `Plan`). So two sides of a cooking day can be made for different numbers of servings: a side that a leftovers day eats as leftovers is made for both days, and one it makes itself, only for the cooking day.
      */
     sides: Array<PlanSide>;
     /**
-     * Use `sides`. Kept until the frontend reads `sides` (#338), then removed. It is the dinner's varied side only, without its amounts: null when the dinner has none, **also when it has always served sides**, so a client that reads only `side` sees no side on such a dinner. When the dinner has several varied sides, it is the first of them in the recipe's order.
+     * Use `sides`. Kept until the frontend reads `sides` (#338), then removed. It is the day's varied side only, without its amounts and without saying whether it is leftovers: null when the dinner has none, **also when it has always served sides**, so a client that reads only `side` sees no side on such a dinner. When the dinner has several varied sides, it is the first of them in the recipe's order.
      *
      * @deprecated
      */
@@ -1288,7 +1290,7 @@ export type PlanDinner = {
      */
     fromFreezer: Array<FreezerPortion>;
     /**
-     * The freezer packs the dinner uses: the packs an active day holds (`deducted` true), or as `Plan` works them out every time the plan is read (see **Freezer packs** and **Stash deduction** there). Only a cooking day from today on lists packs: a leftovers day, a freezer day, a day without a dinner and a day before today have none, and a cooking day whose recipe (and sides) have no freezable ingredient in stock has none either. A cooking day's packs cover `servings`: its own servings, those of the leftovers days eating from it and its `extra`'s, and what its sides need too. They are chosen for the servings before the pack adjusts them (see **Extra servings and packs** in `Plan`), and `servings` then follows the pack. In the order the freezer lists its packs (`listFreezerPacks`): by ingredient A–Ö, and each ingredient's packs oldest first.
+     * The freezer packs the dinner uses: the packs an active day holds (`deducted` true), or as `Plan` works them out every time the plan is read (see **Freezer packs** and **Stash deduction** there). Only a day from today on that makes something lists packs: a cooking day, and a leftovers day or a freezer day for the sides it makes itself. A day whose recipes have no freezable ingredient in stock has none. A cooking day's packs cover `servings`: its own servings, those of the leftovers days eating from it and its `extra`'s, and what its sides need too, each at the servings it is made for. They are chosen for the servings before the pack adjusts them (see **Extra servings and packs** in `Plan`), and `servings` then follows the pack. In the order the freezer lists its packs (`listFreezerPacks`): by ingredient A–Ö, and each ingredient's packs oldest first.
      */
     packs: Array<PlannedPack>;
     /**
@@ -1298,7 +1300,9 @@ export type PlanDinner = {
 };
 
 /**
- * One side of a planned dinner, with what the day makes of it: a plain ingredient or a side recipe, told apart by `kind`. The amounts are already scaled to the dinner's `servings`, so a client shows them as they are. They can be fractional and are rounded to 4 decimals.
+ * One side of a planned dinner, with what the day makes of it: a plain ingredient or a side recipe, told apart by `kind`. The amounts are already scaled to the servings the side is for on that day, so a client shows them as they are. They can be fractional and are rounded to 4 decimals.
+ *
+ * The servings a side is for are counted in servings of the main. On a cooking day they are the dinner's own servings plus those of each leftovers day that eats the side as leftovers, never the extra that goes to the freezer. On a leftovers day or a freezer day they are the day's `servings`.
  */
 export type PlanSide = ({
     kind: 'ingredient';
@@ -1314,9 +1318,10 @@ export type PlanIngredientSide = {
     ingredientId: string;
     always: SideAlways;
     /**
-     * How much of the ingredient the day makes, in its base unit: the recipe's amount for the side × the dinner's `servings` ÷ the recipe's own servings. 400 g with a main for 4 is 200 g on a dinner for 2. Null when the side has no amount on the recipe (see `IngredientSide`).
+     * How much of the ingredient the day makes, or eats when `leftovers` is true, in its base unit: the recipe's amount for the side × the servings the side is for (see `PlanSide`) ÷ the recipe's own servings. 400 g with a main for 4 is 200 g on a dinner for 2. Null when the side has no amount on the recipe (see `IngredientSide`).
      */
     amount: number | null;
+    leftovers: SideLeftovers;
 };
 
 /**
@@ -1327,10 +1332,16 @@ export type PlanRecipeSide = {
     recipeId: string;
     always: SideAlways;
     /**
-     * How many servings of the side recipe the day makes: the side's servings on the recipe (the recipe's own when null) × the dinner's `servings` ÷ the recipe's own servings. 5 servings of coleslaw with a main for 3 are 10 on a dinner for 6. It can be fractional: 5 with a main for 3 is 6.6667 on a dinner for 4.
+     * How many servings of the side recipe the day makes, or eats when `leftovers` is true: the side's servings on the recipe (the recipe's own when null) × the servings the side is for (see `PlanSide`) ÷ the recipe's own servings. 5 servings of coleslaw with a main for 3 are 10 on a dinner for 6. It can be fractional: 5 with a main for 3 is 6.6667 on a dinner for 4.
      */
     servings: number;
+    leftovers: SideLeftovers;
 };
+
+/**
+ * `true` when the day eats the side as leftovers (Rester): its cooking day (`leftoversOf`) makes it for this day too. `false` when the day makes the side itself (Laga ny). Only a leftovers day from a day can have it true: it is always false on a cooking day and on a freezer day.
+ */
+export type SideLeftovers = boolean;
 
 /**
  * Where a cooking day's extra servings go. The household chooses this for each dinner (`setPlanDayExtra`), and
@@ -1414,7 +1425,7 @@ export type PlanDay = {
      */
     date: string;
     /**
-     * The day's dinner, or null when the day has none: it has a `noDinner` event, no recipe could be placed there (see `noSuitableOption`), its recipe was deleted while the day was today or later, the household took its dinner away (`clearPlanDayDinner`) or moved it to another day (`swapPlanDays`), or it is a leftovers day with nothing to eat (its cooking day has no dinner of its own or is outside the plan, or its ready-made meals are gone).
+     * The day's dinner, or null when the day has none: it has a `noDinner` event, no recipe could be placed there (see `noSuitableOption`), its recipe was deleted while the day was today or later, the household took its dinner away (`clearPlanDayDinner`) or moved it to another day (`swapPlanDays`), or it is a leftovers day with nothing to eat (its cooking day has no dinner of its own, or is outside the plan and not a hand-added day, or its ready-made meals are gone).
      */
     dinner: PlanDinner | null;
     /**
@@ -1424,7 +1435,7 @@ export type PlanDay = {
     /**
      * The rules the day's own dinner breaks, worked out every time the plan is read, from the plan as it stands: the household's settings, the day's events, each recipe's main protein and family now, and the other days' dinners. So it follows changes to other days, to recipes (making one a favourite included, see `RecipeGapRule`) and to the settings, and is empty again once the dinner no longer breaks anything. They are the rules `listSlotCandidates` gives the day's recipe there, checked the same way and in the same order (see `CandidateRule`): the gaps look both ways, to the plan's other cooking days and the active plans' days outside this plan's period, so two days too close together both list the gap. The day's time rule carries the day's own limit in `maxMinutes`: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with its weekday's limit as the settings have it now. A day with a `limitedTime` event never lists `weekdayTime`, because the event's limit replaces the weekday's, longer or shorter. On a special day a recipe without its tag lists `missingTag`; on an ordinary day a recipe with special tags lists `specialRecipe`.
      *
-     * Empty on a day that cooks no recipe of its own: a day without a dinner, a leftovers day and a freezer day. The planner's own proposals break nothing, so a dinner breaks a rule only after a change by hand (`swapPlanDays`, `setPlanDayDinner`, a dinner kept while other days were proposed again) or a change to a recipe or the settings. A dinner whose recipe has been deleted (`recipeId` null) breaks nothing.
+     * Empty on a day without a dinner. A leftovers day and a freezer day can break only the time rule, with a side they make themselves: the longest `cookingMinutes` among their side recipes with `leftovers` false is more than the day's limit. The rule's `side` then names that side and its time. A plain ingredient has no time, and a cooking day's sides are never counted. The planner's own proposals break nothing, so a dinner breaks a rule only after a change by hand (`swapPlanDays`, `setPlanDayDinner`, a dinner kept while other days were proposed again) or a change to a recipe or the settings. A dinner whose recipe has been deleted (`recipeId` null) breaks nothing.
      */
     brokenRules: Array<CandidateRule>;
 };
@@ -1467,6 +1478,10 @@ export type LimitedTimeRule = {
      * The event's longest cooking time, in minutes.
      */
     maxMinutes: number;
+    /**
+     * Set only in a day's `brokenRules`, on a leftovers day or a freezer day: the side the day makes that takes longer than the limit. Null or left out everywhere else, where the rule is about the main recipe.
+     */
+    side?: TimeRuleSide | null;
 };
 
 /**
@@ -1478,6 +1493,24 @@ export type WeekdayTimeRule = {
      * The weekday's limit, in minutes, when the plan was made.
      */
     maxMinutes: number;
+    /**
+     * Set only in a day's `brokenRules`, on a leftovers day or a freezer day: the side the day makes that takes longer than the limit. Null or left out everywhere else, where the rule is about the main recipe.
+     */
+    side?: TimeRuleSide | null;
+};
+
+/**
+ * The side recipe that breaks a day's time rule: of the side recipes the day makes, the one that takes longest, and the first of them in the order of `PlanDinner.sides` when several take as long.
+ */
+export type TimeRuleSide = {
+    /**
+     * The side recipe, one of the day's `sides` with `leftovers` false.
+     */
+    recipeId: string;
+    /**
+     * The side recipe's `cookingMinutes` as it is now, which is more than the rule's `maxMinutes`.
+     */
+    cookingMinutes: number;
 };
 
 /**
@@ -1552,14 +1585,15 @@ export type RecipeGapRule = {
  * day shows at once, and no pack can be claimed twice. What the active plan has *deducted* is stored (see
  * **Stash deduction** below); a draft deducts nothing.
  * - *Which dinners claim.* Every cooking day from today on, in the draft and in the active plan, that has not
- * deducted its packs yet. A day that cooks no recipe of its own, a day before today and a day whose recipe
- * was deleted claim nothing. Where the draft and the active plan share a date, the draft's day claims and the
+ * deducted its packs yet, and every leftovers day and freezer day from today on for the sides it makes itself.
+ * A day that makes nothing, a day before today and a day whose recipe was deleted claim nothing. Where the draft and the active plan share a date, the draft's day claims and the
  * active plan's day doesn't, because confirming the draft replaces it. The days the active plan has after the
  * draft's period keep claiming when the draft's `keepLaterDinners` is true, and stop claiming when it is
  * false, since confirming deletes them.
  * - *What a dinner needs.* Each line of its recipe and of its side recipes, and each plain ingredient side with an
  * amount, whose ingredient `canBeFrozen` and has a `freezerMode`, at the cooking day's servings (its own plus
- * its leftovers days'), scaled as **Sides** says. An ingredient's amounts are added and then rounded up to a
+ * its leftovers days'), scaled as **Sides** says. A side counts only on the day that makes it, at the servings
+ * it is made for. An ingredient's amounts are added and then rounded up to a
  * whole base unit. A plain ingredient side without an amount claims nothing. Ingredients that can't be frozen, ready-made meals and ingredients without a
  * pack in the freezer need nothing from it.
  * - *The order.* Only needs for the same ingredient compete for its packs, so per ingredient: the largest
@@ -1654,7 +1688,8 @@ export type RecipeGapRule = {
  * eating day's own servings, the household's `defaultServings`, for a day. A day is *free* when it is in the
  * plan, from today on, has no event, eats no other day's leftovers, is no other day's cooking day, and is
  * still to be proposed (`createPlan` and an event proposing days again), or is empty (re-roll and
- * `setPlanDayDinner`: no dinner, not emptied by hand). So a hand-placed dinner and a day emptied by hand are
+ * `setPlanDayDinner`: no dinner, not emptied by hand), and the sides it would make fit its time limit (see
+ * **Sides on days that eat leftovers**). So a hand-placed dinner and a day emptied by hand are
  * never taken. The day after a leftovers day is planned as usual: there are no chains, and no leftovers day
  * lies past the plan's last day.
  * - *Within the tolerance.* The dinner's whole-pack ingredient with the largest need (the one the others
@@ -1706,19 +1741,61 @@ export type RecipeGapRule = {
  * has it. Among the varied sides that reuse one, or among all of them when none does, it picks at random.
  * Nothing carries over from an earlier plan. The household can change a day's sides with `setPlanDaySides`.
  *
- * *How much of each side.* Everything follows the dinner's `servings`. A side recipe's line is its amount ×
- * (the side's `servings` on the main, or the main's own servings when null) ÷ the side recipe's own servings ×
- * the dinner's `servings` ÷ the main's own servings. A plain ingredient side is its `amount` × the dinner's
- * `servings` ÷ the main's own servings. An ingredient in the main and in several sides is added up first and
+ * *How much of each side.* Everything follows the servings the side is for (see `PlanSide`), which are the
+ * dinner's `servings` when nothing extra is cooked. A side recipe's line is its amount × (the side's `servings`
+ * on the main, or the main's own servings when null) ÷ the side recipe's own servings × the servings the side is
+ * for ÷ the main's own servings. A plain ingredient side is its `amount` × the servings the side is for ÷ the
+ * main's own servings. An ingredient in the main and in several sides is added up first and
  * rounded once. Shopping, freezer packs and thaw reminders all use these amounts. The sides affect neither
  * which recipe the planner picks nor how a dinner's servings follow a pack: those look at the main's own lines.
  *
+ * **Sides on days that eat leftovers** (#339): the main decides whether a day eats leftovers, and then each side
+ * is decided on its own: eaten as leftovers, so the cooking day makes it for both days, or made that day
+ * (`PlanSide.leftovers`). This is the same for a leftovers day the planner made and for a `needLeftovers` event's.
+ * - *How a leftovers day starts.* It gets the sides its cooking day has. A side recipe that is `leftoverFriendly`
+ * is eaten as leftovers. Any other side recipe, and every plain ingredient, is made that day. An always served
+ * side is the same on both days. A varied side that is made that day is picked anew among all the recipe's
+ * varied sides, so it can be another vegetable: it is picked as the planner picks one, except that what only
+ * the cooking day's own varied side brings doesn't count as already needed.
+ * - *A freezer day* gets the sides of its first meal's recipe, the always served ones and one varied, and makes
+ * them all, at the day's `servings`. When the planner gave the day its meals, sides that take too long are left
+ * out (see *Time*).
+ * - *Example.* Jerk Pork for 3 has two always served sides: coleslaw, for 5 and leftover friendly, and mash, for 3
+ * and not. It is cooked on Monday for 3, and Tuesday eats leftovers for 3. Monday makes Jerk Pork for 6,
+ * coleslaw for 10 and mash for 3. Tuesday eats Jerk Pork and coleslaw (5 servings) as leftovers, and makes
+ * mash for 3, which is bought for Tuesday.
+ * - *The household's choice.* `setPlanDaySides` changes a leftovers day's or a freezer day's sides, and on a
+ * leftovers day it also switches a side between leftovers and made that day. Any side the cooking day has can
+ * be eaten as leftovers, a plain ingredient too. The day keeps its sides and choices while it eats the same
+ * recipe from the same kind of source, also when its servings change. When the recipe it eats becomes another
+ * (the cooking day is swapped, re-rolled or given another recipe) it starts again as above. The choice is
+ * stored, so changing `leftoverFriendly` on a side recipe later changes no planned day.
+ * - *When the cooking day's sides change.* A side eaten as leftovers is there only while the cooking day has it:
+ * removing it from the cooking day removes it from the leftovers day, and putting it back brings it back.
+ * When a varied side eaten as leftovers is replaced by another on the cooking day, the leftovers day gets a
+ * varied side again as it does when it starts. A side the leftovers day makes itself stays.
+ * - *The extra to the freezer* is the main's only: no side is made bigger for it.
+ * - *Time.* The day's limit (its `limitedTime` event's, otherwise the weekday's) applies to the longest
+ * `cookingMinutes` among the side recipes the day makes. The planner doesn't make a day a leftovers day when an always
+ * served side it would make takes longer, or when it would have to make a varied side and none of the recipe's
+ * fits. The limit never keeps the planner from giving a day ready-made meals: the day is given the always
+ * served sides that fit and one varied side among those that fit, and none when no varied side fits. The
+ * household can add a side that was left out (`setPlanDaySides`): it stays, and the day lists the rule in
+ * `brokenRules`. When the household chose the day itself (an event, or `setPlanDayExtra`), nothing is left out:
+ * a varied side is picked among those that fit, or among all of them when none does, and a day with a side
+ * that takes too long lists the rule. A day that keeps its sides (see *The household's choice*) keeps them
+ * also when its limit gets shorter, and lists the rule then.
+ * - *Days planned before this* keep the sides and amounts they had: a leftovers day eats all its sides as
+ * leftovers, a freezer day has none, and a cooking day whose extra goes to the freezer makes its sides for the
+ * extra too, until its extra changes or it gets another dinner.
+ *
  * **Events** (`PlanEvent`) on the plan's days decide them:
  * - `noDinner`: the day has no dinner.
- * - `needLeftovers`: nothing is cooked. From a day, it eats that day's dinner, and the cooking day is cooked
- * bigger; the cooking day must be in the same plan, or in the plan it merges into (a draft's leftovers day
- * may eat from a day of the active plan that the merge keeps), otherwise the leftovers day has no dinner. From the
- * freezer, it eats the reserved meals. A leftovers day counts for no gap, and a day with a `noDinner` or
+ * - `needLeftovers`: the main isn't cooked, but the day can make sides (see **Sides on days that eat
+ * leftovers**). From a day, it eats that day's dinner, and the cooking day is cooked
+ * bigger. The cooking day must be in the same plan, in the plan it merges into (a draft's leftovers day may
+ * eat from a day of the active plan that the merge keeps), or a hand-added day outside the plan (see
+ * **Hand-added days**), otherwise the leftovers day has no dinner. From the freezer, it eats the reserved meals. A leftovers day counts for no gap, and a day with a `noDinner` or
  * `needLeftovers` event is never flagged `noSuitableOption`.
  * - `special`: the day's candidates are the mains with the event's tag among their special tags (compared like
  * tags are), instead of the mains without a special tag.
@@ -1740,7 +1817,8 @@ export type RecipeGapRule = {
  * no plan, it exists only while it has a dinner, and it looks like any other `PlanDay`. A hand-added dinner
  * gets what any planned dinner gets: servings, sides, freezer packs (claimed like an active plan's cooking
  * day, see **Freezer packs**), a Google Calendar entry and thaw reminders, and removing or replacing it gives
- * the packs back and removes the entry. Its extra is always `none`: no leftovers day and no ready-made box is
+ * the packs back and removes the entry. Its extra is always `none` (null while a leftovers day eats from it, see
+ * *Leftovers from a hand-added dinner* below): no leftovers day and no ready-made box is
  * made around it, and a surplus from an oversized pack becomes its own servings, as for a recipe that is not
  * **Shopping lists** (#76, not built yet): a hand-added dinner is a plan day like any other for them. Which list it
  * lands on is decided by the shopping-list contract, which must read the hand-added days next to the active
@@ -1781,7 +1859,22 @@ export type RecipeGapRule = {
  * active plan's own days after the period. `keepHandAddedDinners` and the replacing only concern hand-added
  * days from today on: past ones stay as history in every case. A hand-added day that ends up between the
  * merged plan's
- * first and last day becomes an ordinary day of it, in place of an empty gap day. The gap rules look at
+ * first and last day becomes an ordinary day of it, in place of an empty gap day.
+ *
+ * *Leftovers from a hand-added dinner.* A plan's leftovers day can eat from a hand-added dinner outside the
+ * plan, by its `needLeftovers` event (a dinner added by hand the day before the plan starts, say). It is a
+ * leftovers day like any other: it has a dinner, with sides of its own, and its `leftoversOf` is a date outside
+ * the plan. The hand-added dinner is cooked bigger for the active plan's leftovers days, and shows it everywhere,
+ * `listPlanDays` included: its `servings`, its sides' amounts and its packs are for both days, and its `extra` is
+ * null, as on any day that an event takes leftovers from. A draft's leftovers day shows its dinner too, but the
+ * hand-added day shows the servings for it only once the draft is confirmed, as a day of the active plan does.
+ * When the hand-added dinner is given another recipe, the leftovers day eats that one. When it is taken away,
+ * the leftovers day has no dinner and no sides, as when any cooking day is emptied, and nothing is bought or
+ * taken from the freezer for it. When a plan's own day takes over its date, the leftovers day eats what that day
+ * cooks, and has no dinner when that day cooks nothing. The planner itself never makes a leftovers day of a
+ * hand-added dinner.
+ *
+ * The gap rules look at
  * hand-added days both ways, like at an active plan's days: a draft's gaps look back at them before its
  * period and forward at them after it, and `listSlotCandidates` and `listDayCandidates` count them next to
  * the plan's other days.
@@ -1804,7 +1897,8 @@ export type RecipeGapRule = {
  * own, so it can't be a swap's `from`, but it is no locked day: `rerollPlanDay` and `setPlanDayDinner` give it
  * a recipe of its own, a swap's `to` gives it the moved dinner, and `clearPlanDayDinner` empties it by hand. In
  * each case it then eats no leftovers any more, and its cooking day's `extra` becomes `none`. It counts for no
- * gap, and it is exempt from the protein and recipe gaps like an event's leftovers day: it breaks no rule.
+ * gap, and it is exempt from the protein and recipe gaps like an event's leftovers day: it can break only the
+ * time rule, with a side it makes itself.
  * `setPlanDayExtra` moves the extra to another day, to the freezer or to none. A day with a `needLeftovers`
  * event is different: the event decides it, and it changes only through the event. A `needLeftovers` event
  * added to a leftovers day the planner made replaces it, and the day is proposed again as the event says; a
@@ -1823,15 +1917,15 @@ export type RecipeGapRule = {
  * among those. When several recipes' boxes cover the day, it takes the one that needs the fewest boxes, then
  * the one with the oldest box, so a plan repeats. The recipe has to be one the day could cook, apart from its
  * rules: a main (never a side) and, on a `special` day, one with the tag, on an ordinary day one without a
- * special tag. Cooking time and the gaps don't apply, since nothing is cooked. If no recipe's boxes cover the
- * day, it stays as before: no dinner, flagged `noSuitableOption`.
+ * special tag. The recipe's own cooking time and the gaps don't apply, since the main isn't cooked. Nor
+ * do the sides' cooking times: a side that takes longer than the day's limit is left out instead (see **Sides
+ * on days that eat leftovers**). If no recipe's boxes cover the day, it stays as before: no dinner, flagged `noSuitableOption`.
  * - It never takes a box another day has reserved (an event, or another planner day of the draft or the active
  * plan), and never a planned box (`plannedFrom`) that isn't cooked yet.
  * - The day is a freezer day with no event: `dinner.fromFreezer` lists the boxes, `servings` is their total
- * (more than the day's if the boxes are bigger), `packs` and `sides` are empty, `side` and `extra` are null and
- * `leftoversOf` is null, as for a freezer day from an event. Its `noSuitableOption` is null, and
- * `brokenRules` is empty. It counts for no protein, family or recipe gap and takes no freezer packs. It
- * has no Google Calendar entry, as for an event's freezer day. The boxes have `plannedFor` set to the day in
+ * (more than the day's if the boxes are bigger), and `extra` and `leftoversOf` are null, as for a freezer day
+ * from an event. Its `noSuitableOption` is null. It counts for no protein, family or recipe gap, and takes
+ * freezer packs only for the sides it makes. The boxes have `plannedFor` set to the day in
  * `listFreezerMeals`. There is no field that says the planner made the day: a client tells it from an
  * event's by the day having no `needLeftovers` event.
  * - The choice of boxes is kept on later reads and edits of other days, and when other days are proposed again.
@@ -1904,8 +1998,40 @@ export type PlanDaySidesInput = {
     /**
      * Every side the day is to have, in any order; empty for none. Each is one of the dinner's recipe's `sides`, and at most one of them is varied (`always` false). Varied sides the day already has may all stay.
      */
-    sides: Array<SideRef>;
+    sides: Array<PlanDaySideChoice>;
 };
+
+/**
+ * One side a day is to have: a plain ingredient or a side recipe, told apart by `kind`, and on a leftovers day whether it is eaten as leftovers. Any other property (such as those of a `PlanSide`) is ignored, so a side can be sent as it was read.
+ */
+export type PlanDaySideChoice = ({
+    kind: 'ingredient';
+} & IngredientSideChoice) | ({
+    kind: 'recipe';
+} & RecipeSideChoice);
+
+/**
+ * A plain ingredient side of a day, by its ingredient.
+ */
+export type IngredientSideChoice = {
+    kind: 'ingredient';
+    ingredientId: string;
+    leftovers?: SideLeftoversChoice;
+};
+
+/**
+ * A side recipe of a day, by its id.
+ */
+export type RecipeSideChoice = {
+    kind: 'recipe';
+    recipeId: string;
+    leftovers?: SideLeftoversChoice;
+};
+
+/**
+ * On a leftovers day, `true` to eat the side as leftovers (Rester) and `false` to make it that day (Laga ny). Left out or null keeps what the day has. A side the day doesn't have yet then starts as on a new leftovers day: eaten as leftovers when it is a `leftoverFriendly` side recipe that the cooking day has, and otherwise made that day. `true` is `422` for a side the cooking day doesn't have, and on a cooking day or a freezer day.
+ */
+export type SideLeftoversChoice = boolean | null;
 
 /**
  * The body of `setPlanDaySide`, which is deprecated.
@@ -1983,7 +2109,7 @@ export type SlotCandidate = {
 };
 
 /**
- * A rule one recipe would break on a day, told apart by `rule`. These are the rules that can leave a day empty (`SlotRule`), seen from one recipe. A day has one time rule: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with the weekday's limit as the settings have it now. A gap names the recipe's own main protein or its family, so `ingredientIds` and `proteinFamilyIds` hold exactly one id. The special rule is split in two, because a recipe can break it either way: `missingTag` on a special day and `specialRecipe` on an ordinary one.
+ * A rule one recipe would break on a day, told apart by `rule`. These are the rules that can leave a day empty (`SlotRule`), seen from one recipe. A day has one time rule: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with the weekday's limit as the settings have it now. A gap names the recipe's own main protein or its family, so `ingredientIds` and `proteinFamilyIds` hold exactly one id. The special rule is split in two, because a recipe can break it either way: `missingTag` on a special day and `specialRecipe` on an ordinary one. On a leftovers day or a freezer day the time rule is about a side the day makes, which the rule's `side` names.
  */
 export type CandidateRule = ({
     rule: 'limitedTime';
@@ -2138,7 +2264,7 @@ export type LimitedTimeEventInput = {
 };
 
 /**
- * Nothing is cooked that day. It eats leftovers from `source`.
+ * The main isn't cooked that day: it eats leftovers from `source`. The day can still make sides (see **Sides on days that eat leftovers** in `Plan`).
  */
 export type NeedLeftoversEventInput = {
     kind: 'needLeftovers';
@@ -2395,8 +2521,9 @@ export type ShoppingItem = {
  * A dinner before today stops counting at midnight. A hand-added dinner inside the active plan's span counts
  * like any plan dinner. One before the plan's first day lands on the big list. One after the plan's last day
  * lands on the plan's last weekly list when it is in that week, and otherwise on a list that is not the plan's
- * own, dry goods too. A leftovers day, a freezer day and a day with no dinner need nothing. A cooking day needs
- * its recipe's lines and all its sides, scaled to `PlanDinner.servings` as **Sides** in `Plan` says. A plain
+ * own, dry goods too. A cooking day needs its recipe's lines at `PlanDinner.servings` and all its sides, each at
+ * the servings it is made for, as **Sides** in `Plan` says. A leftovers day and a freezer day need only the
+ * sides they make themselves, bought for that day. A day with no dinner needs nothing. A plain
  * ingredient side without an amount adds that ingredient with no amount (see `ShoppingItem`).
  *
  * **The freezer.** What a dinner's `PlanDinner.packs` cover is taken off its need, per ingredient, and never

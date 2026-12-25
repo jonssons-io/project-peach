@@ -4,10 +4,12 @@ import {
   FAM_PORK,
   ING_BACON,
   ING_KOTLETT,
-  ING_KYCKLING
+  ING_KYCKLING,
+  REC_ROSTAD_BROCCOLI
 } from '@/api/mock-ids'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
+import { seedRecipes } from '@/features/recipes/mock-api'
 import {
   DEFAULT_SETTINGS,
   type HouseholdSettings
@@ -692,5 +694,36 @@ describe('candidateRuleLabel (#65)', () => {
         weekdays: tk('plan.slotRules.weekdayPlural.tuesday')
       })
     )
+  })
+
+  it('names the side that takes too long, its time and the limit (#341)', () => {
+    const side = {
+      recipeId: REC_ROSTAD_BROCCOLI,
+      cookingMinutes: 30
+    }
+    for (const rule of [
+      'limitedTime',
+      'weekdayTime'
+    ] as const) {
+      expect(
+        candidateRuleLabel(
+          {
+            rule,
+            maxMinutes: 20,
+            side
+          },
+          '2026-12-15',
+          {
+            recipes: seedRecipes()
+          }
+        )
+      ).toBe(
+        tk('plan.slotRules.sideTime', {
+          side: 'Ugnsrostad broccoli',
+          minutes: 30,
+          max: 20
+        })
+      )
+    }
   })
 })

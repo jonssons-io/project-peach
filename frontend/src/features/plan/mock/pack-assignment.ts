@@ -7,10 +7,10 @@
 // servings from an oversized pack go nowhere.
 import type { FreezerPack } from '@/features/freezer/api'
 import type { Ingredient } from '@/features/ingredients/api'
-import type { Recipe, SideRef } from '@/features/recipes/api'
+import type { Recipe } from '@/features/recipes/api'
 import { scaleAmount } from '@/features/recipes/scale'
-import { sideLines } from '@/features/recipes/sides'
 import type { FreezerCoverage, Plan, PlannedPack } from '../api'
+import { madeLines } from './made-lines'
 
 /**
  * A pack and how much of it is still unclaimed. `size` is the pack as it was
@@ -41,27 +41,18 @@ type Need = {
 }
 
 /**
- * The freezable ingredients of a recipe and its sides at the given servings.
- * An ingredient in several of them is one need, rounded up once.
+ * The freezable ingredients of a dinner's lines. An ingredient on several of
+ * them is one need, rounded up once.
  */
 function needsOf(
-  recipe: Recipe,
-  servings: number,
-  ingredients: Ingredient[],
-  sides: SideRef[] = [],
-  recipes: Recipe[] = []
+  lines: ReturnType<typeof madeLines>,
+  ingredients: Ingredient[]
 ): Omit<Need, 'key'>[] {
   const amounts = new Map<string, number>()
-  const add = (ingredientId: string, amount: number) =>
+  for (const { ingredientId, amount } of lines) {
+    // A plain side from before amounts (#338) claims nothing.
+    if (amount === null) continue
     amounts.set(ingredientId, (amounts.get(ingredientId) ?? 0) + amount)
-  for (const line of recipe.lines) {
-    add(line.ingredientId, scaleAmount(line.amount, recipe.servings, servings))
-  }
-  for (const side of sides) {
-    for (const line of sideLines(side, recipe, servings, recipes)) {
-      // A plain side from before amounts (#338) claims nothing.
-      if (line.amount !== null) add(line.ingredientId, line.amount)
-    }
   }
   return [
     ...amounts
@@ -157,7 +148,7 @@ type Assignable = {
 }
 
 /**
- * Assigns packs to every cooking day of the plans, in order, from the
+ * Assigns packs to what every day of the plans makes, in order, from the
  * stock (which it uses up). Within a plan, the largest needs go first, and
  * on a tie the earlier day. Returns the plans with each dinner's packs.
  */
@@ -170,21 +161,12 @@ export function assignPacks<P extends Plan>(
     const needs: Need[] = []
     for (const day of plan.days) {
       const dinner = day.dinner
-      if (
-        !dinner ||
-        dinner.leftoversOf ||
-        dinner.fromFreezer.length > 0 ||
-        day.date < today
-      )
-        continue
+      if (!dinner || day.date < today) continue
       const recipe = recipes.find((r) => r.id === dinner.recipeId)
       if (!recipe) continue
       for (const need of needsOf(
-        recipe,
-        dinner.servings,
-        ingredients,
-        dinner.sides,
-        recipes
+        madeLines(dinner, recipe, recipes),
+        ingredients
       )) {
         needs.push({
           ...need,
@@ -240,9 +222,13 @@ export function coverageOf(
   const copy = stock.map((pack) => ({
     ...pack
   }))
-  const needs = needsOf(recipe, servings, ingredients).sort(
-    (a, b) => b.amount - a.amount
-  )
+  const needs = needsOf(
+    recipe.lines.map((line) => ({
+      ingredientId: line.ingredientId,
+      amount: scaleAmount(line.amount, recipe.servings, servings)
+    })),
+    ingredients
+  ).sort((a, b) => b.amount - a.amount)
   let covered = 0
   const packs: PlannedPack[] = []
   for (const need of needs) {
