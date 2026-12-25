@@ -51,6 +51,7 @@ FIELDS = RecipeFields(
     special_tags=("Fest", "Kräftskiva"),
     main_protein_ingredient_id=PORK_ID,
     emoji="🍖",
+    favourite=False,
     is_side=False,
     sides=(),
 )
@@ -978,15 +979,68 @@ def test_parse_lines_without_text_is_422(client, local_auth_header):
     assert client.post("/api/v1/recipes/parse-lines", json={}, headers=local_auth_header).status_code == 422
 
 
-def test_save_recipe_without_favourite_is_accepted(client, mock_recipe_repository, local_auth_header):
-    """An app from before favourites doesn't send it, and must still be able to save a recipe (#328)."""
-    mock_recipe_repository.create.return_value = STORED
-    mock_recipe_repository.update.return_value = STORED
-    body = recipe_body()
-    del body["favourite"]
+@pytest.mark.parametrize("favourite", [True, False])
+def test_favourite_is_saved_and_answered(client, mock_recipe_repository, local_auth_header, favourite):
+    mock_recipe_repository.create.return_value = stored(favourite=favourite)
+    mock_recipe_repository.update.return_value = stored(favourite=favourite)
+    # What is saved now is the opposite.
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: LockedRecipe(
+        id=recipe_id, name="Recept", is_side=False, freezable=False, favourite=not favourite
+    )
+    body = recipe_body(favourite=favourite)
 
     created = client.post("/api/v1/recipes", json=body, headers=local_auth_header)
     updated = client.put(f"/api/v1/recipes/{RECIPE_ID}", json=body, headers=local_auth_header)
 
-    assert (created.status_code, created.json()["favourite"]) == (201, False)
-    assert (updated.status_code, updated.json()["favourite"]) == (200, False)
+    assert (created.status_code, created.json()["favourite"]) == (201, favourite)
+    assert (updated.status_code, updated.json()["favourite"]) == (200, favourite)
+    assert mock_recipe_repository.create.await_args.args[1].favourite is favourite
+    assert mock_recipe_repository.update.await_args.args[2].favourite is favourite
+
+
+@pytest.mark.parametrize("sent", [{}, {"favourite": None}])
+@pytest.mark.parametrize("saved", [True, False])
+def test_favourite_left_out_is_false_on_create_and_kept_on_update(
+    client, mock_recipe_repository, local_auth_header, saved, sent
+):
+    """An app from before favourites doesn't send it, and must still be able to save a recipe (#328)."""
+    mock_recipe_repository.create.return_value = STORED
+    mock_recipe_repository.update.return_value = stored(favourite=saved)
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: LockedRecipe(
+        id=recipe_id, name="Recept", is_side=False, freezable=False, favourite=saved
+    )
+    body = recipe_body()
+    del body["favourite"]
+
+    created = client.post("/api/v1/recipes", json=body | sent, headers=local_auth_header)
+    updated = client.put(f"/api/v1/recipes/{RECIPE_ID}", json=body | sent, headers=local_auth_header)
+
+    assert (created.status_code, updated.status_code) == (201, 200)
+    assert mock_recipe_repository.create.await_args.args[1].favourite is False
+    assert mock_recipe_repository.update.await_args.args[2].favourite is saved
+
+
+@pytest.mark.parametrize("value", ["true", 1])
+def test_favourite_that_is_no_boolean_is_422(client, mock_recipe_repository, local_auth_header, value):
+    resp = client.post("/api/v1/recipes", json=recipe_body(favourite=value), headers=local_auth_header)
+
+    assert resp.status_code == 422
+    mock_recipe_repository.create.assert_not_awaited()
+
+
+def test_a_save_from_todays_app_keeps_both_the_favourite_and_what_is_stored_of_the_sides(
+    client, mock_recipe_repository, local_auth_header
+):
+    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: LockedRecipe(
+        id=recipe_id, name="Recept", is_side=recipe_id == COLESLAW_ID, freezable=False, favourite=True
+    )
+    mock_recipe_repository.get.return_value = stored(favourite=True, sides=STORED_SIDES)
+    mock_recipe_repository.update.return_value = stored(favourite=True, sides=STORED_SIDES)
+    body = recipe_body(sides=[NO_AMOUNT, RECIPE_SIDE])
+    del body["favourite"]
+
+    resp = client.put(f"/api/v1/recipes/{RECIPE_ID}", json=body, headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    saved = mock_recipe_repository.update.await_args.args[2]
+    assert (saved.favourite, saved.sides) == (True, STORED_SIDES)

@@ -92,6 +92,7 @@ def _recipe(recipe_id: uuid.UUID, name: str, *, emoji: str | None = None, protei
         special_tags=(),
         main_protein_ingredient_id=None,
         emoji=emoji,
+        favourite=False,
         is_side=False,
         sides=(),
         protein_ingredient_ids=tuple(proteins),

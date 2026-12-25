@@ -76,12 +76,13 @@ SOUP = _recipe(3, "Soppa")
 MONDAY = date(2026, 12, 14)
 
 
-def _rules(*, recipe_gap=14, protein_gap=0, family_gap=0, limits=None) -> Rules:
+def _rules(*, recipe_gap=14, favourite_gap=14, protein_gap=0, family_gap=0, limits=None) -> Rules:
     return Rules(
         max_cooking_minutes=dict.fromkeys(WEEKDAYS) | (limits or {}),
         protein_gap_days=protein_gap,
         protein_family_gap_days=family_gap,
         recipe_gap_days=recipe_gap,
+        favourite_recipe_gap_days=favourite_gap,
     )
 
 
@@ -1029,3 +1030,71 @@ def test_days_that_do_not_cook_never_get_boxes():
     no_dinner = DayRules(day=MONDAY, max_minutes=10, kind=NONE)
 
     assert _propose_with_ready([no_dinner], [PORK], _ready((1, PORK, 4)))[0].meals == ()
+
+
+# ───────── Favourites and their own recipe gap (#328) ─────────
+
+FAVOURITE = replace(TACOS, favourite=True)
+
+
+def test_a_favourite_comes_back_after_the_favourite_gap_and_not_a_day_sooner():
+    planned = [_planned(WEDNESDAY - timedelta(days=7), FAVOURITE)]
+    assert _broken(FAVOURITE, planned=planned, favourite_gap=7) == ()
+    assert _broken(FAVOURITE, planned=planned, favourite_gap=8) == (RecipeGapReason(),)
+
+    six_days = [_planned(WEDNESDAY - timedelta(days=6), FAVOURITE)]
+    assert _broken(FAVOURITE, planned=six_days, favourite_gap=7) == (RecipeGapReason(),)
+
+
+@pytest.mark.parametrize("days", [-6, 6])
+def test_the_favourite_gap_looks_both_ways(days):
+    planned = [_planned(WEDNESDAY + timedelta(days=days), FAVOURITE)]
+
+    assert _broken(FAVOURITE, planned=planned, favourite_gap=7) == (RecipeGapReason(),)
+    assert _broken(FAVOURITE, planned=planned, favourite_gap=6) == ()
+
+
+def test_a_recipe_that_is_no_favourite_keeps_the_recipe_gap():
+    planned = [_planned(WEDNESDAY - timedelta(days=7), TACOS)]
+
+    assert _broken(TACOS, planned=planned, recipe_gap=14, favourite_gap=0) == (RecipeGapReason(),)
+    assert _broken(TACOS, planned=planned, recipe_gap=7, favourite_gap=30) == ()
+
+
+def test_a_favourite_gap_longer_than_the_recipe_gap_applies_too():
+    planned = [_planned(WEDNESDAY - timedelta(days=20), FAVOURITE)]
+
+    assert _broken(FAVOURITE, planned=planned, recipe_gap=14, favourite_gap=30) == (RecipeGapReason(),)
+
+
+@pytest.mark.parametrize("gap", ["recipe_gap", "favourite_gap", "protein_gap", "family_gap"])
+def test_the_longest_gap_is_the_longest_of_all_four(gap):
+    assert (
+        _rules(**({"recipe_gap": 1, "favourite_gap": 1, "protein_gap": 1, "family_gap": 1} | {gap: 30})).longest_gap
+        == 30
+    )
+
+
+def test_a_favourite_gap_of_zero_allows_it_on_consecutive_days_while_others_wait():
+    assert _names(_plan(_days(3), [FAVOURITE], favourite_gap=0)) == ["Tacos"] * 3
+    assert _names(_plan(_days(3), [TACOS], favourite_gap=0)) == ["Tacos", None, None]
+
+
+def test_a_new_plan_spaces_a_favourite_by_the_favourite_gap_from_the_history_too():
+    history = History()
+    history.add(MONDAY - timedelta(days=1), FAVOURITE.id, None, None)
+
+    proposed = _plan(_days(5), [FAVOURITE], history=history, favourite_gap=3)
+
+    assert _names(proposed) == [None, None, "Tacos", None, None]
+    assert proposed[0].no_suitable_option == (RecipeGapReason(),)
+
+
+def test_the_protein_and_family_gaps_still_apply_to_a_favourite():
+    favourite = replace(BACON_PASTA, favourite=True)
+    yesterday = [_planned(WEDNESDAY - timedelta(days=1), favourite)]
+
+    assert _broken(favourite, planned=yesterday, favourite_gap=0, protein_gap=7, family_gap=2) == (
+        ProteinGapReason(ingredient_ids=(BACON,)),
+        ProteinFamilyGapReason(protein_family_ids=(PORK_FAMILY,)),
+    )

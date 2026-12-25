@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="035-favourite-recipes" author="project-peach">
+        <comment>
+            Issue #328: a recipe can be a favourite, and the household has one gap for its favourites, used instead of
+            recipe_gap_days. No existing recipe is a favourite, and settings saved before this get 14 days. Both
+            columns keep their default: the previous API image is still running while this runs, and its inserts don't
+            name them.
+        </comment>
+        <sql>
+            ALTER TABLE recipes ADD COLUMN favourite BOOLEAN NOT NULL DEFAULT false;
+            ALTER TABLE household_settings
+                ADD COLUMN favourite_recipe_gap_days INTEGER NOT NULL DEFAULT 14,
+                ADD CONSTRAINT household_settings_favourite_recipe_gap_days_check
+                    CHECK (favourite_recipe_gap_days BETWEEN 0 AND 365);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

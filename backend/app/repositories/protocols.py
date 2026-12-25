@@ -159,6 +159,8 @@ class StoredSettings:
     protein_gap_days: int
     protein_family_gap_days: int
     recipe_gap_days: int
+    # The recipe gap of a favourite, instead of recipe_gap_days.
+    favourite_recipe_gap_days: int
     big_shopping_day: str
     weekly_shopping_day: str
     always_make_leftovers: bool
@@ -416,6 +418,7 @@ class RecipeFields:
     # The household's chosen main protein: one of the lines' ingredients, or None.
     main_protein_ingredient_id: UUID | None
     emoji: str | None
+    favourite: bool
     is_side: bool
     sides: tuple[MainSide, ...]
 
@@ -435,6 +438,7 @@ class LockedRecipe:
     name: str
     is_side: bool
     freezable: bool
+    favourite: bool = False
 
 
 class RecipeRepositoryProtocol(Protocol):

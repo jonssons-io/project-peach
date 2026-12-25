@@ -63,6 +63,7 @@ def _stored(calendar: StoredDinnerCalendar | None = None) -> StoredSettings:
         protein_gap_days=5,
         protein_family_gap_days=1,
         recipe_gap_days=21,
+        favourite_recipe_gap_days=8,
         big_shopping_day="friday",
         weekly_shopping_day="sunday",
         always_make_leftovers=True,
@@ -97,6 +98,7 @@ def test_the_defaults_are_the_ones_in_affine_and_the_frontend():
     assert DEFAULT_SETTINGS.protein_gap_days == 7
     assert DEFAULT_SETTINGS.protein_family_gap_days == 2
     assert DEFAULT_SETTINGS.recipe_gap_days == 14
+    assert DEFAULT_SETTINGS.favourite_recipe_gap_days == 14
     assert DEFAULT_SETTINGS.pack_tolerance_percent == 20
     assert DEFAULT_SETTINGS.default_servings == 4
     assert DEFAULT_SETTINGS.max_cooking_minutes == dict.fromkeys(WEEKDAYS)
@@ -138,6 +140,7 @@ async def test_update_saves_every_field_for_the_household_and_returns_them():
         protein_gap_days=10,
         protein_family_gap_days=0,
         recipe_gap_days=365,
+        favourite_recipe_gap_days=90,
         big_shopping_day="thursday",
         weekly_shopping_day="monday",
         always_make_leftovers=True,
@@ -277,3 +280,28 @@ async def test_a_google_or_clerk_outage_during_the_check_is_500_and_nothing_is_s
 
     assert raised.value.status_code == 500
     setup.repo.save.assert_not_awaited()
+
+
+# ── the favourite gap (#328) ────────────────────────────
+
+
+@pytest.mark.parametrize("sent", [{}, {"favouriteRecipeGapDays": None}])
+@pytest.mark.parametrize("has_saved", [True, False])
+async def test_a_favourite_gap_left_out_keeps_the_saved_one_or_the_default(has_saved, sent):
+    setup = _Setup(_stored()) if has_saved else _Setup()
+    body = settings_body()
+    del body["favouriteRecipeGapDays"]
+
+    result = await setup.service.update(HOUSEHOLD, HouseholdSettingsInput.model_validate(body | sent))
+
+    assert setup.saved.favourite_recipe_gap_days == (8 if has_saved else 14)
+    assert result.favourite_recipe_gap_days == (8 if has_saved else 14)
+    assert setup.saved.recipe_gap_days == 365
+
+
+async def test_a_favourite_gap_of_zero_is_saved_as_zero():
+    setup = _Setup(_stored())
+
+    await setup.service.update(HOUSEHOLD, _input(favouriteRecipeGapDays=0))
+
+    assert setup.saved.favourite_recipe_gap_days == 0
