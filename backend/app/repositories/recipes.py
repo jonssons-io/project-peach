@@ -53,6 +53,7 @@ _COLUMNS = (
     Recipe.leftover_friendly,
     Recipe.freezable,
     Recipe.emoji,
+    Recipe.favourite,
     Recipe.is_side,
 )
 
@@ -82,6 +83,7 @@ def _stored(row, children: _Children) -> StoredRecipe:
         special_tags=tuple(children.special_tags),
         main_protein_ingredient_id=children.main_protein_ingredient_id,
         emoji=row.emoji,
+        favourite=row.favourite,
         protein_ingredient_ids=tuple(children.protein_ingredient_ids),
         is_side=row.is_side,
         sides=tuple(children.sides),
@@ -98,6 +100,7 @@ def _recipe_values(fields: RecipeFields) -> dict:
         "leftover_friendly": fields.leftover_friendly,
         "freezable": fields.freezable,
         "emoji": fields.emoji,
+        "favourite": fields.favourite,
         "is_side": fields.is_side,
     }
 
@@ -135,7 +138,7 @@ class RecipeRepository:
 
     async def get_locked(self, household_id: str, recipe_id: UUID, *, for_change: bool) -> LockedRecipe | None:
         stmt = (
-            select(Recipe.id, Recipe.name, Recipe.is_side, Recipe.freezable)
+            select(Recipe.id, Recipe.name, Recipe.is_side, Recipe.freezable, Recipe.favourite)
             .where(Recipe.id == recipe_id, Recipe.household_id == household_id)
             .with_for_update(read=not for_change)
         )
@@ -143,7 +146,9 @@ class RecipeRepository:
         return (
             None
             if row is None
-            else LockedRecipe(id=row.id, name=row.name, is_side=row.is_side, freezable=row.freezable)
+            else LockedRecipe(
+                id=row.id, name=row.name, is_side=row.is_side, freezable=row.freezable, favourite=row.favourite
+            )
         )
 
     async def create(self, household_id: str, fields: RecipeFields) -> StoredRecipe:

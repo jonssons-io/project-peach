@@ -20,6 +20,7 @@ DEFAULT_SETTINGS = StoredSettings(
     protein_gap_days=7,
     protein_family_gap_days=2,
     recipe_gap_days=14,
+    favourite_recipe_gap_days=14,
     big_shopping_day="saturday",
     weekly_shopping_day="saturday",
     always_make_leftovers=False,
@@ -37,8 +38,7 @@ def to_model(settings: StoredSettings) -> HouseholdSettings:
             "proteinGapDays": settings.protein_gap_days,
             "proteinFamilyGapDays": settings.protein_family_gap_days,
             "recipeGapDays": settings.recipe_gap_days,
-            # TODO(#328): the stored value. Until then the default is answered, and the body's value is ignored.
-            "favouriteRecipeGapDays": 14,
+            "favouriteRecipeGapDays": settings.favourite_recipe_gap_days,
             "bigShoppingDay": settings.big_shopping_day,
             "weeklyShoppingDay": settings.weekly_shopping_day,
             "alwaysMakeLeftovers": settings.always_make_leftovers,
@@ -80,7 +80,7 @@ class SettingsService:
         return to_model(stored or DEFAULT_SETTINGS)
 
     async def update(self, household: Household, update: HouseholdSettingsInput) -> HouseholdSettings:
-        """Replace the household's settings, and return them as saved."""
+        """Replace the household's settings, and return them as saved. A favourite gap left out keeps its value."""
         current = await self._settings_repo.get(household.id)
         current_calendar = current.dinner_calendar if current else None
         settings = StoredSettings(
@@ -88,6 +88,9 @@ class SettingsService:
             protein_gap_days=update.protein_gap_days,
             protein_family_gap_days=update.protein_family_gap_days,
             recipe_gap_days=update.recipe_gap_days,
+            favourite_recipe_gap_days=(current or DEFAULT_SETTINGS).favourite_recipe_gap_days
+            if update.favourite_recipe_gap_days is None
+            else update.favourite_recipe_gap_days,
             big_shopping_day=update.big_shopping_day.value,
             weekly_shopping_day=update.weekly_shopping_day.value,
             always_make_leftovers=update.always_make_leftovers,

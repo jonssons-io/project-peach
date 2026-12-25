@@ -33,6 +33,7 @@ def recipe(
         special_tags=(),
         main_protein_ingredient_id=main,
         emoji=None,
+        favourite=False,
         is_side=is_side,
         sides=(),
         protein_ingredient_ids=proteins,

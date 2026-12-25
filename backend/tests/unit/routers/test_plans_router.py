@@ -43,6 +43,7 @@ def recipe(recipe_id: uuid.UUID, name: str) -> StoredRecipe:
         special_tags=(),
         main_protein_ingredient_id=None,
         emoji=None,
+        favourite=False,
         is_side=False,
         sides=(),
         protein_ingredient_ids=(),
@@ -122,7 +123,12 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
     client, mock_plan_repository, mock_recipe_repository, mock_settings_repository, local_auth_header, local_org_id
 ):
     mock_settings_repository.get.return_value = replace(
-        DEFAULT_SETTINGS, default_servings=6, recipe_gap_days=3, protein_gap_days=4, protein_family_gap_days=1
+        DEFAULT_SETTINGS,
+        default_servings=6,
+        recipe_gap_days=3,
+        favourite_recipe_gap_days=2,
+        protein_gap_days=4,
+        protein_family_gap_days=1,
     )
     mock_recipe_repository.list_for_planning.return_value = [recipe(PORK_ID, "Fläskfilé")]
     # Pork was planned on 12 December, so with a 3-day gap it can come back on the 15th.
@@ -821,6 +827,7 @@ def protein_recipe(protein_id: uuid.UUID, grams: int, servings: int = 4, *, is_s
         servings=servings,
         lines=(RecipeLineFields(ingredient_id=protein_id, amount=Decimal(grams)),),
         protein_ingredient_ids=(protein_id,),
+        favourite=False,
         is_side=is_side,
     )
 
@@ -1362,6 +1369,7 @@ def _freezer_recipe(recipe_id, name, ingredient_id, amount, *, is_side=False, se
     return replace(
         recipe(recipe_id, name),
         lines=(RecipeLineFields(ingredient_id=ingredient_id, amount=Decimal(amount)),),
+        favourite=False,
         is_side=is_side,
         servings=servings,
         sides=tuple(sides),

@@ -51,6 +51,8 @@ class Candidate:
     # Its tags: it can be cooked bigger for a leftovers day, and a box of it can go in the freezer (#70).
     leftover_friendly: bool = False
     freezable: bool = False
+    # One of the household's favourites, which have a recipe gap of their own (#328).
+    favourite: bool = False
     # Whether any of its lines is a fresh (perishable) ingredient; the recipe's own lines, not its sides'.
     has_fresh: bool = False
 
@@ -60,20 +62,28 @@ class Rules:
     """The household's rules that can leave a day empty, from its settings.
 
     `max_cooking_minutes` has a limit, or None for none, for each weekday in app.weekdays. A gap of N days lets the
-    recipe, protein or family come back N days later at the earliest; 0 rules nothing out.
+    recipe, protein or family come back N days later at the earliest; 0 rules nothing out. A favourite recipe has
+    `favourite_recipe_gap_days` instead of `recipe_gap_days`.
     """
 
     max_cooking_minutes: Mapping[str, int | None]
     protein_gap_days: int
     protein_family_gap_days: int
     recipe_gap_days: int
+    favourite_recipe_gap_days: int
     # Cook leftover-friendly recipes double (`alwaysMakeLeftovers`), and the pack tolerance (`packTolerancePercent`).
     always_make_leftovers: bool = False
     pack_tolerance_percent: int = 20
 
     @property
     def longest_gap(self) -> int:
-        return max(self.protein_gap_days, self.protein_family_gap_days, self.recipe_gap_days)
+        """How far from a day another dinner can matter to it."""
+        return max(
+            self.protein_gap_days, self.protein_family_gap_days, self.recipe_gap_days, self.favourite_recipe_gap_days
+        )
+
+    def recipe_gap_of(self, recipe: Candidate) -> int:
+        return self.favourite_recipe_gap_days if recipe.favourite else self.recipe_gap_days
 
 
 @dataclass
@@ -299,7 +309,7 @@ def _broken(recipe: Candidate, day: DayRules, rules: Rules, nearby: _Nearby) -> 
         # Recipes without a main protein have no family either, so they skip both protein gaps.
         protein_gap=_too_close(nearby.proteins, recipe.protein_id, day.day, rules.protein_gap_days),
         protein_family_gap=_too_close(nearby.families, recipe.family_id, day.day, rules.protein_family_gap_days),
-        recipe_gap=_too_close(nearby.recipes, recipe.id, day.day, rules.recipe_gap_days),
+        recipe_gap=_too_close(nearby.recipes, recipe.id, day.day, rules.recipe_gap_of(recipe)),
     )
 
 

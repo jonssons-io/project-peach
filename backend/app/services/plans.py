@@ -176,6 +176,7 @@ def _candidate(
         sides=recipe.sides,
         leftover_friendly=recipe.leftover_friendly,
         freezable=recipe.freezable,
+        favourite=recipe.favourite,
         has_fresh=any(line.ingredient_id in fresh_ingredients for line in recipe.lines),
     )
 
@@ -228,6 +229,7 @@ def _rules(settings: StoredSettings) -> Rules:
         protein_gap_days=settings.protein_gap_days,
         protein_family_gap_days=settings.protein_family_gap_days,
         recipe_gap_days=settings.recipe_gap_days,
+        favourite_recipe_gap_days=settings.favourite_recipe_gap_days,
         always_make_leftovers=settings.always_make_leftovers,
         pack_tolerance_percent=settings.pack_tolerance_percent,
     )
