@@ -474,9 +474,9 @@ class _Setup:
 
 
 @dataclass(frozen=True)
-class SideDinner:
-    """A leftovers day or a freezer day that makes sides, for its calendar entry: the names of what it eats and of what
-    it makes, in the order the plan shows them."""
+class EatenDinner:
+    """A leftovers day or a freezer day, for its calendar entry: the names of what it eats and of the sides it makes, in
+    the order the plan shows them."""
 
     day: date
     recipe_id: UUID | None
@@ -1945,16 +1945,16 @@ class PlanService:
                 changed = True
         return changed
 
-    async def side_dinners(self, household_id: str, today: date) -> list[SideDinner]:
-        """The active plan's leftovers days and freezer days from `today` on that make at least one side, for their
-        calendar entries (app/services/calendar_sync.py)."""
+    async def eaten_dinners(self, household_id: str, today: date) -> list[EatenDinner]:
+        """The active plan's leftovers days and freezer days from `today` on, for their calendar entries
+        (app/services/calendar_sync.py)."""
         plan = await self._plans.find_current(household_id, ACTIVE, today)
         if plan is None:
             return []
         events = await self._events.list_between(household_id, plan.first_day, plan.last_day)
         eating = eating_days(plan.days, events, await self._days_outside(household_id, plan))
-        making = [meal for day, meal in eating.items() if day >= today and meal.made]
-        if not making:
+        meals = [meal for day, meal in eating.items() if day >= today]
+        if not meals:
             return []
         names = {recipe.id: recipe.name for recipe in await self._recipes.list_for_household(household_id)}
         names |= {i.id: i.name for i in await self._ingredients.list_for_household(household_id)}
@@ -1964,7 +1964,7 @@ class PlanService:
 
         return sorted(
             (
-                SideDinner(
+                EatenDinner(
                     day=meal.day.day,
                     recipe_id=meal.recipe_id,
                     from_freezer=meal.cooking_day is None,
@@ -1976,7 +1976,7 @@ class PlanService:
                     ),
                     makes=tuple(map(name, meal.made)),
                 )
-                for meal in making
+                for meal in meals
             ),
             key=lambda dinner: dinner.day,
         )
@@ -2102,7 +2102,7 @@ class PlanService:
             )
             mains = [by_id[recipe.id] for recipe in stored if not recipe.is_side]
             servings = day_rules.servings or settings.default_servings
-            if meals := ready.take(servings, ready_recipes(day_rules, mains, side_recipes)):
+            if meals := ready.take(servings, ready_recipes(day_rules, mains)):
                 await self._plans.save_days(household.id, plan.id, [PlanDayFields(day=day, dinner=None, meals=meals)])
                 await self._hold(household.id)
                 self._calendar_sync.wake(household.id)

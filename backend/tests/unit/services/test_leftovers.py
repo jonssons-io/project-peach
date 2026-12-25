@@ -261,6 +261,41 @@ def test_a_freezer_day_makes_every_always_side_and_one_varied():
     assert _start(recipe, days) == (DaySide(SLAW_SIDE), DaySide(RICE_SIDE))
 
 
+@pytest.mark.parametrize(
+    ("limit", "expected"),
+    [
+        (None, {(SLAW_SIDE, MASH_SIDE), (SLAW_SIDE, GRATIN_SIDE)}),
+        (30, {(SLAW_SIDE, MASH_SIDE)}),
+        (20, {(SLAW_SIDE,)}),
+        (10, {()}),
+    ],
+)
+def test_the_planners_ready_made_meals_go_without_the_sides_that_take_too_long(limit, expected):
+    recipe = _main(_always(SLAW_SIDE), _varied(MASH_SIDE), _varied(GRATIN_SIDE))
+    days = [PlanDayFields(day=TUESDAY, dinner=None, meals=(_box(),))]
+
+    assert {tuple(s.side for s in _start(recipe, days, limit=limit, seed=seed)) for seed in range(20)} == expected
+
+
+def test_a_freezer_day_the_household_chose_goes_without_no_side():
+    recipe = _main(_always(SLAW_SIDE), _varied(GRATIN_SIDE))
+    days = [PlanDayFields(day=TUESDAY, dinner=None)]
+    chosen = eating_days(days, [_event(TUESDAY, meals=(_box(),))])[TUESDAY]
+
+    sides = eating_sides(
+        chosen,
+        recipe,
+        days=days,
+        candidates={JERK: recipe},
+        side_ingredient_ids=INGREDIENTS,
+        side_recipes=SIDE_RECIPES,
+        max_minutes=10,
+        random=Random(1),
+    )
+
+    assert sides == (DaySide(SLAW_SIDE), DaySide(GRATIN_SIDE))
+
+
 # ───────── When the cooking day changes ─────────
 
 
@@ -315,27 +350,26 @@ def test_what_a_leftovers_day_makes_counts_as_needed_for_the_other_days_sides():
 
 
 @pytest.mark.parametrize(
-    ("sides", "limit", "leftovers", "freezer"),
+    ("sides", "limit", "fits"),
     [
-        ([], 5, True, True),
-        ([_always(MASH_SIDE)], None, True, True),
-        ([_always(MASH_SIDE)], 30, True, True),
-        ([_always(MASH_SIDE)], 29, False, False),
-        # Coleslaw is eaten as leftovers, but a freezer day makes it.
-        ([_always(SLAW_SIDE)], 10, True, False),
+        ([], 5, True),
+        ([_always(MASH_SIDE)], None, True),
+        ([_always(MASH_SIDE)], 30, True),
+        ([_always(MASH_SIDE)], 29, False),
+        # Coleslaw is eaten as leftovers.
+        ([_always(SLAW_SIDE)], 10, True),
         # A plain ingredient takes no time.
-        ([_always(RICE_SIDE)], 1, True, True),
-        ([_varied(MASH_SIDE), _varied(GRATIN_SIDE)], 30, True, True),
-        ([_varied(MASH_SIDE), _varied(GRATIN_SIDE)], 20, False, False),
-        ([_varied(SLAW_SIDE)], 10, True, False),
-        ([_varied(SLAW_SIDE), _varied(GRATIN_SIDE)], 10, False, False),
+        ([_always(RICE_SIDE)], 1, True),
+        ([_varied(MASH_SIDE), _varied(GRATIN_SIDE)], 30, True),
+        ([_varied(MASH_SIDE), _varied(GRATIN_SIDE)], 20, False),
+        ([_varied(SLAW_SIDE)], 10, True),
+        ([_varied(SLAW_SIDE), _varied(GRATIN_SIDE)], 10, False),
     ],
 )
-def test_whether_a_day_has_time_for_the_sides_it_would_make(sides, limit, leftovers, freezer):
+def test_whether_a_day_has_time_for_the_sides_its_leftovers_would_need(sides, limit, fits):
     recipe = _main(*sides)
 
-    assert SIDE_RECIPES.fit_leftovers(recipe, limit) is leftovers
-    assert SIDE_RECIPES.fit_freezer(recipe, limit) is freezer
+    assert SIDE_RECIPES.fit_leftovers(recipe, limit) is fits
 
 
 def _rules(**limits) -> Rules:
@@ -374,15 +408,13 @@ def test_the_planner_skips_a_day_without_time_for_the_sides():
     assert wednesday.leftovers_of == MONDAY
 
 
-@pytest.mark.parametrize(("limit", "gets"), [(20, True), (10, False)])
-def test_ready_made_meals_are_given_only_to_a_day_with_time_for_their_sides(limit, gets):
+def test_ready_made_meals_are_given_to_a_day_without_time_for_their_sides():
     recipe = _main(_always(SLAW_SIDE))
     box = ReadyMeal(id=uuid.uuid4(), recipe_id=JERK, recipe_name="Jerk Pork", servings=3, added_on=date(2026, 11, 1))
 
-    [day] = _propose(recipe, [DayRules(MONDAY, limit)], ready=ReadyStock([box]))
+    [day] = _propose(recipe, [DayRules(MONDAY, 5)], ready=ReadyStock([box]))
 
-    assert bool(day.meals) is gets
-    assert (day.no_suitable_option is None) is gets
+    assert day.meals and day.no_suitable_option is None
 
 
 def test_the_longest_side_the_day_makes_breaks_the_time_rule():

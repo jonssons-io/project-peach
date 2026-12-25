@@ -439,7 +439,7 @@ def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local
     _wait_entries(org_id, 1)
 
 
-def test_a_leftovers_day_has_an_entry_only_while_it_makes_a_side(client, local_jwt_secret, today):
+def test_a_leftovers_days_entry_says_what_it_eats_and_what_it_makes(client, local_jwt_secret, today):
     _, headers = _member(local_jwt_secret)
     recipes = _kitchen(client, headers)
     line = [{"ingredientId": recipes["pork"], "amount": 50}]
@@ -476,10 +476,10 @@ def test_a_leftovers_day_has_an_entry_only_while_it_makes_a_side(client, local_j
 
     resp = request(client, "PUT", f"{days}/{tomorrow.isoformat()}/sides", headers=headers, json={"sides": [sides[0]]})
     assert resp.status_code == 200, resp.text
-    _wait_shown(calendar_id, cooking)
+    _wait_shown(calendar_id, cooking | {tomorrow.isoformat(): "🐷 Rester: Fläskfilé, Coleslaw"})
 
 
-def test_leftovers_of_a_hand_added_dinner_have_an_entry_while_they_make_a_side(client, local_jwt_secret, today):
+def test_leftovers_of_a_hand_added_dinner_have_an_entry_while_they_have_a_dinner(client, local_jwt_secret, today):
     _, headers = _member(local_jwt_secret)
     recipes = _kitchen(client, headers)
     mash_body = _recipe_body("Mos", lines=[{"ingredientId": recipes["pork"], "amount": 50}]) | {"isSide": True}

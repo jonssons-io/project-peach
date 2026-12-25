@@ -287,6 +287,31 @@ def test_the_planner_makes_no_leftovers_day_without_time_for_its_sides(jerk, tod
     ]
 
 
+def test_the_planners_ready_made_meal_goes_without_a_slow_side_until_the_household_adds_it(client, household, today):
+    jerk = Jerk(client, household[1], freezable=True, cookingMinutes=60)
+    slaw = jerk.recipe_body("Coleslaw", ["Vitkål"], is_side=True) | {"servings": 1, "cookingMinutes": 10}
+    jerk._send("PUT", f"/api/v1/recipes/{jerk.recipes['Coleslaw']}", slaw, 200)
+    tomorrow = today + timedelta(days=1)
+    settings = jerk._send("GET", "/api/v1/settings", None, 200)
+    limits = settings["maxCookingMinutes"] | {WEEKDAYS[tomorrow.weekday()]: 20}
+    _put_settings(jerk.client, jerk.headers, maxCookingMinutes=limits)
+    jerk._send("POST", "/api/v1/freezer-meals", {"recipeId": jerk.recipes["Jerk Pork"], "servings": 3}, 201)
+
+    plan = jerk.plan(tomorrow, 1)
+
+    assert [meal["recipeName"] for meal in _dinner(plan, tomorrow)["fromFreezer"]] == ["Jerk Pork"]
+    assert jerk.sides(plan, tomorrow) == {"Coleslaw": (5, False)}
+    assert _day(plan, tomorrow)["brokenRules"] == []
+    assert jerk.shopping() == {"Vitkål": 500}
+
+    added = jerk.set_sides(plan, tomorrow, jerk.side("Coleslaw"), jerk.side("Mos"))
+
+    assert jerk.sides(added, tomorrow) == {"Coleslaw": (5, False), "Mos": (3, False)}
+    slow = {"recipeId": jerk.recipes["Mos"], "cookingMinutes": 30}
+    assert _day(added, tomorrow)["brokenRules"] == [{"rule": "weekdayTime", "maxMinutes": 20, "side": slow}]
+    assert jerk.shopping() == {"Vitkål": 500, "Potatis": 300}
+
+
 def test_a_day_that_makes_a_side_takes_its_own_packs(jerk, today):
     tomorrow = today + timedelta(days=1)
     potato = jerk._send("GET", "/api/v1/ingredients", None, 200)

@@ -318,26 +318,16 @@ class SideRecipes:
         and so does one of the varied sides when it may have to make one."""
         always = [side.side for side in recipe.sides if side.always and not self.is_friendly(side.side)]
         varied = [side.side for side in recipe.sides if not side.always]
-        return self._fit(always, [] if all(map(self.is_friendly, varied)) else varied, max_minutes)
-
-    def fit_freezer(self, recipe: Candidate, max_minutes: int | None) -> bool:
-        """Whether a day with this limit can eat the recipe's ready-made meals. It makes all of the sides itself."""
-        always = [side.side for side in recipe.sides if side.always]
-        return self._fit(always, [side.side for side in recipe.sides if not side.always], max_minutes)
-
-    def _fit(
-        self, always: Sequence[PreferredSideFields], varied: Sequence[PreferredSideFields], max_minutes: int | None
-    ) -> bool:
         return all(self.within(side, max_minutes) for side in always) and (
-            not varied or any(self.within(side, max_minutes) for side in varied)
+            all(map(self.is_friendly, varied)) or any(self.within(side, max_minutes) for side in varied)
         )
 
 
-def ready_recipes(day: DayRules, mains: Sequence[Candidate], side_recipes: SideRecipes = SideRecipes()) -> set[UUID]:
+def ready_recipes(day: DayRules, mains: Sequence[Candidate]) -> set[UUID]:
     """The recipes whose ready-made meals a day may get when no recipe passes (#239): the mains it could cook, apart
-    from the rules that cooking brings (time and gaps), so a special day takes only its tag's. The sides the day would
-    make have to fit its time limit (#340)."""
-    return {recipe.id for recipe in _candidates_of(day, mains) if side_recipes.fit_freezer(recipe, day.max_minutes)}
+    from the rules that cooking brings (time and gaps), so a special day takes only its tag's. A side that takes too
+    long doesn't rule its main out: the day goes without it (`eating_sides`)."""
+    return {recipe.id for recipe in _candidates_of(day, mains)}
 
 
 @dataclass(frozen=True)
@@ -593,7 +583,7 @@ def propose(
         checked = [(recipe, _broken(recipe, day, rules, nearby)) for recipe in _candidates_of(day, candidates)]
         passing = [recipe for recipe, broken in checked if not broken.any]
         if not passing:
-            meals = None if ready is None else ready.take(own_servings, ready_recipes(day, candidates, side_recipes))
+            meals = None if ready is None else ready.take(own_servings, ready_recipes(day, candidates))
             proposed.append(
                 PlanDayFields(day=day.day, dinner=None, no_suitable_option=_reasons(day, checked))
                 if meals is None
@@ -664,7 +654,8 @@ def eating_sides(
     made that day. A varied side that is made that day is picked anew among all of the recipe's: one that fits the day's
     limit if any does, preferably one that reuses an ingredient the plan already needs, as `pick_sides` prefers it. What
     only the cooking day's own varied side brings doesn't count there. A freezer day makes all of its sides: the always
-    served ones, and a varied one picked the same way.
+    served ones, and a varied one picked the same way. When the planner picked its meals, it goes without the sides that
+    take longer than its limit, and without a varied one when none fits.
 
     A day whose sides were picked for this recipe keeps them, except a varied side eaten as leftovers that the cooking
     day no longer has while it has another: the day gets a varied side again as above.
@@ -680,7 +671,9 @@ def eating_sides(
         sides = [
             DaySide(side.side, leftovers=cooked is not None and side_recipes.is_friendly(side.side))
             for side in recipe.sides
-            if side.always and (cooked is None or side.side in cooked)
+            if side.always
+            and (cooked is None or side.side in cooked)
+            and (not eating.by_planner or side_recipes.within(side.side, max_minutes))
         ]
     if cooked is not None:
         cooked_varied = [side for side in varied if side in cooked]
@@ -702,7 +695,11 @@ def eating_sides(
             made = tuple(side for side in made if side not in varied)
         for side in made:
             needed |= side_ingredients(side, side_ingredient_ids)
-    options = [side for side in varied if side_recipes.within(side, max_minutes)] or varied
+    options = [side for side in varied if side_recipes.within(side, max_minutes)]
+    if not options:
+        if eating.by_planner:
+            return tuple(sides)
+        options = varied
     reusing = [side for side in options if side_ingredients(side, side_ingredient_ids) & needed]
     return (*sides, DaySide(random.choice(reusing or options)))
 

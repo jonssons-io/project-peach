@@ -44,7 +44,7 @@ from app.repositories.protocols import (
     StoredDinnerCalendar,
 )
 from app.services.calendar import CalendarAccessMissing, google_token
-from app.services.plans import SideDinner
+from app.services.plans import EatenDinner
 from app.services.recipes import main_protein
 from app.services.thaw_reminders import ThawMoments
 
@@ -71,11 +71,13 @@ def entry_title(emoji: str | None, recipe: str, sides: Sequence[str]) -> str:
     return title if emoji is None else f"{emoji} {title}"
 
 
-def side_entry_title(emoji: str | None, dinner: SideDinner) -> str:
-    """The title of a day that cooks no main but makes sides (#340): what it eats, and what to make, as "🐷 Rester: Jerk
-    Pork, Coleslaw. Laga: Mos", or "🐷 Från frysen: Jerk Pork. Laga: Mos" for ready-made meals."""
+def eaten_entry_title(emoji: str | None, dinner: EatenDinner) -> str:
+    """The title of a day that cooks no main (#340): what it eats, as "🐷 Rester: Jerk Pork, Coleslaw", or "🐷 Från
+    frysen: Jerk Pork" for ready-made meals. When it makes sides they end it: "🐷 Rester: Jerk Pork. Laga: Mos"."""
     eats = "Från frysen" if dinner.from_freezer else "Rester"
-    title = f"{eats}: {', '.join(dinner.eats)}. Laga: {', '.join(dinner.makes)}"
+    title = f"{eats}: {', '.join(dinner.eats)}"
+    if dinner.makes:
+        title += f". Laga: {', '.join(dinner.makes)}"
     return title if emoji is None else f"{emoji} {title}"
 
 
@@ -107,10 +109,10 @@ class _Wanted:
     content_hash: str
 
 
-class SideDinners(Protocol):
-    """The days that eat leftovers or ready-made meals and make sides (PlanService)."""
+class EatenDinners(Protocol):
+    """The days that eat leftovers or ready-made meals (PlanService)."""
 
-    async def side_dinners(self, household_id: str, today: date) -> list[SideDinner]: ...
+    async def eaten_dinners(self, household_id: str, today: date) -> list[EatenDinner]: ...
 
 
 class CalendarSyncService:
@@ -126,7 +128,7 @@ class CalendarSyncService:
         *,
         app_url: str,
         thaw: ThawMoments | None = None,
-        plans: SideDinners | None = None,
+        plans: EatenDinners | None = None,
     ) -> None:
         self._calendar = calendar_repo
         self._settings = settings_repo
@@ -249,15 +251,15 @@ class CalendarSyncService:
 
     async def _wanted(self, household_id: str, today: date, calendar: StoredDinnerCalendar) -> dict[date, _Wanted]:
         dinners = await self._calendar.planned_dinners(household_id, today)
-        side_dinners = [] if self._plans is None else await self._plans.side_dinners(household_id, today)
-        emojis = await self._emojis(household_id) if dinners or side_dinners else {}
+        eaten_dinners = [] if self._plans is None else await self._plans.eaten_dinners(household_id, today)
+        emojis = await self._emojis(household_id) if dinners or eaten_dinners else {}
         # The line is for the whole household, whatever each member's own push switch says; it only goes on a day that
         # has a dinner entry.
-        thaw = await self._thaw.calendar_lines(household_id, today) if self._thaw and (dinners or side_dinners) else {}
+        thaw = await self._thaw.calendar_lines(household_id, today) if self._thaw and (dinners or eaten_dinners) else {}
         titles: dict[date, str] = {}
-        for side_dinner in side_dinners:
-            emoji = emojis.get(side_dinner.recipe_id) if side_dinner.recipe_id else None
-            titles[side_dinner.day] = side_entry_title(emoji, side_dinner)
+        for eaten_dinner in eaten_dinners:
+            emoji = emojis.get(eaten_dinner.recipe_id) if eaten_dinner.recipe_id else None
+            titles[eaten_dinner.day] = eaten_entry_title(emoji, eaten_dinner)
         for dinner in dinners:
             emoji = emojis.get(dinner.recipe_id) if dinner.recipe_id else None
             titles[dinner.day] = entry_title(emoji, dinner.recipe_name, dinner.side_names)

@@ -23,12 +23,12 @@ from app.repositories.protocols import (
 from app.services.calendar_sync import (
     CalendarSyncService,
     content_hash,
+    eaten_entry_title,
     entry_event,
     entry_title,
     event_id,
-    side_entry_title,
 )
-from app.services.plans import SideDinner
+from app.services.plans import EatenDinner
 from app.services.settings import DEFAULT_SETTINGS
 from tests.clerk_helpers import FakeClerk
 from tests.google_helpers import FakeGoogle
@@ -155,9 +155,9 @@ class Setup:
         self.thaw_lines: dict[date, str] = {}
         thaw = MagicMock()
         thaw.calendar_lines = AsyncMock(side_effect=lambda household_id, today: dict(self.thaw_lines))
-        self.side_dinners: list[SideDinner] = []
+        self.eaten_dinners: list[EatenDinner] = []
         plans = MagicMock()
-        plans.side_dinners = AsyncMock(side_effect=lambda household_id, today: list(self.side_dinners))
+        plans.eaten_dinners = AsyncMock(side_effect=lambda household_id, today: list(self.eaten_dinners))
         self.service = CalendarSyncService(
             self.repo,
             self.settings,
@@ -201,16 +201,18 @@ def test_entry_title_has_the_emoji_the_recipe_and_the_side():
 
 
 def test_the_title_of_a_day_that_only_makes_sides_says_what_is_left_over_and_what_to_make():
-    leftovers = SideDinner(TODAY, FLASKFILE, False, eats=("Jerk Pork", "Coleslaw"), makes=("Mos",))
-    freezer = SideDinner(TODAY, FLASKFILE, True, eats=("Jerk Pork", "Gryta"), makes=("Mos", "Ris"))
+    leftovers = EatenDinner(TODAY, FLASKFILE, False, eats=("Jerk Pork", "Coleslaw"), makes=("Mos",))
+    freezer = EatenDinner(TODAY, FLASKFILE, True, eats=("Jerk Pork", "Gryta"), makes=("Mos", "Ris"))
 
-    assert side_entry_title("🐷", leftovers) == "🐷 Rester: Jerk Pork, Coleslaw. Laga: Mos"
-    assert side_entry_title(None, freezer) == "Från frysen: Jerk Pork, Gryta. Laga: Mos, Ris"
+    assert eaten_entry_title("🐷", leftovers) == "🐷 Rester: Jerk Pork, Coleslaw. Laga: Mos"
+    assert eaten_entry_title("🐷", replace(leftovers, makes=())) == "🐷 Rester: Jerk Pork, Coleslaw"
+    assert eaten_entry_title("🐷", replace(freezer, makes=())) == "🐷 Från frysen: Jerk Pork, Gryta"
+    assert eaten_entry_title(None, freezer) == "Från frysen: Jerk Pork, Gryta. Laga: Mos, Ris"
 
 
 async def test_a_day_that_makes_sides_gets_an_entry_with_its_thaw_line():
     setup = Setup()
-    setup.side_dinners = [SideDinner(TODAY, FLASKFILE, False, eats=("Fläskfilé",), makes=("Mos",))]
+    setup.eaten_dinners = [EatenDinner(TODAY, FLASKFILE, False, eats=("Fläskfilé",), makes=("Mos",))]
     setup.thaw_lines = {TODAY: "Kom ihåg att tina 600 g bacon"}
 
     await setup.sync()

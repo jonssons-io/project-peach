@@ -54,7 +54,8 @@ class Eating:
     """What a leftovers day or a freezer day eats.
 
     `cooking_day` is the day it eats leftovers from, None on a freezer day, whose `meals` it eats. `recipe_id` is the
-    main it eats (the first meal's on a freezer day): None only for a past day whose recipe was deleted.
+    main it eats (the first meal's on a freezer day): None only for a past day whose recipe was deleted. `by_planner`
+    is a freezer day whose meals the planner picked, not an event.
     """
 
     day: PlanDayFields
@@ -63,6 +64,7 @@ class Eating:
     servings: int
     cooking_day: PlanDayFields | None = None
     meals: tuple[EventMeal, ...] = ()
+    by_planner: bool = False
 
     @property
     def cooked(self) -> tuple[PreferredSideFields, ...]:
@@ -113,7 +115,7 @@ def eating_days(
             cooking_day=source,
         )
 
-    def from_freezer(day: PlanDayFields, meals: Sequence[EventMeal]) -> None:
+    def from_freezer(day: PlanDayFields, meals: Sequence[EventMeal], *, by_planner: bool = False) -> None:
         if meals:
             eating[day.day] = Eating(
                 day=day,
@@ -121,6 +123,7 @@ def eating_days(
                 recipe_name=meals[0].recipe_name,
                 servings=sum(meal.servings for meal in meals),
                 meals=tuple(meals),
+                by_planner=by_planner,
             )
 
     for day in days:
@@ -134,7 +137,7 @@ def eating_days(
             from_day(day, stored.get(leftovers.source_day))
         elif day.dinner is None:
             # The ready-made meals the planner gave the day (#239).
-            from_freezer(day, day.meals)
+            from_freezer(day, day.meals, by_planner=True)
     for source, eaters in planner_eaters(days, events).items():
         for day in eaters:
             from_day(day, stored[source])
