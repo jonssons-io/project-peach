@@ -9,12 +9,15 @@ import {
   MEAL_DEMO_SOPPA,
   REC_CARBONARA,
   REC_CHILI,
+  REC_COLESLAW,
   REC_FALUKORV,
   REC_FISKGRATANG,
   REC_GRONSALLAD,
   REC_HAMBURGARE,
+  REC_JERK_PORK,
   REC_KOKOSKYCKLING,
   REC_LAXPASTA,
+  REC_MOS,
   REC_PYTTIPANNA,
   REC_SOPPA,
   REC_TACOS,
@@ -51,6 +54,7 @@ import {
   ING_CITRON,
   ING_CREME,
   ING_FALUKORV,
+  ING_FLASKFILE,
   ING_GURKA,
   ING_HAMBURGERBROD,
   ING_KOKOS,
@@ -73,6 +77,7 @@ import {
   ING_TACOKRYDDA,
   ING_TOMAT,
   ING_TORTILLA,
+  ING_VITKAL,
   ING_VITLOK,
   PACK_DEMO_ARTOR,
   PACK_DEMO_HAMBURGERBROD,
@@ -183,6 +188,13 @@ const INGREDIENTS: IngredientSeed[] = [
     CAT_FRUKT,
     'g',
     true
+  ],
+  [
+    ING_VITKAL,
+    'Vitkål',
+    CAT_FRUKT,
+    'g',
+    false
   ],
   [
     ING_TOMAT,
@@ -780,6 +792,68 @@ const RECIPES: RecipeSeed[] = [
       ]
     ],
     isSide: true
+  },
+  // The example of leftovers per side (#339): coleslaw is cooked bigger with
+  // the pork, and mash is made again on the leftovers day.
+  {
+    id: REC_JERK_PORK,
+    name: 'Jerk Pork',
+    minutes: 40,
+    servings: 3,
+    lines: [
+      [
+        ING_FLASKFILE,
+        500
+      ],
+      [
+        ING_LOK,
+        100
+      ]
+    ],
+    protein: ING_FLASKFILE,
+    leftoverFriendly: true
+  },
+  {
+    id: REC_COLESLAW,
+    name: 'Coleslaw',
+    minutes: 15,
+    servings: 5,
+    lines: [
+      [
+        ING_VITKAL,
+        500
+      ],
+      [
+        ING_MOROT,
+        200
+      ],
+      [
+        ING_CREME,
+        200
+      ]
+    ],
+    isSide: true,
+    leftoverFriendly: true
+  },
+  {
+    id: REC_MOS,
+    name: 'Mos',
+    minutes: 30,
+    lines: [
+      [
+        ING_POTATIS,
+        1000
+      ],
+      [
+        ING_MJOLK,
+        200
+      ],
+      [
+        ING_SMOR,
+        50
+      ]
+    ],
+    isSide: true
   }
 ]
 
@@ -839,6 +913,20 @@ const SIDES: Record<string, PreferredSide[]> = {
   ],
   [REC_PYTTIPANNA]: [
     sallad(true)
+  ],
+  [REC_JERK_PORK]: [
+    {
+      kind: 'recipe',
+      recipeId: REC_COLESLAW,
+      always: true,
+      servings: 5
+    },
+    {
+      kind: 'recipe',
+      recipeId: REC_MOS,
+      always: true,
+      servings: 3
+    }
   ],
   [REC_FISKGRATANG]: [
     sallad(false),

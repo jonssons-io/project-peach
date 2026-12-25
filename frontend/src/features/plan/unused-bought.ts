@@ -94,7 +94,7 @@ export function useUnusedBought(): UnusedBought | null {
 }
 
 /** "Kycklinggryta (tis 15 dec)", "A (…) och B (…)", "A, B och C". */
-function joinSwedish(parts: string[]): string {
+export function joinSwedish(parts: string[]): string {
   return new Intl.ListFormat('sv', {
     type: 'conjunction'
   }).format(parts)

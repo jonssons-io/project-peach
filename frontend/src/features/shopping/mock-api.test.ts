@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PlanSide } from '@/api/generated/types.gen'
 import { ING_BROCCOLI, ING_GRADDE, ING_TORTILLA } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
@@ -16,6 +16,16 @@ import {
 } from './mock-api'
 
 const { ingredients } = seedData()
+
+// The plan below has fixed days, so today is its first day whenever the tests
+// run: the lists depend on which shopping days are left.
+beforeEach(() => {
+  vi.setSystemTime(new Date(2026, 11, 20, 12))
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 function recipe(id: string, lines: Recipe['lines']): Recipe {
   return {
@@ -248,7 +258,8 @@ describe('buildShoppingLists', () => {
         kind: 'recipe',
         recipeId: 'salad',
         always: true,
-        servings: 8
+        servings: 8,
+        leftovers: false
       }
     ]
     second.dinner.sides = [
@@ -256,7 +267,8 @@ describe('buildShoppingLists', () => {
         kind: 'ingredient',
         ingredientId: ING_TORTILLA,
         always: true,
-        amount: null
+        amount: null,
+        leftovers: false
       }
     ]
     const [big] = buildShoppingLists({
@@ -646,7 +658,8 @@ describe('items without an amount and lists without a plan (#289)', () => {
     kind: 'ingredient' as const,
     ingredientId: ING_BROCCOLI,
     always: true,
-    amount: null
+    amount: null,
+    leftovers: false
   }
   const dinner = (recipeId: string, sides: PlanSide[] = []) => ({
     recipeId,

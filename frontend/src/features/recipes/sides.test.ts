@@ -66,8 +66,12 @@ describe('a side with its main (#338)', () => {
   it('is answered with what the day makes of it, to 4 decimals (#337)', () => {
     expect(planSide(coleslaw(5), main(3), 4)).toEqual({
       ...coleslaw(5),
-      servings: 6.6667
+      servings: 6.6667,
+      leftovers: false
     })
-    expect(planSide(broccoli(null), main(4), 2)).toEqual(broccoli(null))
+    expect(planSide(broccoli(null), main(4), 2, true)).toEqual({
+      ...broccoli(null),
+      leftovers: true
+    })
   })
 })
