@@ -146,7 +146,10 @@
       "proteinFamilyLabel": "Samma proteinfamilj",
       "proteinFamilyInfo": "Bacon och fläskfilé hör båda till fläsk och räknas som samma familj.",
       "proteinFamilyAssistive": "T.ex. fläsk",
-      "recipeLabel": "Samma recept"
+      "recipeLabel": "Samma recept",
+      "favouriteLabel": "Samma favorit",
+      "favouriteAssistive": "Gäller i stället för samma recept. 0 = när som helst",
+      "favouriteInfo": "Favoriter är recepten med ett hjärta. Gränserna för samma protein och proteinfamilj gäller dem också."
     },
     "shopping": {
       "title": "Handling",
@@ -858,7 +861,9 @@
       "cook": "Laga",
       "cookLabel": "Laga {{name}}",
       "take": "Ta {{servings}} port. från frysen",
-      "takeLabel": "Ta {{servings}} port. {{name}} från frysen"
+      "takeLabel": "Ta {{servings}} port. {{name}} från frysen",
+      "favourite": "Favorit",
+      "favouritesFilter": "Favoriter ({{recipes}})"
     },
     "recipeDrawer": {
       "titleFallback": "Recept",
@@ -1047,7 +1052,8 @@
     "tags": {
       "leftoverFriendly": "Restvänlig",
       "freezable": "Går att frysa",
-      "side": "Tillbehör"
+      "side": "Tillbehör",
+      "favourite": "Favorit"
     },
     "newIngredientOption": {
       "named": "Lägg till ”{{name}}” som ny ingrediens",
@@ -1073,7 +1079,9 @@
       "noMatches": "Inga recept matchar sökningen.",
       "mains": "Huvudrätter",
       "sides": "Tillbehör",
-      "importFromLink": "Importera från länk"
+      "importFromLink": "Importera från länk",
+      "favourites": "Favoriter",
+      "noFavourites": "Inga favoriter här. Markera ett recept som favorit med hjärtat, eller ändra sökningen."
     },
     "list": {
       "minutesLong": "{{minutes}} minuter",
@@ -1091,7 +1099,9 @@
       "freeze": "Lägg i frysen",
       "freezeLabel": "Lägg receptet i frysen som färdig rätt",
       "editRecipe": "Redigera receptet",
-      "removeRecipe": "Ta bort receptet"
+      "removeRecipe": "Ta bort receptet",
+      "favourite": "Favorit",
+      "favouriteFailed": "Det gick inte att spara favoriten."
     },
     "view": {
       "servingsLabel": "portioner",
@@ -1189,6 +1199,11 @@
         "assistiveText": "Från start till servering",
         "info": "Planeringen jämför den med hur mycket tid ni har att laga mat varje dag.",
         "invalid": "Ange minuter, {{min}}–{{max}}."
+      },
+      "favourite": {
+        "label": "Favorit",
+        "assistiveText": "En rätt ni gärna äter oftare",
+        "info": "Favoriter har en egen gräns i inställningarna för hur snart de får komma tillbaka."
       },
       "leftoverFriendly": {
         "label": "Restvänlig",

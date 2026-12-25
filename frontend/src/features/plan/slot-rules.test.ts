@@ -78,6 +78,7 @@ function recipe(
     leftoverFriendly: false,
     freezable: false,
     isSide: false,
+    favourite: false,
     sides: [],
     specialTags,
     mainProteinIngredientId: proteinId,
@@ -275,6 +276,60 @@ describe('the slot-emptying rules', () => {
       null,
       'soup'
     ])
+  })
+
+  it('spaces a favourite by the favourite gap, shorter, longer or 0 (#330)', () => {
+    const planned = (favourite: boolean, gap: number) =>
+      generate(
+        [
+          {
+            ...recipe('soup', 20, null),
+            favourite
+          }
+        ],
+        {
+          lastDay: '2026-12-16',
+          settings: {
+            recipeGapDays: 2,
+            favouriteRecipeGapDays: gap
+          }
+        }
+      ).map((d) => d.dinner?.recipeId ?? null)
+    expect(planned(true, 0)).toEqual([
+      'soup',
+      'soup',
+      'soup'
+    ])
+    expect(planned(true, 3)).toEqual([
+      'soup',
+      null,
+      null
+    ])
+    // Any other recipe keeps the recipe gap.
+    expect(planned(false, 0)).toEqual([
+      'soup',
+      null,
+      'soup'
+    ])
+  })
+
+  it('still spaces a favourite by its protein (#330)', () => {
+    const days = generate(
+      [
+        {
+          ...recipe('bacon', 20, ING_BACON),
+          favourite: true
+        }
+      ],
+      {
+        lastDay: '2026-12-15',
+        settings: {
+          favouriteRecipeGapDays: 0,
+          proteinGapDays: 7
+        }
+      }
+    )
+    expect(days[1].dinner).toBeNull()
   })
 
   it('rules nothing out with a gap of one day', () => {

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   CircleCheckIcon,
+  HeartIcon,
   SearchIcon,
   SnowflakeIcon,
   TriangleAlertIcon
@@ -59,6 +60,9 @@ const NO_PROTEIN = 'none'
  * other day has claimed (#69).
  */
 const IN_FREEZER = 'unclaimed'
+
+/** A favourite's filled heart, as on the recipes page (#327). */
+const FAVOURITE_HEART = 'fill-current text-rose-600 dark:text-rose-400'
 
 const collator = new Intl.Collator('sv')
 
@@ -256,6 +260,7 @@ function CandidateList({
   const [search, setSearch] = useState('')
   const [protein, setProtein] = useState('')
   const [readyMade, setReadyMade] = useState(false)
+  const [favouritesOnly, setFavouritesOnly] = useState(false)
 
   // A day outside a plan can't eat ready-made boxes: that needs a condition
   // on a day of the plan.
@@ -333,10 +338,12 @@ function CandidateList({
   const locked = !plan && (events.isPending || !!blockingEvent)
 
   const query = search.trim().toLocaleLowerCase('sv')
+  const favourites = rows.filter((row) => row.recipe.favourite).length
   const withBoxes = rows.filter((row) => boxes.has(row.recipe.id)).length
   const shown = rows.filter(
     (row) =>
       (!readyMade || boxes.has(row.recipe.id)) &&
+      (!favouritesOnly || row.recipe.favourite) &&
       (query === '' ||
         row.recipe.name.toLocaleLowerCase('sv').includes(query)) &&
       (protein === '' ||
@@ -430,22 +437,42 @@ function CandidateList({
         </Field>
       </div>
 
-      {withBoxes > 0 || readyMade ? (
-        <div className="shrink-0 border-b px-4 py-3">
-          <Button
-            variant="outline"
-            size="sm"
-            aria-pressed={readyMade}
-            className={cn(
-              readyMade && 'border-sky-500/60 bg-sky-500/15 hover:bg-sky-500/20'
-            )}
-            onClick={() => setReadyMade((on) => !on)}
-          >
-            <SnowflakeIcon className={FROZEN_TEXT} />
-            {t('planForms.slotPicker.readyMadeFilter', {
-              recipes: withBoxes
-            })}
-          </Button>
+      {favourites > 0 || favouritesOnly || withBoxes > 0 || readyMade ? (
+        <div className="flex shrink-0 flex-wrap gap-2 border-b px-4 py-3">
+          {favourites > 0 || favouritesOnly ? (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-pressed={favouritesOnly}
+              className={cn(
+                favouritesOnly &&
+                  'border-rose-500/60 bg-rose-500/15 hover:bg-rose-500/20'
+              )}
+              onClick={() => setFavouritesOnly((on) => !on)}
+            >
+              <HeartIcon className={FAVOURITE_HEART} />
+              {t('planForms.slotPicker.favouritesFilter', {
+                recipes: favourites
+              })}
+            </Button>
+          ) : null}
+          {withBoxes > 0 || readyMade ? (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-pressed={readyMade}
+              className={cn(
+                readyMade &&
+                  'border-sky-500/60 bg-sky-500/15 hover:bg-sky-500/20'
+              )}
+              onClick={() => setReadyMade((on) => !on)}
+            >
+              <SnowflakeIcon className={FROZEN_TEXT} />
+              {t('planForms.slotPicker.readyMadeFilter', {
+                recipes: withBoxes
+              })}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -583,6 +610,17 @@ function CandidateRow({
         <span className="min-w-0 break-words font-medium text-sm">
           <span aria-hidden="true">{emoji} </span>
           {recipe.name}
+          {recipe.favourite ? (
+            <>
+              <HeartIcon
+                aria-hidden="true"
+                className={cn('ml-1.5 inline size-3.5', FAVOURITE_HEART)}
+              />
+              <span className="sr-only">
+                {` ${t('planForms.slotPicker.favourite')}`}
+              </span>
+            </>
+          ) : null}
         </span>
         <span className="shrink-0 text-muted-foreground text-xs">
           {placing

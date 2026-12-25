@@ -5,6 +5,7 @@ import {
   ClockIcon,
   EllipsisVerticalIcon,
   ExternalLinkIcon,
+  HeartIcon,
   PencilIcon,
   Trash2Icon,
   XIcon
@@ -33,11 +34,13 @@ import {
   recipeQueryOptions,
   recipesQueryOptions,
   sideKey,
-  useDeleteRecipe
+  useDeleteRecipe,
+  useSaveRecipe
 } from './api'
 import { recipeDeleteErrorMessage } from './labels'
 import { recipeProtein } from './protein'
 import {
+  FavouriteIcon,
   RecipeProteinInfo,
   RecipeTagIcons,
   SideIcon,
@@ -205,6 +208,7 @@ export function RecipePane({
       }
       actions={
         <>
+          <FavouriteToggle recipe={recipe.data} />
           {/* Phones: one menu, to leave room for the name. */}
           <span className="lg:hidden">
             <DropdownMenu>
@@ -317,6 +321,52 @@ export function RecipePane({
         }
       />
     </PaneFrame>
+  )
+}
+
+/**
+ * Hearts or un-hearts the recipe at once (#327). It shows the new state while
+ * it saves, and goes back, saying so, if the save fails.
+ */
+function FavouriteToggle({ recipe }: { recipe: Recipe }) {
+  const { t } = useTranslation()
+  const save = useSaveRecipe()
+  const favourite =
+    (save.isPending ? save.variables.input.favourite : recipe.favourite) ??
+    false
+  return (
+    <>
+      {save.isError ? (
+        <span
+          role="alert"
+          className="text-destructive text-xs"
+        >
+          {t('recipes.pane.favouriteFailed')}
+        </span>
+      ) : null}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={t('recipes.pane.favourite')}
+        aria-pressed={favourite}
+        title={t('recipes.pane.favourite')}
+        // Not `disabled`, which would drop the keyboard focus.
+        aria-disabled={save.isPending}
+        onClick={() => {
+          if (save.isPending) return
+          const { id, ...input } = recipe
+          save.mutate({
+            id,
+            input: {
+              ...input,
+              favourite: !recipe.favourite
+            }
+          })
+        }}
+      >
+        {favourite ? <FavouriteIcon /> : <HeartIcon />}
+      </Button>
+    </>
   )
 }
 

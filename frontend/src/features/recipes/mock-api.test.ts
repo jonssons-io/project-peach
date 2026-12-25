@@ -77,4 +77,28 @@ describe('the recipe mock', () => {
     )
     expect(sides.status).toBe(422)
   })
+
+  it('saves favourite, false or as saved when the body leaves it out (#328)', async () => {
+    const handle = createRecipeMockHandler()
+    const { favourite: _left, ...without } = input('Tacos')
+    const created = await (await send(handle, post(without))).json()
+    expect(created.favourite).toBe(false)
+    const update = async (body: object) =>
+      (
+        await send(
+          handle,
+          new Request(url(`/${created.id}`), {
+            method: 'PUT',
+            body: JSON.stringify(body)
+          })
+        )
+      ).json()
+    const hearted = await update({
+      ...without,
+      favourite: true
+    })
+    expect(hearted.favourite).toBe(true)
+    // An app from before the field doesn't take the heart away.
+    expect((await update(without)).favourite).toBe(true)
+  })
 })

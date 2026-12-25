@@ -365,6 +365,7 @@ type RecipeSeed = {
   leftoverFriendly?: boolean
   freezable?: boolean
   isSide?: boolean
+  favourite?: boolean
   emoji?: string | null
 }
 
@@ -425,6 +426,7 @@ const RECIPES: RecipeSeed[] = [
   {
     id: REC_CARBONARA,
     name: 'Pasta carbonara',
+    favourite: true,
     minutes: 20,
     lines: [
       [
@@ -449,6 +451,7 @@ const RECIPES: RecipeSeed[] = [
   {
     id: REC_TACOS,
     name: 'Tacos',
+    favourite: true,
     minutes: 30,
     lines: [
       [
@@ -843,6 +846,7 @@ export const demoRecipes: Recipe[] = RECIPES.map((seed) => ({
   leftoverFriendly: seed.leftoverFriendly ?? false,
   freezable: seed.freezable ?? false,
   isSide: seed.isSide ?? false,
+  favourite: seed.favourite ?? false,
   sides: SIDES[seed.id] ?? [],
   specialTags: [],
   mainProteinIngredientId: seed.protein ?? null,
