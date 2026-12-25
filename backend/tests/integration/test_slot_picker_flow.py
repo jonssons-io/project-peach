@@ -18,7 +18,7 @@ from app.weekdays import WEEKDAYS
 from tests.conftest import mint_local_token
 from tests.integration.live_api_utils import base_url, request
 from tests.integration.test_plan_sides_flow import Kitchen
-from tests.integration.test_plans_flow import _active_plan, _period, _protein, _put_settings, _query
+from tests.integration.test_plans_flow import _active_plan, _period, _protein, _put_settings, _query, _serve
 
 
 @pytest.fixture
@@ -96,12 +96,7 @@ def _plan(org_id: str, kitchen: Kitchen, today: date) -> uuid.UUID:
         },
     )
     _query("UPDATE plan_days SET no_suitable_reasons = '[]' WHERE plan_id = $1 AND day = $2", plan_id, today)
-    _query(
-        "UPDATE plan_days SET side_ingredient_id = $1 WHERE plan_id = $2 AND day = $3",
-        uuid.UUID(kitchen.ingredients["Broccoli"]),
-        plan_id,
-        today + timedelta(days=1),
-    )
+    _serve(plan_id, today + timedelta(days=1), kitchen.side("Broccoli"))
     return plan_id
 
 

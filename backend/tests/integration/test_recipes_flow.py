@@ -594,7 +594,7 @@ def _recipe_side(recipe: dict) -> dict:
 
 
 def _answered(side: dict) -> dict:
-    """A side as the API answers it. TODO(#337): the stored values."""
+    """A side sent in the old form, as the API answers it: varied, and with no amount or servings of its own."""
     return {**side, "always": False, "amount" if side["kind"] == "ingredient" else "servings": None}
 
 

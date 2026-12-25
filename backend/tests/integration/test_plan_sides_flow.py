@@ -15,7 +15,7 @@ import pytest
 
 from tests.conftest import mint_local_token
 from tests.integration.live_api_utils import base_url, request
-from tests.integration.test_plans_flow import _active_plan, _dinners, _period, _query
+from tests.integration.test_plans_flow import _active_plan, _dinners, _period, _query, _serve
 
 
 @pytest.fixture
@@ -68,7 +68,7 @@ class Kitchen:
         return self.ingredients[name]
 
     def recipe_body(self, name: str, lines: list[str], *, is_side: bool = False, sides: list[str] = ()) -> dict:
-        """`sides` names ingredients or side recipes made earlier."""
+        """`sides` names ingredients or side recipes made earlier, or are whole sides with their amounts."""
         return {
             "name": name,
             "servings": 4,
@@ -82,7 +82,7 @@ class Kitchen:
             "mainProteinIngredientId": None,
             "emoji": None,
             "isSide": is_side,
-            "sides": [self.side(side) for side in sides],
+            "sides": [side if isinstance(side, dict) else self.side(side) for side in sides],
         }
 
     def recipe(self, name: str, lines: list[str], **kwargs) -> str:
@@ -121,14 +121,8 @@ def _plan_with_pork_today(org_id: str, kitchen: Kitchen, today: date, side: str 
         },
     )
     if side is not None:
-        chosen = kitchen.side(side)
-        _query(
-            "UPDATE plan_days SET side_ingredient_id = $1, side_recipe_id = $2"
-            " WHERE plan_id = $3 AND recipe_name IS NOT NULL",
-            None if "ingredientId" not in chosen else uuid.UUID(chosen["ingredientId"]),
-            None if "recipeId" not in chosen else uuid.UUID(chosen["recipeId"]),
-            plan_id,
-        )
+        for day in (today - timedelta(days=1), today):
+            _serve(plan_id, day, kitchen.side(side))
     return plan_id
 
 
@@ -358,8 +352,7 @@ def test_deleting_a_side_recipe_clears_it_from_the_plan_days(client, household, 
     resp = request(client, "DELETE", f"/api/v1/recipes/{kitchen.recipes['Coleslaw']}", headers=headers)
 
     assert resp.status_code == 204, resp.text
-    rows = _query("SELECT side_recipe_id FROM plan_days WHERE plan_id = $1 ORDER BY day", plan_id)
-    assert [row["side_recipe_id"] for row in rows] == [None, None, None]
+    assert _query("SELECT 1 FROM plan_day_sides WHERE plan_id = $1", plan_id) == []
     assert _current_sides(client, headers) == [None, None, None]
 
 
@@ -375,8 +368,7 @@ def test_an_ingredient_side_no_main_lists_can_be_deleted_although_a_plan_day_has
     resp = request(client, "DELETE", f"/api/v1/ingredients/{broccoli}", headers=headers)
 
     assert resp.status_code == 204, resp.text
-    rows = _query("SELECT side_ingredient_id FROM plan_days WHERE plan_id = $1 ORDER BY day", plan_id)
-    assert [row["side_ingredient_id"] for row in rows] == [None, None, None]
+    assert _query("SELECT 1 FROM plan_day_sides WHERE plan_id = $1", plan_id) == []
 
 
 def test_deleting_the_main_empties_todays_dinner_with_its_side(client, household, kitchen, today):
@@ -387,7 +379,9 @@ def test_deleting_the_main_empties_todays_dinner_with_its_side(client, household
 
     assert resp.status_code == 204, resp.text
     rows = _query(
-        "SELECT recipe_id, recipe_name, side_ingredient_id FROM plan_days WHERE plan_id = $1 ORDER BY day", plan_id
+        "SELECT d.recipe_id, d.recipe_name, s.ingredient_id FROM plan_days d"
+        " LEFT JOIN plan_day_sides s USING (plan_id, day) WHERE d.plan_id = $1 ORDER BY d.day",
+        plan_id,
     )
     # Yesterday keeps its dinner by name, and its side reads as null: there's no recipe to list it.
     assert [tuple(row) for row in rows] == [
@@ -396,3 +390,168 @@ def test_deleting_the_main_empties_todays_dinner_with_its_side(client, household
         (None, None, None),
     ]
     assert _current_sides(client, headers) == [None, None, None]
+
+
+# ───────── Several sides (#337) ─────────
+
+
+@pytest.fixture
+def jerk_pork(kitchen) -> Kitchen:
+    """Jerk Pork: always with Coleslaw for 6 (the recipe is for 4), and one of 400 g broccoli and rice."""
+    kitchen.recipe(
+        "Jerk Pork",
+        ["Salt"],
+        sides=[
+            {**kitchen.side("Broccoli"), "always": False, "amount": 400},
+            {**kitchen.side("Coleslaw"), "always": True, "servings": 6},
+            {**kitchen.side("Ris"), "always": False, "amount": 300},
+        ],
+    )
+    return kitchen
+
+
+def _jerk_pork_plan(org_id: str, kitchen: Kitchen, today: date, *sides: str) -> uuid.UUID:
+    """An active plan with Jerk Pork today, with these sides, and two days without a dinner."""
+    days = {today: kitchen.recipes["Jerk Pork"], today + timedelta(days=1): None, today + timedelta(days=2): None}
+    plan_id = _active_plan(org_id, days)
+    _serve(plan_id, today, *(kitchen.side(side) for side in sides))
+    return plan_id
+
+
+def _names(kitchen: Kitchen, dinner: dict | None) -> list[str] | None:
+    """The names of a dinner's sides, in order."""
+    if dinner is None:
+        return None
+    known = {recipe_id: name for name, recipe_id in kitchen.recipes.items()}
+    known |= {ingredient_id: name for name, ingredient_id in kitchen.ingredients.items()}
+    return [known[side.get("recipeId") or side["ingredientId"]] for side in dinner["sides"]]
+
+
+def test_the_planner_serves_every_always_side_and_one_varied(client, household, jerk_pork, today):
+    _, headers = household
+    request(client, "DELETE", f"/api/v1/recipes/{jerk_pork.recipes['Fläskfilé']}", headers=headers)
+
+    draft = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(today, today)).json()
+
+    [dinner] = _dinners(draft)
+    assert dinner["recipeName"] == "Jerk Pork"
+    assert _names(jerk_pork, dinner) in (["Coleslaw", "Broccoli"], ["Coleslaw", "Ris"])
+    assert dinner["side"] == jerk_pork.side(_names(jerk_pork, dinner)[1])
+
+
+def test_a_days_sides_are_replaced_as_a_set_and_scaled(client, household, jerk_pork, today):
+    org_id, headers = household
+    plan_id = _jerk_pork_plan(org_id, jerk_pork, today, "Coleslaw", "Broccoli")
+    _query("UPDATE plan_days SET servings = 2 WHERE plan_id = $1 AND day = $2", plan_id, today)
+    path = f"{_side_path(plan_id, today)}s"
+
+    both = [jerk_pork.side("Ris"), jerk_pork.side("Coleslaw")]
+    resp = request(client, "PUT", path, headers=headers, json={"sides": both})
+
+    assert resp.status_code == 200, resp.text
+    assert _dinners(resp.json())[0]["sides"] == [
+        {**jerk_pork.side("Coleslaw"), "always": True, "servings": 3},
+        {**jerk_pork.side("Ris"), "always": False, "amount": 150},
+    ]
+    two_varied = request(
+        client,
+        "PUT",
+        path,
+        headers=headers,
+        json={"sides": [jerk_pork.side("Ris"), jerk_pork.side("Broccoli")]},
+    )
+    assert two_varied.status_code == 422, two_varied.text
+    none = request(client, "PUT", path, headers=headers, json={"sides": []})
+    assert none.status_code == 200, none.text
+    assert _dinners(none.json())[0]["sides"] == []
+
+
+def test_two_varied_sides_after_a_recipe_edit_can_go_one_at_a_time(client, household, jerk_pork, today):
+    org_id, headers = household
+    plan_id = _jerk_pork_plan(org_id, jerk_pork, today, "Coleslaw", "Broccoli")
+    sides = [
+        {**jerk_pork.side("Broccoli"), "always": False, "amount": 400},
+        {**jerk_pork.side("Coleslaw"), "always": False, "servings": 6},
+    ]
+    jerk_pork.update_recipe("Jerk Pork", ["Salt"], sides=sides)
+    current = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"]
+    assert _names(jerk_pork, _dinners(current)[0]) == ["Broccoli", "Coleslaw"]
+
+    path = f"{_side_path(plan_id, today)}s"
+    resp = request(client, "PUT", path, headers=headers, json={"sides": [jerk_pork.side("Coleslaw")]})
+
+    assert resp.status_code == 200, resp.text
+    assert _names(jerk_pork, _dinners(resp.json())[0]) == ["Coleslaw"]
+
+
+def test_a_swap_moves_every_side_and_clearing_the_day_removes_them(client, household, jerk_pork, today):
+    org_id, headers = household
+    plan_id = _jerk_pork_plan(org_id, jerk_pork, today, "Coleslaw", "Broccoli")
+    tomorrow = today + timedelta(days=1)
+
+    swapped = request(
+        client,
+        "POST",
+        f"/api/v1/plans/{plan_id}/swap",
+        headers=headers,
+        json={"from": today.isoformat(), "to": tomorrow.isoformat()},
+    )
+
+    assert swapped.status_code == 200, swapped.text
+    assert [_names(jerk_pork, dinner) for dinner in _dinners(swapped.json())] == [None, ["Coleslaw", "Broccoli"], None]
+    cleared = request(client, "DELETE", f"/api/v1/plans/{plan_id}/days/{tomorrow.isoformat()}/dinner", headers=headers)
+    assert cleared.status_code == 200, cleared.text
+    assert _query("SELECT 1 FROM plan_day_sides WHERE plan_id = $1", plan_id) == []
+
+
+def test_confirming_a_draft_moves_every_side_into_the_active_plan(client, household, jerk_pork, today):
+    org_id, headers = household
+    request(client, "DELETE", f"/api/v1/recipes/{jerk_pork.recipes['Fläskfilé']}", headers=headers)
+    _jerk_pork_plan(org_id, jerk_pork, today, "Coleslaw", "Broccoli")
+    later = today + timedelta(days=20)
+    draft = request(client, "POST", "/api/v1/plans", headers=headers, json=_period(later, later)).json()
+    drafted = _names(jerk_pork, _dinners(draft)[0])
+    assert len(drafted) == 2
+
+    confirmed = request(client, "POST", f"/api/v1/plans/{draft['id']}/confirm", headers=headers)
+
+    assert confirmed.status_code == 200, confirmed.text
+    by_day = {day["date"]: _names(jerk_pork, day["dinner"]) for day in confirmed.json()["days"]}
+    assert by_day[later.isoformat()] == drafted
+    assert by_day.get(today.isoformat(), ["Coleslaw", "Broccoli"]) == ["Coleslaw", "Broccoli"]
+
+
+def test_deleting_a_side_recipe_leaves_the_days_other_sides(client, household, jerk_pork, today):
+    org_id, headers = household
+    _jerk_pork_plan(org_id, jerk_pork, today, "Coleslaw", "Broccoli")
+
+    resp = request(client, "DELETE", f"/api/v1/recipes/{jerk_pork.recipes['Coleslaw']}", headers=headers)
+
+    assert resp.status_code == 204, resp.text
+    current = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"]
+    assert _names(jerk_pork, _dinners(current)[0]) == ["Broccoli"]
+
+
+def test_a_save_in_the_old_form_keeps_always_servings_and_amount(client, household, jerk_pork):
+    _, headers = household
+    path = f"/api/v1/recipes/{jerk_pork.recipes['Jerk Pork']}"
+    before = request(client, "GET", path, headers=headers).json()
+
+    jerk_pork.update_recipe("Jerk Pork", ["Salt"], sides=["Broccoli", "Coleslaw", "Ris"])
+
+    assert request(client, "GET", path, headers=headers).json()["sides"] == before["sides"]
+
+
+def test_a_side_with_an_amount_keeps_the_ingredients_base_unit(client, household, jerk_pork):
+    _, headers = household
+    broccoli = next(
+        ingredient
+        for ingredient in request(client, "GET", "/api/v1/ingredients", headers=headers).json()
+        if ingredient["name"] == "Broccoli"
+    )
+    body = {key: value for key, value in broccoli.items() if key != "id"} | {"baseUnit": "pieces"}
+
+    resp = request(client, "PUT", f"/api/v1/ingredients/{broccoli['id']}", headers=headers, json=body)
+
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["code"] == "unitInUse"

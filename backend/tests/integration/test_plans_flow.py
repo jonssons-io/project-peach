@@ -100,6 +100,20 @@ def _period(first: date, last: date) -> dict:
     return {"firstDay": first.isoformat(), "lastDay": last.isoformat()}
 
 
+def _serve(plan_id, day: date, *sides: dict) -> None:
+    """Give a stored day exactly these sides, each `{"kind": ..., "ingredientId" or "recipeId": ...}`."""
+    _query("DELETE FROM plan_day_sides WHERE plan_id = $1 AND day = $2", plan_id, day)
+    for side in sides:
+        _query(
+            "INSERT INTO plan_day_sides (plan_id, day, household_id, ingredient_id, side_recipe_id)"
+            " SELECT plan_id, day, household_id, $3, $4 FROM plan_days WHERE plan_id = $1 AND day = $2",
+            plan_id,
+            day,
+            uuid.UUID(side["ingredientId"]) if "ingredientId" in side else None,
+            uuid.UUID(side["recipeId"]) if "recipeId" in side else None,
+        )
+
+
 def _active_plan(org_id: str, days: dict[date, str | None]) -> uuid.UUID:
     """An active plan written straight to the database, such as one confirmed on earlier days."""
     first, last = min(days), max(days)

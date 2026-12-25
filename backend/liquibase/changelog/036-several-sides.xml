@@ -13,7 +13,8 @@
             side recipe has servings and a plain ingredient has an amount, both for the main's base servings. servings
             null means as many as the main's. Every existing side becomes varied, a side recipe at the main's
             servings and a plain ingredient without an amount, which is how they work today. amount null stays
-            possible for those until the household has set one; the API doesn't accept it for a new side.
+            possible for those until the household has set one. For a new side the API accepts it only from the
+            frontend that doesn't know amounts yet.
 
             plan_day_sides: the sides of a planned dinner, one row for each, in place of plan_days.side_ingredient_id
             and side_recipe_id. Only which sides the day has is stored: whether each is always served, its amount and

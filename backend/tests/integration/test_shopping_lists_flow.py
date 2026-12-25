@@ -27,7 +27,7 @@ from app.services.deps import plan_service_for
 from app.weekdays import WEEKDAYS
 from tests.integration.live_api_utils import base_url, request
 from tests.integration.test_freezer_planning_flow import client, household, today  # noqa: F401 (fixtures)
-from tests.integration.test_plans_flow import _active_plan, _put_settings, _query
+from tests.integration.test_plans_flow import _active_plan, _put_settings, _query, _serve
 
 LISTS = "/api/v1/shopping-lists"
 DAYS = "/api/v1/plans/days"
@@ -117,12 +117,8 @@ class Kitchen:
             uuid.UUID(self.ingredients[ingredient]),
             self.today + timedelta(days=offset),
         )
-        _query(
-            "UPDATE plan_days SET side_ingredient_id = $3 WHERE plan_id = $1 AND day = $2",
-            plan_id,
-            self.today + timedelta(days=offset),
-            uuid.UUID(self.ingredients[ingredient]),
-        )
+        side = {"kind": "ingredient", "ingredientId": self.ingredients[ingredient]}
+        _serve(plan_id, self.today + timedelta(days=offset), side)
 
     def pack(self, ingredient: str, size: int) -> str:
         return self._post("/api/v1/freezer-packs", {"ingredientId": self.ingredients[ingredient], "size": size})["id"]
@@ -286,12 +282,8 @@ def test_amounts_follow_the_dinners_servings_and_a_side_recipe_adds_its_lines(cl
     org_id, headers = household
     plan_id = kitchen.plan(org_id, {0: "Soppa", 1: "Gryta med sallad"})
     # Soppa is for 2: 4 servings double it. The second dinner is cooked for 6: the side recipe is for 2, so it triples.
-    _query(
-        "UPDATE plan_days SET servings = 6, side_recipe_id = $3 WHERE plan_id = $1 AND day = $2",
-        plan_id,
-        today + timedelta(days=1),
-        uuid.UUID(kitchen.recipes["Sallad"]),
-    )
+    _query("UPDATE plan_days SET servings = 6 WHERE plan_id = $1 AND day = $2", plan_id, today + timedelta(days=1))
+    _serve(plan_id, today + timedelta(days=1), {"kind": "recipe", "recipeId": kitchen.recipes["Sallad"]})
     _settle(org_id)
 
     big = _lists(client, headers)[0]

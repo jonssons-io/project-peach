@@ -768,7 +768,7 @@ def test_a_plain_side_stored_without_an_amount_may_stay_without_one(
 @pytest.mark.parametrize(
     ("before", "side"),
     [
-        ((), NO_AMOUNT),
+        ((), {**NO_AMOUNT, "always": False}),
         ((), {**NO_AMOUNT, "always": False, "amount": None}),
         (STORED_SIDES[:1], {**NO_AMOUNT, "always": True}),
         (STORED_SIDES[:1], {**NO_AMOUNT, "always": True, "amount": None}),
@@ -786,8 +786,24 @@ def test_a_plain_side_that_is_new_or_had_an_amount_needs_one(
     mock_recipe_repository.update.assert_not_awaited()
 
 
+@pytest.mark.parametrize("sent", [{}, {"amount": None}, {"amount": 400}])
+def test_a_new_plain_side_in_the_old_form_may_lack_an_amount(
+    client, mock_recipe_repository, local_auth_header, local_org_id, sent
+):
+    amount = Decimal(400) if sent.get("amount") else None
+    fields = (MainSide(IngredientSideFields(ingredient_id=BROCCOLI_ID), amount=amount),)
+    mock_recipe_repository.create.return_value = stored(sides=fields)
+
+    resp = client.post("/api/v1/recipes", json=recipe_body(sides=[NO_AMOUNT | sent]), headers=local_auth_header)
+
+    assert resp.status_code == 201, resp.text
+    mock_recipe_repository.create.assert_awaited_once_with(local_org_id, replace(FIELDS, sides=fields))
+
+
 def test_a_new_recipe_needs_an_amount_for_a_plain_side(client, mock_recipe_repository, local_auth_header):
-    resp = client.post("/api/v1/recipes", json=recipe_body(sides=[NO_AMOUNT]), headers=local_auth_header)
+    resp = client.post(
+        "/api/v1/recipes", json=recipe_body(sides=[{**NO_AMOUNT, "always": True}]), headers=local_auth_header
+    )
 
     assert resp.status_code == 422
     mock_recipe_repository.create.assert_not_awaited()

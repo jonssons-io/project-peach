@@ -172,7 +172,7 @@ def merge_sides(
 
     Two exceptions for the frontend that doesn't know the new fields yet, removed once it does (#338):
     - A side sent without `always` is in the old form. It keeps what the recipe has stored for it, whatever else is
-      sent, and a new one is varied.
+      sent. A new one is varied, and a plain ingredient may then have no amount: today's form can't ask for it.
     - An ingredient the recipe already has without an amount may stay without one.
     """
     known = {side.side: side for side in stored}
@@ -187,7 +187,7 @@ def merge_sides(
         if isinstance(sent, RecipeSideInput):
             merged.append(MainSide(side=side, always=always, servings=sent.servings))
             continue
-        if sent.amount is None and (before is None or before.amount is not None):
+        if sent.amount is None and sent.always is not None and (before is None or before.amount is not None):
             raise unprocessable(SIDE_WITHOUT_AMOUNT.format(index=index))
         # From the float's shortest form, as for a line's amount.
         amount = None if sent.amount is None else Decimal(repr(sent.amount))

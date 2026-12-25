@@ -1,4 +1,4 @@
-// TODO(#337): delete this file and its call in mocks.ts once the recipe and
+// TODO(#338): delete this file and its call in mocks.ts once the recipe and
 // plan mocks know several sides per dinner (#338). Until then it adds the
 // fields the contract requires to what they answer: every side is varied and
 // has no amount, and a dinner has at most the one side they picked.

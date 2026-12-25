@@ -20,6 +20,19 @@ export function behaviour(name: string, scenarios: () => void): void {
   describe(`${name} (${target.name})`, scenarios)
 }
 
+/**
+ * Scenarios the mock can't answer yet, run against the backend only. `until`
+ * is the ticket that teaches the mock and changes this to `behaviour`.
+ */
+export function backendBehaviour(
+  name: string,
+  until: string,
+  scenarios: () => void
+): void {
+  if (target === backendTarget) behaviour(name, scenarios)
+  else describe.skip(`${name} (the mock learns it in ${until})`, scenarios)
+}
+
 /** One scenario, in a household of its own. */
 export function scenario(
   name: string,
