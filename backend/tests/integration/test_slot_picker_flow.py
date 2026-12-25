@@ -149,7 +149,7 @@ def test_candidates_are_every_main_with_its_broken_rules_fewest_first_then_a_to_
     ]
     by_name = dict(zip([name for name, _ in _named(kitchen, candidates)], candidates, strict=True))
     assert by_name["Fläskgryta"]["brokenRules"] == [
-        {"rule": "weekdayTime", "maxMinutes": 40},
+        {"rule": "weekdayTime", "maxMinutes": 40, "side": None},
         {"rule": "proteinGap", "ingredientIds": [kitchen.ingredients["Fläskkarré"]]},
         {"rule": "proteinFamilyGap", "proteinFamilyIds": [kitchen.pork_family]},
         {"rule": "recipeGap"},
@@ -485,7 +485,7 @@ def test_a_days_limited_time_and_special_events_decide_its_candidates(client, ho
     # Every recipe takes 30 minutes or more, and only Kräftor has the tag.
     assert candidates[0] == ("Kräftor", ["limitedTime"])
     assert all(rules[:2] == ["limitedTime", "missingTag"] for _, rules in candidates[1:])
-    assert resp.json()[0]["brokenRules"] == [{"rule": "limitedTime", "maxMinutes": 20}]
+    assert resp.json()[0]["brokenRules"] == [{"rule": "limitedTime", "maxMinutes": 20, "side": None}]
     assert resp.json()[1]["brokenRules"][1] == {"rule": "missingTag", "tag": "kräftor"}
 
     placed = _place(client, headers, plan_id, day, kitchen.recipes["Kräftor"])

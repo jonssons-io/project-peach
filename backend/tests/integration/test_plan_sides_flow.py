@@ -402,9 +402,9 @@ def jerk_pork(kitchen) -> Kitchen:
         "Jerk Pork",
         ["Salt"],
         sides=[
-            {**kitchen.side("Broccoli"), "always": False, "amount": 400},
-            {**kitchen.side("Coleslaw"), "always": True, "servings": 6},
-            {**kitchen.side("Ris"), "always": False, "amount": 300},
+            {**kitchen.side("Broccoli"), "always": False, "amount": 400, "leftovers": False},
+            {**kitchen.side("Coleslaw"), "always": True, "servings": 6, "leftovers": False},
+            {**kitchen.side("Ris"), "always": False, "amount": 300, "leftovers": False},
         ],
     )
     return kitchen
@@ -450,8 +450,8 @@ def test_a_days_sides_are_replaced_as_a_set_and_scaled(client, household, jerk_p
 
     assert resp.status_code == 200, resp.text
     assert _dinners(resp.json())[0]["sides"] == [
-        {**jerk_pork.side("Coleslaw"), "always": True, "servings": 3},
-        {**jerk_pork.side("Ris"), "always": False, "amount": 150},
+        {**jerk_pork.side("Coleslaw"), "always": True, "servings": 3, "leftovers": False},
+        {**jerk_pork.side("Ris"), "always": False, "amount": 150, "leftovers": False},
     ]
     two_varied = request(
         client,
@@ -470,8 +470,8 @@ def test_two_varied_sides_after_a_recipe_edit_can_go_one_at_a_time(client, house
     org_id, headers = household
     plan_id = _jerk_pork_plan(org_id, jerk_pork, today, "Coleslaw", "Broccoli")
     sides = [
-        {**jerk_pork.side("Broccoli"), "always": False, "amount": 400},
-        {**jerk_pork.side("Coleslaw"), "always": False, "servings": 6},
+        {**jerk_pork.side("Broccoli"), "always": False, "amount": 400, "leftovers": False},
+        {**jerk_pork.side("Coleslaw"), "always": False, "servings": 6, "leftovers": False},
     ]
     jerk_pork.update_recipe("Jerk Pork", ["Salt"], sides=sides)
     current = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"]

@@ -235,7 +235,7 @@ def test_create_plan_flags_a_day_with_the_rules_that_emptied_it(
     assert days[1]["dinner"] is None
     assert days[1]["noSuitableOption"] == {
         "reasons": [
-            {"rule": "weekdayTime", "maxMinutes": 45},
+            {"rule": "weekdayTime", "maxMinutes": 45, "side": None},
             {"rule": "proteinGap", "ingredientIds": [str(bacon)]},
             {"rule": "proteinFamilyGap", "proteinFamilyIds": [str(pork)]},
             {"rule": "recipeGap"},
@@ -857,9 +857,9 @@ def test_a_dinner_shows_every_side_with_what_the_day_makes_of_it(client, local_a
     dinner = _day_14(resp.json())
     # The always served ones first, each group in the recipe's order: 3 portions cooked as 6 make 10 of the coleslaw.
     assert dinner["sides"] == [
-        {**_ref(MASH), "always": True, "servings": 6.0},
-        {**_ref(COLESLAW), "always": True, "servings": 10.0},
-        {**_ref(BROCCOLI), "always": False, "amount": 800.0},
+        {**_ref(MASH), "always": True, "servings": 6.0, "leftovers": False},
+        {**_ref(COLESLAW), "always": True, "servings": 10.0, "leftovers": False},
+        {**_ref(BROCCOLI), "always": False, "amount": 800.0, "leftovers": False},
     ]
     assert dinner["side"] == _ref(BROCCOLI)
 
@@ -872,8 +872,8 @@ def test_what_a_day_makes_can_be_fractional_and_a_side_without_an_amount_has_non
     )
 
     assert dinner["sides"] == [
-        {**_ref(COLESLAW), "always": True, "servings": 6.6667},
-        {**_ref(RICE), "always": False, "amount": None},
+        {**_ref(COLESLAW), "always": True, "servings": 6.6667, "leftovers": False},
+        {**_ref(RICE), "always": False, "amount": None, "leftovers": False},
     ]
 
 
@@ -914,7 +914,10 @@ def test_set_sides_to_the_ones_the_day_has_writes_nothing_and_ignores_what_a_rea
     client, mock_plan_repository, local_auth_header, calendar_sync, jerk_pork
 ):
     jerk_pork(MASH, BROCCOLI)
-    sides = [{**_ref(BROCCOLI), "always": True, "amount": 1}, {**_ref(MASH), "always": True, "servings": 6.0}]
+    sides = [
+        {**_ref(BROCCOLI), "always": True, "amount": 1, "leftovers": False},
+        {**_ref(MASH), "always": True, "servings": 6.0, "leftovers": False},
+    ]
 
     resp = client.put(SIDES_PATH, json={"sides": sides}, headers=local_auth_header)
 
@@ -1131,7 +1134,12 @@ def test_candidates_lists_every_main_with_its_broken_rules_fewest_first_then_by_
         },
         {
             "recipeId": str(PORK_ID),
-            "brokenRules": [{"rule": "weekdayTime", "maxMinutes": 60}, bacon, family, {"rule": "recipeGap"}],
+            "brokenRules": [
+                {"rule": "weekdayTime", "maxMinutes": 60, "side": None},
+                bacon,
+                family,
+                {"rule": "recipeGap"},
+            ],
             "coverage": "none",
             "packs": [],
         },
@@ -1233,7 +1241,7 @@ def test_candidates_follow_the_days_limited_time_and_special_events(
     resp = client.get(CANDIDATES_PATH, headers=local_auth_header)
 
     assert resp.status_code == 200, resp.text
-    too_long = {"rule": "limitedTime", "maxMinutes": 20}
+    too_long = {"rule": "limitedTime", "maxMinutes": 20, "side": None}
     missing = {"rule": "missingTag", "tag": "kräftor"}
     assert resp.json() == [
         {"recipeId": str(CRAYFISH_ID), "brokenRules": [too_long], "coverage": "none", "packs": []},

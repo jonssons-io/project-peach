@@ -539,7 +539,7 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking
         "recipeName": "Gryta",
         "servings": 4,
         "side": side,
-        "sides": [{**side, "always": False, "amount": None}],
+        "sides": [{**side, "always": False, "amount": None, "leftovers": True}],
         "leftoversOf": d[0].isoformat(),
         "fromFreezer": [],
         "packs": [],
@@ -552,10 +552,14 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_follow_the_cooking
         "date": d[3].isoformat(),
         "dinner": None,
         # Gryta is too slow, and it was also planned three days before.
-        "noSuitableOption": {"reasons": [{"rule": "limitedTime", "maxMinutes": 10}, {"rule": "recipeGap"}]},
+        "noSuitableOption": {
+            "reasons": [{"rule": "limitedTime", "maxMinutes": 10, "side": None}, {"rule": "recipeGap"}]
+        },
         "brokenRules": [],
     }
-    assert days[d[4].isoformat()]["noSuitableOption"] == {"reasons": [{"rule": "limitedTime", "maxMinutes": 30}]}
+    assert days[d[4].isoformat()]["noSuitableOption"] == {
+        "reasons": [{"rule": "limitedTime", "maxMinutes": 30, "side": None}]
+    }
 
     # Neither a leftovers day nor a freezer day has a side of its own to change; the cooking day has.
     for day in (d[1], d[2]):

@@ -15,6 +15,7 @@ from uuid import UUID
 from app.generated.models import (
     CurrentPlans,
     FreezerMode,
+    IngredientSideChoice,
     IngredientSideRef,
     Plan,
     PlanDay,
@@ -26,6 +27,7 @@ from app.generated.models import (
     PlanLengthSuggestion,
     PlanSwap,
     ProblemCode,
+    RecipeSideChoice,
     RecipeSideRef,
     SlotCandidate,
     UnusedBought,
@@ -195,12 +197,15 @@ def _side_key_json(side: PreferredSideFields) -> dict:
             return {"kind": "recipe", "recipeId": recipe_id}
 
 
-def _sides_json(recipe: StoredRecipe | None, sides: Sequence[PreferredSideFields], servings: int) -> dict:
+def _sides_json(
+    recipe: StoredRecipe | None, sides: Sequence[PreferredSideFields], servings: int, *, leftovers: bool
+) -> dict:
     """A dinner's `sides`, with what `servings` of it make of each, and the deprecated `side`: the first varied one."""
     shown = [] if recipe is None else served(recipe, sides)
     answered = []
     for side in shown:
-        made = {"always": side.always}
+        # TODO(#340): a leftovers day has sides of its own, some of them made that day.
+        made = {"always": side.always, "leftovers": leftovers}
         if isinstance(side.side, RecipeSideFields):
             made["servings"] = float(rounded(side_servings(recipe, side, servings)))
         else:
@@ -211,11 +216,13 @@ def _sides_json(recipe: StoredRecipe | None, sides: Sequence[PreferredSideFields
     return {"sides": answered, "side": varied}
 
 
-def _side_fields(side: IngredientSideRef | RecipeSideRef) -> PreferredSideFields:
+def _side_fields(
+    side: IngredientSideRef | RecipeSideRef | IngredientSideChoice | RecipeSideChoice,
+) -> PreferredSideFields:
     match side:
-        case IngredientSideRef():
+        case IngredientSideRef() | IngredientSideChoice():
             return IngredientSideFields(ingredient_id=side.ingredient_id)
-        case RecipeSideRef():
+        case RecipeSideRef() | RecipeSideChoice():
             return RecipeSideFields(recipe_id=side.recipe_id)
 
 
@@ -387,7 +394,10 @@ def to_model(
     # Last, since a cooking day's servings grow above and its sides follow them.
     for dinner in dinners.values():
         if dinner is not None:
-            dinner.update(_sides_json(recipes.get(dinner["recipeId"]), dinner["sides"], dinner["servings"]))
+            leftovers = dinner["leftoversOf"] is not None
+            dinner.update(
+                _sides_json(recipes.get(dinner["recipeId"]), dinner["sides"], dinner["servings"], leftovers=leftovers)
+            )
 
     return Plan.model_validate(
         {
@@ -1232,6 +1242,8 @@ class PlanService:
     async def set_sides(self, household: Household, plan_id: UUID, day: date, body: PlanDaySidesInput) -> Plan:
         """Replace a day's sides with those of the body: any of its recipe's sides, and at most one varied one. Varied
         sides the day already has may all stay, since a recipe edit can leave a day with several."""
+        # TODO(#340): leftovers days and freezer days, and each side's `leftovers`. Until then it is ignored, and such
+        # a day is 422.
 
         def chosen(recipe: StoredRecipe, current: Sequence[PreferredSideFields]) -> list[PreferredSideFields]:
             sides = [_side_fields(side) for side in body.sides]

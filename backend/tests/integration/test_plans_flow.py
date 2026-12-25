@@ -581,7 +581,7 @@ def test_a_day_no_recipe_is_quick_enough_for_is_flagged_and_stays_flagged(client
     assert days[0] == {
         "date": today.isoformat(),
         "dinner": None,
-        "noSuitableOption": {"reasons": [{"rule": "weekdayTime", "maxMinutes": 10}]},
+        "noSuitableOption": {"reasons": [{"rule": "weekdayTime", "maxMinutes": 10, "side": None}]},
         "brokenRules": [],
     }
     # Tomorrow has no limit.
