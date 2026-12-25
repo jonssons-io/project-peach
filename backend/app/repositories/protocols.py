@@ -1000,8 +1000,9 @@ class PlanRepositoryProtocol(Protocol):
         self, household_id: str, plan: StoredPlan, since: date, until: date
     ) -> list[tuple[date, UUID]]:
         """The days from `since` to `until`, both included, that cook a recipe of their own, each with its recipe: the
-        plan's own days, and the active plans' days outside the plan's period. In date order. Leftovers and freezer
-        days store no recipe, so they aren't among them."""
+        plan's own days, and the active plans' (the ended ones too) and hand-added days outside the plan's period. In
+        date order, each date once: a day that another plan replaced isn't among them. Neither are leftovers and freezer
+        days, which store no recipe."""
         ...
 
 
