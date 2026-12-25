@@ -116,6 +116,17 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
   ])
   const open = pane !== null
 
+  // On smaller screens the pane covers the list, so the list behind it
+  // mustn't scroll, or show a scrollbar beside the pane.
+  useEffect(() => {
+    if (!open) return
+    const page = document.documentElement
+    page.classList.add('max-lg:overflow-hidden')
+    return () => page.classList.remove('max-lg:overflow-hidden')
+  }, [
+    open
+  ])
+
   const openNew = () => {
     setImported(undefined)
     void navigate({

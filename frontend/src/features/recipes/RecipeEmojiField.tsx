@@ -1,5 +1,6 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
-import { useId } from 'react'
+import { ChevronDownIcon } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fieldError } from '@/components/form/Field'
 import { Input } from '@/components/ui/input'
@@ -84,7 +85,8 @@ type RecipeEmojiFieldProps = {
 
 /**
  * The recipe's emoji: its main protein family's by default, or one picked
- * from the dish suggestions or typed.
+ * from the dish suggestions or typed. In a narrow pane the suggestions are
+ * folded away behind a button that shows the current emoji (#356).
  */
 export function RecipeEmojiField({
   field,
@@ -96,20 +98,52 @@ export function RecipeEmojiField({
   const value: string = field.state.value
   const suggested = DISH_EMOJIS.some((s) => s.emoji === value)
   const error = fieldError(field)
+  const [open, setOpen] = useState(false)
+  const toggleRef = useRef<HTMLButtonElement>(null)
   const pick = (emoji: string) => {
     field.handleChange(emoji)
     field.handleBlur()
+    setOpen(false)
+    // Only shown in a narrow pane, where the tapped emoji folds away.
+    if (toggleRef.current?.offsetParent) toggleRef.current.focus()
   }
 
   return (
     <fieldset
       aria-describedby={`${id}-description`}
-      className="grid gap-1.5"
+      className="@container relative grid gap-1.5"
     >
       <legend className="mb-1.5 font-medium text-sm">
         {t('recipes.emojiField.legend')}
       </legend>
-      <div className="flex flex-wrap gap-1.5">
+      <button
+        ref={toggleRef}
+        type="button"
+        aria-expanded={open}
+        aria-controls={`${id}-options`}
+        aria-label={t('recipes.emojiField.change', {
+          emoji: value || defaultEmoji
+        })}
+        onClick={() => setOpen((wasOpen) => !wasOpen)}
+        className={cn(
+          optionClass,
+          '@md:hidden w-auto justify-start gap-2 justify-self-start border-input px-3'
+        )}
+      >
+        <span aria-hidden>{value || defaultEmoji}</span>
+        <span className="text-sm">
+          {value
+            ? t('recipes.emojiField.changeShort')
+            : t('recipes.emojiField.default')}
+        </span>
+        <ChevronDownIcon
+          className={cn('size-4 text-muted-foreground', open && 'rotate-180')}
+        />
+      </button>
+      <div
+        id={`${id}-options`}
+        className={cn('flex flex-wrap gap-1.5', !open && '@max-md:hidden')}
+      >
         <button
           type="button"
           aria-pressed={value === ''}
