@@ -214,6 +214,7 @@ type SettingsFormValues = Omit<
   | 'proteinGapDays'
   | 'proteinFamilyGapDays'
   | 'recipeGapDays'
+  | 'favouriteRecipeGapDays'
   | 'packTolerancePercent'
   | 'defaultServings'
 > & {
@@ -221,6 +222,7 @@ type SettingsFormValues = Omit<
   proteinGapDays: string
   proteinFamilyGapDays: string
   recipeGapDays: string
+  favouriteRecipeGapDays: string
   packTolerancePercent: string
   defaultServings: string
   /** `''` means no sync. */
@@ -245,6 +247,7 @@ function toFormValues({
     proteinGapDays: String(settings.proteinGapDays),
     proteinFamilyGapDays: String(settings.proteinFamilyGapDays),
     recipeGapDays: String(settings.recipeGapDays),
+    favouriteRecipeGapDays: String(settings.favouriteRecipeGapDays),
     packTolerancePercent: String(settings.packTolerancePercent),
     defaultServings: String(settings.defaultServings)
   }
@@ -299,6 +302,7 @@ function fromFormValues(
     proteinGapDays: Number(values.proteinGapDays),
     proteinFamilyGapDays: Number(values.proteinFamilyGapDays),
     recipeGapDays: Number(values.recipeGapDays),
+    favouriteRecipeGapDays: Number(values.favouriteRecipeGapDays),
     packTolerancePercent: Number(values.packTolerancePercent),
     defaultServings: Number(values.defaultServings)
   }

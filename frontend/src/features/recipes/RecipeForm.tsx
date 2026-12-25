@@ -80,6 +80,7 @@ type FormValues = {
   sourceUrl: string
   leftoverFriendly: boolean
   freezable: boolean
+  favourite: boolean
   sides: PreferredSide[]
   specialTags: string[]
   /** Only asked for when the lines have several protein ingredients. */
@@ -143,6 +144,7 @@ function toFormValues(
     sourceUrl: recipe?.sourceUrl ?? draft?.sourceUrl ?? '',
     leftoverFriendly: recipe?.leftoverFriendly ?? false,
     freezable: recipe?.freezable ?? false,
+    favourite: recipe?.favourite ?? false,
     sides: recipe?.sides ?? [],
     specialTags: recipe?.specialTags ?? [],
     mainProteinIngredientId: recipe?.mainProteinIngredientId ?? '',
@@ -182,6 +184,7 @@ export function toInput(
     leftoverFriendly: values.leftoverFriendly,
     freezable: values.freezable,
     isSide: values.kind === 'side',
+    favourite: values.favourite,
     // A side has no sides; any picked before switching are dropped.
     sides: values.kind === 'side' ? [] : values.sides,
     specialTags: values.specialTags,

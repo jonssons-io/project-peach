@@ -78,6 +78,7 @@ function recipe(
     leftoverFriendly: false,
     freezable: false,
     isSide: false,
+    favourite: false,
     sides: [],
     specialTags,
     mainProteinIngredientId: proteinId,

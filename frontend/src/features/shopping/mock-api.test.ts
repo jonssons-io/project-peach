@@ -27,6 +27,7 @@ function recipe(id: string, lines: Recipe['lines']): Recipe {
     leftoverFriendly: false,
     freezable: false,
     isSide: false,
+    favourite: false,
     sides: [],
     specialTags: [],
     mainProteinIngredientId: null,
