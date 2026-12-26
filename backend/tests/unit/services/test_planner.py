@@ -36,6 +36,7 @@ from app.services.planner import (
     Planned,
     Rules,
     Shopping,
+    SideRecipes,
     SpecialRecipeReason,
     broken_rules,
     days_of,
@@ -628,7 +629,7 @@ def _planned(day: date, recipe: Candidate) -> Planned:
 
 def _broken(recipe, day=None, planned=(), **rules):
     day = day or DayRules(day=WEDNESDAY, max_minutes=None)
-    return broken_rules(recipe, day, _rules(**rules), nearby_of(day.day, planned))
+    return broken_rules(recipe, day, _rules(**rules), nearby_of(day.day, planned), SideRecipes())
 
 
 def test_a_recipe_that_passes_every_rule_breaks_none():
@@ -703,7 +704,13 @@ def test_rank_puts_the_fewest_broken_rules_first_and_keeps_the_given_order_among
     planned = [_planned(MONDAY, BACON_PASTA)]
     rules = _rules(recipe_gap=14, family_gap=3)
 
-    ranked = rank([BACON_PASTA, CRAYFISH, PORK_STEW, SOUP, TACOS], day, rules=rules, nearby=nearby_of(day.day, planned))
+    ranked = rank(
+        [BACON_PASTA, CRAYFISH, PORK_STEW, SOUP, TACOS],
+        day,
+        rules=rules,
+        nearby=nearby_of(day.day, planned),
+        side_recipes=SideRecipes(),
+    )
 
     assert [(recipe.name, len(broken)) for recipe, broken in ranked] == [
         ("Soppa", 0),
@@ -866,11 +873,23 @@ def test_rank_puts_broken_rules_first_then_the_freshness_the_day_prefers_then_th
     candidates = [DRY_PASTA, slow_fresh, FRESH_STEW, FRESH_SALAD]
 
     early = rank(
-        candidates, day, rules=_rules(), nearby=nearby_of(day.day, []), shopping=SHOPPING, freshness=EARLY_LATE
+        candidates,
+        day,
+        rules=_rules(),
+        nearby=nearby_of(day.day, []),
+        side_recipes=SideRecipes(),
+        shopping=SHOPPING,
+        freshness=EARLY_LATE,
     )
     late_day = replace(day, day=FRIDAY)
     late = rank(
-        candidates, late_day, rules=_rules(), nearby=nearby_of(FRIDAY, []), shopping=SHOPPING, freshness=EARLY_LATE
+        candidates,
+        late_day,
+        rules=_rules(),
+        nearby=nearby_of(FRIDAY, []),
+        side_recipes=SideRecipes(),
+        shopping=SHOPPING,
+        freshness=EARLY_LATE,
     )
 
     assert [recipe.name for recipe, _ in early] == ["Gryta", "Sallad", "Pasta", "Bakad"]

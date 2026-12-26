@@ -219,7 +219,7 @@ def test_a_varied_side_is_picked_among_those_that_need_no_cooking():
     day = _plan([TUE], [main], [_event(TUE)])[TUE]
 
     for seed in range(10):
-        [picked] = pick_sides([day], [main], side_recipes={}, random=Random(seed), no_cooking=[TUE], side_times=SIDES)
+        [picked] = pick_sides([day], [main], side_recipes={}, random=Random(seed), limits={TUE: 0}, side_times=SIDES)
         assert picked.dinner.sides == (SALAD,)
     kept, options = varied_without_cooking(main, [DaySide(CARROTS)], SIDES)
     assert (kept, options) == ([], [SALAD])

@@ -273,8 +273,9 @@ def test_the_planner_makes_no_leftovers_day_without_time_for_its_sides(jerk, tod
 
     plan = jerk.plan(today, 3)
 
-    # Mos takes 30 minutes, so tomorrow cooks (Jerk Pork takes 10), and today's extra goes to the day after.
-    assert [day["dinner"]["leftoversOf"] for day in plan["days"]] == [None, None, today.isoformat()]
+    # Mos takes 30 minutes, so tomorrow neither eats nor cooks Jerk Pork (#361). Today's extra goes to the day after.
+    assert [day["dinner"] and day["dinner"]["leftoversOf"] for day in plan["days"]] == [None, None, today.isoformat()]
+    assert (_dinner(plan, today) is not None, _dinner(plan, tomorrow)) == (True, None)
     # The household can still choose the day, and then sees the rule it breaks.
     path = f"/api/v1/plans/{plan['id']}/days/{today.isoformat()}/extra"
     chosen = jerk._send("PUT", path, {"use": "day", "date": tomorrow.isoformat()}, 200)
