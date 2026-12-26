@@ -76,8 +76,17 @@ describe('what each kind of change makes stale', () => {
       ]
     ],
     [
+      'recipeSaved',
+      [
+        'recipes',
+        'ingredients',
+        'freezerPacks'
+      ]
+    ],
+    [
       'recipeDeleted',
       [
+        'ingredients',
         'plans',
         'plannedDays',
         'candidates',

@@ -4,7 +4,6 @@ import { isNetworkFailure } from '@/api/problem'
 import { DrawerShell } from '@/components/drawer/DrawerShell'
 import { Button } from '@/components/ui/button'
 import { ingredientsQueryOptions } from '@/features/ingredients/api'
-import { useUnusedIngredient } from '@/features/recipes/usage'
 import { type FreezerPack, useSaveFreezerPack } from './api'
 import { PackForm } from './PackForm'
 
@@ -62,7 +61,6 @@ function PackPanel({
 }) {
   const { t } = useTranslation()
   const ingredients = useQuery(ingredientsQueryOptions())
-  const unusedIngredient = useUnusedIngredient()
   const save = useSaveFreezerPack()
 
   if (ingredients.isPending) {
@@ -93,7 +91,6 @@ function PackPanel({
       pack={pack}
       initialIngredientId={ingredientId}
       ingredients={ingredients.data}
-      unusedIngredient={unusedIngredient}
       saveFailed={save.isError}
       offline={isNetworkFailure(save.error)}
       onCancel={onClose}

@@ -21,16 +21,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
-import { ingredientsQueryOptions } from '@/features/ingredients/api'
+import {
+  ingredientsQueryOptions,
+  type UnusedIngredient
+} from '@/features/ingredients/api'
 import { FrozenIcon } from '@/features/ingredients/icons'
+import { unusedIngredientText } from '@/features/ingredients/labels'
 import { formatDay, today, weekdayShort } from '@/features/plan/dates'
 import { recipesQueryOptions } from '@/features/recipes/api'
 import { UnusedNote } from '@/features/recipes/UnusedNote'
-import {
-  type UnusedIngredient,
-  unusedIngredientText,
-  useUnusedIngredient
-} from '@/features/recipes/usage'
 import {
   type FreezerPack,
   freezerPacksQueryOptions,
@@ -327,7 +326,6 @@ function StashSection({
   loose?: boolean
   groups: StashGroup[]
 }) {
-  const unusedIngredient = useUnusedIngredient()
   if (groups.length === 0) return null
   return (
     <section
@@ -343,7 +341,6 @@ function StashSection({
             key={group.ingredientId}
             group={group}
             loose={loose}
-            unused={unusedIngredient(group.ingredientId)}
             {...actions}
           />
         ))}
@@ -364,18 +361,15 @@ const CHIP =
 function StashRow({
   group,
   loose,
-  unused,
   onAdd,
   onEdit,
   onDelete
 }: RowActions & {
   group: StashGroup
   loose: boolean
-  /** Why the ingredient is never planned; undefined when it can be. */
-  unused?: UnusedIngredient
 }) {
   const { t } = useTranslation()
-  const { ingredient, name } = group
+  const { ingredient, name, unused } = group
   const lowerName = name.toLocaleLowerCase('sv')
   return (
     <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
@@ -478,7 +472,7 @@ function UnusedLink({ unused }: { unused: UnusedIngredient }) {
     <Link
       to="/recipes/$recipeId"
       params={{
-        recipeId: side.id
+        recipeId: side.recipeId
       }}
       className={className}
     >

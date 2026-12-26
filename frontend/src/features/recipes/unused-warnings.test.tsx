@@ -112,10 +112,9 @@ const served = (recipeId: string): PreferredSide => ({
  * Lax is in no recipe, Vitkål only in Coleslaw, a side no main has, and Korv
  * and Potatis in a main and its side. All four are in the freezer.
  */
-async function household(options?: Parameters<typeof serveMockBackend>[0]) {
+async function household() {
   const api = await serveMockBackend({
-    seed: 'empty',
-    ...options
+    seed: 'empty'
   })
   const category = (await api.send('POST', '/api/v1/store-categories', {
     name: 'Skafferi'
@@ -251,22 +250,6 @@ describe('in Ingredienser', () => {
     ).toHaveLength(2)
     expect((await row('Korv')).queryByText(/recipes\.unused/)).toBeNull()
     expect((await row('Potatis')).queryByText(/recipes\.unused/)).toBeNull()
-  })
-
-  it('says nothing when the recipes could not be fetched', async () => {
-    const { api } = await household({
-      intercept: (request) =>
-        request.url.endsWith('/recipes')
-          ? new Response(null, {
-              status: 500
-            })
-          : undefined
-    })
-    show(IngredientsPage)
-    await row('Lax')
-    await waitFor(() => expect(api.requests).toContain('GET /api/v1/recipes'))
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(screen.queryByText(/recipes\.unused/)).toBeNull()
   })
 })
 

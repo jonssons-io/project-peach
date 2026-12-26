@@ -93,7 +93,7 @@ export function RecipeDrawer({
             recipe={recipe.data}
             ingredients={ingredients.data}
             families={families.data ?? []}
-            recipes={recipes.data}
+            recipes={recipes.data ?? []}
             initialServings={servings}
             onOpenRecipe={(id, sideServings) =>
               setOpened({

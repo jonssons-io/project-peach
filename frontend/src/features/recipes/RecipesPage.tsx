@@ -45,7 +45,6 @@ import {
   SpecialTagChips
 } from './RecipeDetails'
 import { NewRecipePane, RecipePane } from './RecipePane'
-import { unusedSides } from './usage'
 
 const collator = new Intl.Collator('sv')
 
@@ -248,7 +247,6 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
               </div>
               <RecipeSections
                 recipes={filterRecipes(recipes.data, search, favouritesOnly)}
-                unused={unusedSides(recipes.data)}
                 emptyText={
                   favouritesOnly
                     ? t('recipes.page.noFavourites')
@@ -349,8 +347,6 @@ export function RecipesPage({ pane }: { pane: RecipePaneTarget | null }) {
 
 type RecipeListProps = {
   recipes: Recipe[]
-  /** The sides no main has, which get a warning (#384). */
-  unused: Recipe[]
   /** One column even on wide screens: the pane is open beside the list. */
   compact: boolean
   /** The recipe open in the pane, highlighted. */
@@ -422,7 +418,6 @@ function RecipeSections({
  */
 function RecipeList({
   recipes,
-  unused,
   compact,
   activeId,
   onEdit,
@@ -444,7 +439,6 @@ function RecipeList({
           families.data ?? []
         )
         const active = recipe.id === activeId
-        const isUnused = unused.includes(recipe)
         return (
           <li
             key={recipe.id}
@@ -471,10 +465,10 @@ function RecipeList({
                   className={cn(
                     'flex min-w-0 items-stretch gap-x-3 text-muted-foreground text-sm',
                     // The warning is long: let the other facts wrap on a phone.
-                    isUnused && 'flex-wrap'
+                    recipe.unused && 'flex-wrap'
                   )}
                 >
-                  {isUnused ? (
+                  {recipe.unused ? (
                     <span className="flex shrink-0 text-amber-700 dark:text-amber-300">
                       <Fact
                         icon={<TriangleAlertIcon />}

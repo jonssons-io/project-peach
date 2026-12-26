@@ -33,10 +33,6 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import {
-  type UnusedIngredient,
-  useUnusedIngredient
-} from '@/features/recipes/usage'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import {
@@ -302,7 +298,6 @@ function IngredientGroups({
 }: GroupsProps) {
   const { t } = useTranslation()
   const move = useMoveIngredient()
-  const unusedIngredient = useUnusedIngredient()
   const [dragging, setDragging] = useState<Ingredient>()
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -376,7 +371,6 @@ function IngredientGroups({
               <IngredientRow
                 key={ingredient.id}
                 ingredient={ingredient}
-                unused={unusedIngredient(ingredient.id)}
                 family={families.find(
                   (f) => f.id === ingredient.proteinFamilyId
                 )}
@@ -477,14 +471,11 @@ function CategoryGroup({
 
 function IngredientRow({
   ingredient,
-  unused,
   family,
   onEdit,
   onDelete
 }: {
   ingredient: Ingredient
-  /** Why the ingredient is never planned; undefined when it can be. */
-  unused?: UnusedIngredient
   family?: ProteinFamily
   onEdit: (ingredient: Ingredient) => void
   onDelete: (ingredient: Ingredient) => void
@@ -527,7 +518,6 @@ function IngredientRow({
         </div>
         <IngredientDetails
           ingredient={ingredient}
-          unused={unused}
           family={family}
         />
       </div>

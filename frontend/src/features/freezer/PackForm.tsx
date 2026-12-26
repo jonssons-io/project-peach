@@ -5,12 +5,8 @@ import { NumberField } from '@/components/form/NumberField'
 import { SelectField } from '@/components/form/SelectField'
 import { Button } from '@/components/ui/button'
 import type { Ingredient } from '@/features/ingredients/api'
-import { unitShort } from '@/features/ingredients/labels'
+import { unitShort, unusedIngredientText } from '@/features/ingredients/labels'
 import { UnusedNote } from '@/features/recipes/UnusedNote'
-import {
-  type UnusedIngredient,
-  unusedIngredientText
-} from '@/features/recipes/usage'
 import { t as translate } from '@/lib/i18n'
 import type { FreezerPack, FreezerPackInput } from './api'
 import { freezableIngredients } from './labels'
@@ -70,8 +66,6 @@ export type PackFormProps = {
   initialIngredientId?: string
   /** Every ingredient; only the ones that can be frozen are offered. */
   ingredients: Ingredient[]
-  /** Why an ingredient is never planned, to warn when it's chosen (#384). */
-  unusedIngredient?: (ingredientId: string) => UnusedIngredient | undefined
   onSubmit: (values: PackFormValues) => Promise<void>
   onCancel: () => void
   saveFailed?: boolean
@@ -88,7 +82,6 @@ export function PackForm({
   pack,
   initialIngredientId = '',
   ingredients,
-  unusedIngredient,
   onSubmit,
   onCancel,
   saveFailed = false,
@@ -118,7 +111,6 @@ export function PackForm({
     (state) => state.values.ingredientId
   )
   const ingredient = ingredients.find((i) => i.id === ingredientId)
-  const unused = ingredient && unusedIngredient?.(ingredient.id)
 
   if (options.length === 0) {
     return (
@@ -173,8 +165,10 @@ export function PackForm({
                 ]}
               />
               <div aria-live="polite">
-                {unused ? (
-                  <UnusedNote>{unusedIngredientText(unused)}</UnusedNote>
+                {ingredient?.unused ? (
+                  <UnusedNote>
+                    {unusedIngredientText(ingredient.unused)}
+                  </UnusedNote>
                 ) : null}
               </div>
             </div>

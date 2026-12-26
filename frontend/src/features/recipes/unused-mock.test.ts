@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { tk } from '@/test/tk'
 import type { PreferredSide, Recipe } from './api'
 import { seedRecipes } from './mock-api'
-import {
-  unusedIngredientFinder,
-  unusedIngredientText,
-  unusedSides
-} from './usage'
+import { unusedIngredient, unusedSides } from './unused-mock'
 
 const line = (ingredientId: string) => ({
   ingredientId,
@@ -65,7 +60,7 @@ describe('unusedSides', () => {
   })
 })
 
-describe('unusedIngredientFinder', () => {
+describe('unusedIngredient', () => {
   const recipes = [
     recipe(
       'Korv',
@@ -90,47 +85,32 @@ describe('unusedIngredientFinder', () => {
       'majonnäs'
     ])
   ]
-  const find = unusedIngredientFinder(recipes)
 
-  it('counts a main’s lines, its plain sides and its side recipes’ lines', () => {
-    expect(find('korv')).toBeUndefined()
-    expect(find('broccoli')).toBeUndefined()
+  it('is null for a main’s lines, its plain sides and its side recipes’ lines', () => {
+    expect(unusedIngredient(recipes, 'korv')).toBeNull()
+    expect(unusedIngredient(recipes, 'broccoli')).toBeNull()
     // In an unused side too, but Mos is enough.
-    expect(find('potatis')).toBeUndefined()
+    expect(unusedIngredient(recipes, 'potatis')).toBeNull()
   })
 
-  it('finds an ingredient no recipe has', () => {
-    const unused = find('lax')
-    expect(unused).toEqual({
+  it('has no sides when no recipe has the ingredient', () => {
+    expect(unusedIngredient(recipes, 'lax')).toEqual({
       sides: []
     })
-    expect(unused && unusedIngredientText(unused)).toBe(
-      tk('recipes.unused.ingredient')
-    )
   })
 
-  it('names the unused sides that have the ingredient', () => {
-    const unused = find('majonnäs')
-    expect(unused && unusedIngredientText(unused)).toBe(
-      tk('recipes.unused.ingredientInSides', {
-        sides: 'Coleslaw, Potatissallad'
-      })
-    )
-  })
-
-  it('stops warning when a main gets the side, and warns again without it', () => {
-    const withSide = recipes.map((r) =>
-      r.id === 'Korv'
-        ? {
-            ...r,
-            sides: [
-              ...r.sides,
-              recipeSide('Coleslaw')
-            ]
-          }
-        : r
-    )
-    expect(unusedIngredientFinder(withSide)('majonnäs')).toBeUndefined()
-    expect(unusedIngredientFinder(recipes)('majonnäs')).toBeDefined()
+  it('names the unused sides that have the ingredient, A–Ö', () => {
+    expect(unusedIngredient(recipes, 'majonnäs')).toEqual({
+      sides: [
+        {
+          recipeId: 'Coleslaw',
+          name: 'Coleslaw'
+        },
+        {
+          recipeId: 'Potatissallad',
+          name: 'Potatissallad'
+        }
+      ]
+    })
   })
 })

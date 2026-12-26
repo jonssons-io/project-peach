@@ -1,10 +1,6 @@
 import { TriangleAlertIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  type UnusedIngredient,
-  unusedIngredientText
-} from '@/features/recipes/usage'
 import { cn } from '@/lib/utils'
 import type { Ingredient, ProteinFamily } from './api'
 import { FreshIcon, FrozenIcon, ProteinIcon, ThawIcon } from './icons'
@@ -14,7 +10,8 @@ import {
   frozenTitle,
   thawPhrase,
   thawShort,
-  thawTitle
+  thawTitle,
+  unusedIngredientText
 } from './labels'
 
 /**
@@ -28,12 +25,9 @@ import {
  */
 export function IngredientDetails({
   ingredient,
-  unused,
   family
 }: {
   ingredient: Ingredient
-  /** Why the ingredient is never planned; undefined when it can be. */
-  unused?: UnusedIngredient
   /** The ingredient's protein family, when it's a protein. */
   family?: ProteinFamily
 }) {
@@ -48,6 +42,7 @@ export function IngredientDetails({
   const thaw = frozen ? thawShort(ingredient.thawDaysAhead) : undefined
   const thawText = frozen ? thawPhrase(ingredient.thawDaysAhead) : undefined
 
+  const { unused } = ingredient
   const unusedShort = unused
     ? unused.sides.length > 0
       ? t('recipes.unused.ingredientInSidesShort')

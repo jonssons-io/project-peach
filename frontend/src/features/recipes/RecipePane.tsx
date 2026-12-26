@@ -301,7 +301,7 @@ export function RecipePane({
           recipe={recipe.data}
           ingredients={ingredients.data}
           families={families.data ?? []}
-          recipes={recipes.data}
+          recipes={recipes.data ?? []}
         />
       </div>
 
@@ -384,7 +384,7 @@ function FavouriteToggle({
             onAmountMissing(!recipe.favourite)
             return
           }
-          const { id, ...input } = recipe
+          const { id, unused: _, ...input } = recipe
           save.mutate({
             id,
             input: {
@@ -436,14 +436,14 @@ export function RecipeView({
   recipe,
   ingredients,
   families,
-  recipes: loadedRecipes,
+  recipes = [],
   initialServings,
   onOpenRecipe
 }: {
   recipe: Recipe
   ingredients: Ingredient[]
   families: ProteinFamily[]
-  /** To name the side recipes, and a side's mains. Left out until loaded. */
+  /** To name the side recipes, and a side's mains. */
   recipes?: Recipe[]
   /** Servings to show the amounts for at first, e.g. a plan day's. */
   initialServings?: number
@@ -455,7 +455,6 @@ export function RecipeView({
 }) {
   const { t } = useTranslation()
   const servingsId = useId()
-  const recipes = loadedRecipes ?? []
   // A side's mains: the recipes that list it as a side, A–Ö.
   const mains = recipe.isSide
     ? recipes
@@ -633,7 +632,7 @@ export function RecipeView({
                 )
               })}
             </ul>
-          ) : loadedRecipes ? (
+          ) : recipe.unused ? (
             <UnusedNote>{t('recipes.view.noMains')}</UnusedNote>
           ) : null}
         </section>
