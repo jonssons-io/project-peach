@@ -56,7 +56,7 @@ import { SidePicker, sideName } from './SidePicker'
 import { SpecialTagsField } from './SpecialTagsField'
 import { StepNav } from './StepNav'
 import { amountText, parseAmount } from './scale'
-import { sideRef } from './sides'
+import { sideRef, sidesWithoutAmount } from './sides'
 import { RECIPE_STEPS, type RecipeStep, stepProblems } from './steps'
 
 export const SERVINGS_LIMITS = LIMITS.defaultServings
@@ -287,6 +287,12 @@ export type RecipeFormProps = {
    * no lines, it is the manual form after a failed import, link kept.
    */
   draft?: RecipeDraft
+  /**
+   * What the heart was pressed to, when the recipe can't be saved until its
+   * sides have amounts (#387). The form then opens on those, says why, and
+   * saves the heart with the rest.
+   */
+  pendingFavourite?: boolean
   ingredients: Ingredient[]
   /**
    * Every recipe: those usable as a side are offered as sides, and the
@@ -326,7 +332,7 @@ type QuickAdd = {
 }
 
 /** Where the focus goes when a step opens. */
-type StepFocus = 'stay' | 'heading' | 'problem'
+type StepFocus = 'stay' | 'heading' | 'problem' | 'emptyAmount'
 
 /** A row in the lists of ingredients and sides: name, amount, remove. */
 const ROW_CLASS =
@@ -381,6 +387,7 @@ function StepPanel({
 export function RecipeForm({
   recipe,
   draft,
+  pendingFavourite,
   ingredients,
   recipes,
   families = [],
@@ -394,9 +401,13 @@ export function RecipeForm({
   const { t } = useTranslation()
   // Made once: the form resets whenever its defaults change, and each call
   // makes new line keys.
-  const [defaultValues] = useState(() =>
-    toFormValues(recipe, defaultServings, draft)
-  )
+  const [defaultValues] = useState(() => {
+    const values = toFormValues(recipe, defaultServings, draft)
+    return {
+      ...values,
+      favourite: pendingFavourite ?? values.favourite
+    }
+  })
   const form = useForm({
     defaultValues,
     // An unfinished form can be sent, to be told what is missing. Nothing is
@@ -646,15 +657,31 @@ export function RecipeForm({
   const steps = RECIPE_STEPS.filter(
     (step) => step !== 'sides' || kind === 'main'
   )
+  // The sides that stopped the heart from being saved, by name.
+  const amountless =
+    recipe && pendingFavourite !== undefined
+      ? sidesWithoutAmount(recipe).map(
+          (side) =>
+            sideName(side, allIngredients, recipes) ??
+            t('recipes.unknownIngredient')
+        )
+      : []
   // An existing recipe opens on its summary, a new one at the start (#356).
   const [view, setView] = useState<{
     step: RecipeStep
     /** Where the focus goes; it stays on the step bar when that was used. */
     focus: StepFocus
-  }>({
-    step: recipe ? 'review' : 'dish',
-    focus: 'stay'
-  })
+  }>(
+    amountless.length > 0
+      ? {
+          step: 'sides',
+          focus: 'emptyAmount'
+        }
+      : {
+          step: recipe ? 'review' : 'dish',
+          focus: 'stay'
+        }
+  )
   const go = (step: RecipeStep, focus: StepFocus = 'heading') =>
     setView({
       step,
@@ -670,6 +697,12 @@ export function RecipeForm({
     const target =
       (view.focus === 'problem' &&
         panel?.querySelector<HTMLElement>('[aria-invalid="true"]')) ||
+      (view.focus === 'emptyAmount' &&
+        [
+          ...(panel?.querySelectorAll<HTMLInputElement>(
+            'input[name^="sides["]'
+          ) ?? [])
+        ].find((input) => !input.value)) ||
       panel?.querySelector<HTMLElement>('h3')
     target?.focus()
   }, [
@@ -1375,6 +1408,17 @@ export function RecipeForm({
             step="sides"
             current={view.step === 'sides'}
           >
+            {amountless.length > 0 ? (
+              <p
+                role="alert"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-900 text-sm dark:text-amber-200"
+              >
+                {t('recipes.form.sides.amountForFavourite', {
+                  count: amountless.length,
+                  names: amountless.join(', ')
+                })}
+              </p>
+            ) : null}
             {sideFields('always')}
             {sideFields('varied')}
           </StepPanel>
