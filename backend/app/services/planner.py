@@ -426,6 +426,7 @@ class _Broken:
 
 def _broken(recipe: Candidate, day: DayRules, rules: Rules, nearby: _Nearby) -> _Broken:
     return _Broken(
+        # TODO(#361): a cooking day's sides count too, here, in `brokenRules` and in `pick_sides`.
         too_long=day.max_minutes is not None and recipe.cooking_minutes > day.max_minutes,
         # Recipes without a main protein have no family either, so they skip both protein gaps.
         protein_gap=_too_close(nearby.proteins, recipe.protein_id, day.day, rules.protein_gap_days),
