@@ -40,9 +40,10 @@ def _keeps(recipe, before, after, *sides, **how) -> KeptSides | None:
         (_day(), _day(40), True),
         (_day(), _day(39), False),
         (_day(60), _day(39), False),
-        # It was over the limit already.
-        (_day(30), _day(20), True),
+        # It was over the limit already: only a shorter one replaces it.
+        (_day(30), _day(20), False),
         (_day(30), _day(30, servings=6), True),
+        (_day(20), _day(30), True),
         # A limit it broke doesn't excuse the stricter rule.
         (_day(30), COLD, False),
         (_day(), COLD, False),
@@ -102,12 +103,17 @@ def test_only_a_varied_side_that_stops_fitting_is_replaced():
     had = (DaySide(CUCUMBER), DaySide(CARROTS))
 
     assert _keeps(toast, _day(), COLD, *had) == KeptSides((DaySide(CUCUMBER),), (SALAD,))
-    assert _keeps(toast, _day(), _day(20), *had, cooked=False) == KeptSides((DaySide(CUCUMBER),), (SALAD,))
-    # Not when the day already broke the rule, or had it.
-    assert _keeps(toast, _day(20), _day(10), *had, cooked=False) == KeptSides(had)
+    for cooked in (True, False):
+        assert _keeps(toast, _day(), _day(20), *had, cooked=cooked) == KeptSides((DaySide(CUCUMBER),), (SALAD,))
+        assert _keeps(toast, _day(20), _day(10), *had, cooked=cooked) == KeptSides((DaySide(CUCUMBER),), (SALAD,))
+        # Not when the day already broke the rule and the limit isn't shorter.
+        assert _keeps(toast, _day(10), _day(20), *had, cooked=cooked) == KeptSides(had)
+        assert _keeps(toast, _day(20), _day(20, servings=6), *had, cooked=cooked) == KeptSides(had)
     assert _keeps(toast, COLD, COLD, *had) == KeptSides(had)
     assert _keeps(toast, COLD, _day(20), *had, cooked=False) == KeptSides(had)
     # And there is nothing to replace it with, or an always served side is too slow as well.
     assert _keeps(_main(0, varied=[CARROTS]), _day(), COLD, DaySide(CARROTS)) is None
     slow = _main(0, always=[MASH], varied=[CARROTS, SALAD])
     assert _keeps(slow, _day(), COLD, DaySide(MASH), DaySide(CARROTS)) is None
+    assert _keeps(slow, _day(), _day(29), DaySide(MASH), DaySide(CARROTS)) is None
+    assert _keeps(slow, _day(), _day(30), DaySide(MASH), DaySide(CARROTS)) is not None

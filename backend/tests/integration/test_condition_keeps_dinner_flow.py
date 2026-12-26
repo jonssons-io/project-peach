@@ -226,13 +226,17 @@ def test_a_rule_the_dinner_already_broke_never_replaces_it(home, today):
     assert [rule["rule"] for rule in home.day(today)["brokenRules"]] == ["weekdayTime"]
 
     more = home.event(today, "moreServings", servings=5)
-    tighter = home.event(today, "limitedTime", maxMinutes=20)
+    longer = home.event(today, "limitedTime", maxMinutes=35)
     assert home.eats(today) == "Egen"
     assert [rule["rule"] for rule in home.day(today)["brokenRules"]] == ["limitedTime"]
     home.remove(more)
-    home.remove(tighter)
 
     assert home.eats(today) == "Egen"
+    # A shorter limit does replace it, although it was over the old one too.
+    home.change(longer, today, "limitedTime", maxMinutes=34)
+    assert home.eats(today) in OTHERS
+    home.remove(longer)
+    home.put(plan, today, "Egen")
     # A gap never replaces it either.
     home.settings(recipeGapDays=5, favouriteRecipeGapDays=5)
     home._send(
@@ -241,6 +245,28 @@ def test_a_rule_the_dinner_already_broke_never_replaces_it(home, today):
     home.event(today, "moreServings", servings=5)
     assert home.eats(today) == "Egen"
     assert "recipeGap" in [rule["rule"] for rule in home.day(today)["brokenRules"]]
+
+
+def test_a_time_limit_counts_the_dinners_sides(home, today):
+    # "Mos" takes 30 minutes, "Rostade morötter" 25 and "Tomatsallad" none.
+    home.make("Egen", minutes=10, always=["Gurka"], varied=["Rostade morötter", "Tomatsallad"])
+    home.make("Med mos", minutes=10, always=["Mos"])
+    plan = home.start(today, 1)
+    home.put(plan, today, "Egen")
+    home.choose(plan, today, home.side("Gurka"), home.side("Rostade morötter"))
+    slow = {"Gurka": False, "Rostade morötter": False}
+
+    event = home.event(today, "limitedTime", maxMinutes=25)
+    assert (home.eats(today), home.sides(today)) == ("Egen", slow)
+    home.change(event, today, "limitedTime", maxMinutes=24)
+    assert (home.eats(today), home.sides(today)) == ("Egen", {"Gurka": False, "Tomatsallad": False})
+    assert home.day(today)["brokenRules"] == []
+
+    home.put(plan, today, "Med mos")
+    home.change(event, today, "limitedTime", maxMinutes=30)
+    assert home.eats(today) == "Med mos"
+    home.change(event, today, "limitedTime", maxMinutes=29)
+    assert home.eats(today) in (*OTHERS, "Egen")
 
 
 # ── a special day ─
