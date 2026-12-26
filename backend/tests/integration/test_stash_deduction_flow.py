@@ -24,7 +24,7 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.services.deps import plan_service_for
-from tests.integration.live_api_utils import base_url, request
+from tests.integration.live_api_utils import base_url, request, stash_worker_held
 from tests.integration.test_freezer_planning_flow import (  # noqa: F401 (fixtures)
     CURRENT,
     Freezer,
@@ -324,8 +324,9 @@ def test_a_pack_edit_changes_what_is_left_and_a_delete_makes_the_day_take_other_
     assert _listed(client, headers) == {tortillas: 6, other: 20}
 
     # Removing the pack removes the hold, and the day takes other stock at the next settle.
-    assert request(client, "DELETE", f"{PACKS}/{tortillas}", headers=headers).status_code == 204
-    assert _rows(plan["id"]) == []
+    with stash_worker_held(org_id):
+        assert request(client, "DELETE", f"{PACKS}/{tortillas}", headers=headers).status_code == 204
+        assert _rows(plan["id"]) == []
     _settle(org_id)
     assert _rows(plan["id"]) == [(first, other, 8)]
     assert _listed(client, headers) == {other: 12}
@@ -471,17 +472,17 @@ def test_a_plan_confirmed_before_the_change_is_settled_once_by_the_stash_pass(cl
     org_id, headers = household
     first = today + timedelta(days=1)
     # Written straight to the database, as an active plan with no rows, and the packs added afterwards.
-    plan_id = _plan(org_id, freezer, {first: "Filégryta", first + timedelta(days=1): "Tacos"})
-    filet = freezer.pack("filet", "Fläskfilé", 600)
-    tortillas = freezer.pack("tortillas", "Tortilla", 12)
+    with stash_worker_held(org_id):
+        plan_id = _plan(org_id, freezer, {first: "Filégryta", first + timedelta(days=1): "Tacos"})
+        filet = freezer.pack("filet", "Fläskfilé", 600)
+        tortillas = freezer.pack("tortillas", "Tortilla", 12)
 
-    # It claims on read exactly as before: nothing is deducted, the packs are all listed.
-    days = _days(client, headers)
-    assert _held(days, first) == [(filet, 600, False)] and _held(days, first + timedelta(days=1)) == [
-        (tortillas, 8, False)
-    ]
-    assert _listed(client, headers) == {filet: 600, tortillas: 12}
-    assert _rows(plan_id) == []
+        # It claims on read exactly as before: nothing is deducted, the packs are all listed.
+        days = _days(client, headers)
+        assert _held(days, first) == [(filet, 600, False)]
+        assert _held(days, first + timedelta(days=1)) == [(tortillas, 8, False)]
+        assert _listed(client, headers) == {filet: 600, tortillas: 12}
+        assert _rows(plan_id) == []
 
     _settle(org_id)
 
@@ -713,11 +714,12 @@ def test_a_day_that_was_short_is_topped_up_from_a_pack_added_later_and_keeps_wha
     assert _rows(plan["id"]) == [(first, small, 5)]
     assert _listed(client, headers) == {}
 
-    later = freezer.pack("later", "Tortilla", 20)
-    # The new pack is claimed on read for the shortfall, as a pack not deducted yet, and listed whole.
-    days = _days(client, headers)
-    assert sorted(_held(days, first)) == sorted([(small, 5, True), (later, 3, False)])
-    assert _listed(client, headers) == {later: 20}
+    with stash_worker_held(org_id):
+        later = freezer.pack("later", "Tortilla", 20)
+        # The new pack is claimed on read for the shortfall, as a pack not deducted yet, and listed whole.
+        days = _days(client, headers)
+        assert sorted(_held(days, first)) == sorted([(small, 5, True), (later, 3, False)])
+        assert _listed(client, headers) == {later: 20}
 
     _settle(org_id)
 
