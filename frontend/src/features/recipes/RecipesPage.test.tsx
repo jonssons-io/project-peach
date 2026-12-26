@@ -21,6 +21,7 @@ import { createMockHandler } from '@/features/ingredients/mock-api'
 import { tk } from '@/test/tk'
 import { createRecipeMockHandler, seedRecipes } from './mock-api'
 import { type RecipePaneTarget, RecipesPage } from './RecipesPage'
+import { RECIPE_STEPS } from './steps'
 
 vi.mock('@clerk/react', () => ({
   useOrganization: () => ({
@@ -201,10 +202,66 @@ describe('RecipesPage', () => {
     })
     expect(
       await within(pane).findByRole('heading', {
-        name: tk('recipes.pane.titleEdit')
+        name: tk('recipes.pane.titleEditNamed', {
+          name: 'Baconwraps'
+        })
       })
     ).toBeTruthy()
-    expect(await within(pane).findByDisplayValue('Baconwraps')).toBeTruthy()
+    const name = await within(pane).findByDisplayValue('Baconwraps')
+    fireEvent.change(name, {
+      target: {
+        value: 'Laxpasta '
+      }
+    })
+    expect(
+      within(pane).getByRole('heading', {
+        name: tk('recipes.pane.titleEditNamed', {
+          name: 'Laxpasta'
+        })
+      })
+    ).toBeTruthy()
+  })
+
+  it('names a new recipe in the title in every step (#380)', async () => {
+    renderPage({
+      kind: 'new'
+    })
+    const pane = await screen.findByRole('region', {
+      name: tk('recipes.page.paneLabel')
+    })
+    const title = (name: string) =>
+      within(pane).queryByRole('heading', {
+        name
+      })
+    const input = await within(pane).findByPlaceholderText(
+      tk('recipes.form.name.placeholder')
+    )
+    expect(title(tk('recipes.pane.titleNew'))).toBeTruthy()
+
+    const type = (value: string) =>
+      fireEvent.change(input, {
+        target: {
+          value
+        }
+      })
+    type('Laxpasta')
+    const named = tk('recipes.pane.titleNewNamed', {
+      name: 'Laxpasta'
+    })
+    for (const step of RECIPE_STEPS) {
+      fireEvent.click(
+        within(pane).getByRole('button', {
+          name: new RegExp(tk(`recipes.form.steps.${step}.name`))
+        })
+      )
+      expect(
+        pane.querySelector(`[data-step="${step}"]`)?.hasAttribute('hidden')
+      ).toBe(false)
+      expect(title(named)).toBeTruthy()
+    }
+
+    type(' ')
+    expect(title(tk('recipes.pane.titleNew'))).toBeTruthy()
   })
 
   it('shows a heart on favourites only, and filters to them with the search', async () => {

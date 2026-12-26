@@ -172,20 +172,11 @@ export function RecipePane({
 
   if (editing) {
     return (
-      <PaneFrame
-        title={
-          <h2 className="truncate font-semibold">
-            {t('recipes.pane.titleEdit')}
-          </h2>
-        }
+      <EditRecipePane
+        recipe={recipe.data}
+        onStopEditing={onStopEditing}
         onClose={onClose}
-      >
-        <RecipeEditor
-          recipe={recipe.data}
-          onCancel={onStopEditing}
-          onSaved={onStopEditing}
-        />
-      </PaneFrame>
+      />
     )
   }
 
@@ -369,6 +360,54 @@ function FavouriteToggle({ recipe }: { recipe: Recipe }) {
   )
 }
 
+/**
+ * The form's title. It wraps to a second line, so a long name isn't cut off
+ * right after the start on a phone.
+ */
+function FormTitle({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="line-clamp-2 min-w-0 break-words font-semibold leading-tight">
+      {children}
+    </h2>
+  )
+}
+
+/** The recipe being edited in place, named in the title in every step. */
+function EditRecipePane({
+  recipe,
+  onStopEditing,
+  onClose
+}: {
+  recipe: Recipe
+  onStopEditing: () => void
+  onClose: () => void
+}) {
+  const { t } = useTranslation()
+  const [typedName, setTypedName] = useState(recipe.name)
+  const name = typedName.trim()
+  return (
+    <PaneFrame
+      title={
+        <FormTitle>
+          {name
+            ? t('recipes.pane.titleEditNamed', {
+                name
+              })
+            : t('recipes.pane.titleEdit')}
+        </FormTitle>
+      }
+      onClose={onClose}
+    >
+      <RecipeEditor
+        recipe={recipe}
+        onNameChange={setTypedName}
+        onCancel={onStopEditing}
+        onSaved={onStopEditing}
+      />
+    </PaneFrame>
+  )
+}
+
 /** A new recipe in the pane: the empty form, in edit mode from the start. */
 export function NewRecipePane({
   draft,
@@ -381,15 +420,24 @@ export function NewRecipePane({
   onCreated: (recipe: Recipe) => void
 }) {
   const { t } = useTranslation()
+  const [typedName, setTypedName] = useState(draft?.name ?? '')
+  const name = typedName.trim()
   return (
     <PaneFrame
       title={
-        <h2 className="truncate font-semibold">{t('recipes.pane.titleNew')}</h2>
+        <FormTitle>
+          {name
+            ? t('recipes.pane.titleNewNamed', {
+                name
+              })
+            : t('recipes.pane.titleNew')}
+        </FormTitle>
       }
       onClose={onClose}
     >
       <RecipeEditor
         draft={draft}
+        onNameChange={setTypedName}
         onCancel={onClose}
         onSaved={onCreated}
       />
