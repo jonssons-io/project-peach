@@ -25,6 +25,8 @@ type RecipeEditorProps = {
   recipe?: Recipe
   /** A recipe read from a link, to review as a new recipe (#249). */
   draft?: RecipeDraft
+  /** Called with the name as it's typed. */
+  onNameChange?: (name: string) => void
   /** See RecipeForm. */
   pendingFavourite?: boolean
   onCancel: () => void
@@ -42,6 +44,7 @@ type RecipeEditorProps = {
 export function RecipeEditor({
   recipe,
   draft,
+  onNameChange,
   pendingFavourite,
   onCancel,
   onSaved
@@ -104,6 +107,7 @@ export function RecipeEditor({
           ? recipeSaveErrorMessage(save.error, save.variables?.input.name ?? '')
           : undefined
       }
+      onNameChange={onNameChange}
       onCancel={onCancel}
       onSubmit={async (input) => {
         try {

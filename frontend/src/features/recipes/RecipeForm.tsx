@@ -305,6 +305,8 @@ export type RecipeFormProps = {
   knownTags?: string[]
   /** Base servings of a new recipe: the household's default. */
   defaultServings: number
+  /** Called with the name as it's typed, to show it outside the form. */
+  onNameChange?: (name: string) => void
   onSubmit: (input: RecipeInput) => Promise<void>
   onCancel: () => void
   /** Why the last save failed, shown above the buttons. */
@@ -391,6 +393,7 @@ export function RecipeForm({
   families = [],
   knownTags = [],
   defaultServings,
+  onNameChange,
   onSubmit,
   onCancel,
   saveError
@@ -888,6 +891,9 @@ export function RecipeForm({
           >
             <form.Field
               name="name"
+              listeners={{
+                onChange: ({ value }) => onNameChange?.(value)
+              }}
               validators={{
                 onChange: ({ value }) => {
                   const name = value.trim()
