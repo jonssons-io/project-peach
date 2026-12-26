@@ -2759,16 +2759,21 @@ components:
         - *Which recipes fit a day.* A recipe doesn't fit when it takes longer than the limit itself, when one of its
           always served sides does, or when it has varied sides and all of them do. The planner and `rerollPlanDay`
           don't pick it then. They never plan it with a side left out, as ready-made
-          meals can be.
-        - *The varied side* is picked among those that fit the limit. Among them it is picked as **Sides** says.
+          meals can be. On a day this leaves empty, `noSuitableOption` has the time rule without a `side`.
+        - *The varied side* is picked among those that fit the limit. Among them it is picked as **Sides** says. When
+          none fits (the household placed the recipe itself), the day gets the quickest one, and among several equally
+          quick ones it is picked as **Sides** says.
         - *The picker.* `listSlotCandidates` and `listDayCandidates` list the time rule for a recipe that doesn't fit,
-          with the `side` when a side is what takes longest.
+          with the `side` when a side is what takes longest. No varied side is picked yet: when none fits, the quickest
+          one counts, which is the one the day gets if the recipe is placed.
         - *What the household chooses stays.* `setPlanDayDinner` and `setDayDinner` take a recipe that doesn't fit, with
-          all its always served sides, and a varied one picked among those that fit, or among all of them when none
-          does. `setPlanDaySides` takes any of the recipe's sides. The day then lists the time rule in `brokenRules`.
+          all its always served sides and a varied one picked as above. `setPlanDaySides` takes any of the recipe's sides. The day then lists the time rule in `brokenRules`.
         - *A dinner that keeps its sides* keeps them also when they take too long for the day, and the day lists the
           rule: one moved by `swapPlanDays`, one whose limit or recipe is changed, and a hand-added dinner (see
-          **Hand-added days**) on a day that gets a `limitedTime` event. No varied side is picked again.
+          **Hand-added days**) on a day that gets a `limitedTime` event. No varied side is picked again, also when
+          another would fit: the household may have chosen the side, and a dinner that is swapped back is then as it was.
+          On a day with a `noCooking` event another varied side is picked instead, because such a day refuses a dinner
+          it can't have, while a time limit only gives a warning.
         - A day with a `noCooking` event has no time limit but rules of its own (see **Days without cooking**).
 
         **Sides on days that eat leftovers** (#339): the main decides whether a day eats leftovers, and then each side
