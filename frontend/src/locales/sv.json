@@ -769,8 +769,8 @@
       "maxMinutesInfo": "Gäller i stället för den vanliga gränsen i inställningarna, så den kan vara både kortare och längre. Recept som tar längre föreslås inte.",
       "sourceMissing": "Välj var resterna kommer från.",
       "sourceLabel": "Resterna kommer från",
-      "sourceDay": "En tidigare dag i planen",
-      "sourceDayNone": "Planen har ingen dag {{days}} dagar före, från idag",
+      "sourceDay": "En tidigare dag",
+      "sourceDayNone": "Ingen dag att ta rester från de {{days}} dagarna före, från idag",
       "sourceDayDescription": "Den dagen lagas större, med den här dagens portioner",
       "sourceFreezer": "Frysen",
       "sourceFreezerDescription": "Färdiga matlådor. Dagens portioner blir lådornas summa",
@@ -1328,6 +1328,8 @@
         "hint": "Flera proteiner: markera huvudproteinet. Bara det sprids ut i planen, så bacon som smaksättning stoppar inte en kycklingrätt."
       },
       "sides": {
+        "amountForFavourite_one": "{{names}} behöver en mängd innan favoriten kan sparas. Fyll i den här och spara receptet.",
+        "amountForFavourite_other": "{{names}} behöver varsin mängd innan favoriten kan sparas. Fyll i dem här och spara receptet.",
         "always": {
           "label": "Tillbehör",
           "assistiveText": "Serveras varje gång",

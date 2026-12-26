@@ -49,6 +49,7 @@ import { RecipeEditor } from './RecipeEditor'
 import { SERVINGS_LIMITS } from './RecipeForm'
 import { SideList } from './SideList'
 import { formatAmount, formatServingCount, scaleAmount } from './scale'
+import { sidesWithoutAmount } from './sides'
 import { UnusedNote } from './UnusedNote'
 
 type FrameProps = {
@@ -126,6 +127,14 @@ export function RecipePane({
   const recipes = useQuery(recipesQueryOptions())
   const [deleting, setDeleting] = useState(false)
   const [freezing, setFreezing] = useState(false)
+  // Set when the heart had to open the form instead (#387).
+  const [pendingFavourite, setPendingFavourite] = useState<boolean>()
+  // Forgotten when the form closes, whether by saving, cancelling or going back.
+  const [wasEditing, setWasEditing] = useState(editing)
+  if (editing !== wasEditing) {
+    setWasEditing(editing)
+    if (!editing) setPendingFavourite(undefined)
+  }
   const remove = useDeleteRecipe()
 
   const startDelete = () => {
@@ -183,6 +192,7 @@ export function RecipePane({
       >
         <RecipeEditor
           recipe={recipe.data}
+          pendingFavourite={pendingFavourite}
           onCancel={onStopEditing}
           onSaved={onStopEditing}
         />
@@ -208,7 +218,13 @@ export function RecipePane({
       }
       actions={
         <>
-          <FavouriteToggle recipe={recipe.data} />
+          <FavouriteToggle
+            recipe={recipe.data}
+            onAmountMissing={(favourite) => {
+              setPendingFavourite(favourite)
+              onEdit()
+            }}
+          />
           {/* Phones: one menu, to leave room for the name. */}
           <span className="lg:hidden">
             <DropdownMenu>
@@ -328,7 +344,17 @@ export function RecipePane({
  * Hearts or un-hearts the recipe at once (#327). It shows the new state while
  * it saves, and goes back, saying so, if the save fails.
  */
-function FavouriteToggle({ recipe }: { recipe: Recipe }) {
+function FavouriteToggle({
+  recipe,
+  onAmountMissing
+}: {
+  recipe: Recipe
+  /**
+   * Called instead of saving when a side has no amount: the whole recipe is
+   * saved with the heart, and that needs one (#387).
+   */
+  onAmountMissing: (favourite: boolean) => void
+}) {
   const { t } = useTranslation()
   const save = useSaveRecipe()
   const favourite =
@@ -354,6 +380,10 @@ function FavouriteToggle({ recipe }: { recipe: Recipe }) {
         aria-disabled={save.isPending}
         onClick={() => {
           if (save.isPending) return
+          if (sidesWithoutAmount(recipe).length > 0) {
+            onAmountMissing(!recipe.favourite)
+            return
+          }
           const { id, ...input } = recipe
           save.mutate({
             id,

@@ -25,6 +25,8 @@ type RecipeEditorProps = {
   recipe?: Recipe
   /** A recipe read from a link, to review as a new recipe (#249). */
   draft?: RecipeDraft
+  /** See RecipeForm. */
+  pendingFavourite?: boolean
   onCancel: () => void
   /** Called with the saved recipe. */
   onSaved: (recipe: Recipe) => void
@@ -40,6 +42,7 @@ type RecipeEditorProps = {
 export function RecipeEditor({
   recipe,
   draft,
+  pendingFavourite,
   onCancel,
   onSaved
 }: RecipeEditorProps) {
@@ -88,6 +91,7 @@ export function RecipeEditor({
     <RecipeForm
       recipe={recipe}
       draft={draft}
+      pendingFavourite={pendingFavourite}
       ingredients={ingredients.data}
       recipes={recipes.data ?? []}
       families={families.data ?? []}

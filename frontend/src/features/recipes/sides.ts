@@ -19,6 +19,17 @@ export function sideRef(side: SideRef): SideRef {
 export const sameSide = (a: SideRef, b: SideRef): boolean =>
   sideKey(a) === sideKey(b)
 
+/**
+ * The sides saved before plain ingredients had an amount (#338). The recipe
+ * can't be saved again until they have one.
+ */
+export const sidesWithoutAmount = (
+  recipe: Pick<Recipe, 'sides'>
+): PreferredSide[] =>
+  recipe.sides.filter(
+    (side) => side.kind === 'ingredient' && side.amount === null
+  )
+
 /** How long a side takes to make. A plain ingredient has no time. */
 export const sideMinutes = (side: SideRef, recipes: Recipe[]): number =>
   side.kind === 'recipe'
