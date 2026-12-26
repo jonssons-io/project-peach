@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 from tests.conftest import mint_local_token
-from tests.integration.live_api_utils import base_url, request
+from tests.integration.live_api_utils import base_url, request, stash_worker_held
 from tests.integration.test_plans_flow import _active_plan, _put_settings, _query, _serve
 from tests.integration.test_slot_picker_flow import _candidates_path, _dinner_path, _waiting_on_a_lock
 
@@ -218,21 +218,23 @@ def test_a_loose_ingredient_takes_part_of_a_pack_and_a_side_recipe_claims_too(cl
 def test_a_changed_pack_shows_at_once_and_a_deleted_one_is_left_out(client, household, freezer, today):
     org_id, headers = household
     pack_id = freezer.pack("only", "Fläskfilé", 600)
-    _plan(org_id, freezer, {today: "Filégryta"})
-    assert _packs(_days(client, headers), today) == [(pack_id, 600, 600)]
+    # The plan claims the pack on read; the stash worker would take it out of the freezer.
+    with stash_worker_held(org_id):
+        _plan(org_id, freezer, {today: "Filégryta"})
+        assert _packs(_days(client, headers), today) == [(pack_id, 600, 600)]
 
-    resp = request(
-        client,
-        "PUT",
-        f"/api/v1/freezer-packs/{pack_id}",
-        headers=headers,
-        json={"ingredientId": freezer.ingredients["Fläskfilé"], "size": 700},
-    )
-    assert resp.status_code == 200, resp.text
-    assert _packs(_days(client, headers), today) == [(pack_id, 700, 700)]
+        resp = request(
+            client,
+            "PUT",
+            f"/api/v1/freezer-packs/{pack_id}",
+            headers=headers,
+            json={"ingredientId": freezer.ingredients["Fläskfilé"], "size": 700},
+        )
+        assert resp.status_code == 200, resp.text
+        assert _packs(_days(client, headers), today) == [(pack_id, 700, 700)]
 
-    assert request(client, "DELETE", f"/api/v1/freezer-packs/{pack_id}", headers=headers).status_code == 204
-    assert _packs(_days(client, headers), today) == []
+        assert request(client, "DELETE", f"/api/v1/freezer-packs/{pack_id}", headers=headers).status_code == 204
+        assert _packs(_days(client, headers), today) == []
 
 
 # ───────── The picker ─────────

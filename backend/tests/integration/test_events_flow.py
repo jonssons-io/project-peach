@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from tests.conftest import mint_local_token
-from tests.integration.live_api_utils import base_url, request
+from tests.integration.live_api_utils import base_url, request, stash_worker_held
 
 EVENTS = "/api/v1/events"
 
@@ -356,19 +356,21 @@ def test_the_planner_follows_the_events(client, household, today):
     assert dinners[d[5].isoformat()] == {"recipeId": recipes["Gryta"], "recipeName": "Gryta", "servings": 4, **fresh}
 
 
+def _planned_for(client, headers) -> dict[str, str | None]:
+    """Each freezer meal's id and the day it is reserved for."""
+    groups = request(client, "GET", "/api/v1/freezer-meals", headers=headers).json()
+    return {meal["id"]: meal["plannedFor"] for group in groups for meal in group["meals"]}
+
+
 def test_a_freezer_day_eats_its_reserved_meals(client, household, today):
-    _, headers = household
+    org_id, headers = household
     recipes = _recipes(client, headers, {"Lasagne": {"freezable": True}, "Soppa": {"freezable": True}})
     lasagne = _meal(client, headers, recipes["Lasagne"], 2)
     soup = _meal(client, headers, recipes["Soppa"], 3)
     day = today + timedelta(days=1)
     event = _add(client, headers, _event(day, "needLeftovers", source=_from_freezer(soup, lasagne)))
 
-    groups = request(client, "GET", "/api/v1/freezer-meals", headers=headers).json()
-    assert {meal["id"]: meal["plannedFor"] for group in groups for meal in group["meals"]} == {
-        lasagne: day.isoformat(),
-        soup: day.isoformat(),
-    }
+    assert _planned_for(client, headers) == {lasagne: day.isoformat(), soup: day.isoformat()}
 
     plan = _plan(client, headers, today, day)
     assert _dinners(plan)[day.isoformat()] == {
@@ -390,17 +392,14 @@ def test_a_freezer_day_eats_its_reserved_meals(client, household, today):
     for method, body in (("PUT", {"recipeId": recipes["Soppa"], "servings": 1}), ("DELETE", None)):
         refused = request(client, method, f"/api/v1/freezer-meals/{soup}", headers=headers, json=body)
         assert refused.status_code == 409 and refused.json()["code"] == "mealReserved", refused.text
-    # A meal that is gone anyway (the table is changed directly) leaves the day with what is left; with none left, the
-    # day has no dinner.
+    # A meal that is gone anyway (the table is changed directly) leaves the day with what is left.
     _query("DELETE FROM freezer_meals WHERE id = $1", uuid.UUID(lasagne))
     dinner = _dinners(_draft(client, headers))[day.isoformat()]
     assert dinner["servings"] == 3
     assert [portion["mealId"] for portion in dinner["fromFreezer"]] == [soup]
     assert _list(client, headers, day, day)[0]["source"] == _from_freezer(soup)
-    _query("DELETE FROM freezer_meals WHERE id = $1", uuid.UUID(soup))
-    assert _dinners(_draft(client, headers))[day.isoformat()] is None
 
-    # Removing the event frees its meals.
+    # Changing the event's meals frees the old one, and removing the event frees them all.
     meal = _meal(client, headers, recipes["Lasagne"], 2)
     resp = request(
         client,
@@ -410,9 +409,15 @@ def test_a_freezer_day_eats_its_reserved_meals(client, household, today):
         json=_event(day, "needLeftovers", source=_from_freezer(meal)),
     )
     assert resp.status_code == 200, resp.text
+    assert _planned_for(client, headers) == {soup: None, meal: day.isoformat()}
     assert request(client, "DELETE", f"{EVENTS}/{event['id']}", headers=headers).status_code == 200
-    groups = request(client, "GET", "/api/v1/freezer-meals", headers=headers).json()
-    assert [meal["plannedFor"] for group in groups for meal in group["meals"]] == [None]
+    assert _planned_for(client, headers) == {soup: None, meal: None}
+
+    # With none of its meals left, the day has no dinner. The stash worker's next pass removes such an event.
+    _add(client, headers, _event(day, "needLeftovers", source=_from_freezer(soup)))
+    with stash_worker_held(org_id):
+        _query("DELETE FROM freezer_meals WHERE id = $1", uuid.UUID(soup))
+        assert _dinners(_draft(client, headers))[day.isoformat()] is None
 
 
 def test_an_event_change_proposes_its_days_again_and_keeps_the_others(client, household, today):

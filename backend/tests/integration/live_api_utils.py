@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import asyncpg
 import httpx
 from openapi_core import Config, OpenAPI
 from openapi_core.datatypes import Headers
@@ -20,6 +24,25 @@ SPEC_PATH = Path(__file__).resolve().parents[2] / "openapi" / "peach.yaml"
 
 def base_url() -> str:
     return os.environ.get("LIVE_API_BASE_URL", "http://localhost:8000")
+
+
+@contextmanager
+def stash_worker_held(org_id: str) -> Iterator[None]:
+    """Keep the stack's stash worker away from this household while the block runs, so a test can look at a state the
+    worker's next pass changes. It holds the lock every pass and every plan or event change takes first, so a request
+    that makes such a change would wait too: only read, change packs, or write to the database in the block. A pass
+    that waited runs right after it."""
+    with asyncio.Runner() as runner:
+        connection = runner.run(asyncpg.connect(os.environ["LIVE_DATABASE_URL"]))
+        try:
+            runner.run(connection.execute("BEGIN"))
+            locked = runner.run(
+                connection.fetchval("SELECT id FROM households WHERE id = $1 FOR NO KEY UPDATE", org_id)
+            )
+            assert locked == org_id, "no such household yet, so there is nothing to hold"
+            yield
+        finally:
+            runner.run(connection.close())
 
 
 @lru_cache(maxsize=1)
