@@ -20,6 +20,8 @@ import {
   CookingPotIcon,
   EllipsisIcon,
   GripVerticalIcon,
+  HandPlatterIcon,
+  MicrowaveIcon,
   PlusIcon,
   RepeatIcon,
   ShuffleIcon,
@@ -68,6 +70,7 @@ import {
   type SideRef,
   sideKey
 } from '@/features/recipes/api'
+import { cookingTime } from '@/features/recipes/labels'
 import { MainSideIcon, SideIcon } from '@/features/recipes/RecipeDetails'
 import { sideName } from '@/features/recipes/SidePicker'
 import { sameSide, sideRef } from '@/features/recipes/sides'
@@ -91,11 +94,26 @@ import {
 } from './dates'
 import { dayAllows, dayKind } from './day-kind'
 import { candidatesQueryOptions } from './days-api'
-import { dayName, eventKindLabel, eventSummary, sortEvents } from './events'
+import {
+  dayName,
+  eventKindLabel,
+  eventSummary,
+  eventTitle,
+  sortEvents
+} from './events'
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { packsSummary, plannedPackLines } from './freezer-packs'
 import { leftoversDaysFor } from './leftovers'
-import { candidateRuleLabel, noSuitableOptionLines } from './slot-rules'
+import {
+  canHaveWithoutCooking,
+  hasNoCooking,
+  sideNeedsCooking
+} from './no-cooking'
+import {
+  candidateRuleLabel,
+  needsCookingLines,
+  noSuitableOptionLines
+} from './slot-rules'
 import { joinSwedish } from './unused-bought'
 
 type PlanWeeksProps = {
@@ -273,6 +291,19 @@ export function PlanWeeks({
     !!onSwap && editable(day) && allows(day).swapFrom
   const canReceive = (day: PlanDay) =>
     !!onSwap && day.date >= today && allows(day).swapTo
+  // A dinner can't come to a day without cooking that can't have it (#342),
+  // in either direction of a swap: the server refuses it.
+  const canTake = (to: PlanDay, from: PlanDay) => {
+    const recipe = recipes.find((r) => r.id === from.dinner?.recipeId)
+    return (
+      kindOf(from) !== 'cooking' ||
+      !recipe ||
+      !hasNoCooking(eventsOn(to.date)) ||
+      canHaveWithoutCooking(recipe, recipes, from.dinner?.sides)
+    )
+  }
+  const canSwap = (from: PlanDay, to: PlanDay) =>
+    canReceive(to) && canTake(to, from) && canTake(from, to)
   // The day that eats the box a day's dinner will freeze, if any (#71).
   const eatenOn = (date: string) =>
     plannedMeals.find((meal) => meal.plannedFrom === date)?.plannedFor ??
@@ -306,6 +337,7 @@ export function PlanWeeks({
     editable(day) && allows(day).reroll && kindOf(day) !== 'empty'
 
   const [dragging, setDragging] = useState<string>()
+  const draggedDay = dragging ? byDate.get(dragging) : undefined
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -415,7 +447,7 @@ export function PlanWeeks({
                         ? {
                             targets: plan.days.filter(
                               (other) =>
-                                other.date !== date && canReceive(other)
+                                other.date !== date && canSwap(day, other)
                             ),
                             onSwap: (to) => onSwap(date, to)
                           }
@@ -439,9 +471,9 @@ export function PlanWeeks({
                     changeExtra={extraChangeFor(date)}
                     frozenEatenOn={eatenOn(date)}
                     receive={
-                      canReceive(day) &&
-                      dragging !== undefined &&
-                      dragging !== date
+                      draggedDay !== undefined &&
+                      dragging !== date &&
+                      canSwap(draggedDay, day)
                     }
                   />
                 ) : (
@@ -622,12 +654,7 @@ function DayMenu({
                   onSelect={() => editEvents.onEdit(event)}
                 >
                   {KIND_ICONS[event.kind]}
-                  <span className="truncate">
-                    {t('planWeeks.condition.kindWithSummary', {
-                      kind: eventKindLabel(event.kind),
-                      summary: eventSummary(event)
-                    })}
-                  </span>
+                  <span className="truncate">{eventTitle(event)}</span>
                 </DropdownMenuItem>
               ))}
               {onAddEvent ? (
@@ -1196,11 +1223,125 @@ function footerText(event: PlanEvent): string {
   }
 }
 
+/**
+ * On a day without cooking, something it makes that needs cooking (#342), with
+ * the ways out for a side: eat it as leftovers, swap it or take it away.
+ */
+function NeedsCookingLine({
+  text,
+  side,
+  name,
+  recipes,
+  change
+}: {
+  /** "Mos behöver lagas (30 min)" */
+  text: string
+  /** The day's side; none for the main, or one that has gone. */
+  side?: PlanDinner['sides'][number]
+  name?: string
+  recipes: Recipe[]
+  /** Given when the day's sides can change. */
+  change?: SideChange
+}) {
+  const { t } = useTranslation()
+  const isCooked = (other: SideRef) =>
+    !!change?.cooked?.some((c) => sameSide(c, other))
+  const others =
+    change?.current.filter((s) => !side || !sameSide(s, side)) ?? []
+  // Only sides that solve it: they need no cooking, or start as leftovers.
+  const swaps = change?.options.filter(
+    ({ side: option }) =>
+      !change.current.some((s) => sameSide(s, option)) &&
+      (option.always || others.every((s) => s.always)) &&
+      (!sideNeedsCooking(option, recipes) ||
+        (isCooked(option) &&
+          option.kind === 'recipe' &&
+          recipes.some((r) => r.id === option.recipeId && r.leftoverFriendly)))
+  )
+  // The other sides are sent without `leftovers`: they keep what they have.
+  const set = (replacement: PlanDaySides['sides']) =>
+    change?.onChange([
+      ...others.map(sideRef),
+      ...replacement
+    ])
+  return (
+    <div className="grid gap-1">
+      <p className="flex items-start gap-1 font-medium text-amber-700 dark:text-amber-300 [&_svg]:mt-px [&_svg]:size-3.5 [&_svg]:shrink-0">
+        <TriangleAlertIcon aria-hidden="true" />
+        <span className="min-w-0 break-words">{text}</span>
+      </p>
+      {change && side ? (
+        <div className="flex flex-wrap gap-1 pb-1">
+          {isCooked(side) ? (
+            <Button
+              variant="outline"
+              size="xs"
+              aria-label={t('planWeeks.needsCooking.eatLeftoversLabel', {
+                side: name
+              })}
+              onClick={() =>
+                set([
+                  {
+                    ...sideRef(side),
+                    leftovers: true
+                  }
+                ])
+              }
+            >
+              {t('planWeeks.menu.eatLeftovers')}
+            </Button>
+          ) : null}
+          {swaps && swaps.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  aria-label={t('planWeeks.needsCooking.swapLabel', {
+                    side: name
+                  })}
+                >
+                  {t('planWeeks.needsCooking.swap')}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                {swaps.map((option) => (
+                  <DropdownMenuItem
+                    key={sideKey(option.side)}
+                    onSelect={() =>
+                      set([
+                        sideRef(option.side)
+                      ])
+                    }
+                  >
+                    {option.name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          <Button
+            variant="outline"
+            size="xs"
+            aria-label={t('planWeeks.needsCooking.removeLabel', {
+              side: name
+            })}
+            onClick={() => set([])}
+          >
+            {t('common.remove')}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 const KIND_ICONS: Record<PlanEventKind, ReactNode> = {
   moreServings: <UsersIcon />,
   limitedTime: <ClockIcon />,
   needLeftovers: <RepeatIcon />,
   special: <SparklesIcon />,
+  noCooking: <MicrowaveIcon />,
   noDinner: <UtensilsCrossedIcon />
 }
 
@@ -1220,15 +1361,11 @@ function EventChip({
     'bg-muted text-foreground'
   )
   const label = event.note
-    ? t('planWeeks.condition.kindWithSummaryAndNote', {
-        kind: eventKindLabel(event.kind),
-        summary: eventSummary(event),
+    ? t('planWeeks.condition.titleWithNote', {
+        title: eventTitle(event),
         note: event.note
       })
-    : t('planWeeks.condition.kindWithSummary', {
-        kind: eventKindLabel(event.kind),
-        summary: eventSummary(event)
-      })
+    : eventTitle(event)
   const content = (
     <>
       {KIND_ICONS[event.kind]}
@@ -1453,6 +1590,15 @@ function DayCell({
   // A leftovers or freezer day breaks only the time rule, with a side it makes
   // itself: the day says which (#341).
   const sideRules = brokenRules.filter((rule) => 'side' in rule && rule.side)
+  // A day without cooking says what needs it, and how to solve it (#342).
+  const cookingLines = brokenRules.flatMap((rule) =>
+    rule.rule === 'noCooking' ? needsCookingLines(rule, recipes) : []
+  )
+  const shownRules = sideRules.length + (cookingLines.length > 0 ? 1 : 0)
+  // The day's own sides are only put together there, not cooked.
+  const onlyPrepares = hasNoCooking(events) && cookingLines.length === 0
+  const nothingWithoutCooking =
+    day.noSuitableOption?.reasons.some((r) => r.rule === 'noCooking') ?? false
   // The days that eat the same sides from here share a line.
   const leftoversToLines = new Map<string, string[]>()
   for (const { date, sides: eaten } of leftoversTo) {
@@ -1464,6 +1610,21 @@ function DayCell({
   }
 
   const footer = [
+    ...cookingLines.map(({ sideId, text }) => {
+      const side = sides.find(
+        (s) => s.kind === 'recipe' && s.recipeId === sideId
+      )
+      return (
+        <NeedsCookingLine
+          key={`needs-cooking-${sideId ?? 'main'}`}
+          text={text}
+          side={side}
+          name={side && nameOf(side)}
+          recipes={recipes}
+          change={changeSide}
+        />
+      )
+    }),
     ...sideRules.map((rule) => (
       <p
         key="side-time"
@@ -1475,7 +1636,7 @@ function DayCell({
         </span>
       </p>
     )),
-    brokenRules.length > sideRules.length ? (
+    brokenRules.length > shownRules ? (
       <ListPopover
         key="broken"
         className="text-amber-700 dark:text-amber-300"
@@ -1493,7 +1654,10 @@ function DayCell({
         )}
       />
     ) : null,
-    flagged && day.noSuitableOption ? (
+    // The day itself says that nothing could be eaten without cooking.
+    flagged &&
+    day.noSuitableOption &&
+    !(nothingWithoutCooking && day.noSuitableOption.reasons.length === 1) ? (
       <ListPopover
         key="why"
         className="text-violet-700 dark:text-violet-300"
@@ -1717,7 +1881,9 @@ function DayCell({
                 )}
               >
                 {flagged
-                  ? t('planWeeks.day.noSuitableRecipe')
+                  ? nothingWithoutCooking
+                    ? t('plan.slotRules.noCooking')
+                    : t('planWeeks.day.noSuitableRecipe')
                   : leftovers?.kind !== 'needLeftovers'
                     ? t('planWeeks.day.noSuggestion')
                     : leftovers.source.from === 'freezer'
@@ -1809,8 +1975,18 @@ function DayCell({
               {madeSides.length > 0 ? (
                 <>
                   <PartLabel
-                    icon={<CookingPotIcon aria-hidden="true" />}
-                    text={t('planWeeks.day.partMake')}
+                    icon={
+                      onlyPrepares ? (
+                        <HandPlatterIcon aria-hidden="true" />
+                      ) : (
+                        <CookingPotIcon aria-hidden="true" />
+                      )
+                    }
+                    text={t(
+                      onlyPrepares
+                        ? 'planWeeks.day.partPrepare'
+                        : 'planWeeks.day.partMake'
+                    )}
                     className="mt-1"
                   />
                   {sideLines(madeSides)}
@@ -1820,7 +1996,7 @@ function DayCell({
                 {recipe && !eatsReady
                   ? t('planWeeks.day.servingsAndMinutes', {
                       servings: day.dinner.servings,
-                      minutes: recipe.cookingMinutes
+                      time: cookingTime(recipe.cookingMinutes)
                     })
                   : t('planWeeks.day.servings', {
                       servings: day.dinner.servings

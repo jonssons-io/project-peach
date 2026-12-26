@@ -6,7 +6,9 @@ import type { PlanDinner, PlanEvent } from '@/api/generated/types.gen'
 /**
  * A planned day's kind, decided as the backend decides it: a `noDinner`
  * event first, then a `needLeftovers` event by its source, then the
- * dinner's shape. See "Day kind" in `CONTEXT.md`.
+ * dinner's shape. A `noCooking` event ("Bara värma") decides nothing here: it
+ * only limits what the day can make, so such a day is any of the kinds but
+ * `noDinner`. See "Day kind" and "Day without cooking" in `CONTEXT.md`.
  */
 export type DayKind =
   /** Cooks a recipe of its own. */
@@ -15,9 +17,9 @@ export type DayKind =
   | 'empty'
   /** A `noDinner` event: eating out or away. */
   | 'noDinner'
-  /** Eats a cooking day's extra, as the planner (or the household's extra) chose: no event. */
+  /** Eats a cooking day's extra, as the planner (or the household's extra) chose: no deciding event. */
   | 'plannerLeftovers'
-  /** Eats ready-made meals the planner chose (#240): no event. */
+  /** Eats ready-made meals the planner chose (#240): no deciding event. */
   | 'plannerFreezer'
   /** A `needLeftovers` event from a day decides it, even with nothing to eat. */
   | 'conditionLeftovers'
@@ -105,6 +107,16 @@ export function decidingEvent(
     events.find((e) => e.kind === 'noDinner') ??
     events.find((e) => e.kind === 'needLeftovers')
   )
+}
+
+/**
+ * The event that keeps a leftovers event from taking its food from the day,
+ * if any: a deciding event, or `noCooking`. `events` are the day's own.
+ */
+export function notSourceEvent(
+  events: readonly PlanEvent[]
+): PlanEvent | undefined {
+  return decidingEvent(events) ?? events.find((e) => e.kind === 'noCooking')
 }
 
 /**

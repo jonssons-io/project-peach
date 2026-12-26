@@ -37,7 +37,7 @@ import {
   useDeleteRecipe,
   useSaveRecipe
 } from './api'
-import { recipeDeleteErrorMessage } from './labels'
+import { cookingTime, recipeDeleteErrorMessage } from './labels'
 import { recipeProtein } from './protein'
 import {
   FavouriteIcon,
@@ -495,9 +495,7 @@ export function RecipeView({
             aria-hidden
             className="size-4"
           />
-          {t('recipes.minutesShort', {
-            minutes: recipe.cookingMinutes
-          })}
+          {cookingTime(recipe.cookingMinutes)}
         </span>
       </div>
 

@@ -2,6 +2,15 @@ import { offlineRemoveMessage, offlineSaveMessage } from '@/api/offline'
 import { isConflict, problemCode } from '@/api/problem'
 import { t } from '@/lib/i18n'
 
+/** "30 min", or that a recipe with 0 minutes isn't cooked (#342). */
+export function cookingTime(minutes: number): string {
+  return minutes === 0
+    ? t('recipes.noCooking')
+    : t('recipes.minutesShort', {
+        minutes
+      })
+}
+
 const saveFailed = () => t('recipes.errors.saveFailed')
 
 /**

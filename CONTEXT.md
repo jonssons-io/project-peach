@@ -38,8 +38,18 @@ _Avoid_: constraint
 **Deciding event**:
 An event that decides what a day eats: no dinner, or need leftovers. A day with one changes only through that event.
 
+**No-cooking event**:
+An event for a day when the household eats at home but nothing that needs cooking is made. The interface calls it "Bara värma". It isn't a deciding event: it limits what the day can make, and says nothing about where the food comes from.
+_Avoid_: reheat day, no-dinner (that is eating out or away)
+
+**Needs cooking**:
+A recipe that a day makes itself, main or side, with a cooking time above 0. A recipe with a cooking time of 0 doesn't, nor does a plain ingredient, nor anything eaten as leftovers or from the freezer.
+
 **Day kind**:
 What a planned day is, from its dinner and its events. A day is exactly one of the kinds below, and its kind says what the household can do with it: move its dinner, move another dinner onto it, re-roll it, pick a recipe for it, change its sides or its extra servings.
+
+**Day without cooking**:
+A day with a no-cooking event. It isn't a day kind of its own: it is any of the kinds below except a no-dinner day, by its dinner and its other events. It is given leftovers first, then ready-made meals, then a main with a cooking time of 0, and is otherwise an empty day. Something it makes that needs cooking anyway, because the household chose it, is flagged on the day.
 
 **Cooking day**:
 A day that cooks a recipe of its own, with all its sides.
@@ -51,11 +61,11 @@ A day with no dinner and no deciding event: the planner found no recipe for it, 
 A day with a no-dinner event: the household eats out or is away.
 
 **Planner leftovers day**:
-A day that eats a cooking day's extra servings because the planner, or the cooking day's extra-servings choice, put them there, with no event. It can cook sides. Anything can replace it.
+A day that eats a cooking day's extra servings because the planner, or the cooking day's extra-servings choice, put them there, with no deciding event. It can cook sides. Anything can replace it.
 _Avoid_: planned leftovers
 
 **Planner freezer day**:
-A day that eats ready-made meals the planner chose because no recipe fit it, with no event. It can cook sides. Anything can replace it.
+A day that eats ready-made meals the planner chose because no recipe fit it, or because nothing is cooked that day, with no deciding event. It can cook sides. Anything can replace it.
 
 **Condition leftovers day**:
 A day whose need-leftovers event takes leftovers from another day. It eats what that day cooks, or nothing if that day cooks nothing, and it can cook sides. The day it eats from can be a dinner added by hand outside the plan.

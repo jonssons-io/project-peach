@@ -7,7 +7,11 @@
 // leftover-friendly side recipe is eaten as leftovers, and any other side is
 // made that day. A freezer day makes its first meal's recipe's sides. Every
 // day keeps its sides while it eats the same recipe from the same source.
-import type { PlanSide, TimeRuleSide } from '@/api/generated/types.gen'
+import type {
+  NoCookingSide,
+  PlanSide,
+  TimeRuleSide
+} from '@/api/generated/types.gen'
 import {
   type PreferredSide,
   type Recipe,
@@ -21,6 +25,7 @@ import {
   sideRef
 } from '@/features/recipes/sides'
 import type { Plan, PlanDay, PlanDinner } from '../api'
+import { sideNeedsCooking, sidesWithoutCooking } from '../no-cooking'
 
 /** A side of a day; `leftovers` left out is false. */
 export type DaySide = SideRef & {
@@ -131,12 +136,67 @@ export function leftoversFit(
   )
 }
 
+/**
+ * Whether a day without cooking can eat the recipe's leftovers (#342).
+ * `cooked` is the cooking day's sides, when they are already decided. `had` is
+ * the day as it was: the sides it has for this recipe are what counts, so one
+ * switched to leftovers, or removed, rules nothing out.
+ */
+export function leftoversWithoutCooking(
+  recipe: Recipe,
+  recipes: Recipe[],
+  cooked?: SideRef[],
+  had?: KeptSide
+): boolean {
+  const made =
+    had?.source === 'leftovers' && had.recipeId === recipe.id
+      ? had.sides.filter((side) => !side.leftovers)
+      : usableSides(recipe, recipes).filter(
+          (side) =>
+            (!cooked || cooked.some((c) => sameSide(c, side))) &&
+            !isLeftoverFriendly(side, recipes)
+        )
+  return sidesWithoutCooking(recipe, made, recipes)
+}
+
+/**
+ * The sides a dinner has when it comes to a day without cooking, or its day
+ * becomes one (#342): a varied side that needs cooking is swapped for one that
+ * doesn't, when the recipe has one.
+ */
+export function keptWithoutCooking(
+  kept: KeptSide,
+  recipes: Recipe[],
+  random: () => number = Math.random
+): KeptSide {
+  const recipe = recipes.find((r) => r.id === kept.recipeId)
+  if (!recipe) return kept
+  const varied = usableSides(recipe, recipes).filter((side) => !side.always)
+  const cooked = kept.sides.filter(
+    (side) =>
+      !side.leftovers &&
+      varied.some((v) => sameSide(v, side)) &&
+      sideNeedsCooking(side, recipes)
+  )
+  const options = varied.filter((side) => !sideNeedsCooking(side, recipes))
+  if (cooked.length === 0 || options.length === 0) return kept
+  return {
+    ...kept,
+    sides: [
+      ...kept.sides.filter((side) => !cooked.includes(side)),
+      sideRef(options[Math.floor(random() * options.length)])
+    ]
+  }
+}
+
 type ServeOptions = {
   recipes: Recipe[]
   kept: Map<string, KeptSide>
   random: () => number
-  /** The day's longest cooking time, or null without one. */
+  /** The day's longest cooking time (0 without cooking), or null without one. */
   limitOn: (date: string) => number | null
+  /** Whether nothing that needs cooking is made on the day (#342). */
+  noCooking?: (date: string) => boolean
   /** Whether the planner gave the day its ready-made meals, and no event. */
   plannerChose: (date: string) => boolean
   /** Cooking days outside `days` that a leftovers day can eat from. */
@@ -151,7 +211,15 @@ type Served = {
 /** Gives each day its sides, in date order, with their amounts. */
 export function serveSides(
   days: Day[],
-  { recipes, kept, random, limitOn, plannerChose, outside = [] }: ServeOptions
+  {
+    recipes,
+    kept,
+    random,
+    limitOn,
+    noCooking = () => false,
+    plannerChose,
+    outside = []
+  }: ServeOptions
 ): void {
   const recipeOf = (id: string | null) => recipes.find((r) => r.id === id)
   const friendly = (side: SideRef) => isLeftoverFriendly(side, recipes)
@@ -268,19 +336,21 @@ export function serveSides(
       // (#337). A side added to the recipe later doesn't join the day.
       has = keeps.map((s) => fresh(s.side))
     } else if (source === 'freezer') {
-      has = plannerChose(date)
-        ? [
-            ...always.filter(fits).map(fresh),
-            ...pick(fitting)
-          ]
-        : [
-            ...always.map(fresh),
-            ...pick(fitting.length > 0 ? fitting : varied)
-          ]
+      // A side is never left out of a day without cooking (#342).
+      has =
+        plannerChose(date) && !noCooking(date)
+          ? [
+              ...always.filter(fits).map(fresh),
+              ...pick(fitting)
+            ]
+          : [
+              ...always.map(fresh),
+              ...pick(fitting.length > 0 ? fitting : varied)
+            ]
     } else {
       has = [
         ...always.map(fresh),
-        ...pick(varied)
+        ...pick(noCooking(date) && fitting.length > 0 ? fitting : varied)
       ]
     }
     // The always sides first, then the varied, each in the recipe's order.
@@ -403,6 +473,25 @@ export function slowSide(
     }
   }
   return slowest
+}
+
+/** The side recipes the dinner's day makes that need cooking, in its order (#342). */
+export function cookedSides(
+  dinner: PlanDinner,
+  recipes: Recipe[]
+): NoCookingSide[] {
+  return dinner.sides.flatMap((side) => {
+    if (side.kind !== 'recipe' || side.leftovers) return []
+    const minutes = recipes.find((r) => r.id === side.recipeId)?.cookingMinutes
+    return minutes
+      ? [
+          {
+            recipeId: side.recipeId,
+            cookingMinutes: minutes
+          }
+        ]
+      : []
+  })
 }
 
 /**

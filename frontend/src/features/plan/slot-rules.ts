@@ -1,3 +1,4 @@
+import type { NoCookingRule } from '@/api/generated/types.gen'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
 import { WEEKDAYS } from '@/features/settings/settings'
@@ -28,6 +29,40 @@ export function weekdayPlural(date: string): string {
   return t(`plan.slotRules.weekdayPlural.${WEEKDAYS[weekdayIndex(date)]}`)
 }
 
+/**
+ * What a day without cooking makes that needs cooking (#342), a line each: its
+ * main, then its sides. Empty on an empty day.
+ */
+export function needsCookingLines(
+  rule: NoCookingRule,
+  recipes: Recipe[] = []
+): {
+  /** The side recipe, or none for the main. */
+  sideId?: string
+  text: string
+}[] {
+  return [
+    ...(rule.mainCookingMinutes === null
+      ? []
+      : [
+          {
+            text: t('plan.slotRules.mainNeedsCooking', {
+              minutes: rule.mainCookingMinutes
+            })
+          }
+        ]),
+    ...rule.sides.map(({ recipeId, cookingMinutes }) => ({
+      sideId: recipeId,
+      text: t('plan.slotRules.sideNeedsCooking', {
+        side:
+          recipes.find((r) => r.id === recipeId)?.name ??
+          t('planWeeks.unknownSide'),
+        minutes: cookingMinutes
+      })
+    }))
+  ]
+}
+
 /** A short line saying how a rule ruled recipes out on the day. */
 export function slotRuleLabel(
   rule: SlotRule,
@@ -46,6 +81,12 @@ export function slotRuleLabel(
     })
   }
   switch (rule.rule) {
+    case 'noCooking': {
+      const lines = needsCookingLines(rule, recipes)
+      return lines.length > 0
+        ? list(lines.map((line) => line.text))
+        : t('plan.slotRules.noCooking')
+    }
     case 'limitedTime':
       return t('plan.slotRules.limitedTime', {
         minutes: rule.maxMinutes

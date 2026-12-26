@@ -27,6 +27,7 @@ export type { LeftoversSource, PlanEvent, PlanEventInput }
 export const EVENT_KINDS = [
   'moreServings',
   'limitedTime',
+  'noCooking',
   'needLeftovers',
   'special',
   'noDinner'

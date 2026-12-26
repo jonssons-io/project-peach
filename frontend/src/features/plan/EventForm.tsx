@@ -112,6 +112,7 @@ export function toEventInput(
               }
       }
     case 'noDinner':
+    case 'noCooking':
       return {
         ...base,
         kind: values.kind

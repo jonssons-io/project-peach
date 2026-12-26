@@ -2,12 +2,7 @@
 // day, so it eats leftovers, ready-made meals or a main that takes 0 minutes.
 import { expect } from 'vitest'
 import { amounts, kitchen, lists, type RecipeSpec } from './kitchen'
-import {
-  backendBehaviour,
-  type Household,
-  plusDays,
-  scenario
-} from './scenario'
+import { behaviour, type Household, plusDays, scenario } from './scenario'
 
 /**
  * A household of 3 that doesn't cook double, with these side recipes for 1:
@@ -123,7 +118,7 @@ const NOTHING_FITS = {
   ]
 }
 
-backendBehaviour('Days without cooking', '#344', () => {
+behaviour('Days without cooking', () => {
   scenario('a recipe can have a cooking time of 0', async (household) => {
     const { recipes } = await warmingUp(household)
 
