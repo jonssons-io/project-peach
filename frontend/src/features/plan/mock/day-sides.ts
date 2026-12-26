@@ -26,7 +26,7 @@ import {
   sideRef
 } from '@/features/recipes/sides'
 import type { Plan, PlanDay, PlanDinner } from '../api'
-import { sideNeedsCooking, sidesWithoutCooking } from '../no-cooking'
+import { sidesWithoutCooking } from '../no-cooking'
 
 /** A side of a day; `leftovers` left out is false. */
 export type DaySide = SideRef & {
@@ -204,26 +204,36 @@ export function leftoversWithoutCooking(
  * becomes one (#342): a varied side that needs cooking is swapped for one that
  * doesn't, when the recipe has one.
  */
-export function keptWithoutCooking(
+export const keptWithoutCooking = (
   kept: KeptSide,
+  recipes: Recipe[]
+): KeptSide => keptWithin(kept, 0, recipes)
+
+/**
+ * The same for a day whose longest cooking time is `limit` minutes (#379): a
+ * varied side the day makes that takes longer is swapped for one that fits.
+ */
+export function keptWithin(
+  kept: KeptSide,
+  limit: number,
   recipes: Recipe[],
   random: () => number = Math.random
 ): KeptSide {
   const recipe = recipes.find((r) => r.id === kept.recipeId)
   if (!recipe) return kept
   const varied = usableSides(recipe, recipes).filter((side) => !side.always)
-  const cooked = kept.sides.filter(
+  const tooSlow = kept.sides.filter(
     (side) =>
       !side.leftovers &&
       varied.some((v) => sameSide(v, side)) &&
-      sideNeedsCooking(side, recipes)
+      !fitsIn(side, limit, recipes)
   )
-  const options = varied.filter((side) => !sideNeedsCooking(side, recipes))
-  if (cooked.length === 0 || options.length === 0) return kept
+  const options = varied.filter((side) => fitsIn(side, limit, recipes))
+  if (tooSlow.length === 0 || options.length === 0) return kept
   return {
     ...kept,
     sides: [
-      ...kept.sides.filter((side) => !cooked.includes(side)),
+      ...kept.sides.filter((side) => !tooSlow.includes(side)),
       sideRef(options[Math.floor(random() * options.length)])
     ]
   }

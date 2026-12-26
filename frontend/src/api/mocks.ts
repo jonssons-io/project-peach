@@ -117,7 +117,7 @@ export async function createMockApi(
         r.sides.some((s) => s.kind === 'ingredient' && s.ingredientId === id)
     )
   // The planner reads the events and the freezer's meals, and a change to
-  // either re-proposes the days it touches. Events reserve freezer meals.
+  // either changes the days it touches. Events reserve freezer meals.
   // The ingredients give each recipe's main protein, for the gaps.
   const planHandler = createPlanMockHandler({
     recipes: () => recipes,
@@ -132,7 +132,7 @@ export async function createMockApi(
   const events = createEventMockHandler({
     recipes: () => recipes,
     meals: () => meals.meals(),
-    onChange: (dates) => planHandler.reproposeDays(dates)
+    onChange: (dates, before) => planHandler.followEvents(dates, before)
   })
   // Ready-made meals check against the recipes' current list.
   const meals = createFreezerMealMockHandler(

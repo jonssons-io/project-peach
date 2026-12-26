@@ -3,12 +3,7 @@
 // hand was replaced when the portions of its day changed.
 import { expect } from 'vitest'
 import { kitchen } from './kitchen'
-import {
-  backendBehaviour,
-  type Household,
-  plusDays,
-  scenario
-} from './scenario'
+import { behaviour, type Household, plusDays, scenario } from './scenario'
 
 const OTHERS = [
   'A',
@@ -100,60 +95,56 @@ async function picked(household: Household) {
   }
 }
 
-backendBehaviour(
-  'An event keeps the dinner',
-  'the frontend ticket that follows #373',
-  () => {
-    scenario(
-      'more servings, added, changed and removed, change only the amounts',
-      async (household) => {
-        const { recipes, add, change, remove, dinner } = await picked(household)
-        const before = await dinner()
+behaviour('An event keeps the dinner', () => {
+  scenario(
+    'more servings, added, changed and removed, change only the amounts',
+    async (household) => {
+      const { recipes, add, change, remove, dinner } = await picked(household)
+      const before = await dinner()
 
-        const event = await add('moreServings', {
-          servings: before.servings + 2
+      const event = await add('moreServings', {
+        servings: before.servings + 2
+      })
+      for (const servings of [
+        before.servings + 2,
+        before.servings,
+        before.servings + 5
+      ]) {
+        await change(event, 'moreServings', {
+          servings
         })
-        for (const servings of [
-          before.servings + 2,
-          before.servings,
-          before.servings + 5
-        ]) {
-          await change(event, 'moreServings', {
-            servings
-          })
-          expect(await dinner()).toMatchObject({
-            recipeId: recipes.Egen,
-            servings
-          })
-        }
-        await remove(event)
-
-        expect(await dinner()).toEqual(before)
+        expect(await dinner()).toMatchObject({
+          recipeId: recipes.Egen,
+          servings
+        })
       }
-    )
+      await remove(event)
 
-    scenario(
-      'a time limit replaces only a dinner that takes longer, and removing it keeps the new one',
-      async (household) => {
-        const { recipes, add, change, remove, dinner } = await picked(household)
+      expect(await dinner()).toEqual(before)
+    }
+  )
 
-        const event = await add('limitedTime', {
-          maxMinutes: 60
-        })
-        await change(event, 'limitedTime', {
-          maxMinutes: 40
-        })
-        expect((await dinner()).recipeId).toBe(recipes.Egen)
+  scenario(
+    'a time limit replaces only a dinner that takes longer, and removing it keeps the new one',
+    async (household) => {
+      const { recipes, add, change, remove, dinner } = await picked(household)
 
-        await change(event, 'limitedTime', {
-          maxMinutes: 39
-        })
-        const { recipeId } = await dinner()
-        expect(OTHERS.map((name) => recipes[name])).toContain(recipeId)
+      const event = await add('limitedTime', {
+        maxMinutes: 60
+      })
+      await change(event, 'limitedTime', {
+        maxMinutes: 40
+      })
+      expect((await dinner()).recipeId).toBe(recipes.Egen)
 
-        await remove(event)
-        expect((await dinner()).recipeId).toBe(recipeId)
-      }
-    )
-  }
-)
+      await change(event, 'limitedTime', {
+        maxMinutes: 39
+      })
+      const { recipeId } = await dinner()
+      expect(OTHERS.map((name) => recipes[name])).toContain(recipeId)
+
+      await remove(event)
+      expect((await dinner()).recipeId).toBe(recipeId)
+    }
+  )
+})
