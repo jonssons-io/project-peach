@@ -346,7 +346,15 @@ class SideRecipes:
         varied = _varied(recipe)
         if not varied or any(self.within(side, max_minutes) for side in varied):
             return always
-        return [*always, min(varied, key=lambda side: self.minutes[side.recipe_id])]
+        return [*always, self.fitting(varied, max_minutes)[0]]
+
+    def fitting(self, varied: Sequence[PreferredSideFields], max_minutes: int | None) -> list[PreferredSideFields]:
+        """The varied sides a cooking day may get (#361): those that fit its limit, or the quickest when none does."""
+        if fits := [side for side in varied if self.within(side, max_minutes)]:
+            return fits
+        # A plain ingredient always fits, so these are all side recipes.
+        quickest = min((self.minutes[side.recipe_id] for side in varied), default=0)
+        return [side for side in varied if self.minutes[side.recipe_id] == quickest]
 
     def fit_leftovers(self, recipe: Candidate, max_minutes: int | None) -> bool:
         """Whether a day with this limit can eat the recipe's leftovers: every always served side it would make fits,
@@ -970,7 +978,7 @@ def pick_sides(
     get no pick here: theirs follows what they eat (`eating_sides`).
 
     `limits` holds the longest a side may take on each day (`DayRules.side_minutes`), none for a day left out. A varied
-    side is picked among those that fit it, by `side_times` (#361), or among all of them when none does.
+    side is picked among those that fit it, by `side_times` (#361), or among the quickest when none does.
     """
     by_id = {candidate.id: candidate for candidate in candidates}
     planned = [by_id.get(day.dinner.recipe_id) if day.dinner else None for day in days]
@@ -991,7 +999,7 @@ def pick_sides(
             with_sides.append(day)
             continue
         if varied := _varied(recipe):
-            varied = [side for side in varied if side_times.within(side, limits.get(day.day))] or varied
+            varied = side_times.fitting(varied, limits.get(day.day))
             reusing = [side for side in varied if side_ingredients(side, side_recipes) & needed]
             side = random.choice(reusing or varied)
             needed |= side_ingredients(side, side_recipes)

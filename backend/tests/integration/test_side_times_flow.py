@@ -139,18 +139,20 @@ def test_the_picker_lists_the_rule_and_the_recipe_can_still_be_chosen(home, toda
         "Ett passar": [],
         "Alltid mos": [home.rule("Mos", 20)],
         "Seg": [home.rule(None, 20)],
-        # No side is picked yet, so the quickest of them counts.
+        # No side is picked yet, so the quickest of them counts, which is the one the day then gets.
         "Tillval": [home.rule("Mos", 20)],
     }
     assert home.candidates(home.path(plan, today)) == expected
     assert home.candidates(f"{DAYS}/{today.isoformat()}") == expected
-    for name, sides in (("Alltid mos", {"Mos"}), ("Ett passar", {"Coleslaw"}), ("Seg", {"Potatisgratäng"})):
+    for name, sides in (
+        ("Alltid mos", {"Mos"}),
+        ("Ett passar", {"Coleslaw"}),
+        ("Seg", {"Potatisgratäng"}),
+        ("Tillval", {"Mos"}),
+    ):
         assert home.place(plan, today, name).status_code == 200
         assert set(home.sides(today)) == sides
         assert _shown(home.day(today)) == expected[name]
-    assert home.place(plan, today, "Tillval").status_code == 200
-    [side] = home.sides(today)
-    assert _shown(home.day(today)) == [home.rule(side, 20)]
 
     # The same for a hand-added dinner.
     home.limit(tomorrow, 20)

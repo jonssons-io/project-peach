@@ -214,6 +214,17 @@ backendBehaviour('A side that takes time on a cooking day', '#362', () => {
           slow
         ]
       ])
+
+      // Once placed, the day gets the side the picker counted: the quickest.
+      const placed = await household.send(
+        'PUT',
+        `/api/v1/plans/${id}/days/${k.today}/dinner`,
+        {
+          recipeId: k.recipes['Inget passar']
+        }
+      )
+      expect(placed.status, JSON.stringify(placed.body)).toBe(200)
+      expect(shown(placed.body.days[0].brokenRules)).toEqual(slow)
     }
   )
 

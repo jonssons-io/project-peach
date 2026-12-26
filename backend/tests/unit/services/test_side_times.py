@@ -158,13 +158,15 @@ def _picked(recipe: Candidate, limit: int | None, seed: int, needed: dict | None
     return day.dinner.sides
 
 
-def test_a_varied_side_is_picked_among_those_that_fit_or_among_all_when_none_does():
+def test_a_varied_side_is_picked_among_those_that_fit_or_is_the_quickest_when_none_does():
     recipe = _main(always=[MASH], varied=[GRATIN, RICE, SALAD])
     slow = _main(varied=[GRATIN, MASH])
 
     assert {_picked(recipe, 30, seed) for seed in range(20)} == {(MASH, RICE), (MASH, SALAD)}
     assert {_picked(recipe, None, seed) for seed in range(20)} == {(MASH, GRATIN), (MASH, RICE), (MASH, SALAD)}
-    assert {_picked(slow, 30, seed) for seed in range(20)} == {(GRATIN,), (MASH,)}
+    assert {_picked(slow, 30, seed) for seed in range(20)} == {(MASH,)}
+    # The side the picker named, or another that is as quick.
+    assert {_picked(_main(varied=[GRATIN, BAKED]), 30, seed) for seed in range(20)} == {(GRATIN,), (BAKED,)}
 
 
 def test_a_side_that_fits_goes_before_one_that_reuses_an_ingredient():
