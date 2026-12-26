@@ -965,6 +965,35 @@ describe('PlanWeeks with extra servings (#71)', () => {
     })
   })
 
+  it('keeps the day that eats the extra as the current choice when it has a condition (#379)', () => {
+    render(
+      <PlanWeeks
+        plan={extraPlan}
+        recipes={seedRecipes()}
+        today="2026-12-19"
+        onSetExtra={vi.fn()}
+        events={[
+          '2026-12-20',
+          '2026-12-21'
+        ].map((date) => ({
+          id: date,
+          date,
+          note: null,
+          kind: 'moreServings',
+          servings: 6
+        }))}
+      />
+    )
+    const options = openRester('2026-12-19')
+    expect(options.map((o) => o.textContent)).toEqual([
+      tk('planWeeks.extra.eatOn', {
+        day: dayText('2026-12-20')
+      }),
+      tk('planWeeks.extra.none')
+    ])
+    expect(options[0].getAttribute('aria-checked')).toBe('true')
+  })
+
   it('shows servings for the freezer, and offers it for a freezable recipe', () => {
     const onSetExtra = vi.fn()
     render(

@@ -709,7 +709,7 @@ describe('event and plan mocks', () => {
     })
     const events = createEventMockHandler({
       recipes: () => recipes,
-      onChange: (dates) => plans.reproposeDays(dates)
+      onChange: (dates, before) => plans.followEvents(dates, before)
     })
     const firstDay = addDays(today(), 1)
     await plans(

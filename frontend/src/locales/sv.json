@@ -797,7 +797,7 @@
       "mealAddedOn": "Inlagd {{day}}",
       "titleEdit": "Ändra villkor",
       "titleAdd": "Nytt villkor",
-      "description": "{{day}}. Dagen föreslås om när ni sparar.",
+      "description": "{{day}}. Middagen byts bara ut om villkoret kräver det.",
       "saveFailed": "Det gick inte att spara villkoret. Försök igen.",
       "conflict": {
         "eventKindTaken": "Den dagen har redan det villkoret.",
