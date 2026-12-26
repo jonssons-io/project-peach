@@ -18,19 +18,16 @@ from app.generated.models import (
     CurrentPlans,
     FreezerMode,
     IngredientSideChoice,
-    IngredientSideRef,
     Plan,
     PlanDay,
     PlanDayDinnerInput,
     PlanDayExtraInput,
-    PlanDaySideInput,
     PlanDaySidesInput,
     PlanInput,
     PlanLengthSuggestion,
     PlanSwap,
     ProblemCode,
     RecipeSideChoice,
-    RecipeSideRef,
     SlotCandidate,
     UnusedBought,
 )
@@ -153,7 +150,6 @@ NOT_FOUND = "Plan not found."
 DAY_NOT_FOUND = "The plan has no day {day}: it runs from {first_day} to {last_day}."
 PAST_DAY = "{day} is before today ({today}). Days before today can't change."
 NO_DINNER = "{day} has no dinner, so it has no side."
-LEFTOVERS_DAY = "{day} eats leftovers or ready-made meals, so its sides change only with setPlanDaySides."
 NOT_A_SIDE = "side is not one of the preferred sides of {recipe}."
 SIDES_NOT_A_SIDE = "sides[{index}] is not one of the sides of {recipe}."
 SIDES_TWICE = "sides[{index}] is already in the list. Each side is listed once."
@@ -234,8 +230,7 @@ def _side_key_json(side: PreferredSideFields) -> dict:
 def _sides_json(
     recipe: StoredRecipe | None, sides: Sequence[DaySide], servings: Mapping[PreferredSideFields, int]
 ) -> dict:
-    """A day's `sides`, with how much is made or eaten of each for its `servings` (of the main), and the deprecated
-    `side`: the first varied one."""
+    """A day's `sides`, with how much is made or eaten of each for its `servings` (of the main)."""
     leftovers = {side.side for side in sides if side.leftovers}
     shown = [] if recipe is None else served(recipe, [side.side for side in sides])
     answered = []
@@ -247,17 +242,14 @@ def _sides_json(
             amount = side_amount(recipe, side, servings[side.side])
             made["amount"] = None if amount is None else float(rounded(amount))
         answered.append({**_side_key_json(side.side), **made})
-    varied = next((_side_key_json(side.side) for side in shown if not side.always), None)
-    return {"sides": answered, "side": varied}
+    return {"sides": answered}
 
 
-def _side_fields(
-    side: IngredientSideRef | RecipeSideRef | IngredientSideChoice | RecipeSideChoice,
-) -> PreferredSideFields:
+def _side_fields(side: IngredientSideChoice | RecipeSideChoice) -> PreferredSideFields:
     match side:
-        case IngredientSideRef() | IngredientSideChoice():
+        case IngredientSideChoice():
             return IngredientSideFields(ingredient_id=side.ingredient_id)
-        case RecipeSideRef() | RecipeSideChoice():
+        case RecipeSideChoice():
             return RecipeSideFields(recipe_id=side.recipe_id)
 
 
@@ -1728,34 +1720,16 @@ class PlanService:
 
         return await self._change_sides(household, plan_id, day, chosen, on_eating)
 
-    async def set_side(self, household: Household, plan_id: UUID, day: date, body: PlanDaySideInput) -> Plan:
-        """Change a day's varied side, or remove it (None): the deprecated form of `set_sides`, for a client that knows
-        one side per dinner. It never removes an always served side, and one that was removed is put back by it."""
-
-        def chosen(recipe: StoredRecipe, current: Sequence[PreferredSideFields]) -> list[PreferredSideFields]:
-            on_recipe = {side.side: side for side in recipe.sides}
-            always = [side for side in current if on_recipe[side].always]
-            if body.side is None:
-                return always
-            side = _side_fields(body.side)
-            if side not in on_recipe:
-                raise unprocessable(NOT_A_SIDE.format(recipe=recipe.name))
-            if on_recipe[side].always:
-                return [*current, side] if side not in current else list(current)
-            return [*always, side]
-
-        return await self._change_sides(household, plan_id, day, chosen)
-
     async def _change_sides(
         self,
         household: Household,
         plan_id: UUID,
         day: date,
         chosen: Callable[[StoredRecipe, Sequence[PreferredSideFields]], list[PreferredSideFields]],
-        on_eating: Callable[[StoredRecipe, Eating, SideRecipes], list[DaySide]] | None = None,
+        on_eating: Callable[[StoredRecipe, Eating, SideRecipes], list[DaySide]],
     ) -> Plan:
         """Give a day the sides `chosen` answers, from its recipe and the sides it has now. For a leftovers day or a
-        freezer day `on_eating` answers them, from the recipe it eats; without it such a day is refused.
+        freezer day `on_eating` answers them, from the recipe it eats.
 
         On the draft and the active plan, on a day from today on with a dinner. Locks, in this order: the household's
         plans, the dinner's recipe FOR SHARE (so its sides can't change and it can't be deleted), then each side's
@@ -1770,8 +1744,6 @@ class PlanService:
         events = await self._events.list_between(household.id, plan.first_day, plan.last_day)
         eating = eating_days(plan.days, events, await self._days_outside(household.id, plan)).get(day)
         if eating is not None:
-            if on_eating is None:
-                raise unprocessable(LEFTOVERS_DAY.format(day=day.isoformat()))
             return await self._change_eating_sides(household, plan, eating, on_eating)
         dinner = planned.dinner
         if any(event.day == day and event.kind in NOT_COOKING for event in events):
@@ -1946,7 +1918,7 @@ class PlanService:
 
         The dinner gets the day's own servings (its more-servings event's, or the default) and a new side, and the
         day loses its No suitable option flag. A leftovers day eating from it follows, as the plan is read. Placing
-        the recipe the day already has changes nothing. Locks, in this order, as `set_side` takes them: the
+        the recipe the day already has changes nothing. Locks, in this order, as `set_sides` takes them: the
         household's plans, the recipe FOR SHARE (so it can't be deleted, made a side or lose its sides), then the
         picked side's ingredient or side recipe FOR SHARE, before the plan day is written.
         """

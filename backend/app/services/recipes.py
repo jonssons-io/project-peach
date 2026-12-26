@@ -43,7 +43,6 @@ UNKNOWN_SIDE_INGREDIENT = "sides[{index}].ingredientId is not one of the househo
 UNKNOWN_SIDE_RECIPE = "sides[{index}].recipeId is not one of the household's recipes."
 SIDE_IS_A_MAIN = "sides[{index}].recipeId is a main, not a side. Only a recipe with isSide true can be a side."
 SIDE_IS_ITSELF = "sides[{index}].recipeId is the recipe itself. A recipe can't be its own side."
-SIDE_WITHOUT_AMOUNT = "sides[{index}].amount is required: how much of the ingredient goes with the recipe's servings."
 UNKNOWN_SIDE_SINCE = "A side is no longer one of the household's ingredients or side recipes."
 
 
@@ -165,35 +164,15 @@ def _side_fields(side: IngredientSideInput | RecipeSideInput) -> PreferredSideFi
             return RecipeSideFields(recipe_id=side.recipe_id)
 
 
-def merge_sides(
-    sides: Sequence[IngredientSideInput | RecipeSideInput], stored: Sequence[MainSide]
-) -> tuple[MainSide, ...]:
-    """The sides to store, from the body's and those the recipe already has (none for a new recipe). 422 for a plain
-    ingredient without an amount.
-
-    Two exceptions for the frontend that doesn't know the new fields yet, removed once it does (#338):
-    - A side sent without `always` is in the old form. It keeps what the recipe has stored for it, whatever else is
-      sent. A new one is varied, and a plain ingredient may then have no amount: today's form can't ask for it.
-    - An ingredient the recipe already has without an amount may stay without one.
-    """
-    known = {side.side: side for side in stored}
-    merged = []
-    for index, sent in enumerate(sides):
-        side = _side_fields(sent)
-        before = known.get(side)
-        if sent.always is None and before is not None:
-            merged.append(before)
-            continue
-        always = bool(sent.always)
-        if isinstance(sent, RecipeSideInput):
-            merged.append(MainSide(side=side, always=always, servings=sent.servings))
-            continue
-        if sent.amount is None and sent.always is not None and (before is None or before.amount is not None):
-            raise unprocessable(SIDE_WITHOUT_AMOUNT.format(index=index))
+def _sides(body: RecipeInput) -> tuple[MainSide, ...]:
+    """The body's sides, as they are stored."""
+    return tuple(
+        MainSide(side=_side_fields(side), always=side.always, servings=side.servings)
+        if isinstance(side, RecipeSideInput)
         # From the float's shortest form, as for a line's amount.
-        amount = None if sent.amount is None else Decimal(repr(sent.amount))
-        merged.append(MainSide(side=side, always=always, amount=amount))
-    return tuple(merged)
+        else MainSide(side=_side_fields(side), always=side.always, amount=Decimal(repr(side.amount)))
+        for side in body.sides
+    )
 
 
 def check_sides(body: RecipeInput, recipe_id: UUID | None) -> None:
@@ -202,8 +181,6 @@ def check_sides(body: RecipeInput, recipe_id: UUID | None) -> None:
         raise unprocessable("sides must be empty when isSide is true. A side has no sides of its own.")
     seen: set[PreferredSideFields] = set()
     for index, side in enumerate(body.sides):
-        if side.always is None and "always" in side.model_fields_set:
-            raise unprocessable(f"sides[{index}].always must be true or false.")
         fields = _side_fields(side)
         if fields in seen:
             raise unprocessable(f"sides[{index}] is already in the recipe's sides. Each side is listed once.")
@@ -256,7 +233,7 @@ class RecipeService:
 
     async def create(self, household: Household, body: RecipeInput) -> Recipe:
         check_body(body, None)
-        fields = await self._fields(household, body, merge_sides(body.sides, ()), favourite=False)
+        fields = await self._fields(household, body, _sides(body), favourite=False)
         try:
             stored = await save_named(self._recipes.create(household.id, fields), duplicate=_duplicate(fields.name))
         except UnknownIngredientError:
@@ -274,11 +251,7 @@ class RecipeService:
         current = await self._recipes.get_locked(household.id, recipe_id, for_change=True)
         if current is None:
             raise not_found(NOT_FOUND)
-        stored_sides = ()
-        if body.sides and (before := await self._recipes.get(household.id, recipe_id)) is not None:
-            stored_sides = before.sides
-        sides = merge_sides(body.sides, stored_sides)
-        fields = await self._fields(household, body, sides, favourite=current.favourite)
+        fields = await self._fields(household, body, _sides(body), favourite=current.favourite)
         try:
             stored = await save_named(
                 self._recipes.update(household.id, recipe_id, fields),

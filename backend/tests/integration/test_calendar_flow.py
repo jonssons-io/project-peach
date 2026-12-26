@@ -391,7 +391,7 @@ def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local
     assert coleslaw.status_code == 201, coleslaw.text
     pork = request(client, "GET", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers).json()
     with_side = {key: value for key, value in pork.items() if key != "id"} | {
-        "sides": [{"kind": "recipe", "recipeId": coleslaw.json()["id"]}]
+        "sides": [{"kind": "recipe", "recipeId": coleslaw.json()["id"], "always": False}]
     }
     resp = request(client, "PUT", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers, json=with_side)
     assert resp.status_code == 200, resp.text
@@ -415,7 +415,7 @@ def test_the_side_the_picker_plan_edits_and_events_reach_the_entry(client, local
     _wait_shown(calendar_id, {today.isoformat(): "🐷 Fläskfilé + Coleslaw"})
 
     # No side, no "+".
-    resp = request(client, "PUT", f"{day}/side", headers=headers, json={"side": None})
+    resp = request(client, "PUT", f"{day}/sides", headers=headers, json={"sides": []})
     assert resp.status_code == 200, resp.text
     _wait_shown(calendar_id, {today.isoformat(): "🐷 Fläskfilé"})
 

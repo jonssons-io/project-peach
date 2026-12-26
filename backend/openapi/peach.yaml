@@ -1303,9 +1303,9 @@ components:
           maximum: 100000
           description: >-
             How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit (400 g
-            broccoli with a main for 4). Null only for a side saved without one, before sides had amounts or in the
-            old form (see `PreferredSideInput`): it is listed for shopping without an amount, and claims no freezer
-            packs, until the household sets one. A client asks for the amount when it is null.
+            broccoli with a main for 4). Null only for a side saved before sides had amounts: it is still planned,
+            is listed for shopping without an amount, and claims no freezer packs, until the recipe is saved again. A
+            save needs the amount (see `IngredientSideInput`), so a client asks for it when it is null.
           examples: [400]
       required: [kind, ingredientId, always, amount]
 
@@ -1331,13 +1331,6 @@ components:
     PreferredSideInput:
       description: >-
         One of a main's sides in a recipe's body: a plain ingredient or a side recipe, told apart by `kind`.
-
-
-        **Temporary, until the frontend sends the new fields (#338).** A side sent without `always` is in the old
-        form. If the recipe already has that side, it keeps its stored `always`, `servings` and `amount`, and any
-        `servings` or `amount` sent with it is ignored. If it is new, it is saved with `always` false, and a plain
-        ingredient may then have no `amount`, so that today's form can still add one. A new client always sends
-        `always`; it becomes required when this exception is removed.
       oneOf:
         - $ref: '#/components/schemas/IngredientSideInput'
         - $ref: '#/components/schemas/RecipeSideInput'
@@ -1361,20 +1354,15 @@ components:
         always:
           $ref: '#/components/schemas/SideAlways'
         amount:
-          type: [number, 'null']
+          type: number
           exclusiveMinimum: 0
           maximum: 100000
           description: >-
-            How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit. A client
-            must ask for it: null, or leaving it out, is `422` for a side sent with `always`.
-
-
-            **Temporary, two exceptions.** Null or left out is accepted for a side this recipe already has without an
-            amount, so such a recipe can still be saved, and for a side sent without `always` (the old form, see
-            `PreferredSideInput`), new or not. It is never accepted for a side sent with `always` that is new on the
-            recipe or already has an amount. The amount becomes required when the exceptions are removed.
+            How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit. Always
+            required: null, or leaving it out, is `422` in every save, also for a side the recipe already has without
+            an amount.
           examples: [400]
-      required: [kind, ingredientId]
+      required: [kind, ingredientId, always, amount]
 
     RecipeSideInput:
       type: object
@@ -1393,14 +1381,14 @@ components:
           $ref: '#/components/schemas/SideAlways'
         servings:
           $ref: '#/components/schemas/SideServings'
-      required: [kind, recipeId]
+      required: [kind, recipeId, always]
 
     SideAlways:
       type: boolean
       description: >-
         `true` for a side always served with the main (Tillbehör): every dinner of the main gets all of them.
         `false` for a varied side (Tillval): the planner picks one of them for each dinner. A side is on one of the
-        two lists, never both.
+        two lists, never both. Required in a recipe's body too: leaving it out, or null, is `422`.
       examples: [true]
 
     SideServings:
@@ -1417,8 +1405,8 @@ components:
     SideRef:
       description: >-
         Names one of a main's sides, without its amounts: a plain ingredient or a side recipe, told apart by `kind`.
-        In a body, any other property (such as those of a `PreferredSide` or a `PlanSide`) is ignored, so a side can
-        be sent as it was read.
+        No body or answer has it: it is what a recipe's sides (`PreferredSide`) and a planned dinner's (`PlanSide`)
+        have in common, for a client that compares them.
       oneOf:
         - $ref: '#/components/schemas/IngredientSideRef'
         - $ref: '#/components/schemas/RecipeSideRef'
@@ -2015,16 +2003,6 @@ components:
             eats as leftovers is made for both days, and one it makes itself, only for the cooking day.
           items:
             $ref: '#/components/schemas/PlanSide'
-        side:
-          deprecated: true
-          description: >-
-            Use `sides`. Kept until the frontend reads `sides` (#338), then removed. It is the day's varied side
-            only, without its amounts and without saying whether it is leftovers: null when the dinner has none, **also when it has always served sides**, so
-            a client that reads only `side` sees no side on such a dinner. When the dinner has several varied sides,
-            it is the first of them in the recipe's order.
-          oneOf:
-            - $ref: '#/components/schemas/SideRef'
-            - type: 'null'
         leftoversOf:
           type: [string, 'null']
           format: date
@@ -2066,7 +2044,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PlanExtra'
             - type: 'null'
-      required: [recipeId, recipeName, servings, sides, side, leftoversOf, fromFreezer, packs, extra]
+      required: [recipeId, recipeName, servings, sides, leftoversOf, fromFreezer, packs, extra]
 
     PlanSide:
       description: >-
@@ -2970,7 +2948,7 @@ components:
         confirm it takes the hand-added day as it is then, so one changed since the start takes the draft's day on
         its date, and one taken away meanwhile becomes an empty day, never a dinner again. **Any edit of a copy
         through the draft's operations** (`clearPlanDayDinner`, `rerollPlanDay`, `swapPlanDays`, `setPlanDayDinner`,
-        `setPlanDaySides`, `setPlanDaySide`, `setPlanDayExtra`, and the planner proposing the day again for an event; an
+        `setPlanDaySides`, `setPlanDayExtra`, and the planner proposing the day again for an event; an
         event that keeps the dinner is no edit, and the copy follows the hand-added day) makes it an
         ordinary draft day: at confirm the draft's day wins on that date and the hand-added day there is replaced,
         whatever it has become since. A hand-added day added after the draft started, on a date where the draft
@@ -3195,19 +3173,6 @@ components:
         eaten as leftovers when it is a `leftoverFriendly` side recipe that the cooking day has, and otherwise made
         that day. `true` is `422` for a side the cooking day doesn't have, and on a cooking day or a freezer day.
       examples: [true]
-
-    PlanDaySideInput:
-      type: object
-      description: The body of `setPlanDaySide`, which is deprecated.
-      properties:
-        side:
-          description: >-
-            One of the dinner's recipe's `sides`, or null for no varied side. Anything else is `422`: a side the
-            recipe doesn't list, including an id the household doesn't have.
-          oneOf:
-            - $ref: '#/components/schemas/SideRef'
-            - type: 'null'
-      required: [side]
 
     PlanDayDinnerInput:
       type: object
@@ -6079,64 +6044,6 @@ paths:
       responses:
         '200':
           description: The whole plan, with the day's new sides.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PlanWithUnusedBought'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/NoActiveHousehold'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /api/v1/plans/{planId}/days/{date}/side:
-    parameters:
-      - name: planId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: date
-        in: path
-        required: true
-        description: The day, as `YYYY-MM-DD`.
-        schema:
-          type: string
-          format: date
-    put:
-      operationId: setPlanDaySide
-      deprecated: true
-      summary: Change or remove the varied side of a planned dinner.
-      description: >-
-        Use `setPlanDaySides`. Kept until the frontend uses it (#338), then removed.
-
-
-        It changes the dinner's varied side only, as `PlanDinner.side` reads it, and never removes an always served
-        side. A varied side takes the place of every varied side the day has, `side: null` removes them, and an always
-        served side is put back if it was removed and otherwise changes nothing. The rest of the plan stays as it is.
-        It works on the draft and on the active plan, on a day from today on that has a dinner. Sending the side the
-        day already has changes nothing.
-
-
-        `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before
-        today, a day with no dinner, a leftovers day or a freezer day (their sides change only with
-        `setPlanDaySides`), or a side that isn't one of the recipe's `sides`.
-      tags: [Plans]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PlanDaySideInput'
-      responses:
-        '200':
-          description: The whole plan, with the day's sides as they are now.
           content:
             application/json:
               schema:
