@@ -391,7 +391,9 @@ function editErrorKey(state: PlanEditState, plan: Plan): ParseKeys | undefined {
   const { edit, problem } = state
   switch (edit.kind) {
     case 'swap':
-      return 'planPage.errors.swap'
+      return problem === 'needsCooking'
+        ? 'planPage.errors.swapNeedsCooking'
+        : 'planPage.errors.swap'
     case 'reroll':
       if (problem !== 'noPassingRecipe') return 'planPage.errors.reroll'
       return plan.days.some(

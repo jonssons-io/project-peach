@@ -656,21 +656,24 @@
         "limitedTime": "Tidsgräns",
         "needLeftovers": "Rester",
         "special": "Specialmiddag",
-        "noDinner": "Ingen middag"
+        "noDinner": "Ingen middag",
+        "noCooking": "Bara värma"
       },
       "kindInSentence": {
         "moreServings": "fler portioner",
         "limitedTime": "tidsgräns",
         "needLeftovers": "rester",
         "special": "specialmiddag",
-        "noDinner": "ingen middag"
+        "noDinner": "ingen middag",
+        "noCooking": "bara värma"
       },
       "kindDescription": {
         "moreServings": "Middagen lagas till fler, t.ex. när det kommer gäster",
         "limitedTime": "Mer eller mindre tid att laga mat än vanligt",
         "needLeftovers": "Ni äter rester från en tidigare dag eller matlådor från frysen",
         "special": "Bara recept med en viss specialtagg, t.ex. Fest",
-        "noDinner": "Ni äter ute eller är borta, så dagen planeras inte"
+        "noDinner": "Ni äter ute eller är borta, så dagen planeras inte",
+        "noCooking": "Ni äter hemma, men inget lagas: bara sånt som är klart eller inte behöver tillagas"
       },
       "blocked": {
         "alreadyOnDay": "Finns redan den här dagen",
@@ -729,7 +732,10 @@
       "noCandidates": "Inga recept att välja bland",
       "noMainRecipes": "Receptbanken har inga huvudrätter",
       "missingTag": "Saknar taggen {{tag}}",
-      "specialRecipe": "Specialrecept ({{tags}})"
+      "specialRecipe": "Specialrecept ({{tags}})",
+      "noCooking": "Inget att äta utan att laga mat",
+      "mainNeedsCooking": "Maträtten behöver lagas ({{minutes}} min)",
+      "sideNeedsCooking": "{{side}} behöver lagas ({{minutes}} min)"
     },
     "unusedBought": {
       "dinnerOnDay": "{{recipe}} ({{day}})",
@@ -860,7 +866,6 @@
       "noMatches": "Inga maträtter matchar filtret.",
       "listLabel": "Recept",
       "placing": "Lägger in…",
-      "minutes": "{{minutes}} min",
       "breaks": "Bryter mot:",
       "breaksNone": "Bryter inga regler",
       "fromFreezer": "Från frysen:",
@@ -870,7 +875,9 @@
       "take": "Ta {{servings}} port. från frysen",
       "takeLabel": "Ta {{servings}} port. {{name}} från frysen",
       "favourite": "Favorit",
-      "favouritesFilter": "Favoriter ({{recipes}})"
+      "favouritesFilter": "Favoriter ({{recipes}})",
+      "noneWithoutCooking": "Inga maträtter går att äta utan att laga mat. Lägg till villkoret Rester för att äta rester eller matlådor från frysen.",
+      "placeNeedsCooking": "Maträtten behöver lagas, men dagen har villkoret Bara värma."
     },
     "recipeDrawer": {
       "titleFallback": "Recept",
@@ -938,7 +945,7 @@
     },
     "condition": {
       "kindWithSummary": "{{kind}}: {{summary}}",
-      "kindWithSummaryAndNote": "{{kind}}: {{summary}}, {{note}}",
+      "titleWithNote": "{{title}}, {{note}}",
       "change": "Ändra villkor: {{label}}",
       "maxMinutes": "Max {{minutes}} min"
     },
@@ -950,7 +957,7 @@
       "freezerMealsGone": "Matlådorna finns inte kvar i frysen",
       "noLeftoversFrom": "Inga rester från {{day}}",
       "servings": "{{servings}} port",
-      "servingsAndMinutes": "{{servings}} port · {{minutes}} min",
+      "servingsAndMinutes": "{{servings}} port · {{time}}",
       "brokenRules_one": "Bryter mot {{count}} regel",
       "brokenRules_other": "Bryter mot {{count}} regler",
       "brokenRulesTitle": "Middagen bryter mot",
@@ -965,7 +972,14 @@
       "partLeftovers": "Rester",
       "partFreezer": "Från frysen",
       "partMake": "Laga",
+      "partPrepare": "Gör i ordning",
       "packsTitle": "Från frysen"
+    },
+    "needsCooking": {
+      "eatLeftoversLabel": "Ät {{side}} som rester",
+      "swap": "Byt",
+      "swapLabel": "Byt {{side}} mot ett annat tillbehör",
+      "removeLabel": "Ta bort {{side}}"
     }
   },
   "planCalendar": {
@@ -1009,7 +1023,8 @@
       "side": "Det gick inte att byta tillbehör. Försök igen.",
       "confirm": "Det gick inte att bekräfta planen. Försök igen.",
       "discard": "Det gick inte att slänga förslaget. Försök igen.",
-      "clearAll": "Det gick inte att rensa middagarna. Försök igen."
+      "clearAll": "Det gick inte att rensa middagarna. Försök igen.",
+      "swapNeedsCooking": "Middagen kan inte flyttas dit: den behöver lagas, och dagen har villkoret Bara värma."
     },
     "recipeDrawer": {
       "sideDescription": "Tillbehör · {{day}}"
@@ -1061,6 +1076,7 @@
     "recipeSuffix": " (recept)",
     "sideServings": "{{servings}} port.",
     "minutesShort": "{{minutes}} min",
+    "noCooking": "Ingen tillagning",
     "errors": {
       "saveFailed": "Det gick inte att spara. Försök igen.",
       "duplicateName": "Det finns redan ett recept som heter {{name}}. Välj ett annat namn.",
@@ -1263,7 +1279,7 @@
         "label": "Tillagningstid",
         "unit": "min",
         "assistiveText": "Från start till servering",
-        "info": "Planeringen jämför den med hur mycket tid ni har att laga mat varje dag.",
+        "info": "Planeringen jämför den med hur mycket tid ni har att laga mat varje dag. 0 betyder att inget behöver lagas, så receptet kan serveras en dag med villkoret Bara värma.",
         "invalid": "Ange minuter, {{min}}–{{max}}."
       },
       "favourite": {

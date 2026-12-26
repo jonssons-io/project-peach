@@ -35,7 +35,7 @@ import {
   useDeleteRecipe
 } from './api'
 import { ImportDrawer } from './ImportDrawer'
-import { recipeDeleteErrorMessage } from './labels'
+import { cookingTime, recipeDeleteErrorMessage } from './labels'
 import { recipeEmoji, recipeProtein } from './protein'
 import {
   FavouriteIcon,
@@ -463,13 +463,15 @@ function RecipeList({
                 <span className="flex min-w-0 items-stretch gap-3 text-muted-foreground text-sm">
                   <Fact
                     icon={<ClockIcon />}
-                    label={t('recipes.list.minutesLong', {
-                      minutes: recipe.cookingMinutes
-                    })}
+                    label={
+                      recipe.cookingMinutes === 0
+                        ? cookingTime(0)
+                        : t('recipes.list.minutesLong', {
+                            minutes: recipe.cookingMinutes
+                          })
+                    }
                   >
-                    {t('recipes.minutesShort', {
-                      minutes: recipe.cookingMinutes
-                    })}
+                    {cookingTime(recipe.cookingMinutes)}
                   </Fact>
                   <Fact
                     icon={<UsersIcon />}

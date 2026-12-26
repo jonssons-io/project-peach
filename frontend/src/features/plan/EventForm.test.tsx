@@ -112,6 +112,47 @@ describe('EventForm', () => {
     ).toBeTruthy()
   })
 
+  it('adds a day without cooking, blocked beside a time limit with a reason (#342)', async () => {
+    const onSubmit = renderForm()
+    const option = () =>
+      screen.getByRole('radio', {
+        name: startingWith(eventKindLabel('noCooking'))
+      }) as HTMLInputElement
+    fireEvent.click(option())
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('common.add')
+      })
+    )
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        kind: 'noCooking',
+        date: DATE,
+        note: null
+      })
+    )
+    cleanup()
+    renderForm({
+      events: [
+        {
+          id: 'e1',
+          kind: 'limitedTime',
+          date: DATE,
+          maxMinutes: 20,
+          note: null
+        }
+      ]
+    })
+    expect(option().disabled).toBe(true)
+    expect(
+      screen.getAllByText(
+        tk('plan.events.blocked.cannotCombineWith', {
+          kind: tk('plan.events.kindInSentence.limitedTime')
+        })
+      ).length
+    ).toBeGreaterThan(0)
+  })
+
   it('adds more servings, starting from two above the default', async () => {
     const onSubmit = renderForm()
     fireEvent.click(

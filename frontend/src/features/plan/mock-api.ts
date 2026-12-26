@@ -29,6 +29,9 @@
 // freezer for a freezable recipe, otherwise the first free day, otherwise
 // none; with it off, none. The choice is kept while the day keeps its
 // recipe. The backend's oversized-pack leftovers (#70) aren't mocked.
+//
+// Days without cooking (#342): a day with a `noCooking` event that is proposed
+// gets leftovers, then ready-made meals, then a main that takes 0 minutes.
 import {
   type CurrentPlansWithUnusedBought,
   type PlanDayWithUnusedBought,
@@ -78,10 +81,13 @@ import { clearedPlans } from './mock/clear'
 import {
   chosenSides,
   cookedFor,
+  cookedSides,
   type DaySide,
   type KeptSide,
   keepSides,
+  keptWithoutCooking,
   leftoversFit,
+  leftoversWithoutCooking,
   serveSides,
   sidesProblem,
   slowSide,
@@ -96,6 +102,12 @@ import {
   type Stock,
   stockOf
 } from './mock/pack-assignment'
+import {
+  canHaveWithoutCooking,
+  hasNoCooking,
+  mayEatExtra,
+  sidesWithoutCooking
+} from './no-cooking'
 import { mergePlans } from './overlap'
 
 function problem(
@@ -172,6 +184,10 @@ type GenerateOptions = {
    * planner freezer day, which never gets the recipe it had back.
    */
   refreeze?: Set<string>
+  /** The day a recipe was just placed on: its extra is proposed anew. */
+  placed?: string
+  /** Kept days that a day without cooking can't eat from (#342). */
+  notFrom?: Set<string>
   /**
    * Sides to keep, by date (#73). A day keeps its sides while it cooks the
    * same recipe and they are still the recipe's; otherwise it gets new ones.
@@ -278,9 +294,10 @@ export function ruleChecker({
     const limit = eventsOn(date).find((e) => e.kind === 'limitedTime')
     return limit?.kind === 'limitedTime' ? limit.maxMinutes : null
   }
-  // A time limit condition replaces the weekday's limit, up or down (#67).
+  // A time limit condition replaces the weekday's limit, up or down (#67). A
+  // day without cooking has a stricter rule of its own (#342).
   const weekdayMaxOn = (date: string) =>
-    limitOn(date) !== null
+    limitOn(date) !== null || hasNoCooking(eventsOn(date))
       ? null
       : (settings.maxCookingMinutes[WEEKDAYS[weekdayIndex(date)]] ?? null)
 
@@ -345,6 +362,8 @@ export function generateDays(
     keep = new Map(),
     exclude = new Map(),
     refreeze = new Set(),
+    placed,
+    notFrom = new Set(),
     sides = new Map(),
     extras = new Map(),
     outside = [],
@@ -397,6 +416,7 @@ export function generateDays(
   const { proteinOf, limitOn, weekdayMaxOn, broken } = checker
   /** The day's longest cooking time: its condition's, else the weekday's. */
   const timeLimitOn = (date: string) => limitOn(date) ?? weekdayMaxOn(date)
+  const noCooking = (date: string) => has(date, 'noCooking')
 
   /** Why no candidate passed on the day: each rule that ruled one out. */
   const reasonsFor = (
@@ -421,7 +441,15 @@ export function generateDays(
     const unique = (ids: (string | null | undefined)[]) => [
       ...new Set(ids.filter((id): id is string => !!id))
     ]
-    const reasons: SlotRule[] = []
+    const reasons: SlotRule[] = noCooking(date)
+      ? [
+          {
+            rule: 'noCooking',
+            mainCookingMinutes: null,
+            sides: []
+          }
+        ]
+      : []
     const limit = limitOn(date)
     if (limit !== null && results.some((r) => r.broken.limitedTime)) {
       reasons.push({
@@ -475,6 +503,7 @@ export function generateDays(
     const candidates = mains.filter(
       (recipe) =>
         recipe.id !== exclude.get(date) &&
+        (!noCooking(date) || canHaveWithoutCooking(recipe, recipes)) &&
         (specialTag !== undefined
           ? recipe.specialTags.some((tag) => sameTag(tag, specialTag))
           : recipe.specialTags.length === 0)
@@ -482,7 +511,10 @@ export function generateDays(
     const passing = candidates.filter((recipe) =>
       Object.values(broken(recipe, date)).every((breaks) => !breaks)
     )
-    const recipe = passing[Math.floor(random() * passing.length)]
+    // A day without cooking after this one eats first (#342).
+    const feeding = passing.filter((recipe) => feeds(recipe, date))
+    const pool = feeding.length > 0 ? feeding : passing
+    const recipe = pool[Math.floor(random() * pool.length)]
     if (!recipe) return reasonsFor(date, candidates, specialTag)
     planned.push({
       date,
@@ -506,7 +538,7 @@ export function generateDays(
     date > from &&
     daysBetween(from, date) <= FRIDGE_DAYS &&
     date >= todayDay &&
-    eventsOn(date).length === 0 &&
+    mayEatExtra(eventsOn(date)) &&
     typeof keep.get(date) !== 'string' &&
     !(
       typeof keep.get(date) === 'object' &&
@@ -516,6 +548,52 @@ export function generateDays(
     !exclude.has(date) &&
     !pending.has(date)
 
+  /** Whether an event takes its leftovers from the day. */
+  const feedsEvent = (date: string) =>
+    events.some(
+      (e) =>
+        e.kind === 'needLeftovers' &&
+        e.source.from === 'day' &&
+        e.source.date === date
+    )
+
+  /** Whether a day gets a new dinner here, and not the one it had. */
+  const isNew = (date: string) => !keep.has(date) || placed === date
+
+  /**
+   * The day without cooking that would eat the recipe's leftovers, if it is
+   * cooked on `date` (#342): one that is proposed too, or, when only this
+   * day's dinner changes, one that had nothing to eat.
+   */
+  const feeds = (recipe: Recipe, date: string): string | undefined => {
+    if (!recipe.leftoverFriendly || feedsEvent(date)) return undefined
+    const changesOne = placed === date || exclude.has(date)
+    return Array.from(
+      {
+        length: FRIDGE_DAYS
+      },
+      (_, index) => addDays(date, index + 1)
+    ).find((day) => {
+      const kept = keep.get(day)
+      return (
+        noCooking(day) &&
+        free(day, date) &&
+        // Not one that eats what another kept day cooks.
+        ![
+          ...extras
+        ].some(
+          ([from, { choice }]) =>
+            from !== date &&
+            !isNew(from) &&
+            choice.use === 'day' &&
+            choice.date === day
+        ) &&
+        (!keep.has(day) || (changesOne && !!kept)) &&
+        leftoversWithoutCooking(recipe, recipes, undefined, sides.get(day))
+      )
+    })
+  }
+
   /**
    * Where a cooking day's extra servings go (#71): null unless its recipe
    * is leftover friendly (or it kept a choice, which a swap can give to a
@@ -524,19 +602,22 @@ export function generateDays(
    */
   const extraFor = (date: string, recipeId: string): PlanExtra | null => {
     const recipe = recipes.find((r) => r.id === recipeId)
-    const feedsCondition = events.some(
-      (e) =>
-        e.kind === 'needLeftovers' &&
-        e.source.from === 'day' &&
-        e.source.date === date
-    )
+    const feedsCondition = feedsEvent(date)
     const kept = extras.get(date)
     const keptSides = sides.get(date)
     const keptHere =
       kept && kept.recipeId === recipeId ? kept.choice : undefined
     if (feedsCondition || (!recipe?.leftoverFriendly && !keptHere)) return null
     let choice: PlanDayExtra
-    if (keptHere) {
+    const eater =
+      recipe && !keptHere && isNew(date) ? feeds(recipe, date) : undefined
+    if (eater) {
+      // Whatever "Laga dubbelt av restvänliga recept" says (#342).
+      choice = {
+        use: 'day',
+        date: eater
+      }
+    } else if (keptHere) {
       choice = keptHere
       if (
         (choice.use === 'day' && !free(choice.date, date)) ||
@@ -563,6 +644,7 @@ export function generateDays(
       ).find(
         (day) =>
           free(day, date) &&
+          !noCooking(day) &&
           recipe &&
           leftoversFit(
             recipe,
@@ -609,10 +691,13 @@ export function generateDays(
   /** A day's boxes of one recipe that cover its servings, or none. */
   const boxesFor = (
     servings: number,
-    not?: string
+    not?: string,
+    allowed: (recipeId: string) => boolean = () => true
   ): FreezerMeal[] | undefined => {
     const byRecipe = new Map<string, FreezerMeal[]>()
-    for (const meal of meals.filter((m) => boxFree(m) && m.recipeId !== not)) {
+    for (const meal of meals.filter(
+      (m) => boxFree(m) && m.recipeId !== not && allowed(m.recipeId)
+    )) {
       byRecipe.set(meal.recipeId, [
         ...(byRecipe.get(meal.recipeId) ?? []),
         meal
@@ -673,7 +758,59 @@ export function generateDays(
     }
   }
 
+  /** Whether a day can eat ready-made meals of the recipe (#342). */
+  const readyOn = (date: string) => (recipeId: string) => {
+    if (!noCooking(date)) return true
+    const recipe = mains.find((r) => r.id === recipeId)
+    const had = sides.get(date)
+    return (
+      !!recipe &&
+      recipe.specialTags.length === 0 &&
+      sidesWithoutCooking(
+        recipe,
+        had?.source === 'freezer' && had.recipeId === recipeId
+          ? had.sides
+          : recipe.sides,
+        recipes
+      )
+    )
+  }
+
   const days: Omit<PlanDay, 'brokenRules'>[] = []
+  /**
+   * The nearest day before that keeps its dinner and can be cooked bigger for
+   * this day without cooking (#342). An extra in the freezer doesn't stop it,
+   * unless a day has reserved its box.
+   */
+  const feederOf = (date: string) =>
+    [
+      ...days
+    ]
+      .reverse()
+      .find(({ date: from, dinner }) => {
+        const recipe = recipes.find((r) => r.id === dinner?.recipeId)
+        return (
+          recipe?.leftoverFriendly &&
+          from >= todayDay &&
+          !dinner?.leftoversOf &&
+          dinner?.fromFreezer.length === 0 &&
+          !notFrom.has(from) &&
+          free(date, from) &&
+          !feedsEvent(from) &&
+          ![
+            ...pending.values()
+          ].includes(from) &&
+          !taken.has(plannedMealId(from)) &&
+          leftoversWithoutCooking(
+            recipe,
+            recipes,
+            sides.get(from)?.recipeId === recipe.id
+              ? sides.get(from)?.sides
+              : undefined,
+            sides.get(date)
+          )
+        )
+      })
   for (const date of dates) {
     if (has(date, 'noDinner')) {
       days.push({
@@ -744,6 +881,17 @@ export function generateDays(
       })
       continue
     }
+    if (noCooking(date) && !keep.has(date) && !pending.has(date)) {
+      const feeder = feederOf(date)
+      if (feeder?.dinner) {
+        pending.set(date, feeder.date)
+        feeder.dinner.extra = {
+          use: 'day',
+          servings: 0,
+          date
+        }
+      }
+    }
     // A day that eats a cooking day's extra servings (#71).
     const from = pending.get(date)
     const cookedThere = days.find((d) => d.date === from)?.dinner
@@ -784,6 +932,14 @@ export function generateDays(
     const keptDay =
       kept && typeof kept === 'object' && 'mealIds' in kept ? undefined : kept
     const wanted = keep.has(date) && keptDay !== undefined
+    // A day without cooking gets ready-made meals before a recipe (#342).
+    if (noCooking(date) && !wanted && !exclude.has(date)) {
+      const boxes = boxesFor(servingsOn(date), undefined, readyOn(date))
+      if (boxes) {
+        days.push(freezerDay(date, boxes))
+        continue
+      }
+    }
     const picked = wanted ? (keptDay ?? null) : pick(date)
     // No recipe fits: ready-made meals that cover the day's servings, but
     // never on a re-rolled day (#240).
@@ -792,7 +948,7 @@ export function generateDays(
       !wanted &&
       (!exclude.has(date) || refreeze.has(date))
     ) {
-      const boxes = boxesFor(servingsOn(date), exclude.get(date))
+      const boxes = boxesFor(servingsOn(date), exclude.get(date), readyOn(date))
       if (boxes) {
         days.push(freezerDay(date, boxes))
         continue
@@ -841,7 +997,8 @@ export function generateDays(
     recipes,
     kept: sides,
     random,
-    limitOn: timeLimitOn,
+    limitOn: (date) => (noCooking(date) ? 0 : timeLimitOn(date)),
+    noCooking,
     plannerChose: (date) => !has(date, 'needLeftovers'),
     outside
   })
@@ -861,14 +1018,39 @@ export function generateDays(
       }
     ]
   }
+  // On a day without cooking: what it makes that needs cooking (#342).
+  const noCookingRule = (
+    { date, dinner }: (typeof days)[number],
+    main?: Recipe
+  ): CandidateRule[] => {
+    if (!dinner || !noCooking(date)) return []
+    const made = cookedSides(dinner, recipes)
+    const mainCookingMinutes = main?.cookingMinutes || null
+    return mainCookingMinutes || made.length > 0
+      ? [
+          {
+            rule: 'noCooking',
+            mainCookingMinutes,
+            sides: made
+          }
+        ]
+      : []
+  }
   return days.map((day) => {
     const recipe = recipes.find((r) => r.id === day.dinner?.recipeId)
+    const cooks =
+      recipe && !day.dinner?.leftoversOf && !day.dinner?.fromFreezer.length
     return {
       ...day,
-      brokenRules:
-        recipe && !day.dinner?.leftoversOf && !day.dinner?.fromFreezer.length
-          ? rulesFor(recipe, day.date, checker, events)
-          : sideTimeRule(day)
+      brokenRules: cooks
+        ? [
+            ...noCookingRule(day, recipe),
+            ...rulesFor(recipe, day.date, checker, events)
+          ]
+        : [
+            ...noCookingRule(day),
+            ...sideTimeRule(day)
+          ]
     }
   })
 }
@@ -1062,7 +1244,7 @@ const HAND_PLAN_ID = 'hand'
 /**
  * Every main recipe for a day of the plan with the rules it would break
  * there, fewest first, then the best freezer coverage (#69), then A–Ö
- * (#65). The gaps count the plan's other cooked dinners and the earlier
+ * (#65). A day without cooking lists only what it can have (#342). The gaps count the plan's other cooked dinners and the earlier
  * days; leftovers days don't count.
  */
 export function rankCandidates(
@@ -1104,8 +1286,12 @@ export function rankCandidates(
     planned
   })
 
+  const noCooking = hasNoCooking(eventsOnDate(date, events))
   return recipes
-    .filter((recipe) => !recipe.isSide)
+    .filter(
+      (recipe) =>
+        !recipe.isSide && (!noCooking || canHaveWithoutCooking(recipe, recipes))
+    )
     .map((recipe) => ({
       recipe,
       rules: rulesFor(recipe, date, checker, events),
@@ -1225,13 +1411,17 @@ export function createPlanMockHandler({
         ...day,
         dinner: {
           ...day.dinner,
-          extra: recipe?.leftoverFriendly
-            ? {
-                use: 'none',
-                servings: 0,
-                date: null
-              }
-            : null
+          // A day without cooking eats from it (#342).
+          extra:
+            day.dinner.extra?.use === 'day'
+              ? day.dinner.extra
+              : recipe?.leftoverFriendly
+                ? {
+                    use: 'none',
+                    servings: 0,
+                    date: null
+                  }
+                : null
         }
       }
     })
@@ -1283,9 +1473,14 @@ export function createPlanMockHandler({
     extras: Map<string, KeptExtra> | undefined = 'days' in plan
       ? keepExtras(plan as Plan)
       : undefined,
-    refreeze?: Set<string>
+    refreeze?: Set<string>,
+    changed: {
+      placed?: string
+      notFrom?: Set<string>
+    } = {}
   ) =>
     generateDays(plan, {
+      ...changed,
       recipes: recipes(),
       settings: settings(),
       earlier: earlierThan(plan),
@@ -1307,12 +1502,124 @@ export function createPlanMockHandler({
    */
   const repropose = <P extends Plan>(plan: P, dates: string[]): P => {
     const keep = keepAll(plan)
-    for (const date of dates) keep.delete(date)
+    const extras = keepExtras(plan)
+    const sides = keepSides(plan)
+    for (const date of dates) {
+      keep.delete(date)
+      // A day proposed again loses its extra.
+      extras.delete(date)
+      const kept = sides.get(date)
+      if (kept && hasNoCooking(eventsOnDate(date, events()))) {
+        sides.set(date, keptWithoutCooking(kept, recipes()))
+      }
+    }
+    // The day that cooked for one of them no longer does.
+    for (const [date, kept] of extras) {
+      if (kept.choice.use === 'day' && dates.includes(kept.choice.date)) {
+        extras.set(date, {
+          ...kept,
+          choice: {
+            use: 'none'
+          }
+        })
+      }
+    }
     return {
       ...plan,
-      days: generate(plan, keep, undefined, keepSides(plan))
+      days: generate(plan, keep, undefined, sides, extras)
     }
   }
+
+  /** A day outside the plan with this dinner, added by hand (#135). */
+  const handDay = (date: string, recipeId: string, sides?: KeptSide): PlanDay =>
+    withoutExtra(
+      generate(
+        {
+          id: HAND_PLAN_ID,
+          firstDay: date,
+          lastDay: date
+        },
+        new Map([
+          [
+            date,
+            recipeId
+          ]
+        ]),
+        undefined,
+        sides &&
+          new Map([
+            [
+              date,
+              sides
+            ]
+          ]),
+        new Map<string, KeptExtra>([
+          [
+            date,
+            {
+              recipeId,
+              choice: {
+                use: 'none'
+              }
+            }
+          ]
+        ])
+      ),
+      new Set([
+        date
+      ])
+    )[0]
+
+  /**
+   * Hand-added days whose events changed (#342): on a day without cooking a
+   * main that needs cooking is taken away, and the rest stays, flagged for a
+   * side that needs it.
+   */
+  const settleHandDays = (dates: string[]) => {
+    for (const date of dates) {
+      const day = handDays.get(date)
+      const recipe = recipes().find((r) => r.id === day?.dinner?.recipeId)
+      const dayEvents = eventsOnDate(date, events())
+      if (!day || !recipe || date < today() || decidingEvent(dayEvents)) {
+        continue
+      }
+      const without = hasNoCooking(dayEvents)
+      if (without && recipe.cookingMinutes > 0) {
+        handDays.delete(date)
+        continue
+      }
+      const kept = keepSides({
+        days: [
+          day
+        ]
+      }).get(date)
+      handDays.set(
+        date,
+        handDay(
+          date,
+          recipe.id,
+          kept && without ? keptWithoutCooking(kept, recipes()) : kept
+        )
+      )
+    }
+  }
+
+  /** The answer when a day without cooking can't have the recipe (#342). */
+  const refusesCooking = (
+    date: string,
+    recipe: Recipe | undefined,
+    sides?: SideRef[]
+  ): Response | undefined =>
+    recipe &&
+    hasNoCooking(eventsOnDate(date, events())) &&
+    !canHaveWithoutCooking(recipe, recipes(), sides)
+      ? problem(
+          422,
+          'Unprocessable Entity',
+          `${recipe.name} can't be placed on ${date}: it needs cooking, and the day has a no cooking event.`,
+          ProblemCode.NEEDS_COOKING
+        )
+      : undefined
 
   /**
    * The plan as it stands, with each day's broken rules worked out again:
@@ -1588,6 +1895,15 @@ export function createPlanMockHandler({
         const toKind = kindOn(plan, to, dayEvents)
         const back =
           toKind === 'cooking' ? dayOf(to)?.dinner?.recipeId : undefined
+        const recipeOf = (id?: string | null) =>
+          recipes().find((r) => r.id === id)
+        const refused =
+          refusesCooking(
+            to,
+            recipeOf(dayOf(from)?.dinner?.recipeId),
+            dayOf(from)?.dinner?.sides
+          ) ?? refusesCooking(from, recipeOf(back), dayOf(to)?.dinner?.sides)
+        if (refused) return refused
         keep.set(from, back ?? null)
         keep.set(to, dayOf(from)?.dinner?.recipeId ?? null)
         // Where each dinner's extra servings go (#254): a `freezer` or
@@ -1644,8 +1960,16 @@ export function createPlanMockHandler({
         const toSides = sides.get(to)
         sides.delete(from)
         sides.delete(to)
-        if (fromSides) sides.set(to, fromSides)
-        if (toSides && toKind === 'cooking') sides.set(from, toSides)
+        // With another varied side on a day without cooking (#342).
+        const arriving = (date: string, kept: KeptSide) =>
+          sides.set(
+            date,
+            hasNoCooking(eventsOnDate(date, dayEvents))
+              ? keptWithoutCooking(kept, recipes())
+              : kept
+          )
+        if (fromSides) arriving(to, fromSides)
+        if (toSides && toKind === 'cooking') arriving(from, toSides)
         return Response.json(
           commit(
             {
@@ -1904,37 +2228,9 @@ export function createPlanMockHandler({
                   ? 'recipeId must be a main recipe.'
                   : undefined
           if (error) return problem(422, 'Unprocessable Entity', error)
-          const [day] = withoutExtra(
-            generate(
-              {
-                id: 'hand',
-                firstDay: date,
-                lastDay: date
-              },
-              new Map([
-                [
-                  date,
-                  recipeId
-                ]
-              ]),
-              undefined,
-              undefined,
-              new Map<string, KeptExtra>([
-                [
-                  date,
-                  {
-                    recipeId,
-                    choice: {
-                      use: 'none'
-                    }
-                  }
-                ]
-              ])
-            ),
-            new Set([
-              date
-            ])
-          )
+          const refused = refusesCooking(date, recipe)
+          if (refused) return refused
+          const day = handDay(date, recipeId)
           handDays.set(date, day)
           settleLeftovers()
           return Response.json({
@@ -2146,7 +2442,20 @@ export function createPlanMockHandler({
         return Response.json(
           commit({
             ...plan,
-            days: generate(plan, keep, undefined, keepSides(plan), extras)
+            days: generate(
+              plan,
+              keep,
+              undefined,
+              keepSides(plan),
+              extras,
+              undefined,
+              {
+                // The day that ate them gets something else (#342).
+                notFrom: new Set([
+                  date
+                ])
+              }
+            )
           })
         )
       }
@@ -2198,6 +2507,8 @@ export function createPlanMockHandler({
             unusedBought: null
           } satisfies PlanWithUnusedBought)
         }
+        const refused = refusesCooking(date, recipe)
+        if (refused) return refused
         // Every other day keeps its dinner; leftovers of this day follow.
         // A leftovers day the planner made becomes a cooking day (#71).
         const keep = keepAll(plan)
@@ -2205,7 +2516,17 @@ export function createPlanMockHandler({
         return Response.json(
           commit({
             ...plan,
-            days: generate(plan, keep, undefined, keepSides(plan))
+            days: generate(
+              plan,
+              keep,
+              undefined,
+              keepSides(plan),
+              undefined,
+              undefined,
+              {
+                placed: date
+              }
+            )
           })
         )
       }
@@ -2240,6 +2561,14 @@ export function createPlanMockHandler({
       if (keepsHand) {
         for (const date of copied) {
           if (date < today() || edited(date)) continue
+          // Cooked bigger for a day without cooking in the draft (#342).
+          const copy = draft.days.find((d) => d.date === date)?.dinner
+          if (
+            copy?.extra?.use === 'day' &&
+            copy.recipeId === handDays.get(date)?.dinner?.recipeId
+          ) {
+            continue
+          }
           takes.set(
             date,
             handDays.get(date) ?? {
@@ -2360,6 +2689,7 @@ export function createPlanMockHandler({
     },
     /** Re-proposes these dates in the draft and the active plan. */
     reproposeDays(dates: string[]) {
+      settleHandDays(dates)
       const touches = (plan: Plan) =>
         dates.some((date) => date >= plan.firstDay && date <= plan.lastDay)
       if (draft && touches(draft)) draft = repropose(draft, dates)

@@ -1,6 +1,6 @@
 import { t } from '@/lib/i18n'
 import { formatWeekdayAndDay, weekdayShortLower } from './dates'
-import { decidingEvent } from './day-kind'
+import { notSourceEvent } from './day-kind'
 import type { LeftoversSource, PlanEvent, PlanEventKind } from './events-api'
 
 /** "ons 16 dec" */
@@ -23,21 +23,28 @@ const COMBINES: Record<PlanEventKind, readonly PlanEventKind[]> = {
   moreServings: [
     'limitedTime',
     'needLeftovers',
-    'special'
+    'special',
+    'noCooking'
   ],
   limitedTime: [
     'moreServings',
     'special'
   ],
-  // Nothing is cooked on a leftovers day, so only the servings matter.
+  // The event decides the main, so only the servings matter, and whether
+  // sides can be cooked.
   needLeftovers: [
-    'moreServings'
+    'moreServings',
+    'noCooking'
   ],
   special: [
     'moreServings',
     'limitedTime'
   ],
-  noDinner: []
+  noDinner: [],
+  noCooking: [
+    'moreServings',
+    'needLeftovers'
+  ]
 }
 
 export function canCombine(a: PlanEventKind, b: PlanEventKind): boolean {
@@ -87,7 +94,7 @@ export function kindBlockedOn(
   ) {
     return t('plan.events.blocked.servingsFromFreezer')
   }
-  if (kind === 'noDinner' || kind === 'needLeftovers') {
+  if (kind === 'noDinner' || kind === 'needLeftovers' || kind === 'noCooking') {
     const user = events.find(
       (e) =>
         e.id !== exceptId &&
@@ -116,7 +123,7 @@ export function sourceBlockedBy(
 ): string | undefined {
   const others = events.filter((e) => e.id !== exceptId)
   if (source.from === 'day') {
-    const there = decidingEvent(others.filter((e) => e.date === source.date))
+    const there = notSourceEvent(others.filter((e) => e.date === source.date))
     return there
       ? t('plan.events.blocked.sourceDayHas', {
           day: dayName(source.date),
@@ -138,6 +145,18 @@ export function sourceBlockedBy(
         day: dayName(taken.date)
       })
     : undefined
+}
+
+/** The event with its kind, e.g. "Tidsgräns: ≤ 30 min" or "Bara värma". */
+export function eventTitle(event: PlanEvent): string {
+  const kind = eventKindLabel(event.kind)
+  const summary = eventSummary(event)
+  return summary === kind
+    ? kind
+    : t('planWeeks.condition.kindWithSummary', {
+        kind,
+        summary
+      })
 }
 
 /** The event as a short chip text, e.g. "8 port." or "≤ 30 min". */
@@ -170,6 +189,7 @@ export function sortEvents(events: PlanEvent[]): PlanEvent[] {
     'noDinner',
     'needLeftovers',
     'special',
+    'noCooking',
     'moreServings',
     'limitedTime'
   ]

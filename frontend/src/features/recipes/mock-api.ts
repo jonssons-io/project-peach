@@ -230,8 +230,8 @@ function invalid(
   if (!Number.isInteger(body.servings) || body.servings < 1) {
     return 'servings must be a positive whole number'
   }
-  if (!Number.isInteger(body.cookingMinutes) || body.cookingMinutes < 1) {
-    return 'cookingMinutes must be a positive whole number'
+  if (!Number.isInteger(body.cookingMinutes) || body.cookingMinutes < 0) {
+    return 'cookingMinutes must be a whole number from 0'
   }
   if (
     typeof body.leftoverFriendly !== 'boolean' ||

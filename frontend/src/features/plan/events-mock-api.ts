@@ -12,6 +12,7 @@ import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Recipe } from '@/features/recipes/api'
 import { sameTag } from '@/features/recipes/protein'
 import { daysBetween, isDay, today } from './dates'
+import { notSourceEvent } from './day-kind'
 import { canCombine } from './events'
 import {
   EVENT_KINDS,
@@ -155,7 +156,9 @@ export function conflictOf(
     }
   }
   if (
-    (input.kind === 'noDinner' || input.kind === 'needLeftovers') &&
+    (input.kind === 'noDinner' ||
+      input.kind === 'needLeftovers' ||
+      input.kind === 'noCooking') &&
     others.some(
       (e) =>
         e.kind === 'needLeftovers' &&
@@ -172,11 +175,7 @@ export function conflictOf(
     const { source } = input
     if (
       source.from === 'day' &&
-      others.some(
-        (e) =>
-          e.date === source.date &&
-          (e.kind === 'noDinner' || e.kind === 'needLeftovers')
-      )
+      notSourceEvent(others.filter((e) => e.date === source.date))
     ) {
       return {
         code: ProblemCode.LEFTOVERS_SOURCE_NOT_COOKING,

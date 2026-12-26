@@ -19,6 +19,7 @@ import {
   REC_LAXPASTA,
   REC_MOS,
   REC_PYTTIPANNA,
+  REC_SMORGASAR,
   REC_SOPPA,
   REC_TACOS,
   REC_TOMATPASTA,
@@ -773,10 +774,33 @@ const RECIPES: RecipeSeed[] = [
     ],
     protein: ING_LAX
   },
+  // A main that needs no cooking, for a "Bara värma" day (#342).
+  {
+    id: REC_SMORGASAR,
+    name: 'Avokadosmörgåsar',
+    minutes: 0,
+    lines: [
+      [
+        ING_HAMBURGERBROD,
+        4
+      ],
+      [
+        ING_AVOKADO,
+        2
+      ],
+      [
+        ING_TOMAT,
+        150
+      ]
+    ],
+    protein: null,
+    emoji: '🥪'
+  },
   {
     id: REC_GRONSALLAD,
     name: 'Grönsallad',
-    minutes: 10,
+    // Nothing is cooked, so a "Bara värma" day can have it (#342).
+    minutes: 0,
     lines: [
       [
         ING_SALLAD,

@@ -227,7 +227,7 @@ describe('RecipeForm', () => {
     expect(
       screen.getByText(
         tk('recipes.form.cookingMinutes.invalid', {
-          min: 1,
+          min: 0,
           max: 600
         })
       )

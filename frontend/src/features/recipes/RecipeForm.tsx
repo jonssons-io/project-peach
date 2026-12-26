@@ -46,7 +46,7 @@ import {
   scaleFactor,
   servingsNumber
 } from './import'
-import { duplicateRecipeMessage } from './labels'
+import { cookingTime, duplicateRecipeMessage } from './labels'
 import { PasteIngredients } from './PasteIngredients'
 import { PLATE_EMOJI, pickMainProtein, proteinIngredients } from './protein'
 import { FavouriteIcon, LeftoverIcon, MainSideIcon } from './RecipeDetails'
@@ -60,7 +60,11 @@ import { sideRef } from './sides'
 import { RECIPE_STEPS, type RecipeStep, stepProblems } from './steps'
 
 export const SERVINGS_LIMITS = LIMITS.defaultServings
-const MINUTES_LIMITS = LIMITS.cookingMinutes
+/** As the settings' limits, but a recipe can also need no cooking (#342). */
+const MINUTES_LIMITS = {
+  ...LIMITS.cookingMinutes,
+  min: 0
+}
 const MAX_AMOUNT = 100_000
 
 type LineValues = {
@@ -744,9 +748,11 @@ export function RecipeForm({
               servings
             }),
           minutes &&
-            t('recipes.form.summary.minutes', {
-              minutes
-            })
+            (Number(minutes) === 0
+              ? cookingTime(0)
+              : t('recipes.form.summary.minutes', {
+                  minutes
+                }))
         ]
           .filter(Boolean)
           .join(' · ')

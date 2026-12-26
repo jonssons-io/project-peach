@@ -19,6 +19,7 @@ import {
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import { FROZEN_TEXT, FrozenIcon } from '@/features/ingredients/icons'
 import type { Recipe } from '@/features/recipes/api'
+import { cookingTime } from '@/features/recipes/labels'
 import { recipeEmoji, recipeProtein } from '@/features/recipes/protein'
 import { cn } from '@/lib/utils'
 import type { Plan, PlanDay } from './api'
@@ -29,6 +30,7 @@ import { type PlanEdit, type PlanEditState, usePlanEdit } from './edits'
 import { eventKindLabel, kindBlockedOn } from './events'
 import { eventsQueryOptions } from './events-api'
 import { coverageLabel, plannedPackLines } from './freezer-packs'
+import { hasNoCooking } from './no-cooking'
 import { candidateRuleLabel, noSuitableOptionLines } from './slot-rules'
 
 type SlotPickerDrawerProps = {
@@ -197,7 +199,9 @@ export function SlotPickerDrawer({
               ? undefined
               : state.edit.kind === 'takeFromFreezer'
                 ? t('planForms.slotPicker.takeFailed')
-                : t('planForms.slotPicker.placeFailed')
+                : state.problem === 'needsCooking'
+                  ? t('planForms.slotPicker.placeNeedsCooking')
+                  : t('planForms.slotPicker.placeFailed')
           }
           onTake={(mealIds) =>
             run({
@@ -334,6 +338,10 @@ function CandidateList({
         kind: eventKindLabel(blockingEvent.kind)
       })
     : undefined
+  // The candidates are then only what the day can have (#342).
+  const noCooking = hasNoCooking(
+    events.data?.filter((e) => e.date === date) ?? []
+  )
   // Wait for the conditions before a recipe can be picked.
   const locked = !plan && (events.isPending || !!blockingEvent)
 
@@ -515,7 +523,9 @@ function CandidateList({
           </div>
         ) : rows.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            {t('planForms.slotPicker.noMains')}
+            {noCooking
+              ? t('planForms.slotPicker.noneWithoutCooking')
+              : t('planForms.slotPicker.noMains')}
           </p>
         ) : shown.length === 0 ? (
           <p className="text-muted-foreground text-sm">
@@ -625,9 +635,7 @@ function CandidateRow({
         <span className="shrink-0 text-muted-foreground text-xs">
           {placing
             ? t('planForms.slotPicker.placing')
-            : t('planForms.slotPicker.minutes', {
-                minutes: recipe.cookingMinutes
-              })}
+            : cookingTime(recipe.cookingMinutes)}
         </span>
       </span>
       {proteinName ? (

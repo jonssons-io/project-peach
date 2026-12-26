@@ -18,6 +18,7 @@ import {
   REC_WRAPS
 } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
+import { cookingTime } from '@/features/recipes/labels'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { tk } from '@/test/tk'
 import type { Plan, PlannedPack } from './api'
@@ -221,9 +222,8 @@ describe('PlanWeeks with events', () => {
     fireEvent.click(
       screen.getByRole('button', {
         name: tk('planWeeks.condition.change', {
-          label: tk('planWeeks.condition.kindWithSummaryAndNote', {
-            kind: eventKindLabel('noDinner'),
-            summary: eventSummary(noDinner),
+          label: tk('planWeeks.condition.titleWithNote', {
+            title: eventKindLabel('noDinner'),
             note: 'Bio'
           })
         })
@@ -435,7 +435,7 @@ describe('PlanWeeks', () => {
       within(week51).getByText(
         tk('planWeeks.day.servingsAndMinutes', {
           servings: 4,
-          minutes: 20
+          time: cookingTime(20)
         })
       )
     ).toBeTruthy()
@@ -450,7 +450,7 @@ describe('PlanWeeks', () => {
       within(week52).getByText(
         tk('planWeeks.day.servingsAndMinutes', {
           servings: 6,
-          minutes: 45
+          time: cookingTime(45)
         })
       )
     ).toBeTruthy()

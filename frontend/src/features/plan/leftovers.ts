@@ -3,6 +3,7 @@
 import type { PlanDay } from './api'
 import { addDays } from './dates'
 import type { PlanEvent } from './events-api'
+import { mayEatExtra } from './no-cooking'
 
 /**
  * How many days after cooking leftovers can be eaten, kept in the fridge.
@@ -14,7 +15,7 @@ export const FRIDGE_DAYS = 2
 /**
  * The days that can eat a cooking day's leftovers (#71): the next
  * FRIDGE_DAYS days that are in the plan, from today on, have no condition
- * and don't eat another day's leftovers. A day that cooks gets the
+ * (Bara värma is fine, #342) and don't eat another day's leftovers. A day that cooks gets the
  * leftovers instead of its dinner, but not one that other days eat from:
  * the contract refuses it (422).
  */
@@ -34,7 +35,7 @@ export function leftoversDaysFor(
     (day) =>
       window.includes(day.date) &&
       day.date >= today &&
-      !events.some((e) => e.date === day.date) &&
+      mayEatExtra(events.filter((e) => e.date === day.date)) &&
       (!day.dinner?.leftoversOf || day.dinner.leftoversOf === date) &&
       !day.dinner?.fromFreezer.length &&
       !days.some((other) => other.dinner?.leftoversOf === day.date)
