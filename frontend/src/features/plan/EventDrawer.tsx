@@ -38,9 +38,9 @@ type EventDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   target?: EventTarget
-  /** The household's events on the plan's days. */
+  /** The household's events on the days, and close to them. */
   events: PlanEvent[]
-  /** The plan's days, for leftovers from an earlier one. */
+  /** The days leftovers can come from: the plan's, or the calendar's. */
   days: PlanDay[]
   recipes: Recipe[]
 }
@@ -68,7 +68,7 @@ export function conflictMessage(
     : t('planForms.eventDrawer.saveFailed')
 }
 
-/** Adds, changes or removes an event on a plan day. */
+/** Adds, changes or removes an event on a day, in a plan or not. */
 export function EventDrawer({
   open,
   onOpenChange,
