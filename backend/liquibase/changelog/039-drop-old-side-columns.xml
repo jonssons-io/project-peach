@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="039-drop-old-side-columns" author="project-peach">
+        <comment>
+            Issue #346: drops plan_days.side_ingredient_id and side_recipe_id (016-plan-day-sides). Since
+            036-several-sides a planned day's sides are rows in plan_day_sides, which copied these columns, and the API
+            hasn't read or written them. What they still hold is each day's side as it was then, so it isn't copied
+            again.
+
+            recipe_sides and plan_day_sides have a side_recipe_id of their own, which stays.
+
+            Their constraints and indexes are dropped by name first (plan_days_side_dinner_check went in 036), and
+            nothing is dropped with CASCADE. So if the table isn't as expected, or something else depends on the
+            columns, the changeset fails and changes nothing.
+        </comment>
+        <sql>
+            ALTER TABLE plan_days
+                DROP CONSTRAINT plan_days_one_side_check,
+                DROP CONSTRAINT plan_days_side_ingredient_fkey,
+                DROP CONSTRAINT plan_days_side_recipe_fkey;
+            DROP INDEX plan_days_side_ingredient_id_idx;
+            DROP INDEX plan_days_side_recipe_id_idx;
+            ALTER TABLE plan_days
+                DROP COLUMN side_ingredient_id,
+                DROP COLUMN side_recipe_id;
+        </sql>
+    </changeSet>
+</databaseChangeLog>

@@ -489,7 +489,7 @@ class PlanDay(Base):
     One day of a plan (014-plans). Its dinner is recipe_id, recipe_name and servings, or all null for no dinner. A
     leftovers day from an earlier day has servings only: its own, which the day it eats from is cooked bigger by.
     recipe_id alone is null on a past day whose recipe was deleted (ON DELETE SET NULL (recipe_id)). Its sides are
-    PlanDaySide rows; the table's own side columns (016-plan-day-sides) are no longer used.
+    PlanDaySide rows.
     """
 
     __tablename__ = "plan_days"
