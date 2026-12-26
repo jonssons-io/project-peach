@@ -100,6 +100,7 @@ class NoDinnerEventBody(NoDinnerEventInput):
     model_config = _TRIMMED
 
 
+# TODO(#343): take noCooking events, once the planner follows them. Until then they are 422.
 class PlanEventBody(
     RootModel[
         Annotated[
