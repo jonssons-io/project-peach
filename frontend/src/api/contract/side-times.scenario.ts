@@ -3,7 +3,7 @@
 import { expect } from 'vitest'
 import { type Kitchen, kitchen } from './kitchen'
 import {
-  backendBehaviour,
+  behaviour,
   type Household,
   plusDays,
   scenario,
@@ -122,7 +122,7 @@ async function brokenOn(household: Household, day: number) {
   return shown(active.days[day].brokenRules)
 }
 
-backendBehaviour('A side that takes time on a cooking day', '#362', () => {
+behaviour('A side that takes time on a cooking day', () => {
   scenario(
     'a main of 30 minutes with a side of 45 fits a limit of 45, not one of 40',
     async (household) => {

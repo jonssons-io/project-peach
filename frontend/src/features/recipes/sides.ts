@@ -19,6 +19,26 @@ export function sideRef(side: SideRef): SideRef {
 export const sameSide = (a: SideRef, b: SideRef): boolean =>
   sideKey(a) === sideKey(b)
 
+/** How long a side takes to make. A plain ingredient has no time. */
+export const sideMinutes = (side: SideRef, recipes: Recipe[]): number =>
+  side.kind === 'recipe'
+    ? (recipes.find((r) => r.id === side.recipeId)?.cookingMinutes ?? 0)
+    : 0
+
+/**
+ * How long a main and its sides take (#362). They are cooked at the same time,
+ * so it is the longest of their times, never the sum.
+ */
+export const longestMinutes = (
+  main: Pick<Recipe, 'cookingMinutes'>,
+  sides: readonly SideRef[],
+  recipes: Recipe[]
+): number =>
+  Math.max(
+    main.cookingMinutes,
+    ...sides.map((side) => sideMinutes(side, recipes))
+  )
+
 /**
  * How much of a side goes with `servings` of its main (#338): servings of a
  * side recipe, or an amount of an ingredient. Null for an ingredient saved

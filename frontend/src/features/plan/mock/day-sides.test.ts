@@ -9,7 +9,7 @@ import {
   type HouseholdSettings
 } from '@/features/settings/settings'
 import type { PlanDay } from '../api'
-import { generateDays } from '../mock-api'
+import { generateDays, rankCandidates } from '../mock-api'
 
 // Monday to Wednesday.
 const period = {
@@ -178,6 +178,131 @@ describe('sides on days that eat leftovers', () => {
           recipeId: 'slow',
           cookingMinutes: 45
         }
+      }
+    ])
+  })
+})
+
+describe('sides on cooking days (#362)', () => {
+  // Tuesday, the day with a limit of 20 minutes.
+  const tuesday = (
+    recipes: Recipe[],
+    options: Partial<Parameters<typeof generateDays>[1]> = {}
+  ) =>
+    generate(recipes, {
+      settings: {
+        ...settings,
+        alwaysMakeLeftovers: false
+      },
+      ...options
+    })[1]
+  const cooks = (cookingMinutes: number, ...sides: PreferredSide[]) => ({
+    ...main(...sides),
+    cookingMinutes
+  })
+  const kept = {
+    keep: new Map([
+      [
+        '2026-12-15',
+        'main'
+      ]
+    ])
+  }
+
+  it('never plans a recipe whose sides take too long, and says it is the time', () => {
+    for (const recipes of [
+      [
+        cooks(10, side('slow', true)),
+        slow
+      ],
+      [
+        cooks(10, side('slow', false)),
+        slow
+      ]
+    ]) {
+      const day = tuesday(recipes)
+      expect(day.dinner).toBeNull()
+      // About the day, so no side is named.
+      expect(day.noSuitableOption?.reasons).toEqual([
+        {
+          rule: 'weekdayTime',
+          maxMinutes: 20
+        }
+      ])
+    }
+  })
+
+  it('counts the longest time and never the sum', () => {
+    const day = tuesday([
+      cooks(15, side('quick', true)),
+      quick
+    ])
+    expect(day.dinner?.recipeId).toBe('main')
+    expect(day.brokenRules).toEqual([])
+  })
+
+  it('picks a varied side that fits', () => {
+    expect(
+      sidesOf(
+        tuesday([
+          cooks(10, side('slow', false), side('quick', false)),
+          slow,
+          quick
+        ])
+      )
+    ).toEqual([
+      'quick'
+    ])
+  })
+
+  it('gives a placed recipe the quickest varied side when none fits, as the picker says', () => {
+    const slower = {
+      ...slow,
+      id: 'slower',
+      cookingMinutes: 60
+    }
+    const recipes = [
+      cooks(10, side('slower', false), side('slow', false)),
+      slower,
+      slow
+    ]
+    const rules = [
+      {
+        rule: 'weekdayTime',
+        maxMinutes: 20,
+        side: {
+          recipeId: 'slow',
+          cookingMinutes: 45
+        }
+      }
+    ]
+    const day = tuesday(recipes, kept)
+    expect(sidesOf(day)).toEqual([
+      'slow'
+    ])
+    expect(day.brokenRules).toEqual(rules)
+    expect(
+      rankCandidates([], '2026-12-15', {
+        recipes,
+        settings,
+        earlier: []
+      })[0].brokenRules
+    ).toEqual(rules)
+  })
+
+  it('names no side when the main takes as long', () => {
+    expect(
+      tuesday(
+        [
+          cooks(45, side('slow', true)),
+          slow
+        ],
+        kept
+      ).brokenRules
+    ).toEqual([
+      {
+        rule: 'weekdayTime',
+        maxMinutes: 20
       }
     ])
   })

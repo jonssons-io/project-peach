@@ -818,7 +818,8 @@ const RECIPES: RecipeSeed[] = [
     isSide: true
   },
   // The example of leftovers per side (#339): coleslaw is cooked bigger with
-  // the pork, and mash is made again on the leftovers day.
+  // the pork, and mash is made again on the leftovers day. The mash takes longer
+  // than the pork, so a day with it takes 45 minutes (#362).
   {
     id: REC_JERK_PORK,
     name: 'Jerk Pork',
@@ -862,7 +863,7 @@ const RECIPES: RecipeSeed[] = [
   {
     id: REC_MOS,
     name: 'Mos',
-    minutes: 30,
+    minutes: 45,
     lines: [
       [
         ING_POTATIS,

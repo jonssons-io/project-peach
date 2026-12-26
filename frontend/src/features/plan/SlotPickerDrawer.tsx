@@ -21,6 +21,7 @@ import { FROZEN_TEXT, FrozenIcon } from '@/features/ingredients/icons'
 import type { Recipe } from '@/features/recipes/api'
 import { cookingTime } from '@/features/recipes/labels'
 import { recipeEmoji, recipeProtein } from '@/features/recipes/protein'
+import { longestMinutes } from '@/features/recipes/sides'
 import { cn } from '@/lib/utils'
 import type { Plan, PlanDay } from './api'
 import { eventsPeriodOf, formatDay, weekdayShort } from './dates'
@@ -546,7 +547,8 @@ function CandidateList({
                   proteinName={row.protein?.ingredient.name}
                   names={{
                     ingredients,
-                    proteinFamilies
+                    proteinFamilies,
+                    recipes
                   }}
                   packLines={plannedPackLines(row.candidate.packs, ingredients)}
                   ready={readyFor(boxes.get(row.recipe.id))}
@@ -610,6 +612,19 @@ function CandidateRow({
   const lines = candidate.brokenRules.map((rule) =>
     candidateRuleLabel(rule, date, names)
   )
+  // The main and its sides are cooked at the same time, so the longest time
+  // counts (#362). A varied side isn't picked yet: only the one a rule names
+  // is known to come along.
+  const minutes = Math.max(
+    longestMinutes(
+      recipe,
+      recipe.sides.filter((side) => side.always),
+      names?.recipes ?? []
+    ),
+    ...candidate.brokenRules.map((rule) =>
+      'side' in rule && rule.side ? rule.side.cookingMinutes : 0
+    )
+  )
   const card = cn(
     'grid w-full gap-1.5 rounded-lg border bg-card p-3 text-left',
     placing && 'border-primary'
@@ -633,9 +648,7 @@ function CandidateRow({
           ) : null}
         </span>
         <span className="shrink-0 text-muted-foreground text-xs">
-          {placing
-            ? t('planForms.slotPicker.placing')
-            : cookingTime(recipe.cookingMinutes)}
+          {placing ? t('planForms.slotPicker.placing') : cookingTime(minutes)}
         </span>
       </span>
       {proteinName ? (
