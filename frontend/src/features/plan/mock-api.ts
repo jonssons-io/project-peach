@@ -79,6 +79,7 @@ import type { PlanEvent, PlanEventKind } from './events-api'
 import { FRIDGE_DAYS, leftoversDaysFor } from './leftovers'
 import { clearedPlans } from './mock/clear'
 import {
+  broughtSides,
   chosenSides,
   cookedFor,
   cookedSides,
@@ -90,7 +91,7 @@ import {
   leftoversWithoutCooking,
   serveSides,
   sidesProblem,
-  slowSide,
+  slowestSide,
   usableSides,
   withVariedSide
 } from './mock/day-sides'
@@ -223,6 +224,14 @@ export type KeptExtra = {
   choice: PlanDayExtra
 }
 
+/** The day's time rule, about a side when one takes longest (#362). */
+type TimeRule = Extract<
+  SlotRule,
+  {
+    rule: 'limitedTime' | 'weekdayTime'
+  }
+>
+
 /** A dinner the gaps count: its day and recipe. */
 type Planned = {
   date: string
@@ -301,14 +310,50 @@ export function ruleChecker({
       ? null
       : (settings.maxCookingMinutes[WEEKDAYS[weekdayIndex(date)]] ?? null)
 
-  /** The rules a candidate recipe breaks on the day. */
-  const broken = (recipe: Recipe, date: string) => {
-    const limit = limitOn(date)
-    const weekdayMax = weekdayMaxOn(date)
+  /** The day's longest cooking time: its condition's, else the weekday's. */
+  const timeLimitOn = (date: string) => limitOn(date) ?? weekdayMaxOn(date)
+
+  /**
+   * The day's time rule, when the longest of its main (0 without one) and the
+   * `sides` it makes is over the limit. They are cooked at the same time, so
+   * their times are never added (#362).
+   */
+  const timeRule = (
+    date: string,
+    mainMinutes: number,
+    sides: readonly DaySide[]
+  ): TimeRule | undefined => {
+    const maxMinutes = timeLimitOn(date)
+    const side = slowestSide(sides, mainMinutes, recipes)
+    if (
+      maxMinutes === null ||
+      (side?.cookingMinutes ?? mainMinutes) <= maxMinutes
+    ) {
+      return undefined
+    }
+    return {
+      rule: limitOn(date) !== null ? 'limitedTime' : 'weekdayTime',
+      maxMinutes,
+      ...(side
+        ? {
+            side
+          }
+        : {})
+    }
+  }
+
+  /**
+   * The rules a candidate recipe breaks on the day. `made` is the sides the
+   * day has; without it, those the recipe would bring count.
+   */
+  const broken = (
+    recipe: Recipe,
+    date: string,
+    made: readonly DaySide[] = broughtSides(recipe, timeLimitOn(date), recipes)
+  ) => {
     const protein = proteinOf.get(recipe.id)
     return {
-      limitedTime: limit !== null && recipe.cookingMinutes > limit,
-      weekdayTime: weekdayMax !== null && recipe.cookingMinutes > weekdayMax,
+      time: timeRule(date, recipe.cookingMinutes, made),
       // Recipes without a protein skip the protein gaps.
       proteinGap:
         protein !== undefined &&
@@ -337,8 +382,8 @@ export function ruleChecker({
 
   return {
     proteinOf,
-    limitOn,
-    weekdayMaxOn,
+    timeLimitOn,
+    timeRule,
     broken
   }
 }
@@ -413,9 +458,7 @@ export function generateDays(
     ingredients,
     planned
   })
-  const { proteinOf, limitOn, weekdayMaxOn, broken } = checker
-  /** The day's longest cooking time: its condition's, else the weekday's. */
-  const timeLimitOn = (date: string) => limitOn(date) ?? weekdayMaxOn(date)
+  const { proteinOf, timeLimitOn, timeRule, broken } = checker
   const noCooking = (date: string) => has(date, 'noCooking')
 
   /** Why no candidate passed on the day: each rule that ruled one out. */
@@ -450,18 +493,12 @@ export function generateDays(
           }
         ]
       : []
-    const limit = limitOn(date)
-    if (limit !== null && results.some((r) => r.broken.limitedTime)) {
+    const time = results.find((r) => r.broken.time)?.broken.time
+    if (time) {
+      // About the day and not one recipe, so it names no side (#362).
       reasons.push({
-        rule: 'limitedTime',
-        maxMinutes: limit
-      })
-    }
-    const weekdayMax = weekdayMaxOn(date)
-    if (weekdayMax !== null && results.some((r) => r.broken.weekdayTime)) {
-      reasons.push({
-        rule: 'weekdayTime',
-        maxMinutes: weekdayMax
+        rule: time.rule,
+        maxMinutes: time.maxMinutes
       })
     }
     const proteins = unique(
@@ -1003,20 +1040,19 @@ export function generateDays(
     outside
   })
 
-  // The rules each cooking day's dinner breaks (#67): only a dinner placed
-  // by hand can break any. Leftovers and freezer days can break only the time
+  // The rules each cooking day's dinner breaks (#67), for the time with the
+  // sides it has (#362). Leftovers and freezer days can break only the time
   // rule, with a side they make themselves (#341).
-  const sideTimeRule = (day: (typeof days)[number]): CandidateRule[] => {
-    const maxMinutes = timeLimitOn(day.date)
-    const side = day.dinner && slowSide(day.dinner, maxMinutes, recipes)
-    if (!side || maxMinutes === null) return []
-    return [
-      {
-        rule: limitOn(day.date) !== null ? 'limitedTime' : 'weekdayTime',
-        maxMinutes,
-        side
-      }
-    ]
+  const sideTimeRule = ({
+    date,
+    dinner
+  }: (typeof days)[number]): CandidateRule[] => {
+    const rule = timeRule(date, 0, dinner?.sides ?? [])
+    return rule
+      ? [
+          rule
+        ]
+      : []
   }
   // On a day without cooking: what it makes that needs cooking (#342).
   const noCookingRule = (
@@ -1045,7 +1081,7 @@ export function generateDays(
       brokenRules: cooks
         ? [
             ...noCookingRule(day, recipe),
-            ...rulesFor(recipe, day.date, checker, events)
+            ...rulesFor(recipe, day.date, checker, events, day.dinner?.sides)
           ]
         : [
             ...noCookingRule(day),
@@ -1064,26 +1100,17 @@ export function generateDays(
 function rulesFor(
   recipe: Recipe,
   date: string,
-  { proteinOf, limitOn, weekdayMaxOn, broken }: ReturnType<typeof ruleChecker>,
-  events: PlanEvent[]
+  { proteinOf, broken }: ReturnType<typeof ruleChecker>,
+  events: PlanEvent[],
+  /** The sides the day has, when it already has the recipe (#362). */
+  made?: readonly DaySide[]
 ): CandidateRule[] {
   const special = events.find((e) => e.date === date && e.kind === 'special')
   const specialTag = special?.kind === 'special' ? special.tag : undefined
-  const breaks = broken(recipe, date)
+  const breaks = broken(recipe, date, made)
   const main = proteinOf.get(recipe.id)
   const rules: CandidateRule[] = []
-  if (breaks.limitedTime) {
-    rules.push({
-      rule: 'limitedTime',
-      maxMinutes: limitOn(date) ?? 0
-    })
-  }
-  if (breaks.weekdayTime) {
-    rules.push({
-      rule: 'weekdayTime',
-      maxMinutes: weekdayMaxOn(date) ?? 0
-    })
-  }
+  if (breaks.time) rules.push(breaks.time)
   if (
     specialTag !== undefined &&
     !recipe.specialTags.some((tag) => sameTag(tag, specialTag))

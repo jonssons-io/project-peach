@@ -815,8 +815,8 @@ export const confirmPlan = <ThrowOnError extends boolean = false>(options: Optio
  * `needsCooking`, and nothing changes. When only its varied side needs cooking and the recipe has one that
  * doesn't, the dinner arrives with one of those instead.
  *
- * Otherwise a swap is allowed whatever rules it breaks: each day's `brokenRules` shows them. Every other day keeps its
- * dinner.
+ * Otherwise a swap is allowed whatever rules it breaks: each day's `brokenRules` shows them. A side that takes too
+ * long for the day it arrives on comes along too, and is named there. Every other day keeps its dinner.
  *
  * **The extra (`PlanDinner.extra`) and a swap.** The extra's choice goes with the dinner, except where it is a
  * leftovers day, which keeps its source date. A dinner moves with a `freezer` or `none` choice, and with the
@@ -855,6 +855,8 @@ export const swapPlanDays = <ThrowOnError extends boolean = false>(options: Opti
  * Replaces the day's sides with the ones sent: every side the day is to have, so a side left out is removed, also an always served one, and an empty list removes them all. Sending the same sides again changes nothing, so a queued change can be sent again. It works on the draft and on the active plan, on a day from today on that has a dinner: a cooking day, a leftovers day or a freezer day, whether an event or the planner made it.
  *
  * On a leftovers day each side also says whether it is eaten as leftovers or made that day (`leftovers`), which changes how much the cooking day makes of it. The other days stay as they are, except that a leftovers day follows its cooking day's sides (see **Sides on days that eat leftovers** in `Plan`).
+ *
+ * A side that takes longer than the day's limit is accepted, and the day lists the time rule in `brokenRules`.
  *
  * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, a day with no dinner, a side that isn't one of the recipe's `sides` (on a leftovers day the recipe it eats, on a freezer day the first meal's), the same side twice, `leftovers` true for a side that the cooking day doesn't have or on a day that isn't a leftovers day from a day, or more than one varied side. Varied sides the day already has are the exception to the last: when the recipe was changed so that a day has several, they can all stay, or be removed one at a time, but a varied side the day doesn't have can only be the day's only varied one.
  */
@@ -1000,7 +1002,7 @@ export const updateEvent = <ThrowOnError extends boolean = false>(options: Optio
  *
  * The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then better freezer coverage (`full`, `partial`, `none`), then recipes whose oversized pack's surplus has somewhere to go before those where it has none (see **Extra servings and packs** in `Plan`), then recipes that use goods that were bought and are left over (see below) before those that don't, then the recipes the day's fresh-first ordering favours (see `Plan`: recipes with fresh ingredients just after a shopping day, ones without them late in the week), then the recipe's name A–Ö (Swedish order).
  *
- * **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings, the day's events and each recipe's main protein and family. The day is ranked as if it were empty: the dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of N days when it, its main protein or that protein's family is planned fewer than N days before or after the day. The recipe gap of a favourite is `favouriteRecipeGapDays` (see `RecipeGapRule`). Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a main protein skip both protein gaps.
+ * **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings, the day's events and each recipe's main protein and family. The day is ranked as if it were empty: the dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of N days when it, its main protein or that protein's family is planned fewer than N days before or after the day. The recipe gap of a favourite is `favouriteRecipeGapDays` (see `RecipeGapRule`). Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a main protein skip both protein gaps. The time rule counts the recipe's sides too: one always served side that takes too long is enough, and of the varied sides one that fits is enough for them to break nothing (see **Cooking time** in `Plan`). The rule's `side` names the side when a side is what takes longest.
  *
  * **A day with a `noCooking` event** is the one case where recipes are left out: the list has only the mains the day can make without cooking, with `cookingMinutes` 0 and not ruled out by their sides (see **Days without cooking** in `Plan`). It can be empty.
  *

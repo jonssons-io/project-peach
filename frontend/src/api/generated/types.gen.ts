@@ -1440,13 +1440,15 @@ export type PlanDay = {
      */
     noSuitableOption: NoSuitableOption | null;
     /**
-     * The rules the day's own dinner breaks, worked out every time the plan is read, from the plan as it stands: the household's settings, the day's events, each recipe's main protein and family now, and the other days' dinners. So it follows changes to other days, to recipes (making one a favourite included, see `RecipeGapRule`) and to the settings, and is empty again once the dinner no longer breaks anything. They are the rules `listSlotCandidates` gives the day's recipe there, checked the same way and in the same order (see `CandidateRule`): the gaps look both ways, to the plan's other cooking days and the active plans' days outside this plan's period, so two days too close together both list the gap. The day's time rule carries the day's own limit in `maxMinutes`: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with its weekday's limit as the settings have it now. A day with a `limitedTime` event never lists `weekdayTime`, because the event's limit replaces the weekday's, longer or shorter. On a special day a recipe without its tag lists `missingTag`; on an ordinary day a recipe with special tags lists `specialRecipe`.
+     * The rules the day's own dinner breaks, worked out every time the plan is read, from the plan as it stands: the household's settings, the day's events, each recipe's main protein and family now, and the other days' dinners. So it follows changes to other days, to recipes (making one a favourite included, see `RecipeGapRule`) and to the settings, and is empty again once the dinner no longer breaks anything. They are the rules `listSlotCandidates` gives the day's recipe there, checked the same way and in the same order (see `CandidateRule`): the gaps look both ways, to the plan's other cooking days and the active plans' days outside this plan's period, so two days too close together both list the gap. One thing differs from the candidates: here the day's own sides count, those it has now, and there the ones the recipe would bring. The day's time rule carries the day's own limit in `maxMinutes`: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with its weekday's limit as the settings have it now. A day with a `limitedTime` event never lists `weekdayTime`, because the event's limit replaces the weekday's, longer or shorter. On a special day a recipe without its tag lists `missingTag`; on an ordinary day a recipe with special tags lists `specialRecipe`.
      *
-     * Empty on a day without a dinner. A leftovers day and a freezer day can break only the time rule, with a side they make themselves: the longest `cookingMinutes` among their side recipes with `leftovers` false is more than the day's limit. The rule's `side` then names that side and its time. A plain ingredient has no time, and a cooking day's sides are never counted.
+     * The time rule is about the longest `cookingMinutes` among what the day makes: its main, when it cooks one, and its side recipes with `leftovers` false (see **Cooking time** in `Plan`). When a side takes longest, the rule's `side` names that side and its time. When the main does, or takes as long as the longest side, there is no `side`.
+     *
+     * Empty on a day without a dinner. A leftovers day and a freezer day can break only the time rule, with a side they make themselves.
      *
      * A day with a `noCooking` event has no time rule. It lists `noCooking` instead, when it makes something that needs cooking, and there a cooking day's sides count too (see `NoCookingRule`).
      *
-     * The planner's own proposals break nothing, so a dinner breaks a rule only after a change by hand (`swapPlanDays`, `setPlanDayDinner`, a dinner kept while other days were proposed again) or a change to a recipe or the settings. A dinner whose recipe has been deleted (`recipeId` null) breaks nothing.
+     * The planner's own proposals break nothing, so a dinner breaks a rule only after a change by hand (`swapPlanDays`, `setPlanDayDinner`, `setPlanDaySides`, a dinner kept while other days were proposed again) or a change to a recipe, a side recipe or the settings. A dinner whose recipe has been deleted (`recipeId` null) breaks nothing.
      */
     brokenRules: Array<CandidateRule>;
 };
@@ -1458,7 +1460,7 @@ export type NoSuitableOption = {
     /**
      * Every rule that ruled out at least one of the day's candidates, each rule at most once, in the order `limitedTime`, `weekdayTime`, `noCooking`, `special`, `proteinGap`, `proteinFamilyGap`, `recipeGap`. The candidates are the household's main recipes (never a side): on an ordinary day the mains without a special tag, and on a special day the mains with its tag.
      *
-     * Empty when the day had no candidates at all, such as when the household has no main recipes, or none without a special tag. A special day whose tag no recipe has gets only `special`, and `special` appears on no other day. A day with a `limitedTime` event never gets `weekdayTime`, because the event's limit replaces the weekday's.
+     * Empty when the day had no candidates at all, such as when the household has no main recipes, or none without a special tag. A special day whose tag no recipe has gets only `special`, and `special` appears on no other day. A day with a `limitedTime` event never gets `weekdayTime`, because the event's limit replaces the weekday's. The time rule is there also when it ruled out recipes only because of their sides. It never has a `side` here, since it is about the day and not about one recipe.
      *
      * An empty day with a `noCooking` event always has `noCooking`, also when the household has no recipes, and never a time rule. A gap is there only when it ruled out a recipe that the day could otherwise have had.
      */
@@ -1485,7 +1487,7 @@ export type SlotRule = ({
 } & RecipeGapRule);
 
 /**
- * The day's limited-time event: a recipe whose `cookingMinutes` is more than the event's minutes is ruled out. The event's limit replaces the weekday's for that day, even when it is longer.
+ * The day's limited-time event: a recipe that takes longer than the event's minutes, itself or with a side it brings, is ruled out (see **Cooking time** in `Plan`). The event's limit replaces the weekday's for that day, even when it is longer.
  */
 export type LimitedTimeRule = {
     rule: 'limitedTime';
@@ -1494,13 +1496,13 @@ export type LimitedTimeRule = {
      */
     maxMinutes: number;
     /**
-     * Set only in a day's `brokenRules`, on a leftovers day or a freezer day: the side the day makes that takes longer than the limit. Null or left out everywhere else, where the rule is about the main recipe.
+     * Set when a side is what takes longest, in a day's `brokenRules` and in a candidate's: a side the day makes, or one the recipe would bring. Null or left out when the main takes longest, or as long as the longest side, and always in `noSuitableOption`.
      */
     side?: TimeRuleSide | null;
 };
 
 /**
- * The household's longest cooking time for the day's weekday (`maxCookingMinutes` in the settings): a recipe whose `cookingMinutes` is more is ruled out. A weekday without a limit rules nothing out.
+ * The household's longest cooking time for the day's weekday (`maxCookingMinutes` in the settings): a recipe that takes longer, itself or with a side it brings, is ruled out (see **Cooking time** in `Plan`). A weekday without a limit rules nothing out.
  */
 export type WeekdayTimeRule = {
     rule: 'weekdayTime';
@@ -1509,17 +1511,17 @@ export type WeekdayTimeRule = {
      */
     maxMinutes: number;
     /**
-     * Set only in a day's `brokenRules`, on a leftovers day or a freezer day: the side the day makes that takes longer than the limit. Null or left out everywhere else, where the rule is about the main recipe.
+     * Set when a side is what takes longest, in a day's `brokenRules` and in a candidate's: a side the day makes, or one the recipe would bring. Null or left out when the main takes longest, or as long as the longest side, and always in `noSuitableOption`.
      */
     side?: TimeRuleSide | null;
 };
 
 /**
- * The side recipe that breaks a day's time rule: of the side recipes the day makes, the one that takes longest, and the first of them in the order of `PlanDinner.sides` when several take as long.
+ * The side recipe that breaks a day's time rule: of the side recipes the day makes, the one that takes longest, and the first of them in the order of `PlanDinner.sides` when several take as long. For a candidate no varied side is picked yet, so it is the longest of the recipe's always served sides and, when it has varied sides and none fits the day, the quickest of those.
  */
 export type TimeRuleSide = {
     /**
-     * The side recipe, one of the day's `sides` with `leftovers` false.
+     * The side recipe: one of the day's `sides` with `leftovers` false, or for a candidate one of the recipe's `sides`.
      */
     recipeId: string;
     /**
@@ -1614,8 +1616,9 @@ export type RecipeGapRule = {
  * household's default servings, picked at random among the day's candidates that pass every rule that can
  * leave a day empty (`SlotRule`), with an extra for a leftover-friendly recipe (see **Extra servings and
  * packs**). The candidates on an ordinary day are the mains without a special tag. Four
- * rules come from the settings. The weekday time (`maxCookingMinutes`): a recipe's `cookingMinutes` is at most
- * the limit for the day's weekday, and a weekday whose limit is null has none. The exact-protein gap
+ * rules come from the settings. The weekday time (`maxCookingMinutes`): neither the recipe nor a side made with
+ * it takes longer than the limit for the day's weekday (see **Cooking time**), and a weekday whose limit is null
+ * has none. The exact-protein gap
  * (`proteinGapDays`): a recipe whose main protein (bacon) was planned on an earlier day doesn't come back until
  * that many days later. The protein-family gap (`proteinFamilyGapDays`): the same for the main protein's
  * family (pork). The recipe gap: the same for the recipe itself, with `favouriteRecipeGapDays` for a favourite
@@ -1793,7 +1796,8 @@ export type RecipeGapRule = {
  * prefers a varied side that reuses an ingredient the plan already needs: one on a line of any of the period's
  * dinners, in an always served side of any of them, or in a varied side already picked for an earlier day of
  * the period. A plain ingredient side reuses its ingredient, and a side recipe reuses one when one of its lines
- * has it. Among the varied sides that reuse one, or among all of them when none does, it picks at random.
+ * has it. Among the varied sides that reuse one, or among all of them when none does, it picks at random. On a day
+ * with a time limit it picks only among the varied sides that fit it (see **Cooking time**).
  * Nothing carries over from an earlier plan. The household can change a day's sides with `setPlanDaySides`.
  *
  * *How much of each side.* Everything follows the servings the side is for (see `PlanSide`), which are the
@@ -1801,8 +1805,36 @@ export type RecipeGapRule = {
  * on the main, or the main's own servings when null) ÷ the side recipe's own servings × the servings the side is
  * for ÷ the main's own servings. A plain ingredient side is its `amount` × the servings the side is for ÷ the
  * main's own servings. An ingredient in the main and in several sides is added up first and
- * rounded once. Shopping, freezer packs and thaw reminders all use these amounts. The sides affect neither
- * which recipe the planner picks nor how a dinner's servings follow a pack: those look at the main's own lines.
+ * rounded once. Shopping, freezer packs and thaw reminders all use these amounts. The sides' cooking times affect
+ * which recipe the planner picks (see **Cooking time**), but their ingredients don't, and neither affects how a
+ * dinner's servings follow a pack: that looks at the main's own lines.
+ *
+ * **Cooking time** (#361): the main and its sides are cooked at the same time, so their times are never added
+ * together. A day takes as long as the longest `cookingMinutes` among what it makes: its main, when it cooks one,
+ * and its side recipes that aren't eaten as leftovers. A plain ingredient has no time. The day's limit is its
+ * `limitedTime` event's, otherwise its weekday's. A main of 30 minutes with a side of 45 makes a 45-minute day: it
+ * fits a limit of 45 but not one of 40. This section is about cooking days; days that eat leftovers or
+ * ready-made meals have the same limit (see *Time* in the next section).
+ * - *Which recipes fit a day.* A recipe doesn't fit when it takes longer than the limit itself, when one of its
+ * always served sides does, or when it has varied sides and all of them do. The planner and `rerollPlanDay`
+ * don't pick it then. They never plan it with a side left out, as ready-made
+ * meals can be. On a day this leaves empty, `noSuitableOption` has the time rule without a `side`.
+ * - *The varied side* is picked among those that fit the limit. Among them it is picked as **Sides** says. When
+ * none fits (the household placed the recipe itself), the day gets the quickest one, and among several equally
+ * quick ones it is picked as **Sides** says.
+ * - *The picker.* `listSlotCandidates` and `listDayCandidates` list the time rule for a recipe that doesn't fit,
+ * with the `side` when a side is what takes longest. No varied side is picked yet: when none fits, the quickest
+ * one counts, which is the one the day gets if the recipe is placed.
+ * - *What the household chooses stays.* `setPlanDayDinner` and `setDayDinner` take a recipe that doesn't fit, with
+ * all its always served sides and a varied one picked as above. `setPlanDaySides` takes any of the recipe's sides. The day then lists the time rule in `brokenRules`.
+ * - *A dinner that keeps its sides* keeps them also when they take too long for the day, and the day lists the
+ * rule: one moved by `swapPlanDays`, one whose recipe or side recipe is changed, one on a weekday
+ * whose limit in the settings is changed, and a hand-added dinner (see
+ * **Hand-added days**) on a day that gets a `limitedTime` event. No varied side is picked again, also when
+ * another would fit: the household may have chosen the side, and a dinner that is swapped back is then as it was.
+ * On a day with a `noCooking` event another varied side is picked instead, because such a day refuses a dinner
+ * it can't have, while a time limit only gives a warning.
+ * - A day with a `noCooking` event has no time limit but rules of its own (see **Days without cooking**).
  *
  * **Sides on days that eat leftovers** (#339): the main decides whether a day eats leftovers, and then each side
  * is decided on its own: eaten as leftovers, so the cooking day makes it for both days, or made that day
@@ -1856,7 +1888,8 @@ export type RecipeGapRule = {
  * `needLeftovers` event is never flagged `noSuitableOption`.
  * - `special`: the day's candidates are the mains with the event's tag among their special tags (compared like
  * tags are), instead of the mains without a special tag.
- * - `limitedTime`: only recipes that cook in at most `maxMinutes` can fill the day. It replaces the weekday
+ * - `limitedTime`: only recipes that cook in at most `maxMinutes`, their sides too (see **Cooking time**), can
+ * fill the day. It replaces the weekday
  * time for that day, longer or shorter.
  * - `noCooking`: the household eats at home, but nothing that needs cooking is made (see **Days without cooking**).
  * No `needLeftovers` event can take its leftovers from such a day: adding one is `409` with `code`
@@ -2220,7 +2253,7 @@ export type SlotCandidate = {
 };
 
 /**
- * A rule one recipe would break on a day, told apart by `rule`. These are the rules that can leave a day empty (`SlotRule`), seen from one recipe. A day has one time rule: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with the weekday's limit as the settings have it now. A gap names the recipe's own main protein or its family, so `ingredientIds` and `proteinFamilyIds` hold exactly one id. The special rule is split in two, because a recipe can break it either way: `missingTag` on a special day and `specialRecipe` on an ordinary one. On a leftovers day or a freezer day the time rule is about a side the day makes, which the rule's `side` names. `noCooking` is only in a day's `brokenRules`, never in a candidate's.
+ * A rule one recipe would break on a day, told apart by `rule`. These are the rules that can leave a day empty (`SlotRule`), seen from one recipe. A day has one time rule: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with the weekday's limit as the settings have it now. A gap names the recipe's own main protein or its family, so `ingredientIds` and `proteinFamilyIds` hold exactly one id. The special rule is split in two, because a recipe can break it either way: `missingTag` on a special day and `specialRecipe` on an ordinary one. The time rule is about whatever takes longest, the main or a side, and its `side` names the side (see **Cooking time** in `Plan`). `noCooking` is only in a day's `brokenRules`, never in a candidate's.
  */
 export type CandidateRule = ({
     rule: 'limitedTime';
@@ -2367,7 +2400,7 @@ export type MoreServingsEventInput = {
 };
 
 /**
- * The day's cooking-time limit: only recipes that cook in at most `maxMinutes` are proposed. It replaces the weekday's limit from the settings for that day, so it can allow more time as well as less.
+ * The day's cooking-time limit: only recipes that cook in at most `maxMinutes`, their sides too, are proposed (see **Cooking time** in `Plan`). It replaces the weekday's limit from the settings for that day, so it can allow more time as well as less.
  */
 export type LimitedTimeEventInput = {
     kind: 'limitedTime';

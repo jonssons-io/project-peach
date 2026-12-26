@@ -19,6 +19,7 @@ import {
 } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
 import type { PreferredSide } from '@/features/recipes/api'
+import { cookingTime } from '@/features/recipes/labels'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { planSide, sideRef } from '@/features/recipes/sides'
 import { tk } from '@/test/tk'
@@ -527,6 +528,77 @@ describe('PlanWeeks sides (#73)', () => {
         },
         sideRef(broccoli)
       ])
+    })
+  })
+
+  describe('the time of a cooking day (#362)', () => {
+    const DATE = '2026-12-21'
+    /** Fläskfilé and its side recipe, with these cooking times. */
+    const renderDay = (
+      mainMinutes: number,
+      sideMinutes: number,
+      brokenRules: PlanDay['brokenRules'] = []
+    ) =>
+      renderPlan({
+        plan: {
+          ...plan,
+          days: [
+            {
+              ...day(DATE, REC_FLASKFILE, [
+                rostad
+              ]),
+              brokenRules
+            }
+          ]
+        },
+        recipes: seedRecipes().map((recipe) => ({
+          ...recipe,
+          cookingMinutes:
+            recipe.id === REC_FLASKFILE ? mainMinutes : sideMinutes
+        }))
+      })
+    const minutesText = (minutes: number) =>
+      tk('planWeeks.day.servingsAndMinutes', {
+        servings: 4,
+        time: cookingTime(minutes)
+      })
+
+    it('is the side’s when the side is slower, and the warning names it', () => {
+      renderDay(30, 45, [
+        {
+          rule: 'weekdayTime',
+          maxMinutes: 40,
+          side: {
+            recipeId: REC_ROSTAD_BROCCOLI,
+            cookingMinutes: 45
+          }
+        }
+      ])
+      expect(textsOf(DATE)).toContain(minutesText(45))
+      expect(textsOf(DATE)).toContain(
+        tk('plan.slotRules.sideTime', {
+          side: 'Ugnsrostad broccoli',
+          minutes: 45,
+          max: 40
+        })
+      )
+    })
+
+    it('is the main’s when the main is slower, with the warning as before', () => {
+      renderDay(60, 45, [
+        {
+          rule: 'weekdayTime',
+          maxMinutes: 40
+        }
+      ])
+      expect(textsOf(DATE)).toContain(minutesText(60))
+      expect(
+        screen.getByRole('button', {
+          name: tk('planWeeks.day.brokenRules', {
+            count: 1
+          })
+        })
+      ).toBeTruthy()
     })
   })
 

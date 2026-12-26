@@ -73,7 +73,7 @@ import {
 import { cookingTime } from '@/features/recipes/labels'
 import { MainSideIcon, SideIcon } from '@/features/recipes/RecipeDetails'
 import { sideName } from '@/features/recipes/SidePicker'
-import { sameSide, sideRef } from '@/features/recipes/sides'
+import { longestMinutes, sameSide, sideRef } from '@/features/recipes/sides'
 import { t as translate } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type {
@@ -1587,8 +1587,8 @@ function DayCell({
   const lineButton =
     'cursor-pointer rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50'
 
-  // A leftovers or freezer day breaks only the time rule, with a side it makes
-  // itself: the day says which (#341).
+  // When a side is what takes too long, the day says which: one a leftovers or
+  // freezer day makes itself (#341), or one cooked with the main (#362).
   const sideRules = brokenRules.filter((rule) => 'side' in rule && rule.side)
   // A day without cooking says what needs it, and how to solve it (#342).
   const cookingLines = brokenRules.flatMap((rule) =>
@@ -1996,7 +1996,7 @@ function DayCell({
                 {recipe && !eatsReady
                   ? t('planWeeks.day.servingsAndMinutes', {
                       servings: day.dinner.servings,
-                      time: cookingTime(recipe.cookingMinutes)
+                      time: cookingTime(longestMinutes(recipe, sides, recipes))
                     })
                   : t('planWeeks.day.servings', {
                       servings: day.dinner.servings
