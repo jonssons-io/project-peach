@@ -1328,6 +1328,8 @@
         "hint": "Flera proteiner: markera huvudproteinet. Bara det sprids ut i planen, så bacon som smaksättning stoppar inte en kycklingrätt."
       },
       "sides": {
+        "amountForFavourite_one": "{{names}} behöver en mängd innan favoriten kan sparas. Fyll i den här och spara receptet.",
+        "amountForFavourite_other": "{{names}} behöver varsin mängd innan favoriten kan sparas. Fyll i dem här och spara receptet.",
         "always": {
           "label": "Tillbehör",
           "assistiveText": "Serveras varje gång",

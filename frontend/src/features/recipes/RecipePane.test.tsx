@@ -12,16 +12,31 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react'
+import { type ComponentProps, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { client } from '@/api/generated/client.gen'
-import { REC_FLASKFILE, REC_ROSTAD_BROCCOLI, REC_WRAPS } from '@/api/mock-ids'
+import {
+  ING_BROCCOLI,
+  REC_FLASKFILE,
+  REC_ROSTAD_BROCCOLI,
+  REC_WRAPS
+} from '@/api/mock-ids'
 import { unitShort } from '@/features/ingredients/labels'
 import { createMockHandler } from '@/features/ingredients/mock-api'
 import { tk } from '@/test/tk'
 import { createRecipeMockHandler, seedRecipes } from './mock-api'
 import { RecipePane } from './RecipePane'
+
+vi.mock('@clerk/react', () => ({
+  useOrganization: () => ({
+    organization: {
+      id: 'org-test'
+    }
+  })
+}))
 
 // Tested against the provisional mock backends, which also checks that the
 // request paths in api.ts match what the mocks serve.
@@ -49,6 +64,38 @@ function mockBackend(
   })
 }
 
+type Callbacks = Pick<
+  ComponentProps<typeof RecipePane>,
+  'onEdit' | 'onStopEditing' | 'onClose'
+>
+
+/** The pane as the route shows it: whether it's editing comes from outside. */
+function PaneInRoute({
+  recipeId,
+  onEdit,
+  onStopEditing,
+  onClose
+}: Callbacks & {
+  recipeId: string
+}) {
+  const [editing, setEditing] = useState(false)
+  return (
+    <RecipePane
+      recipeId={recipeId}
+      editing={editing}
+      onEdit={() => {
+        onEdit()
+        setEditing(true)
+      }}
+      onStopEditing={() => {
+        onStopEditing()
+        setEditing(false)
+      }}
+      onClose={onClose}
+    />
+  )
+}
+
 function renderPage(recipeId: string) {
   const callbacks = {
     onEdit: vi.fn(),
@@ -66,9 +113,8 @@ function renderPage(recipeId: string) {
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
-        <RecipePane
+        <PaneInRoute
           recipeId={recipeId}
-          editing={false}
           {...callbacks}
         />
       )
@@ -267,6 +313,105 @@ describe('RecipePane', () => {
     await waitFor(() =>
       expect(heart.getAttribute('aria-pressed')).toBe('false')
     )
+  })
+
+  describe('the heart on a recipe with a side saved without an amount (#387)', () => {
+    const setup = async (favourite = false) => {
+      const recipes = seedRecipes()
+      const wraps = () => {
+        const found = recipes.find((r) => r.id === REC_WRAPS)
+        if (!found) throw new Error('no wraps')
+        return found
+      }
+      wraps().favourite = favourite
+      wraps().sides = [
+        {
+          kind: 'ingredient',
+          ingredientId: ING_BROCCOLI,
+          always: true,
+          amount: null
+        }
+      ]
+      mockBackend(undefined, recipes)
+      renderPage(REC_WRAPS)
+      const pressHeart = async () =>
+        fireEvent.click(
+          await screen.findByRole('button', {
+            name: tk('recipes.pane.favourite')
+          })
+        )
+      return {
+        wraps,
+        pressHeart
+      }
+    }
+    const notice = tk('recipes.form.sides.amountForFavourite', {
+      count: 1,
+      names: 'Broccoli'
+    })
+    const amountInput = () =>
+      within(
+        screen.getByRole('list', {
+          name: tk('recipes.form.sides.always.picked')
+        })
+      ).getByRole('textbox') as HTMLInputElement
+
+    it.each([
+      false,
+      true
+    ])(
+      'opens the form on the amount, and saves the heart with it (favourite: %s)',
+      async (favourite) => {
+        const { wraps, pressHeart } = await setup(favourite)
+        await pressHeart()
+
+        expect((await screen.findByRole('alert')).textContent).toBe(notice)
+        expect(document.activeElement).toBe(amountInput())
+        expect(wraps().favourite).toBe(favourite)
+
+        fireEvent.change(amountInput(), {
+          target: {
+            value: '300'
+          }
+        })
+        fireEvent.click(
+          screen.getByRole('button', {
+            name: tk('common.save')
+          })
+        )
+        await waitFor(() => expect(wraps().favourite).toBe(!favourite))
+        expect(wraps().sides).toEqual([
+          {
+            kind: 'ingredient',
+            ingredientId: ING_BROCCOLI,
+            always: true,
+            amount: 300
+          }
+        ])
+      }
+    )
+
+    it('changes nothing when cancelled, and forgets the heart', async () => {
+      const { wraps, pressHeart } = await setup()
+      await pressHeart()
+      await screen.findByText(notice)
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: tk('common.cancel')
+        })
+      )
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: tk('recipes.pane.editRecipe')
+        })
+      )
+      await screen.findByRole('button', {
+        name: tk('common.save')
+      })
+      expect(screen.queryByText(notice)).toBeNull()
+      expect(wraps().favourite).toBe(false)
+      expect(wraps().sides).toHaveLength(1)
+    })
   })
 
   it('goes back and says so when the heart could not be saved', async () => {
