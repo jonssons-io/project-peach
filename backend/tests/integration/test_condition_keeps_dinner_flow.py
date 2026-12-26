@@ -4,7 +4,9 @@ database of the local compose stack. Every response is checked against openapi/p
 household. "Today" is the database's date in Swedish time.
 
 The planner picks at random, so a kept dinner is always one of nine that fit the day just as well, and each test changes
-the day several times: a day that was picked again each time would keep its dinner once in thousands of runs.
+the day several times: a day that was picked again each time would keep its dinner once in thousands of runs. A recipe
+that can be cooked double is made after the plan where that matters, and the plan's others can't be, so the planner
+can't have given it to another day.
 """
 
 import uuid
@@ -136,10 +138,10 @@ def test_more_servings_changes_only_the_amounts(home, today, status, picked_by):
 
 
 def test_more_servings_keeps_the_extra_and_a_box_that_another_day_has_reserved(home, today, tomorrow):
-    home.make("Gryta", freezable=True)
     home.settings(alwaysMakeLeftovers=True)
     # A draft, whose reserved boxes are still listed.
     plan = home.start(today, 3, "draft")
+    home.make("Gryta", freezable=True)
     home.put(plan, today, "Gryta")
     [box] = home.boxes()
     later = today + timedelta(days=2)
@@ -158,9 +160,9 @@ def test_more_servings_keeps_the_extra_and_a_box_that_another_day_has_reserved(h
 
 
 def test_the_leftovers_day_and_its_sides_stay_when_either_day_gets_more_servings(home, today, tomorrow):
-    home.make("Gryta", always=["Coleslaw", "Mos"])
     home.settings(alwaysMakeLeftovers=True)
     plan = home.start(today, 2)
+    home.make("Gryta", always=["Coleslaw", "Mos"])
     home._send("DELETE", f"/api/v1/plans/{plan['id']}/days/{tomorrow.isoformat()}/dinner", None, 200)
     home.put(plan, today, "Gryta")
     path = f"/api/v1/plans/{plan['id']}/days/{today.isoformat()}/extra"
@@ -349,9 +351,9 @@ def test_a_day_without_cooking_keeps_its_leftovers_when_the_event_is_removed(hom
 
 
 def _leftovers(home: Household, today: date, tomorrow: date, **recipe) -> dict:
-    home.make("Gryta", **recipe)
     home.settings(alwaysMakeLeftovers=True)
     plan = home.start(today, 2)
+    home.make("Gryta", **recipe)
     home._send("DELETE", f"/api/v1/plans/{plan['id']}/days/{tomorrow.isoformat()}/dinner", None, 200)
     home.put(plan, today, "Gryta")
     path = f"/api/v1/plans/{plan['id']}/days/{today.isoformat()}/extra"
@@ -492,12 +494,12 @@ def test_a_moved_event_is_judged_on_both_days(home, today, tomorrow):
 
 
 def test_each_plan_that_has_the_day_is_judged_on_its_own(home, today, tomorrow):
-    home.make("Gryta", freezable=True, minutes=20)
-    home.make("Långkok", minutes=90)
+    home.make("Långkok", minutes=90, leftoverFriendly=False)
     active = home.start(today, 1)
     home.put(active, today, "Långkok")
     home.settings(alwaysMakeLeftovers=True)
     draft = home.start(today, 2, "draft")
+    home.make("Gryta", freezable=True, minutes=20)
     home.put(draft, today, "Gryta")
     [box] = home.boxes()
     home.event(tomorrow, "needLeftovers", source={"from": "freezer", "mealIds": [box]})
