@@ -55,6 +55,7 @@ const families: ProteinFamily[] = [
 ]
 
 const bacon: Ingredient = {
+  unused: null,
   id: ING_BACON,
   name: 'Bacon',
   storeCategoryId: CAT_CHARK,
@@ -68,6 +69,7 @@ const bacon: Ingredient = {
 }
 
 const gradde: Ingredient = {
+  unused: null,
   id: ING_GRADDE,
   name: 'Grädde',
   storeCategoryId: CAT_MEJERI,
@@ -288,7 +290,7 @@ describe('IngredientForm', () => {
     expect(shelfLife('frozen').checked).toBe(true)
     expect(screen.getByText(F.freezerMode)).toBeTruthy()
     save()
-    const { id: _id, ...rest } = bacon
+    const { id: _id, unused: _unused, ...rest } = bacon
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(rest))
   })
 
@@ -302,7 +304,7 @@ describe('IngredientForm', () => {
     expect(screen.queryByText(F.freezerMode)).toBeNull()
     save()
 
-    const { id: _id, ...rest } = bacon
+    const { id: _id, unused: _unused, ...rest } = bacon
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         ...rest,

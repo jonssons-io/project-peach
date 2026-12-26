@@ -14,7 +14,6 @@ import type {
   RecipeInput,
   SideRef
 } from '@/api/generated/types.gen'
-import { isConflict } from '@/api/problem'
 import { cachedKeys } from '@/api/stale'
 
 export type {
@@ -154,19 +153,12 @@ export function useSaveRecipe() {
       id ? updateRecipe(id, input) : createRecipe(input),
     onSuccess: (recipe) => {
       queryClient.setQueryData(recipeQueryOptions(recipe.id).queryKey, recipe)
-      // The list, and every recipe's own query.
-      return queryClient.invalidateQueries({
-        queryKey: recipesQueryOptions().queryKey
-      })
     },
-    onError: (error) => {
-      // A duplicate name: another member added it meanwhile. With the list
-      // re-read, the form's own check names it too.
-      if (isConflict(error)) {
-        return queryClient.invalidateQueries({
-          queryKey: recipesQueryOptions().queryKey
-        })
-      }
+    // Every recipe, and the ingredients and packs, which say when no recipe
+    // uses them. After a refused save too: for a duplicate name another member
+    // added meanwhile, the form's own check names it once the list is re-read.
+    meta: {
+      change: 'recipeSaved'
     }
   })
 }

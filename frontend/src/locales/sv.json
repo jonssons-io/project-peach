@@ -1146,7 +1146,7 @@
       "sides": "Tillbehör",
       "variedSides": "Tillval",
       "sideFor": "Tillbehör till",
-      "noMains": "Inget recept har det som tillbehör än. Lägg till det under Tillbehör på ett huvudrecept.",
+      "noMains": "Inget recept har det som tillbehör, så det planeras inte. Lägg till det under Tillbehör på ett huvudrecept.",
       "instructions": "Gör så här",
       "source": "Originalrecept"
     },
@@ -1400,6 +1400,16 @@
       "reading": "Läser…",
       "tooMany": "Du kan klistra in högst {{max}} rader åt gången.",
       "failed": "Det gick inte att läsa raderna. Försök igen."
+    },
+    "unused": {
+      "ingredient": "Finns inte i något recept, så den planeras inte.",
+      "ingredientInSides": "Finns bara i tillbehör som inget recept har ({{sides}}), så den planeras inte.",
+      "ingredientShort": "Inget recept",
+      "ingredientInSidesShort": "Bara oanvänt tillbehör",
+      "side": "Inget recept har det som tillbehör, så det planeras inte.",
+      "sideShort": "Används inte",
+      "addRecipe": "Nytt recept",
+      "openSide": "Öppna {{name}}"
     }
   },
   "shopping": {

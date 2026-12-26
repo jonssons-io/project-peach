@@ -33,6 +33,7 @@ import { sameSide } from './sides'
 export function seedRecipes(): Recipe[] {
   return [
     {
+      unused: false,
       id: REC_FLASKFILE,
       name: 'Fläskfilé med gräddsås',
       servings: 4,
@@ -71,6 +72,7 @@ export function seedRecipes(): Recipe[] {
       emoji: null
     },
     {
+      unused: false,
       id: REC_WRAPS,
       name: 'Baconwraps',
       servings: 2,
@@ -99,6 +101,7 @@ export function seedRecipes(): Recipe[] {
       emoji: '🌯'
     },
     {
+      unused: false,
       id: REC_KOTTFARSSAS,
       name: 'Köttfärssås',
       servings: 6,
@@ -137,6 +140,7 @@ export function seedRecipes(): Recipe[] {
       emoji: '🍝'
     },
     {
+      unused: false,
       id: REC_ROSTAD_BROCCOLI,
       name: 'Ugnsrostad broccoli',
       servings: 4,
@@ -372,7 +376,8 @@ export function createRecipeMockHandler(
           ...body,
           favourite: body.favourite ?? false,
           sides: sidesToSave(body, []),
-          id: crypto.randomUUID()
+          id: crypto.randomUUID(),
+          unused: false
         }
         recipes.push(recipe)
         return Response.json(recipe, {
@@ -413,7 +418,8 @@ export function createRecipeMockHandler(
         // Left out, the saved value is kept (#328).
         favourite: body.favourite ?? recipes[index].favourite,
         sides: sidesToSave(body, recipes[index].sides),
-        id
+        id,
+        unused: false
       }
       recipes[index] = recipe
       if (!recipe.isSide) removeAsSide(recipes, id)

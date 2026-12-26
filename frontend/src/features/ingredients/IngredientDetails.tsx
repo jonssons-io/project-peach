@@ -1,3 +1,4 @@
+import { TriangleAlertIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
@@ -9,11 +10,13 @@ import {
   frozenTitle,
   thawPhrase,
   thawShort,
-  thawTitle
+  thawTitle,
+  unusedIngredientText
 } from './labels'
 
 /**
- * An ingredient's protein, fresh and freezer details in its list row. From
+ * An ingredient's protein, fresh and freezer details in its list row, after a
+ * warning when no recipe uses it (#384). From
  * `sm` up, icons with short text (the family's emoji and name for a protein,
  * a leaf for fresh, a snowflake for the freezer mode, a clock for thawing),
  * pushed to the right of the name. On phones,
@@ -39,11 +42,28 @@ export function IngredientDetails({
   const thaw = frozen ? thawShort(ingredient.thawDaysAhead) : undefined
   const thawText = frozen ? thawPhrase(ingredient.thawDaysAhead) : undefined
 
-  if (!protein && !ingredient.fresh && !frozen) return null
+  const { unused } = ingredient
+  const unusedShort = unused
+    ? unused.sides.length > 0
+      ? t('recipes.unused.ingredientInSidesShort')
+      : t('recipes.unused.ingredientShort')
+    : undefined
+
+  if (!protein && !ingredient.fresh && !frozen && !unused) return null
 
   return (
     <>
       <span className="hidden items-center gap-4 text-muted-foreground text-sm sm:ml-auto sm:flex">
+        {unused ? (
+          <span className="text-amber-700 dark:text-amber-300">
+            <IconText
+              icon={<TriangleAlertIcon />}
+              title={unusedIngredientText(unused)}
+            >
+              {unusedShort}
+            </IconText>
+          </span>
+        ) : null}
         {protein ? (
           <IconText
             icon={family ? <span>{family.emoji}</span> : <ProteinIcon />}
@@ -77,6 +97,12 @@ export function IngredientDetails({
       </span>
 
       <span className="flex flex-wrap gap-1.5 sm:hidden">
+        {unused ? (
+          <Chip className="bg-amber-500/15 text-amber-900 dark:text-amber-200">
+            <TriangleAlertIcon aria-hidden />
+            {unusedShort}
+          </Chip>
+        ) : null}
         {protein ? (
           <Chip className="bg-rose-500/10 text-rose-800 dark:text-rose-300">
             {family ? (

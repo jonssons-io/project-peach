@@ -9,6 +9,7 @@ import {
   PlusIcon,
   SearchIcon,
   Trash2Icon,
+  TriangleAlertIcon,
   UsersIcon
 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -411,7 +412,7 @@ function RecipeSections({
 /**
  * The recipes as light rows, in two columns from `sm` up (one when
  * `compact`). Each row: the recipe's emoji, the name, and one line of
- * facts under it (time, servings, the main protein, then the heart, leftover
+ * facts under it (a warning on an unused side, time, servings, the main protein, then the heart, leftover
  * and freezer icons, so rows line up). Every item in the facts line is as tall
  * as the line, with its icon centred.
  */
@@ -460,7 +461,23 @@ function RecipeList({
                   <span className="truncate font-medium">{recipe.name}</span>
                   <SpecialTagChips tags={recipe.specialTags} />
                 </span>
-                <span className="flex min-w-0 items-stretch gap-3 text-muted-foreground text-sm">
+                <span
+                  className={cn(
+                    'flex min-w-0 items-stretch gap-x-3 text-muted-foreground text-sm',
+                    // The warning is long: let the other facts wrap on a phone.
+                    recipe.unused && 'flex-wrap'
+                  )}
+                >
+                  {recipe.unused ? (
+                    <span className="flex shrink-0 text-amber-700 dark:text-amber-300">
+                      <Fact
+                        icon={<TriangleAlertIcon />}
+                        label={t('recipes.unused.side')}
+                      >
+                        {t('recipes.unused.sideShort')}
+                      </Fact>
+                    </span>
+                  ) : null}
                   <Fact
                     icon={<ClockIcon />}
                     label={

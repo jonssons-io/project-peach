@@ -36,6 +36,7 @@ const base = {
 
 const ingredients: Ingredient[] = [
   {
+    unused: null,
     ...base,
     id: ING_TORTILLA,
     name: 'Tortillabröd',
@@ -44,6 +45,7 @@ const ingredients: Ingredient[] = [
     freezerMode: 'loose'
   },
   {
+    unused: null,
     ...base,
     id: ING_BACON,
     name: 'Bacon',
@@ -52,6 +54,7 @@ const ingredients: Ingredient[] = [
     freezerMode: 'wholePack'
   },
   {
+    unused: null,
     ...base,
     id: ING_GRADDE,
     name: 'Grädde',

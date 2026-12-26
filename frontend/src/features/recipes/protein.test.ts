@@ -14,6 +14,7 @@ const ingredient = (
   id: string,
   proteinFamilyId: string | null
 ): Ingredient => ({
+  unused: null,
   id,
   name: id,
   storeCategoryId: 'cat',

@@ -14,6 +14,7 @@ import type {
   StoreCategoryInput
 } from '@/api/generated/types.gen'
 import { isConflict } from '@/api/problem'
+import { cachedKeys } from '@/api/stale'
 
 export type {
   BaseUnit,
@@ -23,7 +24,8 @@ export type {
   ProteinFamily,
   ProteinFamilyInput,
   StoreCategory,
-  StoreCategoryInput
+  StoreCategoryInput,
+  UnusedIngredient
 } from '@/api/generated/types.gen'
 
 export async function listIngredients(): Promise<Ingredient[]> {
@@ -126,9 +128,7 @@ export async function updateProteinFamily(
 
 export const ingredientsQueryOptions = () =>
   queryOptions({
-    queryKey: [
-      'ingredients'
-    ],
+    queryKey: cachedKeys.ingredients,
     queryFn: listIngredients
   })
 
@@ -200,7 +200,7 @@ export function useMoveIngredient() {
 
   const mutation = useMutation({
     mutationFn: ({ ingredient, storeCategoryId }: MoveVariables) => {
-      const { id, ...input } = ingredient
+      const { id, unused: _, ...input } = ingredient
       return updateIngredient(id, {
         ...input,
         storeCategoryId

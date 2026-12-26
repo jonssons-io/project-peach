@@ -75,6 +75,7 @@ export function seedData(): MockData {
   ]
   const ingredients: Ingredient[] = [
     {
+      unused: null,
       id: ING_BACON,
       name: 'Bacon',
       storeCategoryId: CAT_CHARK,
@@ -87,6 +88,7 @@ export function seedData(): MockData {
       proteinFamilyId: FAM_FLASK
     },
     {
+      unused: null,
       id: ING_FLASKFILE,
       name: 'Fläskfilé',
       storeCategoryId: CAT_CHARK,
@@ -99,6 +101,7 @@ export function seedData(): MockData {
       proteinFamilyId: FAM_FLASK
     },
     {
+      unused: null,
       id: ING_NOTFARS,
       name: 'Nötfärs',
       storeCategoryId: CAT_CHARK,
@@ -111,6 +114,7 @@ export function seedData(): MockData {
       proteinFamilyId: FAM_NOT
     },
     {
+      unused: null,
       id: ING_BROCCOLI,
       name: 'Broccoli',
       storeCategoryId: CAT_FRUKT,
@@ -123,6 +127,7 @@ export function seedData(): MockData {
       proteinFamilyId: null
     },
     {
+      unused: null,
       id: ING_GRADDE,
       name: 'Grädde',
       storeCategoryId: CAT_MEJERI,
@@ -135,6 +140,7 @@ export function seedData(): MockData {
       proteinFamilyId: null
     },
     {
+      unused: null,
       id: ING_TORTILLA,
       name: 'Tortillabröd',
       storeCategoryId: CAT_SKAFFERI,
@@ -428,7 +434,8 @@ export function createMockHandler(
         }
         const ingredient = {
           ...body,
-          id: newId()
+          id: newId(),
+          unused: null
         }
         data.ingredients.push(ingredient)
         return Response.json(ingredient, {
@@ -501,7 +508,8 @@ export function createMockHandler(
       }
       const ingredient = {
         ...body,
-        id
+        id,
+        unused: null
       }
       data.ingredients[index] = ingredient
       return Response.json(ingredient)

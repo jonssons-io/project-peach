@@ -5,7 +5,8 @@ import { NumberField } from '@/components/form/NumberField'
 import { SelectField } from '@/components/form/SelectField'
 import { Button } from '@/components/ui/button'
 import type { Ingredient } from '@/features/ingredients/api'
-import { unitShort } from '@/features/ingredients/labels'
+import { unitShort, unusedIngredientText } from '@/features/ingredients/labels'
+import { UnusedNote } from '@/features/recipes/UnusedNote'
 import { t as translate } from '@/lib/i18n'
 import type { FreezerPack, FreezerPackInput } from './api'
 import { freezableIngredients } from './labels'
@@ -146,22 +147,31 @@ export function PackForm({
           }}
         >
           {(field) => (
-            <SelectField
-              field={field}
-              label={t('freezer.packForm.ingredientLabel')}
-              required
-              assistiveText={t('freezer.packForm.ingredientHint')}
-              options={[
-                {
-                  value: '',
-                  label: t('freezer.packForm.ingredientPlaceholder')
-                },
-                ...options.map((i) => ({
-                  value: i.id,
-                  label: i.name
-                }))
-              ]}
-            />
+            <div className="grid gap-2">
+              <SelectField
+                field={field}
+                label={t('freezer.packForm.ingredientLabel')}
+                required
+                assistiveText={t('freezer.packForm.ingredientHint')}
+                options={[
+                  {
+                    value: '',
+                    label: t('freezer.packForm.ingredientPlaceholder')
+                  },
+                  ...options.map((i) => ({
+                    value: i.id,
+                    label: i.name
+                  }))
+                ]}
+              />
+              <div aria-live="polite">
+                {ingredient?.unused ? (
+                  <UnusedNote>
+                    {unusedIngredientText(ingredient.unused)}
+                  </UnusedNote>
+                ) : null}
+              </div>
+            </div>
           )}
         </form.Field>
 
