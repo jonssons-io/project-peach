@@ -7,6 +7,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from random import Random
+from types import MappingProxyType
 from uuid import UUID
 
 from app.repositories.protocols import (
@@ -304,8 +305,8 @@ def _candidates_of(day: DayRules, candidates: Sequence[Candidate]) -> list[Candi
 
 @dataclass(frozen=True)
 class SideRecipes:
-    """What the planner needs to know about the side recipes for a day that makes sides without cooking a main (#340):
-    how long each takes, and which are leftover friendly."""
+    """What the planner needs to know about the side recipes: how long each takes, on a cooking day (#361) as on a day
+    that makes sides without cooking a main (#340), and which are leftover friendly."""
 
     minutes: Mapping[UUID, int] = field(default_factory=dict)
     leftover_friendly: frozenset[UUID] = frozenset()
@@ -327,6 +328,33 @@ class SideRecipes:
         if max_minutes is None or isinstance(side, IngredientSideFields):
             return True
         return self.minutes.get(side.recipe_id, 0) <= max_minutes
+
+    def slowest(self, sides: Iterable[PreferredSideFields]) -> tuple[UUID, int] | None:
+        """The side recipe among these that takes longest, and its minutes: the first when several take as long. None
+        when there is no side recipe."""
+        times = [
+            (side.recipe_id, self.minutes[side.recipe_id])
+            for side in sides
+            if isinstance(side, RecipeSideFields) and side.recipe_id in self.minutes
+        ]
+        return max(times, key=lambda time: time[1], default=None)
+
+    def brought(self, recipe: Candidate, max_minutes: int | None) -> list[PreferredSideFields]:
+        """The sides that count for the time of a recipe whose sides aren't picked yet (#361): the always served ones,
+        and the quickest of the varied when none of them fits. When one fits, the day gets that one."""
+        always = [side.side for side in recipe.sides if side.always]
+        varied = _varied(recipe)
+        if not varied or any(self.within(side, max_minutes) for side in varied):
+            return always
+        return [*always, self.fitting(varied, max_minutes)[0]]
+
+    def fitting(self, varied: Sequence[PreferredSideFields], max_minutes: int | None) -> list[PreferredSideFields]:
+        """The varied sides a cooking day may get (#361): those that fit its limit, or the quickest when none does."""
+        if fits := [side for side in varied if self.within(side, max_minutes)]:
+            return fits
+        # A plain ingredient always fits, so these are all side recipes.
+        quickest = min((self.minutes[side.recipe_id] for side in varied), default=0)
+        return [side for side in varied if self.minutes[side.recipe_id] == quickest]
 
     def fit_leftovers(self, recipe: Candidate, max_minutes: int | None) -> bool:
         """Whether a day with this limit can eat the recipe's leftovers: every always served side it would make fits,
@@ -414,20 +442,28 @@ class Feeder:
 class _Broken:
     """The rules a candidate breaks on a day."""
 
-    too_long: bool
+    time: LimitedTimeReason | WeekdayTimeReason | SideTimeReason | None
     protein_gap: bool
     protein_family_gap: bool
     recipe_gap: bool
 
     @property
     def any(self) -> bool:
-        return self.too_long or self.protein_gap or self.protein_family_gap or self.recipe_gap
+        return self.time is not None or self.protein_gap or self.protein_family_gap or self.recipe_gap
 
 
-def _broken(recipe: Candidate, day: DayRules, rules: Rules, nearby: _Nearby) -> _Broken:
+def _broken(
+    recipe: Candidate,
+    day: DayRules,
+    rules: Rules,
+    nearby: _Nearby,
+    side_recipes: SideRecipes,
+    made: Iterable[PreferredSideFields] | None = None,
+) -> _Broken:
+    """`made` is the sides the day has, or None while they aren't picked (`SideRecipes.brought`)."""
+    sides = side_recipes.brought(recipe, day.max_minutes) if made is None else made
     return _Broken(
-        # TODO(#361): a cooking day's sides count too, here, in `brokenRules` and in `pick_sides`.
-        too_long=day.max_minutes is not None and recipe.cooking_minutes > day.max_minutes,
+        time=_time_broken(day, recipe.cooking_minutes, sides, side_recipes),
         # Recipes without a main protein have no family either, so they skip both protein gaps.
         protein_gap=_too_close(nearby.proteins, recipe.protein_id, day.day, rules.protein_gap_days),
         protein_family_gap=_too_close(nearby.families, recipe.family_id, day.day, rules.protein_family_gap_days),
@@ -440,7 +476,7 @@ def _reasons(day: DayRules, checked: Sequence[tuple[Candidate, _Broken]]) -> tup
     if day.special_tag is not None and not checked:
         return (SpecialReason(tag=day.special_tag),)
     reasons: list[SlotReason] = [NoCookingReason()] if day.no_cooking else []
-    if day.max_minutes is not None and any(broken.too_long for _, broken in checked):
+    if day.max_minutes is not None and any(broken.time is not None for _, broken in checked):
         reasons.append(_time_reason(day, day.max_minutes))
     proteins = {recipe.protein_id for recipe, broken in checked if broken.protein_gap and recipe.protein_id}
     if proteins:
@@ -469,7 +505,7 @@ class SpecialRecipeReason:
 
 @dataclass(frozen=True)
 class SideTimeReason:
-    """A side recipe that a leftovers day or a freezer day makes takes longer than the day's limit (`time`)."""
+    """A side recipe that a day makes takes longer than the day's limit (`time`), and longer than the day's main."""
 
     time: LimitedTimeReason | WeekdayTimeReason
     recipe_id: UUID
@@ -494,6 +530,22 @@ def _time_reason(day: DayRules, max_minutes: int) -> LimitedTimeReason | Weekday
     return (LimitedTimeReason if day.limited_time else WeekdayTimeReason)(max_minutes=max_minutes)
 
 
+def _time_broken(
+    day: DayRules, main_minutes: int, sides: Iterable[PreferredSideFields], side_recipes: SideRecipes
+) -> LimitedTimeReason | WeekdayTimeReason | SideTimeReason | None:
+    """The time rule, when the longest of what a day makes is over its limit: its main, at `main_minutes` (0 on a day
+    that cooks none), or one of these sides. They are cooked at the same time, so their times are never added. It is
+    about the main unless a side takes longer than it."""
+    slowest = side_recipes.slowest(sides)
+    longest = max(main_minutes, 0 if slowest is None else slowest[1])
+    if day.max_minutes is None or longest <= day.max_minutes:
+        return None
+    time = _time_reason(day, day.max_minutes)
+    if slowest is None or slowest[1] <= main_minutes:
+        return time
+    return SideTimeReason(time, *slowest)
+
+
 def broken_by_cooking(
     made: Iterable[PreferredSideFields], side_recipes: SideRecipes, main_minutes: int = 0
 ) -> tuple[CandidateReason, ...]:
@@ -512,29 +564,26 @@ def broken_by_sides(
 ) -> tuple[CandidateReason, ...]:
     """The time rule, when the longest of the side recipes a leftovers day or a freezer day makes is over the day's
     limit. It names that side, the first of them when several take as long."""
-    times = [
-        (side_recipes.minutes[side.recipe_id], side.recipe_id)
-        for side in made
-        if isinstance(side, RecipeSideFields) and side.recipe_id in side_recipes.minutes
-    ]
-    if day.max_minutes is None or not times:
-        return ()
-    minutes, recipe_id = max(times, key=lambda time: time[0])
-    if minutes <= day.max_minutes:
-        return ()
-    return (SideTimeReason(_time_reason(day, day.max_minutes), recipe_id, minutes),)
+    time = _time_broken(day, 0, made, side_recipes)
+    return () if time is None else (time,)
 
 
-def broken_rules(recipe: Candidate, day: DayRules, rules: Rules, nearby: _Nearby) -> tuple[CandidateReason, ...]:
+def broken_rules(
+    recipe: Candidate,
+    day: DayRules,
+    rules: Rules,
+    nearby: _Nearby,
+    side_recipes: SideRecipes,
+    made: Iterable[PreferredSideFields] | None = None,
+) -> tuple[CandidateReason, ...]:
     """The rules a recipe would break on a day, in the API's order: the rules `propose` checks, seen from one recipe.
 
     A recipe that isn't one of the day's candidates breaks the special rule, either way round. A gap names the
-    recipe's own main protein or family. `nearby` is what is planned around the day (`nearby_of`).
+    recipe's own main protein or family. `nearby` is what is planned around the day (`nearby_of`). `made` is the sides
+    the day has, when it already has the recipe: they are what counts for the time.
     """
-    broken = _broken(recipe, day, rules, nearby)
-    reasons: list[CandidateReason] = []
-    if broken.too_long and day.max_minutes is not None:
-        reasons.append(_time_reason(day, day.max_minutes))
+    broken = _broken(recipe, day, rules, nearby, side_recipes, made)
+    reasons: list[CandidateReason] = [] if broken.time is None else [broken.time]
     if not _is_candidate(recipe, day):
         if day.special_tag is None:
             reasons.append(SpecialRecipeReason(tags=recipe.special_tags))
@@ -555,12 +604,13 @@ def rank(
     *,
     rules: Rules,
     nearby: _Nearby,
+    side_recipes: SideRecipes,
     shopping: Shopping | None = None,
     freshness: Freshness = Freshness(),
 ) -> list[tuple[Candidate, tuple[CandidateReason, ...]]]:
     """Every candidate with the rules it would break on the day: fewest broken rules first, then the ones the day's
     freshness preference favours (`Freshness`). Candidates equal on both keep the order they are given in."""
-    checked = [(recipe, broken_rules(recipe, day, rules, nearby)) for recipe in candidates]
+    checked = [(recipe, broken_rules(recipe, day, rules, nearby, side_recipes)) for recipe in candidates]
     return sorted(checked, key=lambda pair: (len(pair[1]), freshness.tier(pair[0], day.day, shopping)))
 
 
@@ -620,8 +670,8 @@ def propose(
     so it counts for no gap, takes no packs and doesn't call `prefer_fresh`. The recipe has to be one of the day's
     candidates (a main, and with the tag on a special day), but its cooking time and the gaps don't apply.
 
-    `side_recipes` keeps a day from becoming a leftovers day, or getting ready-made meals, when the sides it would then
-    make take longer than its limit (#340).
+    `side_recipes` keeps a cooking day from getting a recipe whose sides take longer than its limit (#361), and a day
+    from becoming a leftovers day when the sides it would then make do (#340).
 
     A day without cooking (`DayRules.wants_food`, #343) gets the first of these that its sides don't rule out:
     leftovers, ready-made meals, a main with a cooking time of 0. The leftovers are those of a cooking day proposed
@@ -715,7 +765,7 @@ def propose(
             )
             continue
         checked = [
-            (recipe, _broken(recipe, day, rules, nearby))
+            (recipe, _broken(recipe, day, rules, nearby, side_recipes))
             for recipe in _candidates_of(day, candidates)
             if can_have(recipe, day, side_recipes)
         ]
@@ -911,7 +961,7 @@ def pick_sides(
     side_recipes: Mapping[UUID, frozenset[UUID]],
     random: Random,
     only: Collection[date] | None = None,
-    no_cooking: Collection[date] = (),
+    limits: Mapping[date, int | None] = MappingProxyType({}),
     side_times: SideRecipes = SideRecipes(),
 ) -> list[PlanDayFields]:
     """
@@ -927,7 +977,8 @@ def pick_sides(
     what their sides bring counts as needed, and so does what a leftovers day or a freezer day makes itself. Those days
     get no pick here: theirs follows what they eat (`eating_sides`).
 
-    On the days in `no_cooking` (#343) a varied side is picked among those that don't need cooking, by `side_times`.
+    `limits` holds the longest a side may take on each day (`DayRules.side_minutes`), none for a day left out. A varied
+    side is picked among those that fit it, by `side_times` (#361), or among the quickest when none does.
     """
     by_id = {candidate.id: candidate for candidate in candidates}
     planned = [by_id.get(day.dinner.recipe_id) if day.dinner else None for day in days]
@@ -948,8 +999,7 @@ def pick_sides(
             with_sides.append(day)
             continue
         if varied := _varied(recipe):
-            if day.day in no_cooking:
-                varied = [side for side in varied if side_times.within(side, 0)] or varied
+            varied = side_times.fitting(varied, limits.get(day.day))
             reusing = [side for side in varied if side_ingredients(side, side_recipes) & needed]
             side = random.choice(reusing or varied)
             needed |= side_ingredients(side, side_recipes)
