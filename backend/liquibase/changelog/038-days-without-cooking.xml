@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="038-days-without-cooking" author="project-peach">
+        <comment>
+            Issue #343: "Bara värma", a day when nothing that needs cooking is made.
+
+            events.kind: a new kind, noCooking, which has only a day and a note.
+
+            recipes.cooking_minutes can be 0, for a recipe that needs no cooking.
+
+            plan_days.no_suitable_reasons can hold {"rule": "noCooking"} from now on. It has no CHECK on its rules.
+
+            Both CHECKs only allow more than before, so no row changes, and an API from before this change keeps writing
+            while a release rolls out.
+        </comment>
+        <sql>
+            ALTER TABLE events DROP CONSTRAINT events_kind_check;
+            ALTER TABLE events ADD CONSTRAINT events_kind_check
+                CHECK (kind IN ('moreServings', 'limitedTime', 'needLeftovers', 'special', 'noDinner', 'noCooking'));
+
+            ALTER TABLE recipes DROP CONSTRAINT recipes_cooking_minutes_check;
+            ALTER TABLE recipes ADD CONSTRAINT recipes_cooking_minutes_check CHECK (cooking_minutes BETWEEN 0 AND 600);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

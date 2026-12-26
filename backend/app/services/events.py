@@ -42,16 +42,19 @@ LABELS = {
     "needLeftovers": "need leftovers",
     "special": "special",
     "noDinner": "no dinner",
+    "noCooking": "no cooking",
 }
 # The kinds each kind can share a day with. Freezer leftovers and more servings are refused on their own (`_check_day`).
 COMBINES = {
-    "moreServings": {"limitedTime", "needLeftovers", "special"},
+    "moreServings": {"limitedTime", "needLeftovers", "special", "noCooking"},
     "limitedTime": {"moreServings", "special"},
-    "needLeftovers": {"moreServings"},
+    "needLeftovers": {"moreServings", "noCooking"},
     "special": {"moreServings", "limitedTime"},
     "noDinner": set(),
+    "noCooking": {"moreServings", "needLeftovers"},
 }
-NOT_COOKING = {"noDinner", "needLeftovers"}
+# The kinds that keep another day's event from taking leftovers from the day. A noCooking day rarely cooks anything.
+NO_SOURCE = {"noDinner", "needLeftovers", "noCooking"}
 
 
 def to_model(event: StoredEvent) -> PlanEvent:
@@ -215,7 +218,7 @@ class EventService:
                     "so it can't have more servings.",
                     code=ProblemCode.EVENT_KINDS_CLASH,
                 )
-        if fields.kind in NOT_COOKING:
+        if fields.kind in NO_SOURCE:
             user = next((event for event in nearby if event.source_day == fields.day), None)
             if user is not None:
                 raise conflict(
@@ -224,7 +227,7 @@ class EventService:
                 )
         if fields.source_day is not None:
             blocker = next(
-                (event for event in nearby if event.day == fields.source_day and event.kind in NOT_COOKING), None
+                (event for event in nearby if event.day == fields.source_day and event.kind in NO_SOURCE), None
             )
             if blocker is not None:
                 raise conflict(

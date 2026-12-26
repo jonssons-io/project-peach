@@ -257,7 +257,7 @@ def test_create_recipe_ignores_unknown_fields(client, mock_recipe_repository, lo
         ({"servings": 21}, "servings"),
         ({"servings": "4"}, "servings"),
         ({"servings": 4.5}, "servings"),
-        ({"cookingMinutes": 0}, "cookingMinutes"),
+        ({"cookingMinutes": -1}, "cookingMinutes"),
         ({"cookingMinutes": 601}, "cookingMinutes"),
         ({"cookingMinutes": True}, "cookingMinutes"),
         ({"lines": []}, "lines"),

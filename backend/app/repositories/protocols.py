@@ -827,6 +827,16 @@ class WeekdayTimeReason:
 
 
 @dataclass(frozen=True)
+class NoCookingReason:
+    """The day has a noCooking event (#343). On an empty day, nothing could be eaten without cooking, and both fields
+    are empty. On a day with a dinner they say what it makes that needs cooking: the main's minutes when the day cooks
+    it, and each side recipe with its minutes. Only the rule itself is stored."""
+
+    main_minutes: int | None = None
+    sides: tuple[tuple[UUID, int], ...] = ()
+
+
+@dataclass(frozen=True)
 class SpecialReason:
     """The day is special, and no main recipe has its tag."""
 
@@ -854,7 +864,13 @@ class RecipeGapReason:
 
 # A rule that ruled out some of a day's candidates, the API's SlotRule.
 SlotReason = (
-    LimitedTimeReason | WeekdayTimeReason | SpecialReason | ProteinGapReason | ProteinFamilyGapReason | RecipeGapReason
+    LimitedTimeReason
+    | WeekdayTimeReason
+    | NoCookingReason
+    | SpecialReason
+    | ProteinGapReason
+    | ProteinFamilyGapReason
+    | RecipeGapReason
 )
 
 
@@ -1027,7 +1043,7 @@ class PlanRepositoryProtocol(Protocol):
         ...
 
 
-EVENT_KINDS = ("moreServings", "limitedTime", "needLeftovers", "special", "noDinner")
+EVENT_KINDS = ("moreServings", "limitedTime", "needLeftovers", "special", "noDinner", "noCooking")
 
 
 @dataclass(frozen=True)

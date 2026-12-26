@@ -479,6 +479,48 @@ def test_every_kind_of_day_without_a_dinner_says_so_and_a_date_outside_the_plan_
     _wait_entries(org_id, 0)
 
 
+def test_a_day_without_cooking_is_titled_like_any_day_with_what_it_has(client, local_jwt_secret, today):
+    """#343: empty, eating leftovers, eating ready-made meals, and with a main that takes 0 minutes."""
+    _, headers = _member(local_jwt_secret)
+    recipes = _kitchen(client, headers)
+
+    def send(method: str, path: str, body: dict, status: int) -> dict:
+        resp = request(client, method, f"/api/v1/{path}", headers=headers, json=body)
+        assert resp.status_code == status, resp.text
+        return resp.json()
+
+    calendar_id = _calendar_id()
+    assert _pick(client, headers, calendar_id).status_code == 200
+    tomorrow = today + timedelta(days=1)
+    send("POST", "events", {"kind": "noCooking", "date": tomorrow.isoformat(), "note": None}, 201)
+    days = _confirmed_plan(client, headers, today, tomorrow)
+    assert days[tomorrow.isoformat()] is None
+    _wait_shown(calendar_id, _titles(days))
+    plan = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"]
+
+    def place(day: date, name: str) -> None:
+        send("PUT", f"plans/{plan['id']}/days/{day.isoformat()}/dinner", {"recipeId": recipes[name]}, 200)
+
+    pork = request(client, "GET", f"/api/v1/recipes/{recipes['Fläskfilé']}", headers=headers).json()
+    friendly = {key: value for key, value in pork.items() if key != "id"} | {
+        "leftoverFriendly": True,
+        "freezable": True,
+    }
+    send("PUT", f"recipes/{recipes['Fläskfilé']}", friendly, 200)
+    place(today, "Tacos")
+    place(today, "Fläskfilé")
+    _wait_shown(calendar_id, {today.isoformat(): "🐷 Fläskfilé", tomorrow.isoformat(): "🐷 Rester: Fläskfilé"})
+
+    send("POST", "freezer-meals", {"recipeId": recipes["Fläskfilé"], "servings": 8}, 201)
+    place(today, "Tacos")
+    _wait_shown(calendar_id, {today.isoformat(): "🌮 Tacos", tomorrow.isoformat(): "🐷 Från frysen: Fläskfilé"})
+
+    toast = _recipe_body("Toast", lines=[{"ingredientId": recipes["pork"], "amount": 50}], emoji="🍞")
+    recipes["Toast"] = send("POST", "recipes", toast | {"cookingMinutes": 0}, 201)["id"]
+    place(tomorrow, "Toast")
+    _wait_shown(calendar_id, {today.isoformat(): "🌮 Tacos", tomorrow.isoformat(): "🍞 Toast"})
+
+
 def test_a_leftovers_days_entry_says_what_it_eats_and_what_it_makes(client, local_jwt_secret, today):
     _, headers = _member(local_jwt_secret)
     recipes = _kitchen(client, headers)
