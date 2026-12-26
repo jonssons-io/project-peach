@@ -261,7 +261,7 @@ def test_a_main_without_cooking_time_is_the_last_choice_and_keeps_the_gaps(home,
 # ── an event on a plan the household has ─
 
 
-def test_adding_the_event_cooks_the_day_before_bigger_and_removing_it_undoes_that(home, today, tomorrow):
+def test_adding_the_event_cooks_the_day_before_bigger_and_removing_it_keeps_that(home, today, tomorrow):
     home.make("Gryta")
     home.plan(today, 2)
     assert home.day(today)["dinner"]["servings"] == 3
@@ -275,8 +275,8 @@ def test_adding_the_event_cooks_the_day_before_bigger_and_removing_it_undoes_tha
     assert [home.day(day)["dinner"]["servings"] for day in (today, tomorrow)] == [11, 8]
     home._send("DELETE", f"{EVENTS}/{more['id']}", None, 200)
     home._send("DELETE", f"{EVENTS}/{event['id']}", None, 200)
-    assert [home.day(day)["dinner"]["servings"] for day in (today, tomorrow)] == [3, 3]
-    assert home.day(tomorrow)["dinner"]["leftoversOf"] is None
+    assert [home.day(day)["dinner"]["servings"] for day in (today, tomorrow)] == [6, 3]
+    assert home.day(tomorrow)["dinner"]["leftoversOf"] == today.isoformat()
 
 
 def test_the_day_takes_over_an_extra_that_went_to_the_freezer_until_the_household_moves_it_back(home, today, tomorrow):

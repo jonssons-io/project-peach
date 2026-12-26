@@ -924,19 +924,74 @@ def pick_varied(
 
 
 def varied_without_cooking(
-    recipe: Candidate, sides: Iterable[DaySide], side_recipes: SideRecipes
+    recipe: Candidate, sides: Iterable[DaySide], side_recipes: SideRecipes, max_minutes: int = 0
 ) -> tuple[list[DaySide], list[PreferredSideFields]] | None:
     """On a day without cooking (#343): the day's sides without the varied one it makes that needs cooking, and the
-    recipe's varied sides that don't, one of which it gets instead. None when there is nothing to change."""
+    recipe's varied sides that don't, one of which it gets instead. None when there is nothing to change. With
+    `max_minutes` the same for a day with that limit, and a side that takes longer (#373)."""
     sides = list(sides)
     varied = _varied(recipe)
     cooked = [
-        side for side in sides if not side.leftovers and side.side in varied and not side_recipes.within(side.side, 0)
+        side
+        for side in sides
+        if not side.leftovers and side.side in varied and not side_recipes.within(side.side, max_minutes)
     ]
-    options = [side for side in varied if side_recipes.within(side, 0)]
+    options = [side for side in varied if side_recipes.within(side, max_minutes)]
     if not cooked or not options:
         return None
     return [side for side in sides if side not in cooked], options
+
+
+@dataclass(frozen=True)
+class KeptSides:
+    """The sides of a dinner that stays when its day's events change (#373). With `options`, the varied side the day had
+    doesn't fit any more: `sides` are the others, and the day gets one of the options (`pick_varied`)."""
+
+    sides: tuple[DaySide, ...]
+    options: tuple[PreferredSideFields, ...] = ()
+
+
+def keeps(
+    recipe: Candidate,
+    sides: Sequence[DaySide],
+    before: DayRules,
+    after: DayRules,
+    side_recipes: SideRecipes,
+    *,
+    cooked: bool = False,
+    leftovers: bool = False,
+) -> KeptSides | None:
+    """Whether a day keeps what it eats when its events change its rules from `before` to `after` (#373), and with which
+    sides. None when it has to be picked again: it breaks the day's time limit, its special tag or its rule about
+    cooking, and it didn't before. A shorter time limit counts also when the dinner was over the old one. The gaps never
+    count.
+
+    `recipe` is the main the day eats: it cooks it (`cooked`), or eats it as another day's `leftovers`, or as ready-made
+    meals. Leftovers of a special recipe suit an ordinary day, since the planner gives them to one."""
+    if not _is_candidate(recipe, after) and not (leftovers and after.special_tag is None):
+        # A special day's rule and an ordinary day's are two rules: breaking one before doesn't excuse the other.
+        if _is_candidate(recipe, before) or (before.special_tag is None) != (after.special_tag is None):
+            return None
+    on_recipe = {side.side for side in recipe.sides}
+    made = [side.side for side in sides if not side.leftovers and side.side in on_recipe]
+    minutes = recipe.cooking_minutes if cooked else 0
+
+    limit = after.side_minutes
+    if limit is None or (minutes <= limit and all(side_recipes.within(side, limit) for side in made)):
+        return KeptSides(tuple(sides))
+    # It doesn't fit, but it didn't before either: the limit isn't shorter than it was. A day without cooking had the
+    # strictest rule there is.
+    if before.no_cooking or (not after.no_cooking and before.max_minutes is not None and limit >= before.max_minutes):
+        return KeptSides(tuple(sides))
+    found = varied_without_cooking(recipe, sides, side_recipes, limit)
+    if minutes > limit or found is None:
+        return None
+    others, options = found
+    if not all(
+        side.leftovers or side.side not in on_recipe or side_recipes.within(side.side, limit) for side in others
+    ):
+        return None
+    return KeptSides(tuple(others), tuple(options))
 
 
 def _replaced(eating: Eating, varied: Collection[PreferredSideFields]) -> list[DaySide]:
