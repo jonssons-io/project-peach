@@ -453,9 +453,9 @@ def test_a_swap_cant_move_the_day_but_can_put_a_dinner_on_it(client, household, 
     assert _planned_for(client, headers)[older] is None
 
 
-def test_removing_the_limited_time_event_proposes_the_day_again_and_frees_the_boxes(client, household, stocked):
+def test_removing_the_limited_time_event_keeps_the_boxes(client, household, stocked):
     _, headers = household
-    kitchen, (older, _), days, _ = stocked
+    _, (older, _), days, _ = stocked
     events = request(
         client,
         "GET",
@@ -468,9 +468,9 @@ def test_removing_the_limited_time_event_proposes_the_day_again_and_frees_the_bo
 
     assert resp.status_code == 200, resp.text
     draft = _current(client, headers)
-    assert _dinner(draft, days[1])["fromFreezer"] == []
-    assert _dinner(draft, days[1])["recipeId"] == kitchen.recipes["Lasagne"]
-    assert _planned_for(client, headers)[older] is None
+    # They fit the day without the limit too, although a recipe would do now (#373).
+    assert [meal["mealId"] for meal in _dinner(draft, days[1])["fromFreezer"]] == [older]
+    assert _planned_for(client, headers)[older] == days[1].isoformat()
 
 
 def test_an_event_on_the_day_may_choose_the_boxes_the_planner_gave_it(client, household, today):

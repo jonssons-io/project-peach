@@ -2,7 +2,8 @@
 
 Every change locks the household's plans first (`PlanRepository.lock_plans`), as plan changes do. That serialises event
 changes per household, so the rules that span several events (which kinds share a day, a leftovers source day must
-cook, a meal is reserved once) hold, and the plan days the change proposes again are written in the same transaction.
+cook, a meal is reserved once) hold, and the plan days that follow the change (`PlanService.follow_events`: a dinner
+stays unless the event makes another one necessary, #373) are written in the same transaction.
 """
 
 from __future__ import annotations
@@ -132,8 +133,9 @@ class EventService:
         await self._plans.lock_plans(household.id)
         await self._check_references(household, fields)
         await self._check_day(household, fields, except_id=None)
+        before = await self._events.list_between(household.id, fields.day, fields.day)
         stored = await self._events.create(household.id, fields)
-        await self._plan_service.repropose(household.id, {fields.day})
+        await self._plan_service.follow_events(household.id, {fields.day}, before)
         self._calendar_sync.wake(household.id)
         return to_model(stored)
 
@@ -149,11 +151,13 @@ class EventService:
         _check_dates(fields, today)
         await self._check_references(household, fields)
         await self._check_day(household, fields, except_id=event_id)
+        days = {current.day, fields.day}
+        before = await self._events.list_between(household.id, min(days), max(days))
         stored = await self._events.update(household.id, event_id, fields)
         if stored is None:
             raise AssertionError("The event to update is gone, although the household's plans were locked.")
         if replace(fields, note=None) != replace(_as_fields(current), note=None):
-            await self._plan_service.repropose(household.id, {current.day, fields.day})
+            await self._plan_service.follow_events(household.id, days, before)
         self._calendar_sync.wake(household.id)
         return to_model(stored)
 
@@ -165,9 +169,10 @@ class EventService:
             raise not_found(NOT_FOUND)
         if current.day < today:
             raise unprocessable(f"The event is on {current.day.isoformat()}, before today, so it can't be removed.")
+        before = await self._events.list_between(household.id, current.day, current.day)
         if not await self._events.delete(household.id, event_id):
             raise AssertionError("The event to delete is gone, although the household's plans were locked.")
-        await self._plan_service.repropose(household.id, {current.day})
+        await self._plan_service.follow_events(household.id, {current.day}, before)
         self._calendar_sync.wake(household.id)
 
     async def _check_references(self, household: Household, fields: EventFields) -> None:

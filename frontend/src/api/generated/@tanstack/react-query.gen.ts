@@ -1177,8 +1177,8 @@ export const confirmPlanMutation = (options?: Partial<Options<ConfirmPlanData>>)
  * `needsCooking`, and nothing changes. When only its varied side needs cooking and the recipe has one that
  * doesn't, the dinner arrives with one of those instead.
  *
- * Otherwise a swap is allowed whatever rules it breaks: each day's `brokenRules` shows them. Every other day keeps its
- * dinner.
+ * Otherwise a swap is allowed whatever rules it breaks: each day's `brokenRules` shows them. A side that takes too
+ * long for the day it arrives on comes along too, and is named there. Every other day keeps its dinner.
  *
  * **The extra (`PlanDinner.extra`) and a swap.** The extra's choice goes with the dinner, except where it is a
  * leftovers day, which keeps its source date. A dinner moves with a `freezer` or `none` choice, and with the
@@ -1221,6 +1221,8 @@ export const swapPlanDaysMutation = (options?: Partial<Options<SwapPlanDaysData>
  * Replaces the day's sides with the ones sent: every side the day is to have, so a side left out is removed, also an always served one, and an empty list removes them all. Sending the same sides again changes nothing, so a queued change can be sent again. It works on the draft and on the active plan, on a day from today on that has a dinner: a cooking day, a leftovers day or a freezer day, whether an event or the planner made it.
  *
  * On a leftovers day each side also says whether it is eaten as leftovers or made that day (`leftovers`), which changes how much the cooking day makes of it. The other days stay as they are, except that a leftovers day follows its cooking day's sides (see **Sides on days that eat leftovers** in `Plan`).
+ *
+ * A side that takes longer than the day's limit is accepted, and the day lists the time rule in `brokenRules`.
  *
  * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, a day with no dinner, a side that isn't one of the recipe's `sides` (on a leftovers day the recipe it eats, on a freezer day the first meal's), the same side twice, `leftovers` true for a side that the cooking day doesn't have or on a day that isn't a leftovers day from a day, or more than one varied side. Varied sides the day already has are the exception to the last: when the recipe was changed so that a day has several, they can all stay, or be removed one at a time, but a varied side the day doesn't have can only be the day's only varied one.
  */
@@ -1275,7 +1277,7 @@ export const setPlanDaySideMutation = (options?: Partial<Options<SetPlanDaySideD
  * - `day`: the chosen day gives up its own dinner, if it has one, and becomes the leftovers day, with
  * `leftoversOf` set to this day. The extra's servings are that day's own servings (the household's
  * `defaultServings`, or its `moreServings` event's on a day with a `noCooking` event, the only day with an event
- * that can be chosen). The day that ate the extra before is planned
+ * that can be chosen, apart from the day that eats the extra already). The day that ate the extra before is planned
  * again.
  * - `freezer`: the extra's servings are the dinner's own servings again (at most 50), and the freezer list gets
  * a planned box for them at once (`FreezerMeal.plannedFrom`). A leftovers day that ate the extra is planned
@@ -1330,7 +1332,7 @@ export const listEventsOptions = (options: Options<ListEventsData>) => queryOpti
 });
 
 /**
- * Add an event to a day, and propose that day again in the plans that have it.
+ * Add an event to a day. The day keeps its dinner unless the event makes another one necessary.
  *
  * The day must be today or later, and the event's values valid (see `PlanEventInput`), otherwise `422`.
  * `409` when the day can't take it, with a `code`:
@@ -1341,10 +1343,11 @@ export const listEventsOptions = (options: Options<ListEventsData>) => queryOpti
  * - `leftoversSourceNotCooking`: leftovers from a day that has a `noDinner`, `needLeftovers` or `noCooking` event.
  * - `mealReserved`: leftovers from a ready-made meal that another day has reserved: another event, or a day
  * the planner gave ready-made meals (#239). The event's own day is no other day: a planner day on the event's
- * date lets go of its meals to the event (the day is proposed again, see `Plan`), so the event may choose
+ * date lets go of its meals to the event (which then decides the day, see `Plan`), so the event may choose
  * them.
  *
- * The draft and the active plan that have the day propose it again (see `Plan`).
+ * The draft and the active plan that have the day keep its dinner, and propose the day again only when the event
+ * makes it necessary (see **When an event changes** in `Plan`).
  */
 export const createEventMutation = (options?: Partial<Options<CreateEventData>>): UseMutationOptions<CreateEventResponse, CreateEventError, Options<CreateEventData>> => {
     const mutationOptions: UseMutationOptions<CreateEventResponse, CreateEventError, Options<CreateEventData>> = {
@@ -1361,9 +1364,9 @@ export const createEventMutation = (options?: Partial<Options<CreateEventData>>)
 };
 
 /**
- * Remove an event, and propose its day again in the plans that have it.
+ * Remove an event. The day keeps its dinner while it fits the day without the event.
  *
- * An event on a day before today can't be removed (`422`). Removing a `needLeftovers` event frees its ready-made meals.
+ * An event on a day before today can't be removed (`422`). The day is proposed again only when removing the event makes it necessary (see **When an event changes** in `Plan`), as it always is for a `noDinner` or `needLeftovers` event. Removing a `needLeftovers` event frees its ready-made meals.
  */
 export const deleteEventMutation = (options?: Partial<Options<DeleteEventData>>): UseMutationOptions<DeleteEventResponse, DeleteEventError, Options<DeleteEventData>> => {
     const mutationOptions: UseMutationOptions<DeleteEventResponse, DeleteEventError, Options<DeleteEventData>> = {
@@ -1382,7 +1385,7 @@ export const deleteEventMutation = (options?: Partial<Options<DeleteEventData>>)
 /**
  * Replace an event, which may change its kind and date too.
  *
- * The same rules as `createEvent`, checked as if the event were not there. An event on a day before today can't be changed (`422`). The plans propose the event's old day and its new day again, except when only the note changed: then no plan day changes.
+ * The same rules as `createEvent`, checked as if the event were not there. An event on a day before today can't be changed (`422`). The event's old day and its new day each keep their dinner, and are proposed again only when the change makes it necessary (see **When an event changes** in `Plan`). A change to only the note changes no plan day.
  */
 export const updateEventMutation = (options?: Partial<Options<UpdateEventData>>): UseMutationOptions<UpdateEventResponse, UpdateEventError, Options<UpdateEventData>> => {
     const mutationOptions: UseMutationOptions<UpdateEventResponse, UpdateEventError, Options<UpdateEventData>> = {
@@ -1405,7 +1408,7 @@ export const listSlotCandidatesQueryKey = (options: Options<ListSlotCandidatesDa
  *
  * The empty-slot picker's list: every main recipe of the household (never a side) with the rules it would break on the day (`CandidateRule`), whether the day is empty or already has a dinner. Recipes with special tags are listed too, with `specialRecipe` on an ordinary day. The order is fewest broken rules first, then better freezer coverage (`full`, `partial`, `none`), then recipes whose oversized pack's surplus has somewhere to go before those where it has none (see **Extra servings and packs** in `Plan`), then recipes that use goods that were bought and are left over (see below) before those that don't, then the recipes the day's fresh-first ordering favours (see `Plan`: recipes with fresh ingredients just after a shopping day, ones without them late in the week), then the recipe's name A–Ö (Swedish order).
  *
- * **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings, the day's events and each recipe's main protein and family. The day is ranked as if it were empty: the dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of N days when it, its main protein or that protein's family is planned fewer than N days before or after the day. The recipe gap of a favourite is `favouriteRecipeGapDays` (see `RecipeGapRule`). Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a main protein skip both protein gaps.
+ * **The rules** are the planner's (see `Plan` and `SlotRule`), with what the household has now: its settings, the day's events and each recipe's main protein and family. The day is ranked as if it were empty: the dinner it has doesn't count. The three gaps look both ways. They count the plan's other days that cook a recipe, earlier and later, and the active plans' days outside this plan's period. A recipe breaks a gap of N days when it, its main protein or that protein's family is planned fewer than N days before or after the day. The recipe gap of a favourite is `favouriteRecipeGapDays` (see `RecipeGapRule`). Days that eat leftovers or ready-made meals from the freezer count for no gap, and recipes without a main protein skip both protein gaps. The time rule counts the recipe's sides too: one always served side that takes too long is enough, and of the varied sides one that fits is enough for them to break nothing (see **Cooking time** in `Plan`). The rule's `side` names the side when a side is what takes longest.
  *
  * **A day with a `noCooking` event** is the one case where recipes are left out: the list has only the mains the day can make without cooking, with `cookingMinutes` 0 and not ruled out by their sides (see **Days without cooking** in `Plan`). It can be empty.
  *
@@ -1433,7 +1436,7 @@ export const listSlotCandidatesOptions = (options: Options<ListSlotCandidatesDat
 /**
  * Take a day's dinner away.
  *
- * Empties a day of the draft or the active plan, from today on: its `dinner` becomes null, with its sides, and its `noSuitableOption` null. The day stays empty until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or `swapPlanDays`): proposing it again after an event change leaves it empty (see `Plan`). Every other day keeps its dinner. A leftovers day that eats from this day has nothing to eat until it cooks again (see `PlanDay`); its event stays. Taking the dinner away from a day that is already empty changes nothing but that: the day then stays empty too, and loses its `noSuitableOption`. A day that eats leftovers the planner made (#70, see `Plan`) is emptied the same way, and eats no leftovers any more, and its cooking day's `extra` becomes `none`. A day the planner gave ready-made meals (#239, see **Ready-made meals the planner uses** in `Plan`) is emptied the same way, and its meals are free again. Emptying a cooking day with an `extra` leaves its planner-made leftovers day with nothing to eat (an empty day) and drops its planned box (see **Where an extra goes in an edit** in `Plan`).
+ * Empties a day of the draft or the active plan, from today on: its `dinner` becomes null, with its sides, and its `noSuitableOption` null. The day stays empty until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or `swapPlanDays`): an event that changes leaves it empty (see `Plan`). Every other day keeps its dinner. A leftovers day that eats from this day has nothing to eat until it cooks again (see `PlanDay`); its event stays. Taking the dinner away from a day that is already empty changes nothing but that: the day then stays empty too, and loses its `noSuitableOption`. A day that eats leftovers the planner made (#70, see `Plan`) is emptied the same way, and eats no leftovers any more, and its cooking day's `extra` becomes `none`. A day the planner gave ready-made meals (#239, see **Ready-made meals the planner uses** in `Plan`) is emptied the same way, and its meals are free again. Emptying a cooking day with an `extra` leaves its planner-made leftovers day with nothing to eat (an empty day) and drops its planned box (see **Where an extra goes in an edit** in `Plan`).
  *
  * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, and a day with a no-dinner or need-leftovers event (those change only through their event).
  */
