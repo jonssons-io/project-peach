@@ -49,6 +49,7 @@ import { RecipeEditor } from './RecipeEditor'
 import { SERVINGS_LIMITS } from './RecipeForm'
 import { SideList } from './SideList'
 import { formatAmount, formatServingCount, scaleAmount } from './scale'
+import { UnusedNote } from './UnusedNote'
 
 type FrameProps = {
   title: ReactNode
@@ -284,7 +285,7 @@ export function RecipePane({
           recipe={recipe.data}
           ingredients={ingredients.data}
           families={families.data ?? []}
-          recipes={recipes.data ?? []}
+          recipes={recipes.data}
         />
       </div>
 
@@ -405,14 +406,14 @@ export function RecipeView({
   recipe,
   ingredients,
   families,
-  recipes = [],
+  recipes: loadedRecipes,
   initialServings,
   onOpenRecipe
 }: {
   recipe: Recipe
   ingredients: Ingredient[]
   families: ProteinFamily[]
-  /** To name the side recipes, and a side's mains. */
+  /** To name the side recipes, and a side's mains. Left out until loaded. */
   recipes?: Recipe[]
   /** Servings to show the amounts for at first, e.g. a plan day's. */
   initialServings?: number
@@ -424,6 +425,7 @@ export function RecipeView({
 }) {
   const { t } = useTranslation()
   const servingsId = useId()
+  const recipes = loadedRecipes ?? []
   // A side's mains: the recipes that list it as a side, A–Ö.
   const mains = recipe.isSide
     ? recipes
@@ -601,11 +603,9 @@ export function RecipeView({
                 )
               })}
             </ul>
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              {t('recipes.view.noMains')}
-            </p>
-          )}
+          ) : loadedRecipes ? (
+            <UnusedNote>{t('recipes.view.noMains')}</UnusedNote>
+          ) : null}
         </section>
       ) : null}
 

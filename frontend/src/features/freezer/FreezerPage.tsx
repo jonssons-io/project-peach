@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   BoxIcon,
   CalendarCheckIcon,
@@ -24,6 +25,12 @@ import { ingredientsQueryOptions } from '@/features/ingredients/api'
 import { FrozenIcon } from '@/features/ingredients/icons'
 import { formatDay, today, weekdayShort } from '@/features/plan/dates'
 import { recipesQueryOptions } from '@/features/recipes/api'
+import { UnusedNote } from '@/features/recipes/UnusedNote'
+import {
+  type UnusedIngredient,
+  unusedIngredientText,
+  useUnusedIngredient
+} from '@/features/recipes/usage'
 import {
   type FreezerPack,
   freezerPacksQueryOptions,
@@ -320,6 +327,7 @@ function StashSection({
   loose?: boolean
   groups: StashGroup[]
 }) {
+  const unusedIngredient = useUnusedIngredient()
   if (groups.length === 0) return null
   return (
     <section
@@ -335,6 +343,7 @@ function StashSection({
             key={group.ingredientId}
             group={group}
             loose={loose}
+            unused={unusedIngredient(group.ingredientId)}
             {...actions}
           />
         ))}
@@ -349,25 +358,29 @@ const CHIP =
 /**
  * An ingredient's packs as chips, packs of the same size merged
  * ("3 × 900 g"), with a trailing + to add another. A chip's menu edits or
- * removes one of its packs, the oldest.
+ * removes one of its packs, the oldest. A line under them says when the
+ * packs are never planned (#384).
  */
 function StashRow({
   group,
   loose,
+  unused,
   onAdd,
   onEdit,
   onDelete
 }: RowActions & {
   group: StashGroup
   loose: boolean
+  /** Why the ingredient is never planned; undefined when it can be. */
+  unused?: UnusedIngredient
 }) {
   const { t } = useTranslation()
   const { ingredient, name } = group
   const lowerName = name.toLocaleLowerCase('sv')
   return (
-    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
       <span className="truncate font-medium sm:w-44 sm:shrink-0">{name}</span>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-1">
         {sizeChips(group.packs).map((chip) => {
           const pack = chip.packs[0]
           const several = chip.packs.length > 1
@@ -446,7 +459,40 @@ function StashRow({
           </span>
         ) : null}
       </div>
+      {unused ? (
+        <UnusedNote className="sm:w-full">
+          {unusedIngredientText(unused)} <UnusedLink unused={unused} />
+        </UnusedNote>
+      ) : null}
     </li>
+  )
+}
+
+/** Where to put it right: the unused side that has it, or a new recipe. */
+function UnusedLink({ unused }: { unused: UnusedIngredient }) {
+  const { t } = useTranslation()
+  const [side] = unused.sides
+  const className =
+    'whitespace-nowrap rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
+  return side ? (
+    <Link
+      to="/recipes/$recipeId"
+      params={{
+        recipeId: side.id
+      }}
+      className={className}
+    >
+      {t('recipes.unused.openSide', {
+        name: side.name
+      })}
+    </Link>
+  ) : (
+    <Link
+      to="/recipes/new"
+      className={className}
+    >
+      {t('recipes.unused.addRecipe')}
+    </Link>
   )
 }
 
