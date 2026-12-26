@@ -901,7 +901,7 @@ export const setPlanDaySide = <ThrowOnError extends boolean = false>(options: Op
  * - `day`: the chosen day gives up its own dinner, if it has one, and becomes the leftovers day, with
  * `leftoversOf` set to this day. The extra's servings are that day's own servings (the household's
  * `defaultServings`, or its `moreServings` event's on a day with a `noCooking` event, the only day with an event
- * that can be chosen). The day that ate the extra before is planned
+ * that can be chosen, apart from the day that eats the extra already). The day that ate the extra before is planned
  * again.
  * - `freezer`: the extra's servings are the dinner's own servings again (at most 50), and the freezer list gets
  * a planned box for them at once (`FreezerMeal.plannedFrom`). A leftovers day that ate the extra is planned
@@ -943,7 +943,7 @@ export const listEvents = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
- * Add an event to a day, and propose that day again in the plans that have it.
+ * Add an event to a day. The day keeps its dinner unless the event makes another one necessary.
  *
  * The day must be today or later, and the event's values valid (see `PlanEventInput`), otherwise `422`.
  * `409` when the day can't take it, with a `code`:
@@ -954,10 +954,11 @@ export const listEvents = <ThrowOnError extends boolean = false>(options: Option
  * - `leftoversSourceNotCooking`: leftovers from a day that has a `noDinner`, `needLeftovers` or `noCooking` event.
  * - `mealReserved`: leftovers from a ready-made meal that another day has reserved: another event, or a day
  * the planner gave ready-made meals (#239). The event's own day is no other day: a planner day on the event's
- * date lets go of its meals to the event (the day is proposed again, see `Plan`), so the event may choose
+ * date lets go of its meals to the event (which then decides the day, see `Plan`), so the event may choose
  * them.
  *
- * The draft and the active plan that have the day propose it again (see `Plan`).
+ * The draft and the active plan that have the day keep its dinner, and propose the day again only when the event
+ * makes it necessary (see **When an event changes** in `Plan`).
  */
 export const createEvent = <ThrowOnError extends boolean = false>(options: Options<CreateEventData, ThrowOnError>): RequestResult<CreateEventResponses, CreateEventErrors, ThrowOnError> => (options.client ?? client).post<CreateEventResponses, CreateEventErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -970,9 +971,9 @@ export const createEvent = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 /**
- * Remove an event, and propose its day again in the plans that have it.
+ * Remove an event. The day keeps its dinner while it fits the day without the event.
  *
- * An event on a day before today can't be removed (`422`). Removing a `needLeftovers` event frees its ready-made meals.
+ * An event on a day before today can't be removed (`422`). The day is proposed again only when removing the event makes it necessary (see **When an event changes** in `Plan`), as it always is for a `noDinner` or `needLeftovers` event. Removing a `needLeftovers` event frees its ready-made meals.
  */
 export const deleteEvent = <ThrowOnError extends boolean = false>(options: Options<DeleteEventData, ThrowOnError>): RequestResult<DeleteEventResponses, DeleteEventErrors, ThrowOnError> => (options.client ?? client).delete<DeleteEventResponses, DeleteEventErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -983,7 +984,7 @@ export const deleteEvent = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Replace an event, which may change its kind and date too.
  *
- * The same rules as `createEvent`, checked as if the event were not there. An event on a day before today can't be changed (`422`). The plans propose the event's old day and its new day again, except when only the note changed: then no plan day changes.
+ * The same rules as `createEvent`, checked as if the event were not there. An event on a day before today can't be changed (`422`). The event's old day and its new day each keep their dinner, and are proposed again only when the change makes it necessary (see **When an event changes** in `Plan`). A change to only the note changes no plan day.
  */
 export const updateEvent = <ThrowOnError extends boolean = false>(options: Options<UpdateEventData, ThrowOnError>): RequestResult<UpdateEventResponses, UpdateEventErrors, ThrowOnError> => (options.client ?? client).put<UpdateEventResponses, UpdateEventErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -1021,7 +1022,7 @@ export const listSlotCandidates = <ThrowOnError extends boolean = false>(options
 /**
  * Take a day's dinner away.
  *
- * Empties a day of the draft or the active plan, from today on: its `dinner` becomes null, with its sides, and its `noSuitableOption` null. The day stays empty until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or `swapPlanDays`): proposing it again after an event change leaves it empty (see `Plan`). Every other day keeps its dinner. A leftovers day that eats from this day has nothing to eat until it cooks again (see `PlanDay`); its event stays. Taking the dinner away from a day that is already empty changes nothing but that: the day then stays empty too, and loses its `noSuitableOption`. A day that eats leftovers the planner made (#70, see `Plan`) is emptied the same way, and eats no leftovers any more, and its cooking day's `extra` becomes `none`. A day the planner gave ready-made meals (#239, see **Ready-made meals the planner uses** in `Plan`) is emptied the same way, and its meals are free again. Emptying a cooking day with an `extra` leaves its planner-made leftovers day with nothing to eat (an empty day) and drops its planned box (see **Where an extra goes in an edit** in `Plan`).
+ * Empties a day of the draft or the active plan, from today on: its `dinner` becomes null, with its sides, and its `noSuitableOption` null. The day stays empty until a dinner is placed there by hand (`setPlanDayDinner`, `rerollPlanDay` or `swapPlanDays`): an event that changes leaves it empty (see `Plan`). Every other day keeps its dinner. A leftovers day that eats from this day has nothing to eat until it cooks again (see `PlanDay`); its event stays. Taking the dinner away from a day that is already empty changes nothing but that: the day then stays empty too, and loses its `noSuitableOption`. A day that eats leftovers the planner made (#70, see `Plan`) is emptied the same way, and eats no leftovers any more, and its cooking day's `extra` becomes `none`. A day the planner gave ready-made meals (#239, see **Ready-made meals the planner uses** in `Plan`) is emptied the same way, and its meals are free again. Emptying a cooking day with an `extra` leaves its planner-made leftovers day with nothing to eat (an empty day) and drops its planned box (see **Where an extra goes in an edit** in `Plan`).
  *
  * `404` for a plan the household doesn't have, or a date outside the plan's period. `422` for a day before today, and a day with a no-dinner or need-leftovers event (those change only through their event).
  */

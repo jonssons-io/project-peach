@@ -1,6 +1,6 @@
 """Plan service — starting a plan (the planner's draft), confirming it, discarding it, editing it by hand (a day's side
-or dinner, swapping two days, re-rolling a day, taking a dinner away), and proposing days again when their events
-change."""
+or dinner, swapping two days, re-rolling a day, taking a dinner away), and following a change to a day's events: its
+dinner stays when it can, and the day is proposed again when it can't."""
 
 from __future__ import annotations
 
@@ -121,6 +121,7 @@ from app.services.planner import (
     days_of,
     eating_sides,
     event_rules,
+    keeps,
     nearby_of,
     outdated,
     pick_sides,
@@ -950,6 +951,154 @@ class PlanService:
             self._calendar_sync.wake(household.id)
         return CurrentPlans(active=None, draft=None)
 
+    async def follow_events(self, household_id: str, dates: Collection[date], before: Sequence[StoredEvent]) -> None:
+        """Bring these days in line with their events, which were `before` until now, in the household's draft and
+        active plan and its hand-added days, from today on (#373). A day keeps what it eats, with its sides, its extra
+        and its leftovers days, unless the events make another dinner necessary (`_kept_day`): only then is it proposed
+        again (`repropose`). It doesn't matter who picked the dinner. Each plan's day is judged on its own. The caller
+        holds `lock_plans`."""
+        today = await self._plans.today()
+        await self._repropose_hand(household_id, dates, None, today)
+        targets = await self._touched(household_id, dates, today)
+        if not targets:
+            return
+        # Locks the recipes before any day is written, as `repropose` does.
+        setup = await self._setup(household_id)
+        stored = await self._recipes.list_for_household(household_id)
+        recipes = {recipe.id: _candidate(recipe, setup.families) for recipe in stored}
+        hand = await self._plans.find_current(household_id, HAND, today)
+        copied_from = {} if hand is None else {day.day: day for day in hand.days}
+        again: list[tuple[StoredPlan, list[date]]] = []
+        for plan, touched in targets:
+            events = await self._events.list_between(household_id, plan.first_day, plan.last_day)
+            eating = eating_days(plan.days, events)
+            rules = zip(
+                event_rules(touched, setup.rules, before), event_rules(touched, setup.rules, events), strict=True
+            )
+            days = {day.day: day for day in plan.days}
+            changed: list[PlanDayFields] = []
+            picked_again: list[date] = []
+            for rules_before, rules_after in rules:
+                day = days[rules_after.day]
+                kept = await self._kept_day(
+                    household_id,
+                    replace(plan, days=tuple(days.values())),
+                    day,
+                    rules_before,
+                    rules_after,
+                    eating.get(day.day),
+                    setup,
+                    recipes,
+                    today,
+                )
+                if kept is None:
+                    picked_again.append(day.day)
+                    continue
+                copy = copied_from.get(day.day)
+                if day.from_hand and copy is not None and copy.dinner is not None and kept.dinner is not None:
+                    # A draft's untouched copy of a hand-added dinner stays what that dinner is (#135).
+                    if copy.dinner.recipe_id == kept.dinner.recipe_id:
+                        kept = replace(kept, dinner=copy.dinner)
+                if kept != day:
+                    changed.append(kept)
+                    days[day.day] = kept
+            await self._plans.save_days(household_id, plan.id, changed)
+            if picked_again:
+                again.append((replace(plan, days=tuple(days.values())), picked_again))
+        if again:
+            await self._propose_again(household_id, again, today)
+        else:
+            await self._sync_boxes(household_id)
+
+    async def _kept_day(
+        self,
+        household_id: str,
+        plan: StoredPlan,
+        day: PlanDayFields,
+        before: DayRules,
+        after: DayRules,
+        eating: Eating | None,
+        setup: _Setup,
+        recipes: Mapping[UUID, Candidate],
+        today: date,
+    ) -> PlanDayFields | None:
+        """The day as it stays when its events change its rules from `before` to `after` (#373), or None when it has to
+        be proposed again: an event decides the day or did until now, there is nothing to keep, or what it eats stops
+        fitting (`keeps`). A day emptied by hand stays empty.
+
+        More servings change only the amounts: a dinner gets exactly the day's servings, and neither its extra nor its
+        pack is worked out again. A leftovers day gets them too, and its cooking day is then cooked that much bigger, as
+        the plan is read. A day with ready-made meals gets boxes of the same recipe that cover them."""
+        if after.kind != COOK:
+            return None
+        if day.emptied_by_hand:
+            return day
+        if before.kind != COOK:
+            return None
+        servings = (after.servings or setup.servings) if before.servings != after.servings else None
+        cooks_it = day.dinner is not None
+        if day.dinner is not None:
+            recipe = None if day.dinner.recipe_id is None else recipes.get(day.dinner.recipe_id)
+            sides = [DaySide(side) for side in day.dinner.sides]
+        else:
+            recipe = None if eating is None or eating.recipe_id is None else recipes.get(eating.recipe_id)
+            sides = list(day.sides) if eating is not None and eating.picked else []
+        if recipe is None:
+            return None
+        kept = keeps(
+            recipe,
+            sides,
+            before,
+            after,
+            setup.side_times,
+            cooked=cooks_it,
+            leftovers=eating is not None and eating.cooking_day is not None,
+        )
+        if kept is None:
+            return None
+        if kept.options:
+            picked = pick_varied(
+                day.day,
+                kept.sides,
+                kept.options,
+                [side.side for side in recipe.sides if not side.always],
+                days=plan.days,
+                candidates=recipes,
+                side_ingredient_ids=setup.side_recipes,
+                random=self._random,
+                cooking_day=day.leftovers_of,
+            )
+            if day.dinner is not None:
+                day = replace(day, dinner=replace(day.dinner, sides=tuple(side.side for side in picked)))
+            else:
+                day = replace(day, sides=picked)
+        if servings is None:
+            return day
+        if day.dinner is not None:
+            return replace(day, dinner=replace(day.dinner, servings=servings))
+        if not day.meals:
+            return replace(day, leftovers_servings=servings)
+        total = sum(meal.servings for meal in day.meals)
+        if total >= servings and all(total - meal.servings < servings for meal in day.meals):
+            return day
+        ready = await self._ready_stock(household_id, today, [(plan.id, day.day)])
+        meals = ready.take(servings, {recipe.id})
+        return None if meals is None else replace(day, meals=meals)
+
+    async def _touched(
+        self, household_id: str, dates: Collection[date], today: date, only_plan: UUID | None = None
+    ) -> list[tuple[StoredPlan, list[date]]]:
+        """The household's draft and active plan with those of the dates, from today on, that each has."""
+        targets: list[tuple[StoredPlan, list[date]]] = []
+        for status in (DRAFT, ACTIVE):
+            plan = await self._plans.find_current(household_id, status, today)
+            if plan is None or (only_plan is not None and plan.id != only_plan):
+                continue
+            touched = sorted({day for day in dates if day >= today and plan.first_day <= day <= plan.last_day})
+            if touched:
+                targets.append((plan, touched))
+        return targets
+
     async def repropose(
         self,
         household_id: str,
@@ -959,8 +1108,9 @@ class PlanService:
         not_from: Collection[date] = (),
     ) -> None:
         """Propose these days again in the household's draft and active plan, where they are in the plan from today
-        on, after their events changed. Every other day keeps its dinner and its side. A day emptied by hand stays
-        without a dinner of its own: it can still become a leftovers day. The caller holds `lock_plans`.
+        on, whatever they have: after an extra moved away from them, or their event lost its meals. A change to a
+        day's events goes through `follow_events`, which keeps a dinner that can stay. Every other day keeps its
+        dinner and its side. A day emptied by hand stays without a dinner of its own. The caller holds `lock_plans`.
 
         A day proposed again loses its extra: the leftovers day the planner made for it is proposed again too, and its
         planned box is dropped. A day that an event now takes leftovers from keeps its dinner but loses its extra, since
@@ -970,19 +1120,21 @@ class PlanService:
         then cooked bigger and loses the extra it had in the freezer; never of a day in `not_from`."""
         today = await self._plans.today()
         await self._repropose_hand(household_id, dates, only_plan, today)
-        targets: list[tuple[StoredPlan, list[date]]] = []
-        for status in (DRAFT, ACTIVE):
-            plan = await self._plans.find_current(household_id, status, today)
-            if plan is None or (only_plan is not None and plan.id != only_plan):
-                continue
-            touched = sorted({day for day in dates if day >= today and plan.first_day <= day <= plan.last_day})
-            if touched:
-                targets.append((plan, touched))
-        if not targets:
-            return
+        if targets := await self._touched(household_id, dates, today, only_plan):
+            await self._propose_again(household_id, targets, today, not_from)
+
+    async def _propose_again(
+        self,
+        household_id: str,
+        targets: Sequence[tuple[StoredPlan, list[date]]],
+        today: date,
+        not_from: Collection[date] = (),
+    ) -> None:
+        """`repropose`, with each plan's own days. It ends in `_sync_boxes`."""
         # The recipes are locked FOR KEY SHARE before any day is written, as `create` does, so a recipe delete can't
         # deadlock with it.
         setup = await self._setup(household_id)
+        draft = await self._plans.find_current(household_id, DRAFT, today)
         dropped: set[date] = set()
         for plan, touched in targets:
             events = await self._events.list_between(household_id, plan.first_day, plan.last_day)
@@ -1000,7 +1152,7 @@ class PlanService:
                 if day.leftovers_of is not None and (day.leftovers_of in touched or day.leftovers_of in sources)
             }
             touched = sorted({*touched, *eaters})
-            dropped |= {*touched, *sources}
+            drops = {*touched, *sources}
             kept = [day for day in plan.days if day.day not in touched]
             freezer = await self._freezer(household_id)
             others = [
@@ -1048,7 +1200,12 @@ class PlanService:
             fed_from = {day.leftovers_of for day in proposed} - set(touched)
             fed_from = {day for day in fed_from if day is not None and before[day].dinner.extra_freezer_servings}
             released += [day for day in kept if day.day in fed_from]
-            dropped |= fed_from
+            drops |= fed_from
+            # Where both plans have a date its planned box is the draft's (`_sync_boxes`), so a change to the active
+            # plan's day doesn't drop it.
+            if plan.status == ACTIVE and draft is not None:
+                drops = {day for day in drops if not draft.first_day <= day <= draft.last_day}
+            dropped |= drops
             proposed = [
                 _with_sides_of(replace(day, emptied_by_hand=True) if day.day in emptied else day, before[day.day])
                 for day in proposed
@@ -2611,7 +2768,7 @@ class PlanService:
             raise unprocessable(EXTRA_DAY_OUT_OF_REACH.format(chosen=chosen.isoformat(), day=day.isoformat()))
         if chosen < today:
             raise unprocessable(PAST_DAY.format(day=chosen.isoformat(), today=today.isoformat()))
-        if not may_eat_extra(kinds.get(chosen, ())):
+        if chosen not in own_eaters and not may_eat_extra(kinds.get(chosen, ())):
             raise unprocessable(EXTRA_DAY_HAS_EVENT.format(chosen=chosen.isoformat()))
         target = _day(plan, chosen)
         if target.leftovers_of is not None and chosen not in own_eaters:

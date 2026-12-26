@@ -235,7 +235,7 @@ def test_the_rule_names_the_main_and_every_side_that_needs_cooking():
     assert broken_by_cooking([], SIDES, 20) == (NoCookingReason(20),)
 
 
-def test_only_a_day_without_cooking_keeps_its_leftovers_with_an_event():
+def test_only_an_event_that_decides_the_day_takes_the_leftovers_from_it():
     stew = _main("Gryta")
     days = list(_plan([MON, TUE], [stew], [_event(TUE)]).values())
 
@@ -245,5 +245,6 @@ def test_only_a_day_without_cooking_keeps_its_leftovers_with_an_event():
     assert eats()
     assert eats(_event(TUE))
     assert eats(_event(TUE), _event(TUE, "moreServings", servings=6))
-    assert not eats(_event(TUE, "moreServings", servings=6))
+    assert eats(_event(TUE, "moreServings", servings=6))
+    assert eats(_event(TUE, "limitedTime", max_minutes=20), _event(TUE, "special", tag="Fest"))
     assert not eats(_event(TUE), _event(TUE, "needLeftovers", source_day=MON))
