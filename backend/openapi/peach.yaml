@@ -2769,7 +2769,8 @@ components:
         - *What the household chooses stays.* `setPlanDayDinner` and `setDayDinner` take a recipe that doesn't fit, with
           all its always served sides and a varied one picked as above. `setPlanDaySides` takes any of the recipe's sides. The day then lists the time rule in `brokenRules`.
         - *A dinner that keeps its sides* keeps them also when they take too long for the day, and the day lists the
-          rule: one moved by `swapPlanDays`, one whose limit or recipe is changed, and a hand-added dinner (see
+          rule: one moved by `swapPlanDays`, one whose recipe or side recipe is changed, one on a weekday
+          whose limit in the settings is changed, and a hand-added dinner (see
           **Hand-added days**) on a day that gets a `limitedTime` event. No varied side is picked again, also when
           another would fit: the household may have chosen the side, and a dinner that is swapped back is then as it was.
           On a day with a `noCooking` event another varied side is picked instead, because such a day refuses a dinner
