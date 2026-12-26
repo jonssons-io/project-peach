@@ -30,7 +30,7 @@ from tests.integration.test_calendar_flow import (
 from tests.integration.test_events_flow import _add, _event
 from tests.integration.test_freezer_planning_flow import Freezer
 from tests.integration.test_plan_sides_flow import Kitchen
-from tests.integration.test_plans_flow import _put_settings, _query, _recipes
+from tests.integration.test_plans_flow import _put_settings, _query, _recipes, _varied_side
 from tests.integration.test_slot_picker_flow import _waiting_on_a_lock
 from tests.integration.test_thaw_reminders_flow import _ahead, _armed, _wait_for
 from tests.integration.test_thaw_reminders_flow import _kitchen as _thaw_kitchen
@@ -511,9 +511,9 @@ def test_a_copy_the_draft_changed_keeps_the_drafts_day_at_confirm_whatever_the_h
             client, "POST", f"{base}/swap", headers=headers, json={"from": copy.isoformat(), "to": other.isoformat()}
         )
     elif operation == "side":
-        shown = next(x for x in draft["days"] if x["date"] == copy.isoformat())["dinner"]["side"]
+        shown = _varied_side(next(x for x in draft["days"] if x["date"] == copy.isoformat())["dinner"])
         other_side = kitchen.side("Broccoli" if shown == kitchen.side("Ris") else "Ris")
-        resp = request(client, "PUT", f"{day}/side", headers=headers, json={"side": other_side})
+        resp = request(client, "PUT", f"{day}/sides", headers=headers, json={"sides": [other_side]})
     else:
         later = (copy + timedelta(days=1)).isoformat()
         resp = request(client, "PUT", f"{day}/extra", headers=headers, json={"use": "day", "date": later})

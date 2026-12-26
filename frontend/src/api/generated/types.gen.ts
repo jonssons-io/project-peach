@@ -870,7 +870,7 @@ export type IngredientSide = {
     ingredientId: string;
     always: SideAlways;
     /**
-     * How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit (400 g broccoli with a main for 4). Null only for a side saved without one, before sides had amounts or in the old form (see `PreferredSideInput`): it is listed for shopping without an amount, and claims no freezer packs, until the household sets one. A client asks for the amount when it is null.
+     * How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit (400 g broccoli with a main for 4). Null only for a side saved before sides had amounts: it is still planned, is listed for shopping without an amount, and claims no freezer packs, until the recipe is saved again. A save needs the amount (see `IngredientSideInput`), so a client asks for it when it is null.
      */
     amount: number | null;
 };
@@ -890,8 +890,6 @@ export type RecipeSide = {
 
 /**
  * One of a main's sides in a recipe's body: a plain ingredient or a side recipe, told apart by `kind`.
- *
- * **Temporary, until the frontend sends the new fields (#338).** A side sent without `always` is in the old form. If the recipe already has that side, it keeps its stored `always`, `servings` and `amount`, and any `servings` or `amount` sent with it is ignored. If it is new, it is saved with `always` false, and a plain ingredient may then have no `amount`, so that today's form can still add one. A new client always sends `always`; it becomes required when this exception is removed.
  */
 export type PreferredSideInput = ({
     kind: 'ingredient';
@@ -908,13 +906,11 @@ export type IngredientSideInput = {
      * One of the household's ingredients. An id the household doesn't have is `422`.
      */
     ingredientId: string;
-    always?: SideAlways;
+    always: SideAlways;
     /**
-     * How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit. A client must ask for it: null, or leaving it out, is `422` for a side sent with `always`.
-     *
-     * **Temporary, two exceptions.** Null or left out is accepted for a side this recipe already has without an amount, so such a recipe can still be saved, and for a side sent without `always` (the old form, see `PreferredSideInput`), new or not. It is never accepted for a side sent with `always` that is new on the recipe or already has an amount. The amount becomes required when the exceptions are removed.
+     * How much of the ingredient goes with the main's base `servings`, in the ingredient's base unit. Always required: null, or leaving it out, is `422` in every save, also for a side the recipe already has without an amount.
      */
-    amount?: number | null;
+    amount: number;
 };
 
 /**
@@ -926,12 +922,12 @@ export type RecipeSideInput = {
      * One of the household's recipes, with `isSide: true`. An id the household doesn't have, a main, or the recipe itself is `422`.
      */
     recipeId: string;
-    always?: SideAlways;
+    always: SideAlways;
     servings?: SideServings;
 };
 
 /**
- * `true` for a side always served with the main (Tillbehör): every dinner of the main gets all of them. `false` for a varied side (Tillval): the planner picks one of them for each dinner. A side is on one of the two lists, never both.
+ * `true` for a side always served with the main (Tillbehör): every dinner of the main gets all of them. `false` for a varied side (Tillval): the planner picks one of them for each dinner. A side is on one of the two lists, never both. Required in a recipe's body too: leaving it out, or null, is `422`.
  */
 export type SideAlways = boolean;
 
@@ -941,7 +937,7 @@ export type SideAlways = boolean;
 export type SideServings = number | null;
 
 /**
- * Names one of a main's sides, without its amounts: a plain ingredient or a side recipe, told apart by `kind`. In a body, any other property (such as those of a `PreferredSide` or a `PlanSide`) is ignored, so a side can be sent as it was read.
+ * Names one of a main's sides, without its amounts: a plain ingredient or a side recipe, told apart by `kind`. No body or answer has it: it is what a recipe's sides (`PreferredSide`) and a planned dinner's (`PlanSide`) have in common, for a client that compares them.
  */
 export type SideRef = ({
     kind: 'ingredient';
@@ -1282,12 +1278,6 @@ export type PlanDinner = {
      * Leftovers days and freezer days have sides of their own, each with `leftovers`: whether it is eaten as leftovers from the cooking day or made that day (see **Sides on days that eat leftovers** in `Plan`). So two sides of a cooking day can be made for different numbers of servings: a side that a leftovers day eats as leftovers is made for both days, and one it makes itself, only for the cooking day.
      */
     sides: Array<PlanSide>;
-    /**
-     * Use `sides`. Kept until the frontend reads `sides` (#338), then removed. It is the day's varied side only, without its amounts and without saying whether it is leftovers: null when the dinner has none, **also when it has always served sides**, so a client that reads only `side` sees no side on such a dinner. When the dinner has several varied sides, it is the first of them in the recipe's order.
-     *
-     * @deprecated
-     */
-    side: SideRef | null;
     /**
      * On a leftovers day from a day, the cooking day it eats from, as `YYYY-MM-DD`, whoever made the day (an event or the planner); null on every other day. A leftovers day always keeps its cooking day's date, so after a swap it eats what that date now cooks.
      */
@@ -2027,7 +2017,7 @@ export type RecipeGapRule = {
  * confirm it takes the hand-added day as it is then, so one changed since the start takes the draft's day on
  * its date, and one taken away meanwhile becomes an empty day, never a dinner again. **Any edit of a copy
  * through the draft's operations** (`clearPlanDayDinner`, `rerollPlanDay`, `swapPlanDays`, `setPlanDayDinner`,
- * `setPlanDaySides`, `setPlanDaySide`, `setPlanDayExtra`, and the planner proposing the day again for an event; an
+ * `setPlanDaySides`, `setPlanDayExtra`, and the planner proposing the day again for an event; an
  * event that keeps the dinner is no edit, and the copy follows the hand-added day) makes it an
  * ordinary draft day: at confirm the draft's day wins on that date and the hand-added day there is replaced,
  * whatever it has become since. A hand-added day added after the draft started, on a date where the draft
@@ -2217,16 +2207,6 @@ export type RecipeSideChoice = {
  * On a leftovers day, `true` to eat the side as leftovers (Rester) and `false` to make it that day (Laga ny). Left out or null keeps what the day has. A side the day doesn't have yet then starts as on a new leftovers day: eaten as leftovers when it is a `leftoverFriendly` side recipe that the cooking day has, and otherwise made that day. `true` is `422` for a side the cooking day doesn't have, and on a cooking day or a freezer day.
  */
 export type SideLeftoversChoice = boolean | null;
-
-/**
- * The body of `setPlanDaySide`, which is deprecated.
- */
-export type PlanDaySideInput = {
-    /**
-     * One of the dinner's recipe's `sides`, or null for no varied side. Anything else is `422`: a side the recipe doesn't list, including an id the household doesn't have.
-     */
-    side: SideRef | null;
-};
 
 /**
  * The body of `setPlanDayDinner`.
@@ -4992,53 +4972,6 @@ export type SetPlanDaySidesResponses = {
 };
 
 export type SetPlanDaySidesResponse = SetPlanDaySidesResponses[keyof SetPlanDaySidesResponses];
-
-export type SetPlanDaySideData = {
-    body: PlanDaySideInput;
-    path: {
-        planId: string;
-        /**
-         * The day, as `YYYY-MM-DD`.
-         */
-        date: string;
-    };
-    query?: never;
-    url: '/api/v1/plans/{planId}/days/{date}/side';
-};
-
-export type SetPlanDaySideErrors = {
-    /**
-     * Missing or invalid Bearer token
-     */
-    401: ProblemDetails;
-    /**
-     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
-     */
-    403: ProblemDetails;
-    /**
-     * The household has nothing with that id
-     */
-    404: ProblemDetails;
-    /**
-     * The request body or parameters failed validation
-     */
-    422: ProblemDetails;
-    /**
-     * Unexpected server or database error
-     */
-    500: ProblemDetails;
-};
-
-export type SetPlanDaySideError = SetPlanDaySideErrors[keyof SetPlanDaySideErrors];
-
-export type SetPlanDaySideResponses = {
-    /**
-     * The whole plan, with the day's sides as they are now.
-     */
-    200: PlanWithUnusedBought;
-};
-
-export type SetPlanDaySideResponse = SetPlanDaySideResponses[keyof SetPlanDaySideResponses];
 
 export type SetPlanDayExtraData = {
     body: PlanDayExtraInput;
