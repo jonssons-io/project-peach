@@ -618,6 +618,10 @@ export type Ingredient = {
      * Assigned by the backend.
      */
     id: string;
+    /**
+     * Why the planner never uses the ingredient, or null when it does. Worked out on read, and ignored if sent.
+     */
+    unused: UnusedIngredient | null;
 } & IngredientInput;
 
 /**
@@ -693,6 +697,10 @@ export type FreezerPackGroup = {
      * The ingredient's packs, oldest first: by `addedOn`, and packs added the same day in the order they were added.
      */
     packs: Array<FreezerPack>;
+    /**
+     * Why the planner never uses the ingredient, or null when it does. Worked out on read, and ignored if sent.
+     */
+    unused: UnusedIngredient | null;
 };
 
 /**
@@ -1065,6 +1073,10 @@ export type Recipe = {
      * Whether it is one of the household's favourites, always present in an answer. `false` for a recipe nobody has made a favourite.
      */
     favourite: boolean;
+    /**
+     * `true` for a side recipe that no main has among its `sides`. Always `false` for a main. Worked out on read, and ignored if sent.
+     */
+    unused: boolean;
 } & RecipeBase;
 
 /**
@@ -2892,6 +2904,19 @@ export type ShoppingListsChangedMessage = {
  */
 export type HeartbeatMessage = {
     type: 'heartbeat';
+};
+
+/**
+ * Why the planner never uses an ingredient.
+ */
+export type UnusedIngredient = {
+    /**
+     * The side recipes that have the ingredient in their lines, all of them `unused`, sorted by name A–Ö. Empty when no recipe has the ingredient.
+     */
+    sides: Array<{
+        recipeId: string;
+        name: string;
+    }>;
 };
 
 export type GetHealthData = {
