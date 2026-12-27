@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { REC_FLASKFILE, REC_KOTTFARSSAS } from '@/api/mock-ids'
+import { ING_FLASKFILE, REC_FLASKFILE, REC_KOTTFARSSAS } from '@/api/mock-ids'
+import { seedData } from '@/features/ingredients/mock-api'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
 import type { Plan } from './api'
@@ -297,5 +298,140 @@ describe('leftover days on the contract (#254)', () => {
       eater,
       other
     ])
+  })
+})
+
+describe('an extra that follows its pack (#411)', () => {
+  /**
+   * Two days of Fläskfilé for 3, 150 g a serving, which is leftover friendly
+   * but not freezable, with one pack in the freezer.
+   */
+  async function setUp(size: number, alwaysMakeLeftovers = false) {
+    const recipes = seedRecipes().filter((r) => r.id === REC_FLASKFILE)
+    const plans = createPlanMockHandler({
+      recipes: () => recipes,
+      settings: () => ({
+        ...settings,
+        proteinGapDays: 0,
+        proteinFamilyGapDays: 0,
+        alwaysMakeLeftovers
+      }),
+      ingredients: () => seedData().ingredients,
+      packs: () => [
+        {
+          id: 'pack',
+          ingredientId: ING_FLASKFILE,
+          size,
+          heldAmount: 0,
+          addedOn: '2026-11-01'
+        }
+      ],
+      events: () => events.events()
+    })
+    const events = createEventMockHandler({
+      recipes: () => recipes,
+      meals: () => [],
+      onChange: (dates, before) => plans.followEvents(dates, before)
+    })
+    const first = today()
+    const next = addDays(first, 1)
+    const send = async (path: string, method: string, body?: unknown) => {
+      const handle = path.startsWith('/events') ? events : plans
+      const response = await handle(
+        new Request(`${base}${path}`, json(method, body))
+      )
+      return response?.json()
+    }
+    const draft = (await send('/plans', 'POST', {
+      firstDay: first,
+      lastDay: next
+    })) as Plan
+    /** Each day's servings, and the packs the first takes. */
+    const shown = async () => {
+      const { days } = (await send('/plans/current', 'GET')).draft as Plan
+      return {
+        servings: days.map((d) => d.dinner?.servings),
+        extra: days[0].dinner?.extra,
+        packs: days[0].dinner?.packs.length
+      }
+    }
+    return {
+      draft,
+      first,
+      next,
+      send,
+      shown
+    }
+  }
+
+  it('gives the leftovers day the whole surplus, and keeps it on later reads', async () => {
+    const { draft, first, next, send, shown } = await setUp(1200)
+    const grown = {
+      servings: [
+        8,
+        5
+      ],
+      extra: {
+        use: 'day',
+        servings: 5,
+        date: next
+      },
+      packs: 1
+    }
+    expect(await shown()).toEqual(grown)
+    expect(await shown()).toEqual(grown)
+
+    // The choice it already has changes nothing.
+    await send(`/plans/${draft.id}/days/${first}/extra`, 'PUT', {
+      use: 'day',
+      date: next
+    })
+    expect(await shown()).toEqual(grown)
+  })
+
+  it('follows the leftovers day’s own servings when its event sets them', async () => {
+    const { next, send, shown } = await setUp(1200)
+    await send('/events', 'POST', {
+      date: next,
+      kind: 'moreServings',
+      note: null,
+      servings: 6
+    })
+    expect(await shown()).toMatchObject({
+      servings: [
+        9,
+        6
+      ],
+      extra: {
+        servings: 6
+      }
+    })
+  })
+
+  it('shrinks the extra, never the dinner, for a smaller pack', async () => {
+    // For 6 it needs 900 g; 600 g gives 4 servings.
+    expect(await (await setUp(600, true)).shown()).toMatchObject({
+      servings: [
+        4,
+        1
+      ],
+      extra: {
+        use: 'day',
+        servings: 1
+      },
+      packs: 1
+    })
+    // 300 g gives 2, so there is no extra, and the next day cooks for itself.
+    expect(await (await setUp(300, true)).shown()).toMatchObject({
+      servings: [
+        3,
+        3
+      ],
+      extra: {
+        use: 'none',
+        servings: 0
+      },
+      packs: 1
+    })
   })
 })

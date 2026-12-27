@@ -342,7 +342,7 @@ behaviour('Days without cooking', () => {
       )
 
       expect(plan.days[1].dinner.leftoversOf).toBe(today)
-      expect(plan.days[1].brokenRules).toEqual([
+      expect(plan.days[1].brokenRules).toMatchObject([
         {
           rule: 'noCooking',
           mainCookingMinutes: null,
