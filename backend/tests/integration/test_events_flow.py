@@ -564,6 +564,7 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_make_their_own_sid
             "reasons": [{"rule": "limitedTime", "maxMinutes": 10, "side": None}, {"rule": "recipeGap"}]
         },
         "brokenRules": [],
+        "swapDates": [],
     }
     assert days[d[4].isoformat()]["noSuitableOption"] == {
         "reasons": [{"rule": "limitedTime", "maxMinutes": 30, "side": None}]
@@ -583,4 +584,5 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_make_their_own_sid
     resp = request(client, "PUT", f"{EVENTS}/{limited['id']}", headers=headers, json=_event(d[3], "noDinner"))
     assert resp.status_code == 200, resp.text
     day = next(day for day in _draft(client, headers)["days"] if day["date"] == d[3].isoformat())
-    assert day == {"date": d[3].isoformat(), "dinner": None, "noSuitableOption": None, "brokenRules": []}
+    empty = {"dinner": None, "noSuitableOption": None, "brokenRules": [], "swapDates": []}
+    assert day == {"date": d[3].isoformat(), **empty}

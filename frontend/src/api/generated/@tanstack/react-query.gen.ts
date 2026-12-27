@@ -1238,7 +1238,7 @@ export const confirmPlanMutation = (options?: Partial<Options<ConfirmPlanData>>)
  *
  * `404` for a plan the household doesn't have. `422` for `from` and `to` on the same day, a day outside the
  * plan's period or before today, a `from` that doesn't cook a recipe of its own, and a `to` with a no-dinner
- * or need-leftovers event.
+ * or need-leftovers event. Each day's `swapDates` lists the days it can be swapped with.
  */
 export const swapPlanDaysMutation = (options?: Partial<Options<SwapPlanDaysData>>): UseMutationOptions<SwapPlanDaysResponse, SwapPlanDaysError, Options<SwapPlanDaysData>> => {
     const mutationOptions: UseMutationOptions<SwapPlanDaysResponse, SwapPlanDaysError, Options<SwapPlanDaysData>> = {

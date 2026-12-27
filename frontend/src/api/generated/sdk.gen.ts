@@ -863,7 +863,7 @@ export const confirmPlan = <ThrowOnError extends boolean = false>(options: Optio
  *
  * `404` for a plan the household doesn't have. `422` for `from` and `to` on the same day, a day outside the
  * plan's period or before today, a `from` that doesn't cook a recipe of its own, and a `to` with a no-dinner
- * or need-leftovers event.
+ * or need-leftovers event. Each day's `swapDates` lists the days it can be swapped with.
  */
 export const swapPlanDays = <ThrowOnError extends boolean = false>(options: Options<SwapPlanDaysData, ThrowOnError>): RequestResult<SwapPlanDaysResponses, SwapPlanDaysErrors, ThrowOnError> => (options.client ?? client).post<SwapPlanDaysResponses, SwapPlanDaysErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

@@ -146,6 +146,7 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
             "dinner": None,
             "noSuitableOption": {"reasons": [{"rule": "recipeGap"}]},
             "brokenRules": [],
+            "swapDates": [],
         },
         {
             "date": "2026-12-15",
@@ -161,6 +162,7 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
             },
             "noSuitableOption": None,
             "brokenRules": [],
+            "swapDates": [],
         },
     ]
     # The look-back reaches as far as the longest gap, here the protein gap.
@@ -396,6 +398,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                     },
                     "noSuitableOption": None,
                     "brokenRules": [],
+                    "swapDates": [],
                 }
             ],
         },
@@ -421,8 +424,15 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                     },
                     "noSuitableOption": None,
                     "brokenRules": [],
+                    "swapDates": [],
                 },
-                {"date": "2026-12-15", "dinner": None, "noSuitableOption": None, "brokenRules": []},
+                {
+                    "date": "2026-12-15",
+                    "dinner": None,
+                    "noSuitableOption": None,
+                    "brokenRules": [],
+                    "swapDates": [],
+                },
             ],
         },
     }

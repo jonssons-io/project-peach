@@ -268,6 +268,7 @@ def test_a_rule_breaking_recipe_is_placed_on_a_flagged_day_and_clears_the_flag(c
         "noSuitableOption": None,
         # The day shows the rule the placed recipe breaks, as its candidate did.
         "brokenRules": [{"rule": "specialRecipe", "tags": ["Kräftor"]}],
+        "swapDates": [],
     }
     assert [day for index, day in enumerate(plan["days"]) if index != 1] == [
         day for index, day in enumerate(before["days"]) if index != 1
