@@ -229,14 +229,23 @@ def _side_key_json(side: PreferredSideFields) -> dict:
 
 
 def _sides_json(
-    recipe: StoredRecipe | None, sides: Sequence[DaySide], servings: Mapping[PreferredSideFields, int]
+    recipe: StoredRecipe | None,
+    sides: Sequence[DaySide],
+    servings: Mapping[PreferredSideFields, int],
+    side_recipes: SideRecipes,
 ) -> dict:
-    """A day's `sides`, with how much is made or eaten of each for its `servings` (of the main)."""
+    """A day's `sides`, with how much is made or eaten of each for its `servings` (of the main), and whether the day has
+    to cook it: never one it eats as leftovers."""
     leftovers = {side.side for side in sides if side.leftovers}
     shown = [] if recipe is None else served(recipe, [side.side for side in sides])
     answered = []
     for side in shown:
-        made = {"always": side.always, "leftovers": side.side in leftovers}
+        eaten = side.side in leftovers
+        made = {
+            "always": side.always,
+            "leftovers": eaten,
+            "needsCooking": not eaten and side_recipes.needs_cooking(side.side),
+        }
         if isinstance(side.side, RecipeSideFields):
             made["servings"] = float(rounded(side_servings(recipe, side, servings[side.side])))
         else:
@@ -325,8 +334,9 @@ def to_model(
 
     A leftovers day the planner made (`leftovers_of`) is read like an event's, while it has no event and its cooking
     day cooks. `broken` holds the rules each day breaks (`PlanService._broken`), and `packs` the freezer packs each day
-    takes (`PlanService._assignment`). `recipes` holds the household's recipes: they say what a day makes of its sides,
-    and the leftover friendly ones' dinners show an extra, `none` when nothing extra is cooked."""
+    takes (`PlanService._assignment`). `recipes` holds the household's recipes: they say what a day makes of its sides
+    and which of those it cooks, and the leftover friendly ones' dinners show an extra, `none` when nothing extra is
+    cooked."""
     broken = broken or {}
     packs = packs or {}
     by_day: dict[date, dict[str, StoredEvent]] = defaultdict(dict)
@@ -370,6 +380,7 @@ def to_model(
             dinner["extra"] = {"use": FREEZER, "servings": freezer, "date": None}
         elif day.dinner.recipe_id in recipes and recipes[day.dinner.recipe_id].leftover_friendly:
             dinner["extra"] = {"use": NO_USE, "servings": 0, "date": None}
+    side_recipes = SideRecipes.of(recipes.values())
     for day in plan.days:
         dinner = dinners[day.day]
         if dinner is None:
@@ -383,7 +394,7 @@ def to_model(
                 day.dinner,
                 [meal for meal in eating_here if meal.cooking_day is not None and meal.cooking_day.day == day.day],
             )
-        dinner.update(_sides_json(recipes.get(dinner["recipeId"]), sides, servings))
+        dinner.update(_sides_json(recipes.get(dinner["recipeId"]), sides, servings, side_recipes))
 
     return Plan.model_validate(
         {

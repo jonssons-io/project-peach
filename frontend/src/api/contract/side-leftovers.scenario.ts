@@ -140,11 +140,11 @@ behaviour('Leftovers per side', () => {
         6,
         3
       ])
-      expect(days[0].dinner.sides).toEqual([
+      expect(days[0].dinner.sides).toMatchObject([
         made('Coleslaw', 10, false),
         made('Mos', 3, false)
       ])
-      expect(days[1].dinner.sides).toEqual([
+      expect(days[1].dinner.sides).toMatchObject([
         made('Coleslaw', 5, true),
         made('Mos', 3, false)
       ])
@@ -178,11 +178,11 @@ behaviour('Leftovers per side', () => {
       const same = await setSides(tomorrow, side('Coleslaw'), side('Mos'))
 
       expect(switched.status, JSON.stringify(switched.body)).toBe(200)
-      expect(switched.body.days[0].dinner.sides).toEqual([
+      expect(switched.body.days[0].dinner.sides).toMatchObject([
         made('Coleslaw', 5, false),
         made('Mos', 6, false)
       ])
-      expect(switched.body.days[1].dinner.sides).toEqual([
+      expect(switched.body.days[1].dinner.sides).toMatchObject([
         made('Coleslaw', 5, false),
         made('Mos', 3, true)
       ])
@@ -206,11 +206,11 @@ behaviour('Leftovers per side', () => {
       const back = await setSides(today, side('Mos'), side('Coleslaw'))
 
       expect(onCookingDay.status).toBe(422)
-      expect(removed.body.days[1].dinner.sides).toEqual([
+      expect(removed.body.days[1].dinner.sides).toMatchObject([
         made('Mos', 3, false)
       ])
       expect(missing.status).toBe(422)
-      expect(back.body.days[1].dinner.sides).toEqual([
+      expect(back.body.days[1].dinner.sides).toMatchObject([
         made('Coleslaw', 5, true),
         made('Mos', 3, false)
       ])
