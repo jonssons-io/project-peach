@@ -348,7 +348,7 @@ def test_with_a_leftovers_event_the_day_is_flagged_until_the_side_is_dealt_with(
     plan = home.plan(today, 2)
     slaw, mash = home.side("Coleslaw"), home.side("Mos")
     path = f"/api/v1/plans/{plan['id']}/days/{tomorrow.isoformat()}/sides"
-    flag = [{**RULE, "sides": [home.flagged("Mos", 30)]}]
+    flag = [{**RULE, "sides": [home.flagged("Mos", 30, leftovers=True)]}]
 
     assert home.sides(tomorrow) == {"Coleslaw": True, "Mos": False}
     assert home.day(tomorrow)["brokenRules"] == flag
@@ -491,7 +491,7 @@ def test_an_extra_moved_to_the_day_by_hand_is_kept_and_flags_the_side(home, toda
 
     assert home.day(after)["dinner"]["leftoversOf"] == today.isoformat()
     assert home.sides(after) == {"Coleslaw": True, "Mos": False}
-    assert home.day(after)["brokenRules"] == [{**RULE, "sides": [home.flagged("Mos", 30)]}]
+    assert home.day(after)["brokenRules"] == [{**RULE, "sides": [home.flagged("Mos", 30, leftovers=True)]}]
 
 
 def test_a_new_plan_keeps_a_hand_added_dinner_and_its_flag(home, today):

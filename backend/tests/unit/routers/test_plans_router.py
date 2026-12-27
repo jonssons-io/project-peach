@@ -162,7 +162,7 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
             },
             "noSuitableOption": None,
             "brokenRules": [],
-            "swapDates": [],
+            "swapDates": ["2026-12-14"],
         },
     ]
     # The look-back reaches as far as the longest gap, here the protein gap.
@@ -424,7 +424,7 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                     },
                     "noSuitableOption": None,
                     "brokenRules": [],
-                    "swapDates": [],
+                    "swapDates": ["2026-12-15"],
                 },
                 {
                     "date": "2026-12-15",

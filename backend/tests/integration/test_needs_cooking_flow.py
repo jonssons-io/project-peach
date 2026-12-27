@@ -132,13 +132,13 @@ def test_a_day_without_cooking_has_the_same_sides_as_its_rule(home, today, tomor
     plan = home.plan(today, 2)
 
     assert _needs(home, _on(plan, tomorrow)) == {**MADE, "Coleslaw": False}
-    assert home.day(tomorrow)["brokenRules"] == [{**RULE, "sides": [home.flagged("Mos", 30)]}]
+    assert home.day(tomorrow)["brokenRules"] == [{**RULE, "sides": [home.flagged("Mos", 30, leftovers=True)]}]
 
     sides = [{**home.side(name), "leftovers": name == "Mos"} for name in SIDES]
     home._send("PUT", _sides_path(plan, tomorrow), {"sides": sides}, 200)
 
     assert _needs(home, home.day(tomorrow)["dinner"]) == {**MADE, "Mos": False}
-    assert home.day(tomorrow)["brokenRules"] == [{**RULE, "sides": [home.flagged("Coleslaw", 15)]}]
+    assert home.day(tomorrow)["brokenRules"] == [{**RULE, "sides": [home.flagged("Coleslaw", 15, leftovers=True)]}]
 
 
 def test_a_hand_added_dinner_says_it_too(home, today):

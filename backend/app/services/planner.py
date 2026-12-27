@@ -403,12 +403,17 @@ def _varied(recipe: Candidate) -> list[PreferredSideFields]:
     return [side.side for side in recipe.sides if not side.always]
 
 
+def can_arrive(
+    recipe: Candidate, sides: Iterable[PreferredSideFields], side_recipes: SideRecipes, *, no_cooking: bool
+) -> bool:
+    """Whether a day can make the recipe with these sides of it: on a day without cooking (#343) neither the main nor
+    its sides may need cooking. Every other rule only ranks a recipe for the household, and doesn't count here."""
+    return not no_cooking or (recipe.cooking_minutes == 0 and side_recipes.without_cooking(recipe, sides))
+
+
 def can_have(recipe: Candidate, day: DayRules, side_recipes: SideRecipes) -> bool:
-    """Whether a day can make the recipe at all: on a day without cooking (#343) neither the main nor its sides may need
-    cooking. Every other rule only ranks a recipe for the household, and doesn't count here."""
-    return not day.no_cooking or (
-        recipe.cooking_minutes == 0 and side_recipes.without_cooking(recipe, [side.side for side in recipe.sides])
-    )
+    """`can_arrive` with all the sides the recipe has, for a dinner whose sides aren't picked yet."""
+    return can_arrive(recipe, [side.side for side in recipe.sides], side_recipes, no_cooking=day.no_cooking)
 
 
 def ready_recipes(
