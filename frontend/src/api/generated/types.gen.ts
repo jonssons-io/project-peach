@@ -1344,7 +1344,7 @@ export type PlanDinner = {
     /**
      * Every side served with the dinner, with what the day makes of each: first the recipe's always served sides, then the varied one, each in the order of the recipe's `sides`. Empty when the recipe has none, when the household removed them (`setPlanDaySides`), and when the dinner's recipe is deleted (`recipeId` null). The planner picks them (see **Sides** in `Plan`).
      *
-     * The dinner stores which sides it has; `always` and the amounts follow the recipe as it is now. A side is gone from the dinner when it is taken off the recipe's `sides`, or when its side recipe is deleted or made a main. A side added to the recipe later doesn't join dinners already planned. A dinner can have more than one varied side only when an always served side of it was made varied on the recipe.
+     * The dinner stores which sides it has; `always`, the amounts and `needsCooking` follow the recipes as they are now. A side is gone from the dinner when it is taken off the recipe's `sides`, or when its side recipe is deleted or made a main. A side added to the recipe later doesn't join dinners already planned. A dinner can have more than one varied side only when an always served side of it was made varied on the recipe.
      *
      * Leftovers days and freezer days have sides of their own, each with `leftovers`: whether it is eaten as leftovers from the cooking day or made that day (see **Sides on days that eat leftovers** in `Plan`). So two sides of a cooking day can be made for different numbers of servings: a side that a leftovers day eats as leftovers is made for both days, and one it makes itself, only for the cooking day.
      */
@@ -1390,6 +1390,7 @@ export type PlanIngredientSide = {
      */
     amount: number | null;
     leftovers: SideLeftovers;
+    needsCooking?: SideNeedsCooking;
 };
 
 /**
@@ -1404,12 +1405,20 @@ export type PlanRecipeSide = {
      */
     servings: number;
     leftovers: SideLeftovers;
+    needsCooking?: SideNeedsCooking;
 };
 
 /**
  * `true` when the day eats the side as leftovers (Rester): its cooking day (`leftoversOf`) makes it for this day too. `false` when the day makes the side itself (Laga ny). Only a leftovers day from a day can have it true: it is always false on a cooking day and on a freezer day.
  */
 export type SideLeftovers = boolean;
+
+/**
+ * Whether the day has to cook the side: `true` when the day makes it itself (`leftovers` is false) and it is a side recipe with `cookingMinutes` above 0. `false` for a plain ingredient and for a side recipe with 0, which are only put together, and for a side eaten as leftovers. It is the definition in **Days without cooking** (*What needs cooking*) in `Plan`, and every planned dinner has it, not only on days with a `noCooking` event.
+ *
+ * Read-only: worked out from the side recipe as it is now on every read, always present in an answer, and ignored if sent. It becomes required once the app reads it (#407).
+ */
+export type SideNeedsCooking = boolean;
 
 /**
  * Where a cooking day's extra servings go. The household chooses this for each dinner (`setPlanDayExtra`), and
@@ -2013,7 +2022,8 @@ export type RecipeGapRule = {
  * **Days without cooking** (#342): a day with a `noCooking` event ("Bara värma" in the app).
  * - *What needs cooking.* A recipe that the day makes itself, main or side, with `cookingMinutes` above 0. A recipe
  * with 0 doesn't, nor does a plain ingredient, nor anything eaten as leftovers or from the freezer. A side the
- * household set to be eaten as leftovers counts as leftovers.
+ * household set to be eaten as leftovers counts as leftovers. Each side of a dinner says it with `needsCooking`
+ * (`PlanSide`), on every day.
  * - *A side that needs cooking rules its recipe out*, as leftovers, as ready-made meals and as a main made that
  * day. One always served side that the day would have to make is enough. Of the varied sides, the planner picks
  * among those that don't need cooking, and the recipe is ruled out only when it has varied sides and all of

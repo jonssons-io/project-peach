@@ -595,9 +595,19 @@ def test_create_plan_gives_each_dinner_one_of_its_sides(client, mock_recipe_repo
                 "always": False,
                 "amount": None,
                 "leftovers": False,
+                "needsCooking": False,
             }
         ],
-        [{"kind": "recipe", "recipeId": str(COLESLAW_ID), "always": False, "servings": 4.0, "leftovers": False}],
+        [
+            {
+                "kind": "recipe",
+                "recipeId": str(COLESLAW_ID),
+                "always": False,
+                "servings": 4.0,
+                "leftovers": False,
+                "needsCooking": True,
+            }
+        ],
     )
 
 
@@ -713,7 +723,14 @@ def test_set_sides_to_the_current_one_writes_nothing(
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["days"][1]["dinner"]["sides"] == [
-        {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID), "always": False, "amount": None, "leftovers": False}
+        {
+            "kind": "ingredient",
+            "ingredientId": str(BROCCOLI_ID),
+            "always": False,
+            "amount": None,
+            "leftovers": False,
+            "needsCooking": False,
+        }
     ]
     mock_plan_repository.set_sides.assert_not_awaited()
     calendar_sync.wake.assert_not_called()
@@ -825,8 +842,8 @@ def _ref(side) -> dict:
 
 @pytest.fixture
 def jerk_pork(mock_plan_repository, mock_recipe_repository, mock_ingredient_repository):
-    """A main for 3 with broccoli and rice as varied sides, and mash and coleslaw (5 servings) always served. Answers
-    a function that gives the plan's 14 December dinner some sides."""
+    """A main for 3 with broccoli and rice as varied sides, and mash and coleslaw (5 servings, no cooking) always
+    served. Answers a function that gives the plan's 14 December dinner some sides."""
     main = replace(
         recipe(PORK_ID, "Jerk Pork"),
         servings=3,
@@ -837,8 +854,10 @@ def jerk_pork(mock_plan_repository, mock_recipe_repository, mock_ingredient_repo
             MainSide(COLESLAW, always=True, servings=5),
         ),
     )
+    mash = replace(recipe(MASH_ID, "Mos"), is_side=True)
+    coleslaw = replace(recipe(COLESLAW_ID, "Coleslaw"), is_side=True, cooking_minutes=0)
     mock_recipe_repository.get.return_value = main
-    mock_recipe_repository.list_for_household.return_value = [main]
+    mock_recipe_repository.list_for_household.return_value = [coleslaw, main, mash]
     mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: locked(recipe_id)
     mock_ingredient_repository.get_locked.return_value = MagicMock()
 
@@ -864,9 +883,9 @@ def test_a_dinner_shows_every_side_with_what_the_day_makes_of_it(client, local_a
     dinner = _day_14(resp.json())
     # The always served ones first, each group in the recipe's order: 3 portions cooked as 6 make 10 of the coleslaw.
     assert dinner["sides"] == [
-        {**_ref(MASH), "always": True, "servings": 6.0, "leftovers": False},
-        {**_ref(COLESLAW), "always": True, "servings": 10.0, "leftovers": False},
-        {**_ref(BROCCOLI), "always": False, "amount": 800.0, "leftovers": False},
+        {**_ref(MASH), "always": True, "servings": 6.0, "leftovers": False, "needsCooking": True},
+        {**_ref(COLESLAW), "always": True, "servings": 10.0, "leftovers": False, "needsCooking": False},
+        {**_ref(BROCCOLI), "always": False, "amount": 800.0, "leftovers": False, "needsCooking": False},
     ]
 
 
@@ -878,8 +897,8 @@ def test_what_a_day_makes_can_be_fractional_and_a_side_without_an_amount_has_non
     )
 
     assert dinner["sides"] == [
-        {**_ref(COLESLAW), "always": True, "servings": 6.6667, "leftovers": False},
-        {**_ref(RICE), "always": False, "amount": None, "leftovers": False},
+        {**_ref(COLESLAW), "always": True, "servings": 6.6667, "leftovers": False, "needsCooking": False},
+        {**_ref(RICE), "always": False, "amount": None, "leftovers": False, "needsCooking": False},
     ]
 
 
@@ -912,8 +931,8 @@ def test_set_sides_to_the_ones_the_day_has_writes_nothing_and_ignores_what_a_rea
 ):
     jerk_pork(MASH, BROCCOLI)
     sides = [
-        {**_ref(BROCCOLI), "always": True, "amount": 1, "leftovers": False},
-        {**_ref(MASH), "always": True, "servings": 6.0, "leftovers": False},
+        {**_ref(BROCCOLI), "always": True, "amount": 1, "leftovers": False, "needsCooking": True},
+        {**_ref(MASH), "always": True, "servings": 6.0, "leftovers": False, "needsCooking": False},
     ]
 
     resp = client.put(SIDES_PATH, json={"sides": sides}, headers=local_auth_header)
@@ -1380,7 +1399,14 @@ def test_set_dinner_to_the_recipe_the_day_has_changes_nothing(
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["days"][1]["dinner"]["sides"] == [
-        {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID), "always": False, "amount": None, "leftovers": False}
+        {
+            "kind": "ingredient",
+            "ingredientId": str(BROCCOLI_ID),
+            "always": False,
+            "amount": None,
+            "leftovers": False,
+            "needsCooking": False,
+        }
     ]
     mock_plan_repository.save_days.assert_not_awaited()
     calendar_sync.wake.assert_not_called()
