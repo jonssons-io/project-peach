@@ -85,23 +85,33 @@ def test_the_minutes_are_spread_over_households_and_months():
     [
         (local(2027, 1, 2, 9, 59), None),
         (local(2027, 1, 2, 10), JANUARY),
-        (local(2027, 1, 3, 23, 59), JANUARY),
-        (local(2027, 1, 4), None),
+        (local(2027, 1, 2, 19, 59), JANUARY),
+        (local(2027, 1, 2, 20), None),
+        (local(2027, 1, 3, 3), None),
+        (local(2027, 1, 3, 9, 59), None),
+        (local(2027, 1, 3, 10), JANUARY),
+        (local(2027, 1, 3, 19, 59), JANUARY),
+        (local(2027, 1, 3, 20), None),
+        (local(2027, 1, 4, 12), None),
         (local(2027, 7, 3, 9, 59), None),
         (local(2027, 7, 3, 10), JULY),
-        (local(2027, 7, 4, 23, 59), JULY),
-        (local(2027, 7, 5), None),
+        (local(2027, 7, 3, 20), None),
+        (local(2027, 7, 4, 9, 59), None),
+        (local(2027, 7, 4, 10), JULY),
+        (local(2027, 7, 4, 19, 59), JULY),
+        (local(2027, 7, 4, 20), None),
+        (local(2027, 7, 5, 12), None),
         (local(2027, 1, 1, 12), None),  # a Friday
         (local(2027, 1, 9, 12), None),  # the second Saturday
         (local(2027, 2, 28, 12), None),
         (local(2027, 5, 1, 9, 59), None),  # the 1st is the Saturday
         (local(2027, 5, 2, 12), date(2027, 5, 1)),
         (local(2027, 8, 1, 12), None),  # the 1st is the Sunday before
-        (local(2027, 8, 8, 23, 59), date(2027, 8, 1)),  # the 7th is the Saturday
-        (local(2027, 8, 9), None),
+        (local(2027, 8, 8, 19, 59), date(2027, 8, 1)),  # the 7th is the Saturday
+        (local(2027, 8, 9, 12), None),
     ],
 )
-def test_a_month_is_open_from_10_on_its_first_saturday_until_the_end_of_the_sunday(now, month):
+def test_a_month_is_open_from_10_up_to_20_on_its_first_saturday_and_the_sunday_after(now, month):
     assert open_month(now) == month
 
 
@@ -209,7 +219,7 @@ async def test_it_is_sent_from_its_minute_once_a_month():
     assert message.url == f"/freezer?ingredient={ROAST}"
     assert (message.ttl_seconds, message.urgency) == (86400, "normal")
     assert await service.prepare(HOUSEHOLD, moment + timedelta(minutes=1)) is None
-    assert await world.service().prepare(HOUSEHOLD, moment + timedelta(hours=9)) is None  # after a restart
+    assert await world.service().prepare(HOUSEHOLD, local(2027, 1, 3, 12)) is None  # after a restart
     assert await service.prepare(HOUSEHOLD, moment_of(HOUSEHOLD, date(2027, 2, 1))) is not None  # repeats are allowed
 
 
@@ -223,8 +233,8 @@ async def test_two_workers_at_once_send_it_once():
 
 
 @pytest.mark.parametrize(("month", "sunday"), [(JANUARY, (2027, 1, 3)), (JULY, (2027, 7, 4))])
-async def test_it_is_sent_late_until_the_end_of_the_sunday_and_not_after(month, sunday):
-    last = local(*sunday, 23, 59) + timedelta(seconds=59)
+async def test_it_is_sent_late_until_20_on_the_sunday_and_not_after(month, sunday):
+    last = local(*sunday, 19, 59) + timedelta(seconds=59)
 
     assert await World().service().prepare(HOUSEHOLD, last) is not None
     late = World()
@@ -232,11 +242,34 @@ async def test_it_is_sent_late_until_the_end_of_the_sunday_and_not_after(month, 
     assert late.repo.claimed == set()
 
 
+async def test_a_backend_that_was_down_since_friday_never_sends_at_night():
+    households = [f"org_{i}" for i in range(20)]
+
+    async def sent_at(*hours: datetime) -> dict[str, datetime]:
+        """When each household's push goes out, for a backend that sweeps at these times only."""
+        world, sent = World(repo=FakeFreezerRepo(households=households)), {}
+        for now in hours:
+            for household in await world.service().households_due(now):
+                assert await world.service().prepare(household, now) is not None
+                sent[household] = now
+        return sent
+
+    # Up again at 21:00 on the Saturday: nothing that night, and everyone at 10:00 on the Sunday.
+    night = [local(2027, 1, 2, 21), local(2027, 1, 3, 3), local(2027, 1, 3, 9, 59)]
+    morning = local(2027, 1, 3, 10)
+    assert await sent_at(*night, morning, local(2027, 1, 3, 10, 1)) == dict.fromkeys(households, morning)
+    # Up again at 18:00 on the Saturday: everyone at once, since every minute has passed.
+    evening = local(2027, 1, 2, 18)
+    assert await sent_at(evening, morning) == dict.fromkeys(households, evening)
+    # Up again at 20:00 on the Sunday: the month is skipped.
+    assert await sent_at(local(2027, 1, 3, 20), local(2027, 1, 4, 10), local(2027, 1, 9, 12)) == {}
+
+
 async def test_the_sweep_finds_who_is_due_and_asks_nothing_outside_the_weekend():
     world = World()
     world.repo.households = [f"org_{i}" for i in range(50)]
     service = world.service()
-    for now in (local(2027, 1, 2, 9, 59), local(2027, 1, 4), local(2027, 1, 20, 12)):
+    for now in (local(2027, 1, 2, 9, 59), local(2027, 1, 3, 3), local(2027, 1, 4, 12), local(2027, 1, 20, 12)):
         assert await service.households_due(now) == []
     assert world.repo.lookups == 0
 
@@ -286,7 +319,7 @@ async def test_with_nothing_to_suggest_nothing_is_sent_that_month_also_if_someth
     assert await service.prepare(HOUSEHOLD, moment) is None
     assert await service.households_due(moment) == []
     world.packs = [_pack(ROAST)]
-    assert await service.prepare(HOUSEHOLD, moment + timedelta(hours=5)) is None
+    assert await service.prepare(HOUSEHOLD, local(2027, 1, 3, 12)) is None
 
 
 async def test_the_month_is_that_of_the_oldest_pack_with_something_left():

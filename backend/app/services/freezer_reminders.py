@@ -10,7 +10,8 @@ A run for a household (`prepare`, then `deliver`; app/calendar_worker.py) claims
 at most one push a month, whatever else runs at the same time or after a restart. A crash between the claim and the
 push loses that push. The month is claimed also when there is nothing to suggest or nobody to send to, so nothing that
 turns up later that weekend is sent, and the household is not looked at again.
-A backend that was down at the minute finds the month unclaimed and sends late, until the end of the Sunday.
+A backend that was down at the minute finds the month unclaimed and sends late, but only from 10:00 up to 20:00 that
+Saturday or Sunday, so never at night. After that the month is skipped.
 """
 
 from __future__ import annotations
@@ -40,6 +41,8 @@ STOCKHOLM = ZoneInfo("Europe/Stockholm")
 # The minutes a household's can be: 10:00 is the first and 15:59 the last.
 OPENS = time(10, 0)
 MINUTES = 6 * 60
+# A late push is sent from OPENS up to this, on the Saturday and the Sunday.
+CLOSES = time(20, 0)
 SATURDAY = 5
 
 # The push service may hold it for a day, and it can wait until the phone is awake anyway.
@@ -70,11 +73,12 @@ def _utc(day: date, at: time) -> datetime:
 
 
 def open_month(now: datetime) -> date | None:
-    """The month (its first day) whose reminders can be sent at `now`: from 10:00 on its first Saturday until the end of
-    that Sunday, Swedish time. None at any other time, which is how the worker knows there is nothing to do."""
-    month = now.astimezone(STOCKHOLM).date().replace(day=1)
-    saturday = _first_saturday(month)
-    return month if _utc(saturday, OPENS) <= now < _utc(saturday + timedelta(days=2), time(0)) else None
+    """The month (its first day) whose reminders can be sent at `now`: from 10:00 up to 20:00 Swedish time on its first
+    Saturday and the Sunday after. None at any other time, which is how the worker knows there is nothing to do."""
+    local = now.astimezone(STOCKHOLM)
+    month = local.date().replace(day=1)
+    weekend_day = (local.date() - _first_saturday(month)).days in (0, 1)
+    return month if weekend_day and OPENS <= local.time() < CLOSES else None
 
 
 def moment_of(household_id: str, month: date) -> datetime:

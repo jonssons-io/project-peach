@@ -275,7 +275,7 @@ def test_it_goes_by_the_recipes_and_packs_as_they_are_when_it_is_sent(kitchen):
     roast, salmon = kitchen.ingredient("Högrev"), kitchen.ingredient("Lax", pack=False)
     kitchen.member("anna")
     kitchen.recipe("Kalops", roast)
-    late, sender = datetime(2031, 7, 6, 23, 59, tzinfo=STOCKHOLM), _RecordingSender()  # the Sunday, one minute left
+    late, sender = datetime(2031, 7, 6, 19, 59, tzinfo=STOCKHOLM), _RecordingSender()  # the Sunday, one minute left
     kitchen.post("/api/v1/freezer-packs", {"ingredientId": salmon, "size": 400})
 
     _on_the_stack(lambda factory: _run(factory, kitchen, sender, late))
@@ -291,15 +291,16 @@ def test_nothing_is_sent_after_the_weekend_or_for_a_month_with_nothing_to_sugges
     # Nothing in the freezer at its minute. A pack added later that weekend waits for the next month.
     _on_the_stack(lambda factory: _run(factory, kitchen, sender, moment))
     kitchen.ingredient("Högrev")
-    _on_the_stack(lambda factory: _run(factory, kitchen, sender, moment + timedelta(hours=9)))
+    _on_the_stack(lambda factory: _run(factory, kitchen, sender, datetime(2031, 7, 6, 12, tzinfo=STOCKHOLM)))
     assert sender.sent == []
 
     # The backend was down the whole first weekend of the next month: that month is skipped.
-    monday = datetime(2031, 8, 4, tzinfo=STOCKHOLM)
-    assert _on_the_stack(lambda factory: _run(factory, kitchen, sender, monday)) is None
+    # It isn't claimed or sent at night either, and is still there to send at 10:00 on the Sunday.
+    sunday = datetime(2031, 8, 3, tzinfo=STOCKHOLM)
+    for closed in (sunday.replace(hour=3), sunday.replace(hour=20), sunday + timedelta(days=1, hours=12)):
+        assert _on_the_stack(lambda factory, now=closed: _run(factory, kitchen, sender, now)) is None
     assert sender.sent == [] and _claims(kitchen.org_id, date(2031, 8, 1)) == 0
-    sunday = monday - timedelta(seconds=1)
-    assert _on_the_stack(lambda factory: _run(factory, kitchen, sender, sunday)) is not None
+    assert _on_the_stack(lambda factory: _run(factory, kitchen, sender, sunday.replace(hour=10))) is not None
     assert len(sender.sent) == 1
 
 
