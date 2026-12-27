@@ -26,7 +26,7 @@ import {
   sideRef
 } from '@/features/recipes/sides'
 import type { Plan, PlanDay, PlanDinner } from '../api'
-import { sidesWithoutCooking } from '../no-cooking'
+import { sideNeedsCooking, sidesWithoutCooking } from '../no-cooking'
 
 /** A side of a day; `leftovers` left out is false. */
 export type DaySide = SideRef & {
@@ -436,19 +436,21 @@ export function serveSides(
       dinner.servings -
       (dinner.extra?.use === 'freezer' ? dinner.extra.servings : 0) -
       eaters.reduce((sum, d) => sum + (d.dinner?.servings ?? 0), 0)
-    setAmounts(dinner, own, eaters, recipeOf(dinner.recipeId))
+    setAmounts(dinner, own, eaters, recipeOf(dinner.recipeId), recipes)
   }
 }
 
 /**
  * Works out how much of each side a dinner has: for its `own` servings and
- * those of each leftovers day (`eaters`) that eats the side as leftovers.
+ * those of each leftovers day (`eaters`) that eats the side as leftovers. Also
+ * says whether the day has to cook it (#413).
  */
 function setAmounts(
   dinner: PlanDinner,
   own: number,
   eaters: Day[],
-  recipe: Recipe | undefined
+  recipe: Recipe | undefined,
+  recipes: Recipe[]
 ): void {
   const before = dinner.sides
   dinner.sides = before.flatMap((has) => {
@@ -460,7 +462,10 @@ function setAmounts(
       )
       .reduce((sum, d) => sum + (d.dinner?.servings ?? 0), own)
     return [
-      planSide(side, recipe, servings, has.leftovers)
+      {
+        ...planSide(side, recipe, servings, has.leftovers),
+        needsCooking: !has.leftovers && sideNeedsCooking(side, recipes)
+      }
     ]
   })
   const gone = waiting.get(before)
@@ -491,7 +496,8 @@ export function cookedFor<D extends Day>(
     dinner,
     day.dinner.servings,
     eaters,
-    recipes.find((r) => r.id === dinner.recipeId)
+    recipes.find((r) => r.id === dinner.recipeId),
+    recipes
   )
   return {
     ...day,

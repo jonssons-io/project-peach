@@ -107,7 +107,9 @@ async function jerkPork(household: Household, mashMinutes = 30) {
     ...side(name),
     always: true,
     servings,
-    leftovers
+    leftovers,
+    // Both side recipes take time (#413).
+    needsCooking: !leftovers
   })
   const tomorrowNow = async () =>
     (await household.send('GET', '/api/v1/plans/current')).body.active.days[1]
