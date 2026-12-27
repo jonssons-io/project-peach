@@ -103,7 +103,7 @@ class Freezer:
             "mainProteinIngredientId": self.ingredients["Fläskfilé"] if "Fläskfilé" in lines else None,
             "emoji": None,
             "isSide": is_side,
-            "sides": [] if side is None else [{"kind": "recipe", "recipeId": self.recipes[side]}],
+            "sides": [] if side is None else [{"kind": "recipe", "recipeId": self.recipes[side], "always": False}],
         }
         self.recipes[name] = self._post("/api/v1/recipes", body)["id"]
 

@@ -124,9 +124,9 @@ def test_a_limited_time_day_no_recipe_fits_eats_the_oldest_box_that_covers_it(cl
     assert freezer_day["recipeName"] == "Lasagne"
     assert freezer_day["servings"] == 4
     assert [portion["mealId"] for portion in freezer_day["fromFreezer"]] == [older]
-    assert (freezer_day["packs"], freezer_day["side"], freezer_day["extra"], freezer_day["leftoversOf"]) == (
+    assert (freezer_day["packs"], freezer_day["sides"], freezer_day["extra"], freezer_day["leftoversOf"]) == (
         [],
-        None,
+        [],
         None,
         None,
     )

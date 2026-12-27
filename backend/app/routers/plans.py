@@ -14,7 +14,6 @@ from app.generated.models import (
     PlanDay,
     PlanDayDinnerInput,
     PlanDayExtraInput,
-    PlanDaySideInput,
     PlanDaySidesInput,
     PlanDayWithUnusedBought,
     PlanInput,
@@ -92,15 +91,6 @@ async def set_plan_day_sides(
         day.isoformat(),
         len(body.sides),
     )
-    return attach(PlanWithUnusedBought, plan, unused)
-
-
-@router.put("/{planId}/days/{date}/side", operation_id="setPlanDaySide", response_model=PlanWithUnusedBought)
-async def set_plan_day_side(
-    plan_id: PlanId, day: PlanDate, body: PlanDaySideInput, household: CurrentHousehold, service: Service
-) -> PlanWithUnusedBought:
-    plan, unused = await service.watched(household.id, lambda: service.set_side(household, plan_id, day, body))
-    logger.info("setPlanDaySide | household=%s id=%s date=%s", household.id, plan_id, day.isoformat())
     return attach(PlanWithUnusedBought, plan, unused)
 
 

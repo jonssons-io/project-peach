@@ -153,7 +153,6 @@ def test_create_plan_uses_the_saved_settings_and_looks_back_into_earlier_plans(
                 "recipeId": str(PORK_ID),
                 "recipeName": "Fläskfilé",
                 "servings": 6,
-                "side": None,
                 "sides": [],
                 "leftoversOf": None,
                 "fromFreezer": [],
@@ -389,7 +388,6 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                         "recipeId": None,
                         "recipeName": "Gammal gryta",
                         "servings": 4,
-                        "side": None,
                         "sides": [],
                         "leftoversOf": None,
                         "fromFreezer": [],
@@ -415,7 +413,6 @@ def test_get_current_plans_returns_the_active_plan_and_the_draft(
                         "recipeId": str(PORK_ID),
                         "recipeName": "Fläskfilé",
                         "servings": 4,
-                        "side": None,
                         "sides": [],
                         "leftoversOf": None,
                         "fromFreezer": [],
@@ -566,7 +563,7 @@ RICE_ID = uuid.UUID("00000000-0000-4000-8000-0000000000b2")
 COLESLAW_ID = uuid.UUID("00000000-0000-4000-8000-0000000000c1")
 BROCCOLI = IngredientSideFields(ingredient_id=BROCCOLI_ID)
 COLESLAW = RecipeSideFields(recipe_id=COLESLAW_ID)
-SIDE_PATH = f"/api/v1/plans/{PLAN_ID}/days/2026-12-14/side"
+SIDES_PATH = f"/api/v1/plans/{PLAN_ID}/days/2026-12-14/sides"
 
 
 def _one(side) -> tuple:
@@ -590,10 +587,17 @@ def test_create_plan_gives_each_dinner_one_of_its_sides(client, mock_recipe_repo
     )
 
     assert resp.status_code == 201, resp.text
-    side = resp.json()["days"][0]["dinner"]["side"]
-    assert side in (
-        {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)},
-        {"kind": "recipe", "recipeId": str(COLESLAW_ID)},
+    assert resp.json()["days"][0]["dinner"]["sides"] in (
+        [
+            {
+                "kind": "ingredient",
+                "ingredientId": str(BROCCOLI_ID),
+                "always": False,
+                "amount": None,
+                "leftovers": False,
+            }
+        ],
+        [{"kind": "recipe", "recipeId": str(COLESLAW_ID), "always": False, "servings": 4.0, "leftovers": False}],
     )
 
 
@@ -631,7 +635,7 @@ def _main_with_sides(mock_recipe_repository, *sides):
         ({"kind": "recipe", "recipeId": str(COLESLAW_ID)}, COLESLAW),
     ],
 )
-def test_set_side_stores_one_of_the_recipes_sides(
+def test_set_sides_stores_one_of_the_recipes_sides(
     client,
     mock_plan_repository,
     mock_recipe_repository,
@@ -647,7 +651,7 @@ def test_set_side_stores_one_of_the_recipes_sides(
     mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: locked(recipe_id)
     mock_ingredient_repository.get_locked.return_value = MagicMock()
 
-    resp = client.put(SIDE_PATH, json={"side": body}, headers=local_auth_header)
+    resp = client.put(SIDES_PATH, json={"sides": [body]}, headers=local_auth_header)
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["id"] == str(PLAN_ID)
@@ -655,7 +659,7 @@ def test_set_side_stores_one_of_the_recipes_sides(
     calendar_sync.wake.assert_called_once_with(local_org_id)  # the side is in the day's calendar entry
 
 
-def test_set_side_locks_the_plans_then_the_recipe_then_the_side_before_writing(
+def test_set_sides_locks_the_plans_then_the_recipe_then_the_side_before_writing(
     client, mock_plan_repository, mock_recipe_repository, local_auth_header, local_org_id
 ):
     _side_plan(mock_plan_repository)
@@ -667,7 +671,7 @@ def test_set_side_locks_the_plans_then_the_recipe_then_the_side_before_writing(
     calls.attach_mock(mock_plan_repository.set_sides, "set_sides")
 
     resp = client.put(
-        SIDE_PATH, json={"side": {"kind": "recipe", "recipeId": str(COLESLAW_ID)}}, headers=local_auth_header
+        SIDES_PATH, json={"sides": [{"kind": "recipe", "recipeId": str(COLESLAW_ID)}]}, headers=local_auth_header
     )
 
     assert resp.status_code == 200, resp.text
@@ -680,20 +684,20 @@ def test_set_side_locks_the_plans_then_the_recipe_then_the_side_before_writing(
     ]
 
 
-def test_set_side_to_null_removes_it(
+def test_set_sides_to_none_removes_them(
     client, mock_plan_repository, mock_recipe_repository, local_auth_header, local_org_id
 ):
     _side_plan(mock_plan_repository, side=BROCCOLI)
     _main_with_sides(mock_recipe_repository, BROCCOLI)
     mock_recipe_repository.get_locked.return_value = locked(PORK_ID)
 
-    resp = client.put(SIDE_PATH, json={"side": None}, headers=local_auth_header)
+    resp = client.put(SIDES_PATH, json={"sides": []}, headers=local_auth_header)
 
     assert resp.status_code == 200, resp.text
     mock_plan_repository.set_sides.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), [])
 
 
-def test_set_side_to_the_current_one_writes_nothing(
+def test_set_sides_to_the_current_one_writes_nothing(
     client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header, calendar_sync
 ):
     _side_plan(mock_plan_repository, side=BROCCOLI)
@@ -702,11 +706,15 @@ def test_set_side_to_the_current_one_writes_nothing(
     mock_ingredient_repository.get_locked.return_value = MagicMock()
 
     resp = client.put(
-        SIDE_PATH, json={"side": {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}}, headers=local_auth_header
+        SIDES_PATH,
+        json={"sides": [{"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}]},
+        headers=local_auth_header,
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["days"][1]["dinner"]["side"] == {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
+    assert resp.json()["days"][1]["dinner"]["sides"] == [
+        {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID), "always": False, "amount": None, "leftovers": False}
+    ]
     mock_plan_repository.set_sides.assert_not_awaited()
     calendar_sync.wake.assert_not_called()
 
@@ -720,7 +728,7 @@ def test_set_side_to_the_current_one_writes_nothing(
         {"kind": "recipe", "recipeId": str(uuid.uuid4())},
     ],
 )
-def test_set_side_that_isnt_one_of_the_recipes_sides_is_422(
+def test_set_sides_that_isnt_one_of_the_recipes_sides_is_422(
     client, mock_plan_repository, mock_recipe_repository, mock_ingredient_repository, local_auth_header, body
 ):
     _side_plan(mock_plan_repository)
@@ -730,10 +738,10 @@ def test_set_side_that_isnt_one_of_the_recipes_sides_is_422(
     )
     mock_ingredient_repository.get_locked.return_value = MagicMock()
 
-    resp = client.put(SIDE_PATH, json={"side": body}, headers=local_auth_header)
+    resp = client.put(SIDES_PATH, json={"sides": [body]}, headers=local_auth_header)
 
     assert resp.status_code == 422
-    assert resp.json()["detail"] == "side is not one of the preferred sides of Fläskfilé."
+    assert resp.json()["detail"] == "sides[0] is not one of the sides of Fläskfilé."
     mock_plan_repository.set_sides.assert_not_awaited()
 
 
@@ -744,41 +752,41 @@ def test_set_side_that_isnt_one_of_the_recipes_sides_is_422(
         ("2026-12-15", "2026-12-15 has no dinner, so it has no side."),
     ],
 )
-def test_set_side_on_a_past_day_or_a_day_without_dinner_is_422(
+def test_set_sides_on_a_past_day_or_a_day_without_dinner_is_422(
     client, mock_plan_repository, mock_recipe_repository, local_auth_header, date_, detail
 ):
     _side_plan(mock_plan_repository)
     mock_recipe_repository.get_locked.return_value = locked(PORK_ID)
 
-    resp = client.put(f"/api/v1/plans/{PLAN_ID}/days/{date_}/side", json={"side": None}, headers=local_auth_header)
+    resp = client.put(f"/api/v1/plans/{PLAN_ID}/days/{date_}/sides", json={"sides": []}, headers=local_auth_header)
 
     assert resp.status_code == 422
     assert resp.json()["detail"] == detail
     mock_plan_repository.set_sides.assert_not_awaited()
 
 
-def test_set_side_when_the_recipe_was_deleted_meanwhile_is_422(
+def test_set_sides_when_the_recipe_was_deleted_meanwhile_is_422(
     client, mock_plan_repository, mock_recipe_repository, local_auth_header
 ):
     _side_plan(mock_plan_repository)
 
-    resp = client.put(SIDE_PATH, json={"side": None}, headers=local_auth_header)
+    resp = client.put(SIDES_PATH, json={"sides": []}, headers=local_auth_header)
 
     assert resp.status_code == 422
     assert resp.json()["detail"] == "2026-12-14 has no dinner, so it has no side."
 
 
-def test_set_side_on_an_unknown_plan_is_404(client, local_auth_header):
-    resp = client.put(SIDE_PATH, json={"side": None}, headers=local_auth_header)
+def test_set_sides_on_an_unknown_plan_is_404(client, local_auth_header):
+    resp = client.put(SIDES_PATH, json={"sides": []}, headers=local_auth_header)
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Plan not found."
 
 
-def test_set_side_on_a_date_outside_the_plan_is_404(client, mock_plan_repository, local_auth_header):
+def test_set_sides_on_a_date_outside_the_plan_is_404(client, mock_plan_repository, local_auth_header):
     _side_plan(mock_plan_repository)
 
-    resp = client.put(f"/api/v1/plans/{PLAN_ID}/days/2026-12-20/side", json={"side": None}, headers=local_auth_header)
+    resp = client.put(f"/api/v1/plans/{PLAN_ID}/days/2026-12-20/sides", json={"sides": []}, headers=local_auth_header)
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "The plan has no day 2026-12-20: it runs from 2026-12-13 to 2026-12-15."
@@ -787,15 +795,15 @@ def test_set_side_on_a_date_outside_the_plan_is_404(client, mock_plan_repository
 @pytest.mark.parametrize(
     ("path", "body"),
     [
-        (f"/api/v1/plans/{PLAN_ID}/days/1765670400/side", {"side": None}),
-        (f"/api/v1/plans/{PLAN_ID}/days/2026-13-01/side", {"side": None}),
-        ("/api/v1/plans/not-a-uuid/days/2026-12-14/side", {"side": None}),
-        (SIDE_PATH, {}),
-        (SIDE_PATH, {"side": {"kind": "vegetable", "ingredientId": str(BROCCOLI_ID)}}),
-        (SIDE_PATH, {"side": {"kind": "recipe", "ingredientId": str(BROCCOLI_ID)}}),
+        (f"/api/v1/plans/{PLAN_ID}/days/1765670400/sides", {"sides": []}),
+        (f"/api/v1/plans/{PLAN_ID}/days/2026-13-01/sides", {"sides": []}),
+        ("/api/v1/plans/not-a-uuid/days/2026-12-14/sides", {"sides": []}),
+        (SIDES_PATH, {}),
+        (SIDES_PATH, {"sides": [{"kind": "vegetable", "ingredientId": str(BROCCOLI_ID)}]}),
+        (SIDES_PATH, {"sides": [{"kind": "recipe", "ingredientId": str(BROCCOLI_ID)}]}),
     ],
 )
-def test_set_side_with_a_malformed_request_is_422(client, mock_plan_repository, local_auth_header, path, body):
+def test_set_sides_with_a_malformed_request_is_422(client, mock_plan_repository, local_auth_header, path, body):
     resp = client.put(path, json=body, headers=local_auth_header)
 
     assert resp.status_code == 422
@@ -804,7 +812,6 @@ def test_set_side_with_a_malformed_request_is_422(client, mock_plan_repository, 
 
 # ───────── Several sides (#337) ─────────
 
-SIDES_PATH = f"{SIDE_PATH}s"
 MASH_ID = uuid.UUID("00000000-0000-4000-8000-0000000000c2")
 RICE = IngredientSideFields(ingredient_id=RICE_ID)
 MASH = RecipeSideFields(recipe_id=MASH_ID)
@@ -861,7 +868,6 @@ def test_a_dinner_shows_every_side_with_what_the_day_makes_of_it(client, local_a
         {**_ref(COLESLAW), "always": True, "servings": 10.0, "leftovers": False},
         {**_ref(BROCCOLI), "always": False, "amount": 800.0, "leftovers": False},
     ]
-    assert dinner["side"] == _ref(BROCCOLI)
 
 
 def test_what_a_day_makes_can_be_fractional_and_a_side_without_an_amount_has_none(client, local_auth_header, jerk_pork):
@@ -875,15 +881,6 @@ def test_what_a_day_makes_can_be_fractional_and_a_side_without_an_amount_has_non
         {**_ref(COLESLAW), "always": True, "servings": 6.6667, "leftovers": False},
         {**_ref(RICE), "always": False, "amount": None, "leftovers": False},
     ]
-
-
-def test_side_is_null_on_a_dinner_with_only_always_served_sides(client, local_auth_header, jerk_pork):
-    jerk_pork(COLESLAW)
-
-    dinner = _day_14(client.put(SIDES_PATH, json={"sides": [_ref(COLESLAW)]}, headers=local_auth_header).json())
-
-    assert len(dinner["sides"]) == 1
-    assert dinner["side"] is None
 
 
 @pytest.mark.parametrize(
@@ -949,28 +946,6 @@ def test_set_sides_that_break_the_rules_are_422(
     assert resp.status_code == 422
     assert resp.json()["detail"] == detail
     mock_plan_repository.set_sides.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    ("now", "side", "sides"),
-    [
-        ((MASH, COLESLAW, BROCCOLI), None, [MASH, COLESLAW]),
-        ((MASH, COLESLAW, BROCCOLI), RICE, [MASH, COLESLAW, RICE]),
-        # An always served side the household removed isn't put back by a change of the varied one, only by itself.
-        ((MASH, BROCCOLI), RICE, [MASH, RICE]),
-        ((MASH, BROCCOLI), COLESLAW, [MASH, BROCCOLI, COLESLAW]),
-        ((BROCCOLI, RICE), None, []),
-    ],
-)
-def test_the_deprecated_set_side_changes_only_the_varied_side(
-    client, mock_plan_repository, local_auth_header, local_org_id, jerk_pork, now, side, sides
-):
-    jerk_pork(*now)
-
-    resp = client.put(SIDE_PATH, json={"side": side and _ref(side)}, headers=local_auth_header)
-
-    assert resp.status_code == 200, resp.text
-    mock_plan_repository.set_sides.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14), sides)
 
 
 def test_set_dinner_gives_the_always_served_sides_and_drops_one_deleted_meanwhile(
@@ -1404,7 +1379,9 @@ def test_set_dinner_to_the_recipe_the_day_has_changes_nothing(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["days"][1]["dinner"]["side"] == {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
+    assert resp.json()["days"][1]["dinner"]["sides"] == [
+        {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID), "always": False, "amount": None, "leftovers": False}
+    ]
     mock_plan_repository.save_days.assert_not_awaited()
     calendar_sync.wake.assert_not_called()
 

@@ -101,7 +101,7 @@ class Kitchen:
                 "mainProteinIngredientId": None,
                 "emoji": None,
                 "isSide": is_side,
-                "sides": [] if side is None else [{"kind": "recipe", "recipeId": self.recipes[side]}],
+                "sides": [] if side is None else [{"kind": "recipe", "recipeId": self.recipes[side], "always": False}],
             },
         )["id"]
 

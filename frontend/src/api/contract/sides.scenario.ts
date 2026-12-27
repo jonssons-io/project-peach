@@ -121,6 +121,56 @@ behaviour('Several sides', () => {
   })
 
   scenario(
+    'a side without always, or a plain side without an amount, is refused',
+    async (household) => {
+      const { k, sides } = await jerkPork(household)
+      const path = `/api/v1/recipes/${k.recipes['Jerk Pork']}`
+      const { id: _, ...body } = (await household.send('GET', path)).body
+      const save = (side: Record<string, unknown>) =>
+        household.send('PUT', path, {
+          ...body,
+          sides: [
+            side
+          ]
+        })
+      const plain = ingredient(k, 'Vitkål')
+
+      const refused = [
+        await save({
+          ...plain,
+          amount: 100
+        }),
+        await save({
+          ...recipe(k, 'Coleslaw'),
+          servings: 5
+        }),
+        await save({
+          ...plain,
+          always: true
+        })
+      ]
+
+      expect(refused.map((answer) => answer.status)).toEqual([
+        422,
+        422,
+        422
+      ])
+      // Nothing was saved, and the same side with both is.
+      expect((await household.send('GET', path)).body.sides).toEqual(sides)
+      const whole = {
+        ...plain,
+        always: true,
+        amount: 100
+      }
+      const saved = await save(whole)
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+      expect(saved.body.sides).toEqual([
+        whole
+      ])
+    }
+  )
+
+  scenario(
     'a planned dinner has every always side and one varied, scaled to its servings',
     async (household) => {
       const { k, setSides } = await jerkPork(household)

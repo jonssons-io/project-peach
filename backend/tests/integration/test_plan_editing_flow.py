@@ -17,7 +17,7 @@ import pytest
 from app.weekdays import WEEKDAYS
 from tests.conftest import mint_local_token
 from tests.integration.live_api_utils import base_url, request
-from tests.integration.test_plans_flow import _put_settings, _query
+from tests.integration.test_plans_flow import _put_settings, _query, _varied_side
 from tests.integration.test_slot_picker_flow import _candidates_path, _plan, _post_event, _waiting_on_a_lock
 from tests.integration.test_slot_picker_flow import kitchen as kitchen  # noqa: F401 (a fixture)
 
@@ -90,10 +90,10 @@ def test_a_swap_moves_the_recipes_with_their_sides_and_the_servings_stay_with_th
     days = _days(resp)
     assert days[stew_day.isoformat()]["dinner"]["recipeName"] == "Soppa"
     assert days[stew_day.isoformat()]["dinner"]["servings"] == 4
-    assert days[stew_day.isoformat()]["dinner"]["side"] is None
+    assert days[stew_day.isoformat()]["dinner"]["sides"] == []
     assert days[soup_day.isoformat()]["dinner"]["recipeName"] == "Fläskgryta"
     assert days[soup_day.isoformat()]["dinner"]["servings"] == 6
-    assert days[soup_day.isoformat()]["dinner"]["side"] == kitchen.side("Broccoli")
+    assert _varied_side(days[soup_day.isoformat()]["dinner"]) == kitchen.side("Broccoli")
     assert _active(client, headers) == days
 
 

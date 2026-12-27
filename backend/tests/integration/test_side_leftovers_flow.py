@@ -158,16 +158,9 @@ def test_what_a_day_cant_have_is_422_and_changes_nothing(jerk, today):
         jerk.put_sides(plan, tomorrow, {**mash, "leftovers": True}),
         jerk.put_sides(plan, tomorrow, slaw, slaw),
         jerk.put_sides(plan, tomorrow, jerk.side("Lök")),
-        request(
-            jerk.client,
-            "PUT",
-            f"/api/v1/plans/{plan['id']}/days/{tomorrow.isoformat()}/side",
-            headers=jerk.headers,
-            json={"side": None},
-        ),
     ]
 
-    assert [resp.status_code for resp in refused] == [422] * 5
+    assert [resp.status_code for resp in refused] == [422] * 4
     assert jerk.current() == {key: value for key, value in without_mash.items() if key != "unusedBought"}
 
 

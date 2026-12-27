@@ -10,6 +10,7 @@ import pytest
 
 from tests.conftest import mint_local_token
 from tests.integration.live_api_utils import base_url, request
+from tests.integration.test_plans_flow import _query
 
 IN_NO_RECIPE = {"sides": []}
 
@@ -124,9 +125,14 @@ def test_every_way_an_ingredient_is_used_or_not(kitchen):
             _as_side(varied),
             kitchen.plain("Broccoli", always=True, amount=400),
             kitchen.plain("Ris", always=False, amount=300),
-            # Sent without `always`, a new plain side may have no amount.
-            kitchen.plain("Bröd"),
+            kitchen.plain("Bröd", always=False, amount=100),
         ),
+    )
+    # Stored without an amount, as sides from before they had one can be. No save can leave it out any more.
+    _query(
+        "UPDATE recipe_sides SET amount = NULL WHERE recipe_id = $1 AND ingredient_id = $2",
+        uuid.UUID(main["id"]),
+        uuid.UUID(kitchen.ingredients["Bröd"]),
     )
 
     assert main["unused"] is False

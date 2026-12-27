@@ -18,7 +18,15 @@ from app.weekdays import WEEKDAYS
 from tests.conftest import mint_local_token
 from tests.integration.live_api_utils import base_url, request
 from tests.integration.test_plan_sides_flow import Kitchen
-from tests.integration.test_plans_flow import _active_plan, _period, _protein, _put_settings, _query, _serve
+from tests.integration.test_plans_flow import (
+    _active_plan,
+    _period,
+    _protein,
+    _put_settings,
+    _query,
+    _serve,
+    _varied_side,
+)
 
 
 @pytest.fixture
@@ -251,7 +259,6 @@ def test_a_rule_breaking_recipe_is_placed_on_a_flagged_day_and_clears_the_flag(c
             "recipeId": kitchen.recipes["Kräftor"],
             "recipeName": "Kräftor",
             "servings": 6,
-            "side": None,
             "sides": [],
             "leftoversOf": None,
             "fromFreezer": [],
@@ -280,14 +287,14 @@ def test_a_placed_recipe_replaces_the_dinner_and_gets_a_side_the_plan_already_ne
 
     assert resp.status_code == 200, resp.text
     dinner = resp.json()["days"][1]["dinner"]
-    assert (dinner["recipeName"], dinner["side"]) == ("Soppa", kitchen.side("Broccoli"))
+    assert (dinner["recipeName"], _varied_side(dinner)) == ("Soppa", kitchen.side("Broccoli"))
 
     # The household removes the side, and placing the same recipe again changes nothing.
-    side_path = f"/api/v1/plans/{plan_id}/days/{today.isoformat()}/side"
-    assert request(client, "PUT", side_path, headers=headers, json={"side": None}).status_code == 200
+    sides_path = f"/api/v1/plans/{plan_id}/days/{today.isoformat()}/sides"
+    assert request(client, "PUT", sides_path, headers=headers, json={"sides": []}).status_code == 200
     again = _place(client, headers, plan_id, today, kitchen.recipes["Soppa"])
     assert again.status_code == 200, again.text
-    assert again.json()["days"][1]["dinner"]["side"] is None
+    assert again.json()["days"][1]["dinner"]["sides"] == []
 
 
 def test_a_recipe_is_placed_on_a_day_of_the_draft(client, household, today):
@@ -453,7 +460,7 @@ def test_two_members_placing_on_the_same_day_at_once_take_turns(client, househol
 
     assert [resp.status_code for resp in responses] == [200, 200], [resp.text for resp in responses]
     day = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"]["days"][1]
-    assert (day["dinner"]["recipeId"], day["dinner"]["recipeName"], day["dinner"]["side"]) in (
+    assert (day["dinner"]["recipeId"], day["dinner"]["recipeName"], _varied_side(day["dinner"])) in (
         (soup, "Soppa", kitchen.side("Broccoli")),
         (stew, "Fläskgryta", kitchen.side("Broccoli")),
     )

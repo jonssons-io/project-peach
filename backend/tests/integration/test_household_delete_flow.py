@@ -199,8 +199,8 @@ def _fill(client, headers, org_id: str) -> None:
             "emoji": None,
             "isSide": False,
             "sides": [
-                {"kind": "recipe", "recipeId": side.json()["id"]},
-                {"kind": "ingredient", "ingredientId": bacon_id},
+                {"kind": "recipe", "recipeId": side.json()["id"], "always": False},
+                {"kind": "ingredient", "ingredientId": bacon_id, "always": False, "amount": 100},
             ],
         },
     )

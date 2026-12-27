@@ -586,16 +586,20 @@ def _put(client, headers, recipe: dict, **changes) -> httpx.Response:
 
 
 def _ingredient_side(ingredient: dict) -> dict:
-    return {"kind": "ingredient", "ingredientId": ingredient["id"]}
+    return {"kind": "ingredient", "ingredientId": ingredient["id"], "always": False, "amount": 300}
 
 
 def _recipe_side(recipe: dict) -> dict:
-    return {"kind": "recipe", "recipeId": recipe["id"]}
+    return {"kind": "recipe", "recipeId": recipe["id"], "always": False}
+
+
+def _without(side: dict, key: str) -> dict:
+    return {name: value for name, value in side.items() if name != key}
 
 
 def _answered(side: dict) -> dict:
-    """A side sent in the old form, as the API answers it: varied, and with no amount or servings of its own."""
-    return {**side, "always": False, "amount" if side["kind"] == "ingredient" else "servings": None}
+    """A side as the API answers it: a side recipe sent without servings has null, the main's."""
+    return side if side["kind"] == "ingredient" else {**side, "servings": None}
 
 
 def test_a_main_lists_ingredients_and_side_recipes_as_its_sides(client, household):
@@ -646,7 +650,13 @@ def test_sides_that_break_the_rules_are_422(client, household, local_jwt_secret)
         ({"sides": [_recipe_side(main)]}, "sides[0].recipeId is a main, not a side."),
         ({"sides": [_recipe_side(other_side)]}, "sides[0].recipeId is not one of the household's recipes."),
         ({"sides": [_ingredient_side(other_pork)]}, "sides[0].ingredientId is not one of the household's ingredients."),
-        ({"sides": [{"kind": "recipe", "recipeId": str(uuid.uuid4())}]}, "is not one of the household's recipes."),
+        ({"sides": [_recipe_side({"id": str(uuid.uuid4())})]}, "is not one of the household's recipes."),
+        # Whether it is always served, and an ingredient's amount, are required.
+        ({"sides": [_recipe_side(coleslaw) | {"always": None}]}, "sides.0.recipe.always"),
+        ({"sides": [_without(_recipe_side(coleslaw), "always")]}, "sides.0.recipe.always"),
+        ({"sides": [_without(_ingredient_side(broccoli), "always")]}, "sides.0.ingredient.always"),
+        ({"sides": [_ingredient_side(broccoli) | {"amount": None}]}, "sides.0.ingredient.amount"),
+        ({"sides": [_without(_ingredient_side(broccoli), "amount")]}, "sides.0.ingredient.amount"),
     ]
     for changes, detail in cases:
         resp = request(
@@ -718,7 +728,7 @@ def test_a_side_changed_into_a_main_leaves_every_main_and_a_main_becomes_a_side_
 
 
 def test_an_ingredient_used_as_a_side_cannot_be_deleted_but_can_change_unit(client, household):
-    _, headers = household
+    org_id, headers = household
     pork = _ingredient(client, headers, "Fläskfilé")
     broccoli = _ingredient(client, headers, "Broccoli")
     for name in ("Kycklinggryta", "Fläskfilé"):
@@ -729,7 +739,8 @@ def test_an_ingredient_used_as_a_side_cannot_be_deleted_but_can_change_unit(clie
     assert resp.json()["detail"] == "Ingredient is still used by a side of: Fläskfilé, Kycklinggryta."
     assert resp.json()["code"] == "inUse"
 
-    # A side has no amount, so the unit can change.
+    # A side stored before sides had amounts has none, so the unit can change.
+    _fetch("UPDATE recipe_sides SET amount = NULL WHERE household_id = $1", org_id)
     body = {key: value for key, value in broccoli.items() if key != "id"}
     resp = request(
         client, "PUT", f"/api/v1/ingredients/{broccoli['id']}", headers=headers, json={**body, "baseUnit": "pieces"}

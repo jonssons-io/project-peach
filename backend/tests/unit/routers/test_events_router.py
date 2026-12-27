@@ -363,7 +363,6 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
     leftovers = {
         "recipeId": str(RECIPE_ID),
         "recipeName": "Gryta",
-        "side": side,
         "leftoversOf": "2026-12-14",
         "fromFreezer": [],
         "packs": [],
@@ -374,7 +373,6 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             "recipeId": str(RECIPE_ID),
             "recipeName": "Gryta",
             "servings": 12,
-            "side": side,
             "sides": [{**side, "always": False, "amount": 800.0, "leftovers": False}],
             "leftoversOf": None,
             "fromFreezer": [],
@@ -387,7 +385,6 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             "recipeId": str(RECIPE_ID),
             "recipeName": "Lasagne",
             "servings": 3,
-            "side": None,
             "sides": [],
             "leftoversOf": None,
             "fromFreezer": [
@@ -398,28 +395,3 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
         },
         None,
     ]
-
-
-MEAL = EventMeal(id=MEAL_ID, recipe_id=RECIPE_ID, recipe_name="Gryta", servings=3)
-
-
-@pytest.mark.parametrize("source", [{"source_day": TODAY}, {"meal_ids": (MEAL_ID,), "meals": (MEAL,)}])
-def test_the_old_side_of_a_leftovers_or_freezer_day_cant_be_changed(
-    client, local_auth_header, mock_plan_repository, mock_event_repository, source
-):
-    plan = _plan(
-        [
-            PlanDayFields(day=TODAY, dinner=PlanDinnerFields(recipe_id=RECIPE_ID, recipe_name="Gryta", servings=4)),
-            PlanDayFields(day=date(2026, 12, 15), dinner=None, leftovers_servings=4),
-        ]
-    )
-    mock_plan_repository.get = AsyncMock(return_value=plan)
-    mock_event_repository.list_between = AsyncMock(
-        return_value=[stored(day=date(2026, 12, 15), kind="needLeftovers", **source)]
-    )
-
-    resp = client.put(f"/api/v1/plans/{plan.id}/days/2026-12-15/side", headers=local_auth_header, json={"side": None})
-
-    assert resp.status_code == 422
-    assert "leftovers" in resp.json()["detail"]
-    mock_plan_repository.set_sides.assert_not_awaited()

@@ -97,11 +97,11 @@ def no_recipe_exists(mock_recipe_repository):
     mock_recipe_repository.get_locked.return_value = None
 
 
-INGREDIENT_SIDE = {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID), "amount": 400}
-RECIPE_SIDE = {"kind": "recipe", "recipeId": str(COLESLAW_ID)}
+INGREDIENT_SIDE = {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID), "always": False, "amount": 400}
+RECIPE_SIDE = {"kind": "recipe", "recipeId": str(COLESLAW_ID), "always": False}
 ANSWERED_SIDES = [
-    {**INGREDIENT_SIDE, "always": False, "amount": 400.0},
-    {**RECIPE_SIDE, "always": False, "servings": None},
+    INGREDIENT_SIDE,
+    {**RECIPE_SIDE, "servings": None},
 ]
 SIDES = (
     MainSide(IngredientSideFields(ingredient_id=BROCCOLI_ID), amount=Decimal(400)),
@@ -285,7 +285,7 @@ def test_create_recipe_ignores_unknown_fields(client, mock_recipe_repository, lo
         ({"sides": [{"kind": "ingredient", "ingredientId": "ing-broccoli"}]}, "ingredientId"),
         ({"sides": [{"kind": "ingredient", "ingredientId": str(uuid.uuid4())} for _ in range(51)]}, "sides"),
         ({"sides": [{**INGREDIENT_SIDE, "always": "true"}]}, "always"),
-        ({"sides": [{**INGREDIENT_SIDE, "always": None}]}, "sides[0].always must be true or false."),
+        ({"sides": [{**INGREDIENT_SIDE, "always": None}]}, "sides.0.ingredient.always"),
         ({"sides": [{**INGREDIENT_SIDE, "always": True, "amount": 0}]}, "amount"),
         ({"sides": [{**INGREDIENT_SIDE, "always": True, "amount": 100000.5}]}, "amount"),
         ({"sides": [{**RECIPE_SIDE, "always": True, "servings": 0}]}, "servings"),
@@ -707,108 +707,43 @@ def test_a_sides_always_servings_and_amount_are_stored(client, mock_recipe_repos
     mock_recipe_repository.create.assert_awaited_once_with(local_org_id, replace(FIELDS, sides=fields))
 
 
-NO_AMOUNT = {"kind": "ingredient", "ingredientId": str(BROCCOLI_ID)}
-STORED_SIDES = (
-    MainSide(IngredientSideFields(ingredient_id=BROCCOLI_ID), always=True, amount=Decimal(400)),
-    MainSide(RecipeSideFields(recipe_id=COLESLAW_ID), always=True, servings=5),
-)
-
-
-def _put_sides(client, repo, headers, before, sides):
-    repo.get.return_value = stored(sides=before)
-    repo.update.return_value = stored(sides=before)
-    return client.put(f"/api/v1/recipes/{RECIPE_ID}", json=recipe_body(sides=sides), headers=headers)
-
-
-def _saved_sides(repo):
-    return repo.update.await_args.args[2].sides
+def _without(side: dict, key: str) -> dict:
+    return {name: value for name, value in side.items() if name != key}
 
 
 @pytest.mark.parametrize(
-    "sides",
+    ("side", "field"),
     [
-        [NO_AMOUNT, RECIPE_SIDE],
-        # Whatever else an old-form side holds is ignored.
-        [{**NO_AMOUNT, "amount": 7}, {**RECIPE_SIDE, "servings": 1}],
-        # The recipe read and sent back as it was.
-        [{**NO_AMOUNT, "always": True, "amount": 400}, {**RECIPE_SIDE, "always": True, "servings": 5}],
+        (_without(INGREDIENT_SIDE, "always"), "sides.0.ingredient.always"),
+        ({**INGREDIENT_SIDE, "always": None}, "sides.0.ingredient.always"),
+        (_without(RECIPE_SIDE, "always"), "sides.0.recipe.always"),
+        ({**RECIPE_SIDE, "always": None}, "sides.0.recipe.always"),
+        (_without(INGREDIENT_SIDE, "amount"), "sides.0.ingredient.amount"),
+        ({**INGREDIENT_SIDE, "amount": None}, "sides.0.ingredient.amount"),
     ],
 )
-def test_a_save_from_a_client_that_doesnt_know_the_new_fields_keeps_them(
-    client, mock_recipe_repository, local_auth_header, sides
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+def test_every_save_needs_always_and_a_plain_sides_amount(
+    client, mock_recipe_repository, local_auth_header, method, side, field
 ):
-    resp = _put_sides(client, mock_recipe_repository, local_auth_header, STORED_SIDES, sides)
+    """Also when the recipe already has the side stored without an amount, which it may from before sides had one."""
+    mock_recipe_repository.get.return_value = stored(sides=(MainSide(SIDES[0].side), SIDES[1]))
+    path = "/api/v1/recipes" if method == "POST" else f"/api/v1/recipes/{RECIPE_ID}"
 
-    assert resp.status_code == 200, resp.text
-    assert _saved_sides(mock_recipe_repository) == STORED_SIDES
-
-
-def test_a_new_side_recipe_in_the_old_form_is_varied_at_the_mains_servings(
-    client, mock_recipe_repository, local_auth_header
-):
-    resp = _put_sides(client, mock_recipe_repository, local_auth_header, STORED_SIDES[:1], [NO_AMOUNT, RECIPE_SIDE])
-
-    assert resp.status_code == 200, resp.text
-    assert _saved_sides(mock_recipe_repository) == (
-        STORED_SIDES[0],
-        MainSide(RecipeSideFields(recipe_id=COLESLAW_ID)),
-    )
-
-
-@pytest.mark.parametrize("side", [NO_AMOUNT, {**NO_AMOUNT, "always": True, "amount": None}])
-def test_a_plain_side_stored_without_an_amount_may_stay_without_one(
-    client, mock_recipe_repository, local_auth_header, side
-):
-    before = (MainSide(IngredientSideFields(ingredient_id=BROCCOLI_ID)),)
-
-    resp = _put_sides(client, mock_recipe_repository, local_auth_header, before, [side])
-
-    assert resp.status_code == 200, resp.text
-    assert _saved_sides(mock_recipe_repository) == (replace(before[0], always=side.get("always", False)),)
-
-
-@pytest.mark.parametrize(
-    ("before", "side"),
-    [
-        ((), {**NO_AMOUNT, "always": False}),
-        ((), {**NO_AMOUNT, "always": False, "amount": None}),
-        (STORED_SIDES[:1], {**NO_AMOUNT, "always": True}),
-        (STORED_SIDES[:1], {**NO_AMOUNT, "always": True, "amount": None}),
-    ],
-)
-def test_a_plain_side_that_is_new_or_had_an_amount_needs_one(
-    client, mock_recipe_repository, local_auth_header, before, side
-):
-    resp = _put_sides(client, mock_recipe_repository, local_auth_header, before, [side])
+    resp = client.request(method, path, json=recipe_body(sides=[side]), headers=local_auth_header)
 
     assert resp.status_code == 422
-    assert resp.json()["detail"] == (
-        "sides[0].amount is required: how much of the ingredient goes with the recipe's servings."
-    )
+    assert field in resp.json()["detail"]
+    mock_recipe_repository.create.assert_not_awaited()
     mock_recipe_repository.update.assert_not_awaited()
 
 
-@pytest.mark.parametrize("sent", [{}, {"amount": None}, {"amount": 400}])
-def test_a_new_plain_side_in_the_old_form_may_lack_an_amount(
-    client, mock_recipe_repository, local_auth_header, local_org_id, sent
-):
-    amount = Decimal(400) if sent.get("amount") else None
-    fields = (MainSide(IngredientSideFields(ingredient_id=BROCCOLI_ID), amount=amount),)
-    mock_recipe_repository.create.return_value = stored(sides=fields)
+def test_a_side_stored_without_an_amount_is_read_without_one(client, mock_recipe_repository, local_auth_header):
+    mock_recipe_repository.get.return_value = stored(sides=(MainSide(SIDES[0].side),))
 
-    resp = client.post("/api/v1/recipes", json=recipe_body(sides=[NO_AMOUNT | sent]), headers=local_auth_header)
+    resp = client.get(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
 
-    assert resp.status_code == 201, resp.text
-    mock_recipe_repository.create.assert_awaited_once_with(local_org_id, replace(FIELDS, sides=fields))
-
-
-def test_a_new_recipe_needs_an_amount_for_a_plain_side(client, mock_recipe_repository, local_auth_header):
-    resp = client.post(
-        "/api/v1/recipes", json=recipe_body(sides=[{**NO_AMOUNT, "always": True}]), headers=local_auth_header
-    )
-
-    assert resp.status_code == 422
-    mock_recipe_repository.create.assert_not_awaited()
+    assert resp.json()["sides"] == [{**INGREDIENT_SIDE, "amount": None}]
 
 
 def test_create_side_is_stored_as_a_side(client, mock_recipe_repository, local_auth_header, local_org_id):
@@ -847,7 +782,7 @@ def test_create_recipe_with_a_side_recipe_the_household_lacks_is_422(client, moc
 
 
 def test_create_recipe_with_a_main_as_a_side_is_422(client, mock_recipe_repository, local_auth_header):
-    side = {"kind": "recipe", "recipeId": str(MAIN_ID)}
+    side = {"kind": "recipe", "recipeId": str(MAIN_ID), "always": False}
 
     resp = client.post("/api/v1/recipes", json=recipe_body(sides=[RECIPE_SIDE, side]), headers=local_auth_header)
 
@@ -899,7 +834,7 @@ def test_update_recipe_into_a_side_needs_no_sides_in_the_body(
 
 
 def test_update_recipe_that_lists_itself_as_a_side_is_422(client, mock_recipe_repository, local_auth_header):
-    side = {"kind": "recipe", "recipeId": str(RECIPE_ID)}
+    side = {"kind": "recipe", "recipeId": str(RECIPE_ID), "always": False}
 
     resp = client.put(f"/api/v1/recipes/{RECIPE_ID}", json=recipe_body(sides=[side]), headers=local_auth_header)
 
@@ -1026,21 +961,3 @@ def test_favourite_that_is_no_boolean_is_422(client, mock_recipe_repository, loc
 
     assert resp.status_code == 422
     mock_recipe_repository.create.assert_not_awaited()
-
-
-def test_a_save_from_todays_app_keeps_both_the_favourite_and_what_is_stored_of_the_sides(
-    client, mock_recipe_repository, local_auth_header
-):
-    mock_recipe_repository.get_locked.side_effect = lambda household_id, recipe_id, for_change: LockedRecipe(
-        id=recipe_id, name="Recept", is_side=recipe_id == COLESLAW_ID, freezable=False, favourite=True
-    )
-    mock_recipe_repository.get.return_value = stored(favourite=True, sides=STORED_SIDES)
-    mock_recipe_repository.update.return_value = stored(favourite=True, sides=STORED_SIDES)
-    body = recipe_body(sides=[NO_AMOUNT, RECIPE_SIDE])
-    del body["favourite"]
-
-    resp = client.put(f"/api/v1/recipes/{RECIPE_ID}", json=body, headers=local_auth_header)
-
-    assert resp.status_code == 200, resp.text
-    saved = mock_recipe_repository.update.await_args.args[2]
-    assert (saved.favourite, saved.sides) == (True, STORED_SIDES)

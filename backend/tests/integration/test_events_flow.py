@@ -15,6 +15,7 @@ import pytest
 
 from tests.conftest import mint_local_token
 from tests.integration.live_api_utils import base_url, request, stash_worker_held
+from tests.integration.test_plans_flow import _varied_side
 
 EVENTS = "/api/v1/events"
 
@@ -325,7 +326,7 @@ def test_the_planner_follows_the_events(client, household, today):
     _add(client, headers, _event(d[4], "needLeftovers", source=_from_day(d[2])))
 
     dinners = _dinners(_plan(client, headers, d[0], d[5]))
-    fresh = {"side": None, "sides": [], "leftoversOf": None, "fromFreezer": [], "packs": [], "extra": None}
+    fresh = {"sides": [], "leftoversOf": None, "fromFreezer": [], "packs": [], "extra": None}
     assert dinners[d[0].isoformat()] == {
         "recipeId": recipes["Snabbpasta"],
         "recipeName": "Snabbpasta",
@@ -345,7 +346,6 @@ def test_the_planner_follows_the_events(client, household, today):
             "recipeId": recipes["Kräftor"],
             "recipeName": "Kräftor",
             "servings": servings,
-            "side": None,
             "sides": [],
             "leftoversOf": d[2].isoformat(),
             "fromFreezer": [],
@@ -377,7 +377,6 @@ def test_a_freezer_day_eats_its_reserved_meals(client, household, today):
         "recipeId": recipes["Soppa"],
         "recipeName": "Soppa",
         "servings": 5,
-        "side": None,
         "sides": [],
         "leftoversOf": None,
         "fromFreezer": [
@@ -525,7 +524,11 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_make_their_own_sid
     )
     assert broccoli.status_code == 201, broccoli.text
     side = {"kind": "ingredient", "ingredientId": broccoli.json()["id"]}
-    recipes = _recipes(client, headers, {"Gryta": {"cookingMinutes": 60, "freezable": True, "sides": [side]}})
+    recipes = _recipes(
+        client,
+        headers,
+        {"Gryta": {"cookingMinutes": 60, "freezable": True, "sides": [{**side, "always": False, "amount": 400}]}},
+    )
     _recipes(client, headers, {"Kräftor": {"specialTags": ["Kräftskiva"], "cookingMinutes": 45}})
     meal = _meal(client, headers, recipes["Gryta"], 2)
     d = [today + timedelta(days=offset) for offset in range(5)]
@@ -537,20 +540,20 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_make_their_own_sid
 
     plan = _plan(client, headers, d[0], d[4])
     days = {day["date"]: day for day in plan["days"]}
-    assert days[d[0].isoformat()]["dinner"]["side"] == side
+    own = [{**side, "always": False, "amount": 400, "leftovers": False}]
+    assert days[d[0].isoformat()]["dinner"]["sides"] == own
     # The leftovers day and the freezer day make the side themselves: a plain ingredient isn't eaten as leftovers.
     assert days[d[1].isoformat()]["dinner"] == {
         "recipeId": recipes["Gryta"],
         "recipeName": "Gryta",
         "servings": 4,
-        "side": side,
-        "sides": [{**side, "always": False, "amount": None, "leftovers": False}],
+        "sides": own,
         "leftoversOf": d[0].isoformat(),
         "fromFreezer": [],
         "packs": [],
         "extra": None,
     }
-    assert days[d[2].isoformat()]["dinner"]["side"] == side
+    assert _varied_side(days[d[2].isoformat()]["dinner"]) == side
     assert [days[day.isoformat()]["noSuitableOption"] for day in d[:3]] == [None, None, None]
     # The event's limit is the reason, on an ordinary day and on a special day whose tagged recipe is too slow.
     assert days[d[3].isoformat()] == {
@@ -566,23 +569,14 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_make_their_own_sid
         "reasons": [{"rule": "limitedTime", "maxMinutes": 30, "side": None}]
     }
 
-    # The deprecated route changes only a cooking day's side, and the leftovers day keeps the one it makes itself.
-    for day in (d[1], d[2]):
-        resp = request(
-            client,
-            "PUT",
-            f"/api/v1/plans/{plan['id']}/days/{day.isoformat()}/side",
-            headers=headers,
-            json={"side": None},
-        )
-        assert resp.status_code == 422, resp.text
+    # Without the side on the cooking day, the leftovers day keeps the one it makes itself.
     resp = request(
-        client, "PUT", f"/api/v1/plans/{plan['id']}/days/{d[0].isoformat()}/side", headers=headers, json={"side": None}
+        client, "PUT", f"/api/v1/plans/{plan['id']}/days/{d[0].isoformat()}/sides", headers=headers, json={"sides": []}
     )
     assert resp.status_code == 200, resp.text
     after = {day["date"]: day["dinner"] for day in resp.json()["days"]}
-    assert after[d[0].isoformat()]["side"] is None
-    assert after[d[1].isoformat()]["side"] == side
+    assert after[d[0].isoformat()]["sides"] == []
+    assert after[d[1].isoformat()]["sides"] == own
 
     # An event on a day that was flagged clears the flag: a no-dinner day is never No suitable option.
     limited = _list(client, headers, d[3], d[3])[0]

@@ -100,6 +100,12 @@ def _period(first: date, last: date) -> dict:
     return {"firstDay": first.isoformat(), "lastDay": last.isoformat()}
 
 
+def _varied_side(dinner: dict) -> dict | None:
+    """A dinner's varied side (the first, if it has several) as `{"kind": ..., "ingredientId" or "recipeId": ...}`."""
+    side = next((side for side in dinner["sides"] if not side["always"]), None)
+    return side and {key: side[key] for key in ("kind", "ingredientId", "recipeId") if key in side}
+
+
 def _serve(plan_id, day: date, *sides: dict) -> None:
     """Give a stored day exactly these sides, each `{"kind": ..., "ingredientId" or "recipeId": ...}`."""
     _query("DELETE FROM plan_day_sides WHERE plan_id = $1 AND day = $2", plan_id, day)
@@ -257,7 +263,6 @@ def test_the_recipe_gap_looks_back_into_the_active_plan_before_the_period(client
             "recipeId": recipes["Tacos"],
             "recipeName": "Tacos",
             "servings": 6,
-            "side": None,
             "sides": [],
             "leftoversOf": None,
             "fromFreezer": [],
@@ -269,7 +274,6 @@ def test_the_recipe_gap_looks_back_into_the_active_plan_before_the_period(client
             "recipeId": recipes["Fläskfilé"],
             "recipeName": "Fläskfilé",
             "servings": 6,
-            "side": None,
             "sides": [],
             "leftoversOf": None,
             "fromFreezer": [],
@@ -303,7 +307,6 @@ def test_deleting_a_recipe_empties_its_days_from_today_and_keeps_its_last_name_b
         "recipeId": gryta,
         "recipeName": "Mormors gryta",
         "servings": 4,
-        "side": None,
         "sides": [],
         "leftoversOf": None,
         "fromFreezer": [],
@@ -320,7 +323,6 @@ def test_deleting_a_recipe_empties_its_days_from_today_and_keeps_its_last_name_b
             "recipeId": None,
             "recipeName": "Mormors gryta",
             "servings": 4,
-            "side": None,
             "sides": [],
             "leftoversOf": None,
             "fromFreezer": [],
@@ -332,7 +334,6 @@ def test_deleting_a_recipe_empties_its_days_from_today_and_keeps_its_last_name_b
             "recipeId": recipes["Tacos"],
             "recipeName": "Tacos",
             "servings": 4,
-            "side": None,
             "sides": [],
             "leftoversOf": None,
             "fromFreezer": [],
@@ -454,7 +455,6 @@ def test_a_day_can_have_more_servings_than_a_recipe(client, household, today):
             "recipeId": recipe_id,
             "recipeName": "Gryta",
             "servings": 64,
-            "side": None,
             "sides": [],
             "leftoversOf": None,
             "fromFreezer": [],
@@ -479,7 +479,6 @@ def test_the_planner_never_picks_a_side_as_a_dinner(client, household, today):
             "recipeId": mains["Fläskfilé"],
             "recipeName": "Fläskfilé",
             "servings": 4,
-            "side": None,
             "sides": [],
             "leftoversOf": None,
             "fromFreezer": [],
@@ -511,7 +510,6 @@ def test_a_recipe_with_ready_made_meals_is_not_deleted_and_its_plan_days_are_lef
                 "recipeId": recipe_id,
                 "recipeName": "Gryta",
                 "servings": 4,
-                "side": None,
                 "sides": [],
                 "leftoversOf": None,
                 "fromFreezer": [],
