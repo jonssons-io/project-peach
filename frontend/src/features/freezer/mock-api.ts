@@ -168,6 +168,7 @@ function group(
   ]
     .map(([ingredientId, list]) => ({
       ingredientId,
+      unused: null,
       packs: list.sort((a, b) => a.addedOn.localeCompare(b.addedOn))
     }))
     .sort((a, b) =>

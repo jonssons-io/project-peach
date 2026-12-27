@@ -27,6 +27,7 @@ function recipe(
   overrides: Partial<Recipe> = {}
 ): Recipe {
   return {
+    unused: false,
     id,
     name,
     servings: 4,

@@ -14,6 +14,7 @@ import {
 
 function ingredient(name: string, storeCategoryId: string): Ingredient {
   return {
+    unused: null,
     id: name,
     name,
     storeCategoryId,
@@ -162,6 +163,7 @@ describe('thaw labels', () => {
 
 describe('ingredient save errors', () => {
   const tortilla: Ingredient = {
+    unused: null,
     id: '9f0b9b8e-2f5a-4c55-9d43-6c5b0e1f3a21',
     name: 'Tortillabröd',
     storeCategoryId: '36f3b7ed-0809-4d65-806c-a69e3a209cc2',

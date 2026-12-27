@@ -31,6 +31,7 @@ function ingredient(
   overrides: Partial<Ingredient> = {}
 ): Ingredient {
   return {
+    unused: null,
     id,
     name,
     storeCategoryId: 'cat',
@@ -157,6 +158,7 @@ describe('groupStash', () => {
     const groups = groupStash(
       [
         {
+          unused: null,
           ingredientId: ING_O,
           packs: [
             {
@@ -169,6 +171,7 @@ describe('groupStash', () => {
           ]
         },
         {
+          unused: null,
           ingredientId: ING_B,
           packs: [
             {
@@ -205,10 +208,12 @@ describe('groupStash', () => {
     const groups = groupStash(
       [
         {
+          unused: null,
           ingredientId: ING_B,
           packs: []
         },
         {
+          unused: null,
           ingredientId: ING_GONE,
           packs: [
             {
@@ -271,6 +276,7 @@ describe('ready-made meals', () => {
 
   it('groups meals per recipe A–Ö, with totals and unknown recipes', () => {
     const recipe = (id: string, name: string, freezable = true): Recipe => ({
+      unused: false,
       id,
       name,
       servings: 4,
