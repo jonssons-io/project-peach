@@ -467,7 +467,6 @@ describe('a plain side without an amount', () => {
                 leftoversOf: null,
                 fromFreezer: [],
                 packs: [],
-                side: null,
                 sides: [
                   broccoli
                 ],
