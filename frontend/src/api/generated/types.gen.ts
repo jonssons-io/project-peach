@@ -2584,7 +2584,7 @@ export type UnusedBoughtItem = {
  * What a change to the active plan left of the shopping, shown once after the change (nothing is stored, and `getCurrentPlans` doesn't carry it). **Bought** means in the basket when `finishShoppingList` was pressed; what was found at home in the inventory was never bought. Only what this change left over counts, not what earlier changes did. Dishes before today are never listed.
  * **Which answers carry it.** Only the answers of the operations in this contract that change the active plan's dinners or an event (`PlanWithUnusedBought`, `PlanDayWithUnusedBought`, `CurrentPlansWithUnusedBought`, `PlanEventWithUnusedBought`, `UnusedBoughtAnswer`). Deleting a planned recipe and changes to the freezer, to ingredients or to the settings rebuild the lists too, but give no warning.
  * **The lists are ready when it arrives.** The rebuild is part of the change, in the same transaction, so a `listShoppingLists` sent after the answer already shows the rebuilt lists: the `previouslyBought` rows the warning points at, and a reopened list.
- * It is `null` when nothing bought is left over, never an object with all four arrays empty. A need is taken down by what the freezer covers (`PlanDinner.packs`) before anything counts as left over.
+ * It is `null` when nothing bought is left over, never an object with all four arrays empty. A need is taken down by what the freezer covers (`PlanDinner.packs`) before anything counts as left over. What is eaten or was put in the freezer is not left over (see **What is used up** in `ShoppingList`).
  *
  * - `droppedDinners`: dinners from today on that the change dropped (replaced, emptied or moved away with
  * nothing in their place), where something bought for them is now left over.
@@ -2684,7 +2684,10 @@ export type ShoppingItemStatus = typeof ShoppingItemStatus[keyof typeof Shopping
  * amount: an item with `amount` null and `unit` null. A list has one such item per ingredient, merged over all
  * its dinners, apart from the ingredient's item with an amount, if it has one, and it is never added into a sum
  * of real amounts. It is
- * always listed until it is bought (`finishShoppingList`) or found at home (`confirmShoppingInventory`); its
+ * always listed until it is bought (`finishShoppingList`) or found at home (`confirmShoppingInventory`), and that
+ * covers one side for each dinner that had it then (#395). So a dinner added after the shop lists it again:
+ * broccoli bought for Monday's dinner is listed once more when Thursday gets a dinner with broccoli. Swapping
+ * Monday's dinner for another one with broccoli doesn't list it, since as many dinners have it as before. Its
  * `status` works as for other items, but `atHomeAmount` doesn't apply (`setShoppingItemAtHome` answers `422`).
  */
 export type ShoppingItem = {
@@ -2698,7 +2701,7 @@ export type ShoppingItem = {
      */
     name: string;
     /**
-     * What is left to buy, in `unit`, not rounded: the need of the list's dinners less what the freezer covers (`PlanDinner.packs`), less what was bought or found at home for good. Above 0 for an item with an amount (a row with nothing left is not listed). Null for a plain ingredient side without an amount (see above) and for a free-text item without an amount.
+     * What is left to buy, in `unit`, not rounded: the need of the list's dinners less what the freezer covers (`PlanDinner.packs`), less what is still there of what was bought or found at home for good (see **What is used up** in `ShoppingList`). Above 0 for an item with an amount (a row with nothing left is not listed). Null for a plain ingredient side without an amount (see above) and for a free-text item without an amount.
      */
     amount: number | null;
     /**
@@ -2715,7 +2718,7 @@ export type ShoppingItem = {
      */
     atHomeAmount: number | null;
     /**
-     * True for a row of fresh goods that were bought for a dinner and are still at home: the dinner moved to this list's period after the shopping, or a later dinner on this list now needs the same goods (see `UnusedBought`, `mayGoStale`). It is its own row, never merged with an ordinary row of the same ingredient (not by a rebuild and not by `moveShoppingItem` either), and its `amount` is what is still there. `finishShoppingList` settles it like any row that is in the basket: it is bought again, hidden for good, and no rebuild brings it back. `moveShoppingItem` can move it: it keeps its flag and its `id` as its own row on the target list, whatever that list holds. The household ticks it as at home in the inventory, or sets `atHomeAmount`, like any row: confirming the inventory settles it, so it doesn't come back on the next rebuild. It can't be deleted (`removeShoppingItem` is for free-text items). The ordinary row of the same ingredient asks for that much less. Dry and frozen goods are never carried this way.
+     * True for a row of fresh goods that were bought for a dinner and are still at home: the dinner moved to this list's period after the shopping, or a later dinner on this list now needs the same goods (see `UnusedBought`, `mayGoStale`). It is its own row, never merged with an ordinary row of the same ingredient (not by a rebuild and not by `moveShoppingItem` either), and its `amount` is what is still there. `finishShoppingList` settles it like any row that is in the basket: it is bought again, hidden for good, and no rebuild brings it back. `moveShoppingItem` can move it: it keeps its flag and its `id` as its own row on the target list, whatever that list holds. The household ticks it as at home in the inventory, or sets `atHomeAmount`, like any row: confirming the inventory settles it, so it doesn't come back on the next rebuild. It can't be deleted (`removeShoppingItem` is for free-text items). The ordinary row of the same ingredient asks for that much less. Goods whose dinner has passed are eaten, and are not carried. Dry and frozen goods are never carried this way.
      */
     previouslyBought: boolean;
 };
@@ -2765,7 +2768,8 @@ export type ShoppingItem = {
  * below 0. A line has no freezer fields. The lists are rebuilt whenever a day settles, also without a request
  * (a pack deleted or added, a plan changed or cleared, a recipe, ingredient or setting edited), so a client
  * reads them again now and then, and a rebuild keeps every item's status and at-home amount (cut down to what
- * is left) and never brings back what was bought or found at home for good.
+ * is left) and never brings back what was bought or found at home for good while it is still there (see **What is
+ * used up**).
  *
  * **After shopping (#80).** What is bought (`finishShoppingList`) and found at home stays settled, so a change
  * to the plan after shopping works on what is left:
@@ -2776,6 +2780,20 @@ export type ShoppingItem = {
  * nothing left. What is left of what was bought counts as unused: `UnusedBought` reports it in the answer to
  * the change. Fresh goods that a later list needs go on that list as a `previouslyBought` row instead.
  * - *A shopped list that a change empties again* comes back as `finished` true.
+ * - *What is used up (#395).* What was bought or found at home counts until it is eaten or in the freezer, so it
+ * never hides a later need of the same ingredient. *Eaten*: when a day has passed, what its dinner needed from
+ * the list, less what the freezer covered, is gone. What was bought goes to the earliest dinner first. 600 g of
+ * pasta bought for Monday is used up on Tuesday, and a dinner with 400 g that is added then is listed in full,
+ * also when it comes with a draft that is merged into the plan. *In the freezer*: a pack added after the shop
+ * uses up, once, what it covers of the dinners' needs and what no dinner takes of it, so food that is bought and
+ * then frozen counts only as the pack. If its dinner is dropped, the pack is free again and nothing more is at
+ * home. A pack that was there before the shop uses up nothing, a pack made bigger uses up the difference, and a
+ * pack removed or made smaller gives nothing back. *Everything else* stays at home for the next need: what was
+ * bought for a dinner that is still to come or was dropped, whether or not it is in the freezer.
+ * The app can't see the fridge. It lists something the household may still have rather than leave out something
+ * it needs, and the inventory ticks it off. One case is left the other way: with 800 g bought and a 600 g pack
+ * added, the other 200 g counts as at home, and if that dinner is dropped, it can hide 200 g of a later need.
+ * More than the list asked for (a bigger bag of pasta) isn't tracked.
  * - *A row that a rebuild removes* answers `404` to a late change for it; the client drops it and reads the
  * lists again. A row that was bought or found at home is kept hidden, so it never comes back.
  * The rebuild is part of the plan edit: it runs in the same transaction as the change, so `listShoppingLists`
