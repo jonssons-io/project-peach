@@ -26,7 +26,6 @@ import { LIMITS } from '@/features/settings/settings'
 import { cn } from '@/lib/utils'
 import {
   type IngredientLineDraft,
-  type PreferredSide,
   RECIPE_LIMITS,
   type Recipe,
   type RecipeDraft,
@@ -192,7 +191,7 @@ function toSide({
   always,
   quantity,
   followsMain
-}: SideValues): PreferredSide {
+}: SideValues): RecipeInput['sides'][number] {
   return side.kind === 'recipe'
     ? {
         ...side,
@@ -202,7 +201,7 @@ function toSide({
     : {
         ...side,
         always,
-        amount: parseAmount(quantity) ?? null
+        amount: parseAmount(quantity) ?? 0
       }
 }
 

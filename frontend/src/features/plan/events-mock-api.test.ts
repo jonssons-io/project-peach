@@ -184,7 +184,6 @@ describe('generateDays with events', () => {
       leftoversOf: null,
       fromFreezer: [],
       packs: [],
-      side: null,
       sides: [
         {
           kind: 'recipe',
@@ -236,7 +235,6 @@ describe('generateDays with events', () => {
       leftoversOf: '2026-12-14',
       fromFreezer: [],
       packs: [],
-      side: null,
       // The cooking day's sides (#73), in the day's own amounts.
       sides: servedAt(4),
       extra: null
@@ -248,7 +246,6 @@ describe('generateDays with events', () => {
       leftoversOf: '2026-12-14',
       fromFreezer: [],
       packs: [],
-      side: null,
       // The cooking day's sides (#73), in the day's own amounts.
       sides: servedAt(2),
       extra: null
@@ -301,7 +298,6 @@ describe('generateDays with events', () => {
         }
       ],
       packs: [],
-      side: null,
       // The day makes the first meal's recipe's side (#341).
       sides: [
         {

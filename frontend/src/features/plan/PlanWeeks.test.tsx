@@ -90,7 +90,6 @@ const plan: Plan = {
         leftoversOf: null,
         fromFreezer: [],
         packs: [],
-        side: null,
         sides: [],
         extra: null
       }
@@ -112,7 +111,6 @@ const plan: Plan = {
         leftoversOf: null,
         fromFreezer: [],
         packs: [],
-        side: null,
         sides: [],
         extra: null
       }
@@ -128,7 +126,6 @@ const plan: Plan = {
         leftoversOf: null,
         fromFreezer: [],
         packs: [],
-        side: null,
         sides: [],
         extra: null
       }
@@ -155,7 +152,6 @@ describe('PlanWeeks with events', () => {
                 leftoversOf: '2026-12-19',
                 fromFreezer: [],
                 packs: [],
-                side: null,
                 sides: [],
                 extra: null
               }
@@ -310,7 +306,6 @@ describe('PlanWeeks with freezer leftovers', () => {
                   }
                 ],
                 packs: [],
-                side: null,
                 sides: [],
                 extra: null
               }
@@ -361,7 +356,6 @@ describe('PlanWeeks', () => {
       leftoversOf: null,
       fromFreezer: [],
       packs: [],
-      side: null,
       sides: [],
       extra: null
     })
@@ -616,7 +610,6 @@ describe('PlanWeeks with freezer packs (#69)', () => {
                 leftoversOf: null,
                 fromFreezer: [],
                 packs,
-                side: null,
                 sides: [],
                 extra: null
               }
@@ -680,7 +673,6 @@ describe('PlanWeeks with freezer packs (#69)', () => {
                 leftoversOf: null,
                 fromFreezer: [],
                 packs,
-                side: null,
                 sides: [],
                 extra: null
               }
@@ -749,7 +741,6 @@ describe('PlanWeeks with a leftovers day the planner made (#71)', () => {
                 leftoversOf: '2026-12-19',
                 fromFreezer: [],
                 packs: [],
-                side: null,
                 sides: [],
                 extra: null
               }
@@ -866,7 +857,6 @@ describe('PlanWeeks with extra servings (#71)', () => {
     leftoversOf: null,
     fromFreezer: [],
     packs: [],
-    side: null,
     sides: [],
     extra: null,
     ...more
@@ -1040,7 +1030,6 @@ describe('PlanWeeks with a box a later day eats (#71)', () => {
         leftoversOf: null,
         fromFreezer: [],
         packs: [],
-        side: null,
         sides: [],
         extra: null
       }

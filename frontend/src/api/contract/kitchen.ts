@@ -17,7 +17,7 @@ export interface RecipeSpec {
   freezable?: boolean
   isSide?: boolean
   leftoverFriendly?: boolean
-  /** A side recipe this main is served with. */
+  /** A varied side recipe this main can be served with. */
   side?: string
   /** The main's sides as the API takes them, instead of `side`. */
   sides?: Record<string, unknown>[]
@@ -116,7 +116,8 @@ export async function kitchen(household: Household): Promise<Kitchen> {
             ? [
                 {
                   kind: 'recipe',
-                  recipeId: recipes[spec.side]
+                  recipeId: recipes[spec.side],
+                  always: false
                 }
               ]
             : [])

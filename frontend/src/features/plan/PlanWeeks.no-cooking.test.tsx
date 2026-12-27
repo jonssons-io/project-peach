@@ -84,7 +84,6 @@ const dinner = (
   leftoversOf,
   fromFreezer: [],
   packs: [],
-  side: null,
   sides: sides.map((side) => planSide(side, servings, 4)),
   extra: null
 })

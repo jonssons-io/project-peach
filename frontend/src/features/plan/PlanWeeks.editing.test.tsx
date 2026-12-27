@@ -75,7 +75,6 @@ const day = (
         leftoversOf: null,
         fromFreezer: [],
         packs: [],
-        side: null,
         sides: [],
         extra: null
       }
@@ -108,7 +107,6 @@ const plan: Plan = {
         leftoversOf: '2026-12-22',
         fromFreezer: [],
         packs: [],
-        side: null,
         sides: [],
         extra: null
       }

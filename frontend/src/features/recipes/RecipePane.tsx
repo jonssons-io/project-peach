@@ -49,7 +49,7 @@ import { RecipeEditor } from './RecipeEditor'
 import { SERVINGS_LIMITS } from './RecipeForm'
 import { SideList } from './SideList'
 import { formatAmount, formatServingCount, scaleAmount } from './scale'
-import { sidesWithoutAmount } from './sides'
+import { canBeSaved } from './sides'
 import { UnusedNote } from './UnusedNote'
 
 type FrameProps = {
@@ -371,15 +371,16 @@ function FavouriteToggle({
         aria-disabled={save.isPending}
         onClick={() => {
           if (save.isPending) return
-          if (sidesWithoutAmount(recipe).length > 0) {
+          const { id, unused: _, sides, ...input } = recipe
+          if (!sides.every(canBeSaved)) {
             onAmountMissing(!recipe.favourite)
             return
           }
-          const { id, unused: _, ...input } = recipe
           save.mutate({
             id,
             input: {
               ...input,
+              sides,
               favourite: !recipe.favourite
             }
           })
