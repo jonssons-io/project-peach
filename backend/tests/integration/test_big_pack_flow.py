@@ -359,3 +359,116 @@ def _open(client, headers) -> float:
     """How much of the pork is still to be bought."""
     items = [_items(shopping_list).get(PORK) for shopping_list in _lists(client, headers)]
     return sum(item["amount"] for item in items if item is not None and item["status"] == "toBuy")
+
+
+# ───────── With sides ─────────
+
+
+def _with_side(kitchen: Kitchen, *, shared=False, side_friendly=False, side_servings=5, **tags) -> str:
+    """A main of 150 g of pork per serving with an always served side recipe, made for `side_servings` when the main is
+    made for 4. The side is salt, or, when `shared`, 50 g of the same pork per serving of the main."""
+
+    def body(name: str, ingredient: str, amount: int, is_side: bool, sides: list[dict]) -> dict:
+        return {
+            "name": name,
+            "servings": 4,
+            "cookingMinutes": 30,
+            "lines": [{"ingredientId": ingredient, "amount": amount}],
+            "instructions": None,
+            "sourceUrl": None,
+            "leftoverFriendly": side_friendly if is_side else tags.get("friendly", False),
+            "freezable": False if is_side else tags.get("freezable", False),
+            "specialTags": [],
+            "mainProteinIngredientId": None,
+            "emoji": None,
+            "isSide": is_side,
+            "sides": sides,
+        }
+
+    line = (kitchen.pork, 200) if shared else (kitchen.salt, 40)
+    side = kitchen._post("/api/v1/recipes", body("Tillbehör", *line, True, []))["id"]
+    served = {"kind": "recipe", "recipeId": side, "always": True, "servings": 4 if shared else side_servings}
+    kitchen.recipes["Filé"] = kitchen._post("/api/v1/recipes", body("Filé", kitchen.pork, 600, False, [served]))["id"]
+    return kitchen.recipes["Filé"]
+
+
+@pytest.mark.parametrize("tolerance", [0, 20])
+@pytest.mark.parametrize("side_friendly", [False, True])
+@pytest.mark.parametrize("use", ["freezer", "day"])
+def test_a_dinner_with_a_side_made_bigger_for_its_pack_keeps_it(
+    client, household, today, use, side_friendly, tolerance
+):
+    org_id, headers = household
+    kitchen = Kitchen(client, headers, alwaysMakeLeftovers=False, defaultServings=3, packTolerancePercent=tolerance)
+    recipe = _with_side(kitchen, side_friendly=side_friendly, friendly=True, freezable=use == "freezer")
+    kitchen.pack(BIG)
+    day = today + timedelta(days=3)
+
+    plan = kitchen.start(day, 1 if use == "freezer" else 2)
+
+    def check(plan: dict, deducted: bool) -> None:
+        dinner = _dinner(plan, day)
+        assert [side["recipeId"] is not None for side in dinner["sides"]] == [True]
+        assert (dinner["servings"], dinner["extra"]["use"], dinner["extra"]["servings"]) == (6, use, 3)
+        assert _taken(dinner) == [(BIG, deducted)]
+
+    check(plan, False)
+    check(_current(client, headers, "draft"), False)
+    assert _candidates(client, headers, plan, day)[recipe]["coverage"] == "full"
+    check(_confirm(client, headers, plan), True)
+    for _ in range(2):
+        _settle(org_id)
+        check(_current(client, headers, "active"), True)
+        assert _bought(client, headers) == 0
+
+
+def test_a_dinner_with_a_side_keeps_a_pack_with_less_than_a_serving_to_spare(client, household, today):
+    org_id, headers = household
+    kitchen = Kitchen(client, headers, alwaysMakeLeftovers=False, defaultServings=2)
+    recipe = _with_side(kitchen)
+    # 23% more than the 300 g it needs, and 2.47 servings.
+    kitchen.pack(370)
+    day = today + timedelta(days=3)
+
+    plan = kitchen.start(day, 1)
+
+    assert _taken(_dinner(plan, day)) == [(370, False)]
+    assert _candidates(client, headers, plan, day)[recipe]["coverage"] == "full"
+    assert _taken(_dinner(_confirm(client, headers, plan), day)) == [(370, True)]
+    _settle(org_id)
+    assert _taken(_dinner(_current(client, headers, "active"), day)) == [(370, True)]
+    assert _bought(client, headers) == 0
+
+
+@pytest.mark.parametrize(
+    ("friendly", "pack", "tolerance", "picker", "servings", "taken", "bought"),
+    [
+        # Placing looks at the main's 450 g, and the day at the 600 g it needs with the side. When placing finds that
+        # the pack fits, or makes the dinner bigger for it, so does the day: the side only adds to the need. The extra
+        # is 3 servings of the main for the freezer (900 g in all), and the side is made for 3 (150 g).
+        pytest.param(True, BIG, 0, "full", 6, [BIG], 1050 - BIG, id="made bigger, tolerance 0"),
+        pytest.param(True, BIG, 20, "full", 6, [BIG], 1050 - BIG, id="made bigger"),
+        pytest.param(False, 460, 0, "full", 3, [460], 140, id="fits the main"),
+        pytest.param(False, BIG, 20, "none", 3, [], 600, id="too big for both"),
+        # The other way they can differ: too big for the main alone, and right for the main with its side.
+        pytest.param(False, 700, 20, "none", 3, [700], 0, id="too big for the main, fits with the side"),
+    ],
+)
+def test_a_side_with_the_mains_frozen_ingredient(
+    client, household, today, friendly, pack, tolerance, picker, servings, taken, bought
+):
+    org_id, headers = household
+    kitchen = Kitchen(client, headers, alwaysMakeLeftovers=False, defaultServings=3, packTolerancePercent=tolerance)
+    recipe = _with_side(kitchen, shared=True, friendly=friendly, freezable=friendly)
+    kitchen.pack(pack)
+    day = today + timedelta(days=3)
+
+    plan = kitchen.start(day, 1)
+
+    assert _candidates(client, headers, plan, day)[recipe]["coverage"] == picker
+    active = _confirm(client, headers, plan)
+    _settle(org_id)
+    for shown in (plan, active, _current(client, headers, "active")):
+        dinner = _dinner(shown, day)
+        assert (dinner["servings"], [size for size, _ in _taken(dinner)]) == (servings, taken)
+    assert _bought(client, headers) == bought

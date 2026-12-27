@@ -106,10 +106,11 @@ def needs_of(
     (the main and its side) have are added, then rounded up to a whole base unit. In the order of first appearance.
     `servings` is what the dinner is cooked at, and `tolerance` the pack tolerance (see `Need`)."""
     totals: dict[UUID, Fraction] = {}
-    for lines, recipe_servings, servings in parts:
+    # A part's factor is its own: a side recipe's isn't the servings the dinner is cooked at.
+    for lines, base, made in parts:
         for ingredient_id, amount in lines:
             if ingredient_id in modes:
-                scaled = Fraction(amount) * servings / recipe_servings
+                scaled = Fraction(amount) * made / base
                 totals[ingredient_id] = totals.get(ingredient_id, Fraction(0)) + scaled
     return [
         Need(ingredient_id, max(1, ceil(total)), modes[ingredient_id], total, servings, tolerance)
