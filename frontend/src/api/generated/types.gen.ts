@@ -1390,7 +1390,7 @@ export type PlanIngredientSide = {
      */
     amount: number | null;
     leftovers: SideLeftovers;
-    needsCooking?: SideNeedsCooking;
+    needsCooking: SideNeedsCooking;
 };
 
 /**
@@ -1405,7 +1405,7 @@ export type PlanRecipeSide = {
      */
     servings: number;
     leftovers: SideLeftovers;
-    needsCooking?: SideNeedsCooking;
+    needsCooking: SideNeedsCooking;
 };
 
 /**
@@ -1416,7 +1416,7 @@ export type SideLeftovers = boolean;
 /**
  * Whether the day has to cook the side: `true` when the day makes it itself (`leftovers` is false) and it is a side recipe with `cookingMinutes` above 0. `false` for a plain ingredient and for a side recipe with 0, which are only put together, and for a side eaten as leftovers. It is the definition in **Days without cooking** (*What needs cooking*) in `Plan`, and every planned dinner has it, not only on days with a `noCooking` event.
  *
- * Read-only: worked out from the side recipe as it is now on every read, always present in an answer, and ignored if sent. It becomes required once the app reads it (#407).
+ * Read-only: worked out from the side recipe as it is now on every read, and ignored if sent.
  */
 export type SideNeedsCooking = boolean;
 
