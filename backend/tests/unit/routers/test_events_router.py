@@ -373,7 +373,16 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
             "recipeId": str(RECIPE_ID),
             "recipeName": "Gryta",
             "servings": 12,
-            "sides": [{**side, "always": False, "amount": 800.0, "leftovers": False, "needsCooking": False}],
+            "sides": [
+                {
+                    **side,
+                    "always": False,
+                    "amount": 800.0,
+                    "leftovers": False,
+                    "needsCooking": False,
+                    "canBeLeftovers": False,
+                }
+            ],
             "leftoversOf": None,
             "fromFreezer": [],
             "packs": [],
@@ -382,12 +391,30 @@ def test_the_plan_reads_leftovers_and_freezer_days_from_the_events(
         {
             **leftovers,
             "servings": 2,
-            "sides": [{**side, "always": False, "amount": 200.0, "leftovers": True, "needsCooking": False}],
+            "sides": [
+                {
+                    **side,
+                    "always": False,
+                    "amount": 200.0,
+                    "leftovers": True,
+                    "needsCooking": False,
+                    "canBeLeftovers": True,
+                }
+            ],
         },
         {
             **leftovers,
             "servings": 4,
-            "sides": [{**side, "always": False, "amount": 400.0, "leftovers": False, "needsCooking": False}],
+            "sides": [
+                {
+                    **side,
+                    "always": False,
+                    "amount": 400.0,
+                    "leftovers": False,
+                    "needsCooking": False,
+                    "canBeLeftovers": True,
+                }
+            ],
         },
         {
             "recipeId": str(RECIPE_ID),

@@ -100,16 +100,32 @@ def sides_refusal(
     return None
 
 
-@dataclass(frozen=True)
-class WaysOut:
-    """What the household can do about a side that needs cooking on a day without cooking: the sides that can replace
-    it, and whether it can be eaten as leftovers itself."""
-
-    replacements: tuple[DaySide, ...] = ()
-    can_be_leftovers: bool = False
+def _with_others(sides: Sequence[DaySide], side: PreferredSideFields, choice: SideChoice) -> list[SideChoice]:
+    """The day's sides as they are, with `choice` in the place of `side`."""
+    return [*(SideChoice(other.side, other.leftovers) for other in sides if other.side != side), choice]
 
 
-def ways_out(
+def can_be_leftovers(
+    day: date,
+    recipe: StoredRecipe,
+    sides: Sequence[DaySide],
+    cooked: Collection[PreferredSideFields],
+    today: date,
+) -> frozenset[PreferredSideFields]:
+    """The ones of the day's `sides` that `setPlanDaySides` takes as leftovers while the others stay as they are, also
+    one that is leftovers already (#430)."""
+    if past_day_refusal(day, today) is not None:
+        return frozenset()
+    current = [side.side for side in sides]
+    return frozenset(
+        side
+        for side in current
+        if sides_refusal(day, recipe, _with_others(sides, side, SideChoice(side, leftovers=True)), current, cooked)
+        is None
+    )
+
+
+def replacements(
     day: date,
     side: PreferredSideFields,
     recipe: StoredRecipe,
@@ -117,31 +133,26 @@ def ways_out(
     cooked: Collection[PreferredSideFields],
     side_recipes: SideRecipes,
     today: date,
-) -> WaysOut:
-    """The ways out for `side`, one of the `sides` the day has, while the others stay as they are. A replacement is a
-    side of the recipe that `setPlanDaySides` takes in its place and that the day doesn't have to cook, in the order a
-    dinner shows its sides."""
+) -> tuple[DaySide, ...]:
+    """What can replace `side`, one of the `sides` the day has, when it needs cooking on a day without cooking: the
+    sides of the recipe that `setPlanDaySides` takes in its place while the others stay as they are, and that the day
+    doesn't have to cook, in the order a dinner shows its sides."""
     if past_day_refusal(day, today) is not None:
-        return WaysOut()
+        return ()
     current = [other.side for other in sides]
-    others = [SideChoice(other.side, other.leftovers) for other in sides if other.side != side]
-
-    def accepted(choice: SideChoice) -> bool:
-        return sides_refusal(day, recipe, [*others, choice], current, cooked) is None
-
     options = [
         DaySide(option.side, leftovers=starts_as_leftovers(option.side, cooked, side_recipes))
         for option in in_order(recipe.sides)
         if option.side != side
     ]
-    return WaysOut(
-        replacements=tuple(
-            option
-            for option in options
-            if (option.leftovers or not side_recipes.needs_cooking(option.side))
-            and accepted(SideChoice(option.side, option.leftovers))
-        ),
-        can_be_leftovers=accepted(SideChoice(side, leftovers=True)),
+    return tuple(
+        option
+        for option in options
+        if (option.leftovers or not side_recipes.needs_cooking(option.side))
+        and sides_refusal(
+            day, recipe, _with_others(sides, side, SideChoice(option.side, option.leftovers)), current, cooked
+        )
+        is None
     )
 
 

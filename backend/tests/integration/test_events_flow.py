@@ -540,14 +540,15 @@ def test_event_days_say_why_they_are_empty_and_leftovers_days_make_their_own_sid
 
     plan = _plan(client, headers, d[0], d[4])
     days = {day["date"]: day for day in plan["days"]}
-    own = [{**side, "always": False, "amount": 400, "leftovers": False, "needsCooking": False}]
+    own = [{**side, "always": False, "amount": 400, "leftovers": False, "needsCooking": False, "canBeLeftovers": False}]
     assert days[d[0].isoformat()]["dinner"]["sides"] == own
-    # The leftovers day and the freezer day make the side themselves: a plain ingredient isn't eaten as leftovers.
+    # The leftovers day and the freezer day make the side themselves: a plain ingredient isn't eaten as leftovers. On
+    # the leftovers day the household can still choose to, since the cooking day makes it.
     assert days[d[1].isoformat()]["dinner"] == {
         "recipeId": recipes["Gryta"],
         "recipeName": "Gryta",
         "servings": 4,
-        "sides": own,
+        "sides": [own[0] | {"canBeLeftovers": True}],
         "leftoversOf": d[0].isoformat(),
         "fromFreezer": [],
         "packs": [],
