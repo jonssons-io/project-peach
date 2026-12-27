@@ -352,6 +352,12 @@ describe('bought and frozen', () => {
 
   it('counts a pack from before the shop as nothing bought', async () => {
     const k = await stocked()
+    // 800 g is a third more than the 600 g dinner needs.
+    const settings = (await k.household.send('GET', '/api/v1/settings')).body
+    await k.household.send('PUT', '/api/v1/settings', {
+      ...settings,
+      packTolerancePercent: 50
+    })
     await k.pack('Fisk', 800)
     const plan = await k.plan([
       null,

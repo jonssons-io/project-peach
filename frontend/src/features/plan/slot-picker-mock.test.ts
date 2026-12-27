@@ -332,7 +332,11 @@ describe('the plan mock with freezer packs (#69)', () => {
   const mock = () => {
     const handle = createPlanMockHandler({
       recipes: seedRecipes,
-      settings: () => settings,
+      // Fläskfilé for 4 needs the whole 600 g pack.
+      settings: () => ({
+        ...settings,
+        defaultServings: 4
+      }),
       ingredients: () => seedData().ingredients,
       packs: () => stock
     })
