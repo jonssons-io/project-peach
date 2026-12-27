@@ -181,6 +181,8 @@ export async function createMockApi(
     },
     recipes: () => recipes,
     ingredients: () => ingredientData.ingredients,
+    // A pack put in the freezer uses up what was bought (#395).
+    packs: () => packs,
     // The signed-in member shops (#168).
     caller
   })
