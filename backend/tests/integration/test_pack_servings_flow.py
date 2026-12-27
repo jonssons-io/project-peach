@@ -1,9 +1,10 @@
 """
 A freezer pack never changes a dinner's own servings (#406), against the database of the local compose stack: the
 servings asked for (a `moreServings` event's, or else `defaultServings`) are planned wherever a dinner is placed, and
-what a smaller pack doesn't cover is bought. Every recipe needs 150 g of Fläskfilé per serving, thawed whole. A plan has
-one day and one recipe that passes, or the recipe is placed by hand, so nothing depends on what the planner picks. Every
-response is checked against openapi/peach.yaml. Every test uses its own household.
+what a smaller pack doesn't cover is bought. A pack that is much bigger stays in the freezer (#411). Every recipe needs
+150 g of Fläskfilé per serving, thawed whole. A plan has one day and one recipe that passes, or the recipe is placed by
+hand, so nothing depends on what the planner picks. Every response is checked against openapi/peach.yaml. Every test
+uses its own household.
 """
 
 # ruff: noqa: F811 (the imported fixtures are used by name)
@@ -38,6 +39,11 @@ def _taken(dinner: dict) -> list[tuple[int, bool]]:
     return [(pack["amount"], pack["deducted"]) for pack in dinner["packs"]]
 
 
+def _fits(pack: int, asked: int) -> int:
+    """The servings the dinner gets from a pack for `pack` servings: none of one that is too big (#411)."""
+    return pack if pack <= asked * 1.2 else 0
+
+
 # Asked for, by an event or the default, and the servings the pack is for: the three days of the ticket, the tolerance
 # (one serving of ten is 10%), and a pack that fits.
 CASES = [
@@ -66,7 +72,8 @@ def test_a_dinner_is_planned_for_the_servings_asked_for_and_the_rest_is_bought(
     # A new plan.
     plan = kitchen.start(day, 1)
     assert (_dinner(plan, day)["servings"], _dinner(plan, day)["extra"]) == (asked, None)
-    assert _taken(_dinner(plan, day)) == [(pack * GRAMS, False)]
+    taken = _fits(pack, asked) * GRAMS
+    assert _taken(_dinner(plan, day)) == ([(taken, False)] if taken else [])
 
     # A re-roll, to the only other recipe.
     kitchen.recipe("Andra filén", pork=True)
@@ -82,13 +89,13 @@ def test_a_dinner_is_planned_for_the_servings_asked_for_and_the_rest_is_bought(
     assert (dinner["recipeId"], dinner["servings"]) == (kitchen.recipes["Filé"], asked)
 
     # Active: the day holds the pack, and exactly what it doesn't cover is bought, also after another pass.
-    short = max(0, asked - pack) * GRAMS
+    short = max(0, asked * GRAMS - taken)
     active = _confirm(client, headers, plan)
     assert _dinner(active, day)["servings"] == asked
     assert _bought(client, headers) == short
     _settle(org_id)
     dinner = _dinner(request(client, "GET", CURRENT, headers=headers).json()["active"], day)
-    assert (dinner["servings"], _taken(dinner)) == (asked, [(pack * GRAMS, True)])
+    assert (dinner["servings"], _taken(dinner)) == (asked, [(taken, True)] if taken else [])
     assert _bought(client, headers) == short
 
 
@@ -123,7 +130,7 @@ def test_a_hand_added_dinner_is_planned_for_the_servings_asked_for(client, house
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["dinner"]["servings"] == 5
-    assert _bought(client, headers) == max(0, 5 - pack) * GRAMS
+    assert _bought(client, headers) == max(0, 5 - _fits(pack, 5)) * GRAMS
 
     # Its event's servings, when it is placed again.
     _add(client, headers, _event(day, "moreServings", servings=6))
@@ -131,7 +138,7 @@ def test_a_hand_added_dinner_is_planned_for_the_servings_asked_for(client, house
         client, "GET", "/api/v1/plans/days", headers=headers, params={"from": str(day), "to": str(day)}
     ).json()
     assert planned["dinner"]["servings"] == 6
-    assert _bought(client, headers) == max(0, 6 - pack) * GRAMS
+    assert _bought(client, headers) == max(0, 6 - _fits(pack, 6)) * GRAMS
 
 
 def test_a_small_pack_shrinks_the_extra_to_nothing_and_never_the_dinner(client, household, today):
