@@ -38,6 +38,7 @@ const families: ProteinFamily[] = [
 ]
 
 const protein = (id: string, name: string, familyId: string): Ingredient => ({
+  unused: null,
   id,
   name,
   storeCategoryId: 'cat',
@@ -63,6 +64,7 @@ function recipe(
   specialTags: string[] = []
 ): Recipe {
   return {
+    unused: false,
     id,
     name: id,
     servings: 4,

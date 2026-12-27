@@ -40,6 +40,9 @@ export const cachedKeys = {
   recipes: [
     'recipes'
   ],
+  ingredients: [
+    'ingredients'
+  ],
   shoppingLists: [
     'shopping-lists'
   ]
@@ -84,12 +87,23 @@ const DIRTIES = {
     'events'
   ],
   /**
+   * The ingredients and packs say when no recipe uses them, and a side when no
+   * main has it (#384), so any recipe can change the others.
+   */
+  recipeSaved: [
+    'recipes',
+    'ingredients',
+    'freezerPacks'
+  ],
+  /**
    * Days from today on that had the recipe become empty (#159), their
    * ingredients leave the shopping lists, and they give their packs and
-   * boxes back; the recipe's eaten boxes go with it (#277).
+   * boxes back; the recipe's eaten boxes go with it (#277). Its ingredients
+   * and sides can become unused (#384).
    */
   recipeDeleted: [
     'recipes',
+    'ingredients',
     'plans',
     'plannedDays',
     'candidates',

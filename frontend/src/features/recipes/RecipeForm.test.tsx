@@ -41,6 +41,7 @@ const ingredient = (
   name: string,
   baseUnit: Ingredient['baseUnit']
 ): Ingredient => ({
+  unused: null,
   id,
   name,
   storeCategoryId: 'cat',
@@ -64,6 +65,7 @@ const recipe = (
   name: string,
   extra: Partial<Recipe> = {}
 ): Recipe => ({
+  unused: false,
   id,
   name,
   servings: 4,
@@ -302,6 +304,7 @@ describe('RecipeForm', () => {
   it('leaves ingredients on other lines out of the options', () => {
     renderForm({
       recipe: {
+        unused: false,
         id: 'rec',
         name: 'Wraps',
         servings: 2,
@@ -391,6 +394,7 @@ describe('RecipeForm', () => {
 
   it('fills in a recipe to edit and rejects a link that is not http', async () => {
     const editing: Recipe = {
+      unused: false,
       id: 'rec',
       name: 'Gräddsås',
       servings: 4,
@@ -635,6 +639,7 @@ describe('RecipeForm', () => {
       ingredient(ING_GRADDE, 'Grädde', 'ml')
     ]
     const sauce: Recipe = {
+      unused: false,
       id: 'rec',
       name: 'Köttfärssås',
       servings: 4,

@@ -87,6 +87,8 @@ export type StashGroup = {
   name: string
   packs: FreezerPack[]
   total: number
+  /** Why the planner never uses the ingredient, or null when it does (#384). */
+  unused: FreezerPackGroup['unused']
 }
 
 const collator = new Intl.Collator('sv')
@@ -110,7 +112,8 @@ export function groupStash(
         packs: [
           ...group.packs
         ].sort((a, b) => a.addedOn.localeCompare(b.addedOn)),
-        total: group.packs.reduce((sum, pack) => sum + pack.size, 0)
+        total: group.packs.reduce((sum, pack) => sum + pack.size, 0),
+        unused: group.unused
       }
     })
     .sort((a, b) => collator.compare(a.name, b.name))
