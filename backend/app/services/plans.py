@@ -68,14 +68,14 @@ from app.services.by_hand import (
     Refusal,
     SideChoice,
     SwapDays,
-    WaysOut,
+    can_be_leftovers,
     needs_cooking_refusal,
     past_day_refusal,
+    replacements,
     same_day_refusal,
     sides_refusal,
     starts_as_leftovers,
     swap_dates,
-    ways_out,
 )
 from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, unprocessable
@@ -183,6 +183,15 @@ WITHOUT_PROTEIN = "none"
 UNCLAIMED = "unclaimed"
 
 
+@dataclass(frozen=True)
+class WaysOut:
+    """What the household can do about a side that needs cooking on a day without cooking: the sides that can replace
+    it, and whether it can be eaten as leftovers itself."""
+
+    replacements: tuple[DaySide, ...] = ()
+    can_be_leftovers: bool = False
+
+
 def _slot_rule(reason: SlotReason, solved: Mapping[UUID, WaysOut] = MappingProxyType({})) -> dict:
     """A rule as the API shows it. `solved` is the ways out for each side recipe that `NoCookingReason` names."""
     match reason:
@@ -249,9 +258,11 @@ def _sides_json(
     sides: Sequence[DaySide],
     servings: Mapping[PreferredSideFields, int],
     side_recipes: SideRecipes,
+    as_leftovers: Collection[PreferredSideFields],
 ) -> dict:
-    """A day's `sides`, with how much is made or eaten of each for its `servings` (of the main), and whether the day has
-    to cook it: never one it eats as leftovers."""
+    """A day's `sides`, with how much is made or eaten of each for its `servings` (of the main), whether the day has
+    to cook it (never one it eats as leftovers), and whether it can be eaten as leftovers: the ones in
+    `as_leftovers`."""
     leftovers = {side.side for side in sides if side.leftovers}
     shown = [] if recipe is None else served(recipe, [side.side for side in sides])
     answered = []
@@ -261,6 +272,7 @@ def _sides_json(
             "always": side.always,
             "leftovers": eaten,
             "needsCooking": not eaten and side_recipes.needs_cooking(side.side),
+            "canBeLeftovers": side.side in as_leftovers,
         }
         if isinstance(side.side, RecipeSideFields):
             made["servings"] = float(rounded(side_servings(recipe, side, servings[side.side])))
@@ -355,7 +367,7 @@ def to_model(
     and which of those it cooks, and the leftover friendly ones' dinners show an extra, `none` when nothing extra is
     cooked.
 
-    `today` is for what the household can change with `setPlanDaySides` and `swapPlanDays` (#414), or None for the
+    `today` is for what the household can change with `setPlanDaySides` and `swapPlanDays` (#414, #430), or None for the
     hand-added days, which those can't reach: they list nothing."""
     broken = broken or {}
     packs = packs or {}
@@ -416,15 +428,19 @@ def to_model(
                 [meal for meal in eating_here if meal.cooking_day is not None and meal.cooking_day.day == day.day],
             )
         recipe = recipes.get(dinner["recipeId"])
-        dinner.update(_sides_json(recipe, sides, servings, side_recipes))
-        if today is None or recipe is None:
-            continue
         cooked = () if eaten is None else eaten.cooked
-        for reason in broken.get(day.day, ()):
-            if isinstance(reason, NoCookingReason):
-                for recipe_id, _ in reason.sides:
-                    side = RecipeSideFields(recipe_id=recipe_id)
-                    solved[day.day][recipe_id] = ways_out(day.day, side, recipe, sides, cooked, side_recipes, today)
+        as_leftovers: frozenset[PreferredSideFields] = frozenset()
+        if today is not None and recipe is not None:
+            as_leftovers = can_be_leftovers(day.day, recipe, sides, cooked, today)
+            for reason in broken.get(day.day, ()):
+                if isinstance(reason, NoCookingReason):
+                    for recipe_id, _ in reason.sides:
+                        side = RecipeSideFields(recipe_id=recipe_id)
+                        solved[day.day][recipe_id] = WaysOut(
+                            replacements(day.day, side, recipe, sides, cooked, side_recipes, today),
+                            can_be_leftovers=side in as_leftovers,
+                        )
+        dinner.update(_sides_json(recipe, sides, servings, side_recipes, as_leftovers))
     swaps: Mapping[date, Sequence[date]] = {}
     if today is not None:
         mains = {day.dinner.recipe_id for day in plan.days if day.dinner is not None} & recipes.keys()

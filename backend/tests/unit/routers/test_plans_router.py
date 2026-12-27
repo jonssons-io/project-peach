@@ -606,6 +606,7 @@ def test_create_plan_gives_each_dinner_one_of_its_sides(client, mock_recipe_repo
                 "amount": None,
                 "leftovers": False,
                 "needsCooking": False,
+                "canBeLeftovers": False,
             }
         ],
         [
@@ -616,6 +617,7 @@ def test_create_plan_gives_each_dinner_one_of_its_sides(client, mock_recipe_repo
                 "servings": 4.0,
                 "leftovers": False,
                 "needsCooking": True,
+                "canBeLeftovers": False,
             }
         ],
     )
@@ -740,6 +742,7 @@ def test_set_sides_to_the_current_one_writes_nothing(
             "amount": None,
             "leftovers": False,
             "needsCooking": False,
+            "canBeLeftovers": False,
         }
     ]
     mock_plan_repository.set_sides.assert_not_awaited()
@@ -893,9 +896,30 @@ def test_a_dinner_shows_every_side_with_what_the_day_makes_of_it(client, local_a
     dinner = _day_14(resp.json())
     # The always served ones first, each group in the recipe's order: 3 portions cooked as 6 make 10 of the coleslaw.
     assert dinner["sides"] == [
-        {**_ref(MASH), "always": True, "servings": 6.0, "leftovers": False, "needsCooking": True},
-        {**_ref(COLESLAW), "always": True, "servings": 10.0, "leftovers": False, "needsCooking": False},
-        {**_ref(BROCCOLI), "always": False, "amount": 800.0, "leftovers": False, "needsCooking": False},
+        {
+            **_ref(MASH),
+            "always": True,
+            "servings": 6.0,
+            "leftovers": False,
+            "needsCooking": True,
+            "canBeLeftovers": False,
+        },
+        {
+            **_ref(COLESLAW),
+            "always": True,
+            "servings": 10.0,
+            "leftovers": False,
+            "needsCooking": False,
+            "canBeLeftovers": False,
+        },
+        {
+            **_ref(BROCCOLI),
+            "always": False,
+            "amount": 800.0,
+            "leftovers": False,
+            "needsCooking": False,
+            "canBeLeftovers": False,
+        },
     ]
 
 
@@ -907,8 +931,22 @@ def test_what_a_day_makes_can_be_fractional_and_a_side_without_an_amount_has_non
     )
 
     assert dinner["sides"] == [
-        {**_ref(COLESLAW), "always": True, "servings": 6.6667, "leftovers": False, "needsCooking": False},
-        {**_ref(RICE), "always": False, "amount": None, "leftovers": False, "needsCooking": False},
+        {
+            **_ref(COLESLAW),
+            "always": True,
+            "servings": 6.6667,
+            "leftovers": False,
+            "needsCooking": False,
+            "canBeLeftovers": False,
+        },
+        {
+            **_ref(RICE),
+            "always": False,
+            "amount": None,
+            "leftovers": False,
+            "needsCooking": False,
+            "canBeLeftovers": False,
+        },
     ]
 
 
@@ -941,8 +979,22 @@ def test_set_sides_to_the_ones_the_day_has_writes_nothing_and_ignores_what_a_rea
 ):
     jerk_pork(MASH, BROCCOLI)
     sides = [
-        {**_ref(BROCCOLI), "always": True, "amount": 1, "leftovers": False, "needsCooking": True},
-        {**_ref(MASH), "always": True, "servings": 6.0, "leftovers": False, "needsCooking": False},
+        {
+            **_ref(BROCCOLI),
+            "always": True,
+            "amount": 1,
+            "leftovers": False,
+            "needsCooking": True,
+            "canBeLeftovers": False,
+        },
+        {
+            **_ref(MASH),
+            "always": True,
+            "servings": 6.0,
+            "leftovers": False,
+            "needsCooking": False,
+            "canBeLeftovers": False,
+        },
     ]
 
     resp = client.put(SIDES_PATH, json={"sides": sides}, headers=local_auth_header)
@@ -1416,6 +1468,7 @@ def test_set_dinner_to_the_recipe_the_day_has_changes_nothing(
             "amount": None,
             "leftovers": False,
             "needsCooking": False,
+            "canBeLeftovers": False,
         }
     ]
     mock_plan_repository.save_days.assert_not_awaited()

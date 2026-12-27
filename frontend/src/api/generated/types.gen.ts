@@ -1391,6 +1391,7 @@ export type PlanIngredientSide = {
     amount: number | null;
     leftovers: SideLeftovers;
     needsCooking: SideNeedsCooking;
+    canBeLeftovers?: SideCanBeLeftovers;
 };
 
 /**
@@ -1406,6 +1407,7 @@ export type PlanRecipeSide = {
     servings: number;
     leftovers: SideLeftovers;
     needsCooking: SideNeedsCooking;
+    canBeLeftovers?: SideCanBeLeftovers;
 };
 
 /**
@@ -1419,6 +1421,13 @@ export type SideLeftovers = boolean;
  * Read-only: worked out from the side recipe as it is now on every read, and ignored if sent.
  */
 export type SideNeedsCooking = boolean;
+
+/**
+ * Whether the household can have the day eat the side as leftovers (Rester): `true` when `setPlanDaySides` accepts the side with `leftovers` true and the day's other sides as they are. That is on a leftovers day whose cooking day makes the side, whether it is `leftoverFriendly` or not, and also when the side is leftovers already. The cooking day can be outside the plan. `false` on a cooking day, on a freezer day, and on a day whose sides `setPlanDaySides` can't change: a day before today, and a hand-added day.
+ *
+ * Read-only: worked out on every read, by the rules `setPlanDaySides` checks, and ignored if sent. A side in a `noCooking` rule has the same answer there (`NoCookingSide.canBeLeftovers`). Always present in an answer. It becomes required once the app reads it.
+ */
+export type SideCanBeLeftovers = boolean;
 
 /**
  * Where a cooking day's extra servings go. The household chooses this for each dinner (`setPlanDayExtra`), and
@@ -1658,6 +1667,8 @@ export type NoCookingSide = {
     replacements?: Array<SideReplacement>;
     /**
      * Whether the side itself can be eaten as leftovers instead: `true` when `setPlanDaySides` accepts it with `leftovers` true and the day's other sides as they are. That is on a leftovers day whose cooking day makes the side, whether it is `leftoverFriendly` or not. `false` on a cooking day and a freezer day, and on a day whose sides can't be changed (see `replacements`).
+     *
+     * Always the same as the side's own `canBeLeftovers` in the dinner's `sides` (`SideCanBeLeftovers`).
      *
      * Read-only, as `replacements`. Always present in an answer. It becomes required once the app reads it.
      */

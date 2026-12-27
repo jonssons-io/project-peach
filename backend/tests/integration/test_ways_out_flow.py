@@ -1,5 +1,5 @@
 """
-What a plan says the household can change on a day without cooking (#414) end to end, against the database of the local
+What a plan says the household can change by hand (#414, #430) end to end, against the database of the local
 compose stack: every choice is sent to the endpoint that makes the change. tests/unit/routers/test_ways_out_router.py
 does the same on many random plans. Every response is checked against openapi/peach.yaml. Every test uses its own
 household. "Today" is the database's date in Swedish time.
@@ -133,3 +133,80 @@ def test_every_answer_with_the_plan_says_the_same(home, today):
     confirmed = home._send("POST", f"/api/v1/plans/{draft['id']}/confirm", None, 200)
     assert confirmed["days"] == changed["days"]
     assert home._send("GET", listing, None, 200) == changed["days"]
+
+
+def _can_be_leftovers(home: Home, day: dict) -> dict[str, bool]:
+    """The day's sides by name, and whether each can be eaten as leftovers."""
+    names = {i: name for name, i in (*home.recipes.items(), *home.ingredients.items())}
+    sides = day["dinner"]["sides"]
+    return {names[side.get("recipeId") or side["ingredientId"]]: side["canBeLeftovers"] for side in sides}
+
+
+def _accepts_as_leftovers(home: Home, plan: dict, day: dict) -> dict[str, bool]:
+    """`_can_be_leftovers` as `setPlanDaySides` answers it. The day gets its sides back after each."""
+    path = f"/api/v1/plans/{plan['id']}/days/{day['date']}/sides"
+    sides = day["dinner"]["sides"]
+    accepted = {}
+    for name, side in zip(_can_be_leftovers(home, day), sides, strict=True):
+        changed = [other | {"leftovers": True} if other is side else other for other in sides]
+        resp = home.call("PUT", path, {"sides": changed})
+        assert resp.status_code in (200, 422), resp.text
+        accepted[name] = resp.status_code == 200
+        assert home.call("PUT", path, {"sides": sides}).status_code == 200
+    return accepted
+
+
+def test_an_ordinary_leftovers_day_says_which_sides_can_be_leftovers(home, today):
+    tomorrow = today + timedelta(days=1)
+    home.make("Jerk Pork", always=["Mos", "Coleslaw"], varied=["Gurka"])
+    home.leftovers(tomorrow, today)
+    plan = home.plan(today, 2)
+    path = f"/api/v1/plans/{plan['id']}/days/{{}}/sides"
+    # Today doesn't make the cucumber that tomorrow has.
+    cooked = {"sides": [home.side("Mos"), home.side("Coleslaw")]}
+    home._send("PUT", path.format(today.isoformat()), cooked, 200)
+    eaten = [home.side("Mos") | {"leftovers": False}, home.side("Coleslaw") | {"leftovers": True}, home.side("Gurka")]
+    changed = home._send("PUT", path.format(tomorrow.isoformat()), {"sides": eaten}, 200)
+
+    cooking, leftovers = changed["days"]
+    assert _can_be_leftovers(home, cooking) == {"Mos": False, "Coleslaw": False}
+    assert _can_be_leftovers(home, leftovers) == {"Mos": True, "Coleslaw": True, "Gurka": False}
+    assert home._send("GET", "/api/v1/plans/current", None, 200)["active"]["days"] == changed["days"]
+    listing = f"{DAYS}?from={today.isoformat()}&to={tomorrow.isoformat()}"
+    assert home._send("GET", listing, None, 200) == changed["days"]
+    for day in changed["days"]:
+        assert _accepts_as_leftovers(home, plan, day) == _can_be_leftovers(home, day)
+
+
+def test_a_side_can_be_leftovers_from_a_hand_added_day_and_from_the_active_plan(home, today):
+    tomorrow, day_after = today + timedelta(days=1), today + timedelta(days=2)
+    home.make("Jerk Pork", always=["Mos"], varied=["Gurka"])
+    path = f"{DAYS}/{today.isoformat()}/dinner"
+    home._send("PUT", path, {"recipeId": home.recipes["Jerk Pork"]}, 200)
+    home.leftovers(tomorrow, today)
+    listing = f"{DAYS}?from={today.isoformat()}&to={today.isoformat()}"
+    [added] = home._send("GET", listing, None, 200)
+    assert not any(_can_be_leftovers(home, added).values())
+
+    # Tomorrow's plan eats what the hand-added day cooks.
+    plan = home.plan(tomorrow, 1)
+    [eating] = plan["days"]
+    assert eating["dinner"]["leftoversOf"] == today.isoformat()
+    assert _can_be_leftovers(home, eating)["Mos"]
+    assert _accepts_as_leftovers(home, plan, eating) == _can_be_leftovers(home, eating)
+
+    # A draft's day that eats from the active plan's.
+    home._send("DELETE", f"/api/v1/events/{_only_event(home, tomorrow)['id']}", None, 200)
+    assert home.place(plan, tomorrow, "Jerk Pork").status_code == 200
+    home.leftovers(day_after, tomorrow)
+    period = {"firstDay": day_after.isoformat(), "lastDay": day_after.isoformat()}
+    draft = home._send("POST", "/api/v1/plans", period, 201)
+    [eating] = draft["days"]
+    assert eating["dinner"]["leftoversOf"] == tomorrow.isoformat()
+    assert _can_be_leftovers(home, eating)["Mos"]
+    assert _accepts_as_leftovers(home, draft, eating) == _can_be_leftovers(home, eating)
+
+
+def _only_event(home: Home, day: date) -> dict:
+    [event] = home._send("GET", f"/api/v1/events?from={day.isoformat()}&to={day.isoformat()}", None, 200)
+    return event

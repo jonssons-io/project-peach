@@ -462,8 +462,22 @@ def test_a_days_sides_are_replaced_as_a_set_and_scaled(client, household, jerk_p
 
     assert resp.status_code == 200, resp.text
     assert _dinners(resp.json())[0]["sides"] == [
-        {**jerk_pork.side("Coleslaw"), "always": True, "servings": 3, "leftovers": False, "needsCooking": True},
-        {**jerk_pork.side("Ris"), "always": False, "amount": 150, "leftovers": False, "needsCooking": False},
+        {
+            **jerk_pork.side("Coleslaw"),
+            "always": True,
+            "servings": 3,
+            "leftovers": False,
+            "needsCooking": True,
+            "canBeLeftovers": False,
+        },
+        {
+            **jerk_pork.side("Ris"),
+            "always": False,
+            "amount": 150,
+            "leftovers": False,
+            "needsCooking": False,
+            "canBeLeftovers": False,
+        },
     ]
     two_varied = request(
         client,
@@ -558,7 +572,13 @@ def test_a_side_stored_without_an_amount_is_planned_without_one_until_the_recipe
         current = request(client, "GET", "/api/v1/plans/current", headers=headers).json()["active"]
         return _dinners(current)[0]["sides"][1]
 
-    shown = {**jerk_pork.side("Broccoli"), "always": False, "leftovers": False, "needsCooking": False}
+    shown = {
+        **jerk_pork.side("Broccoli"),
+        "always": False,
+        "leftovers": False,
+        "needsCooking": False,
+        "canBeLeftovers": False,
+    }
     assert planned() == {**shown, "amount": None}
     read = request(client, "GET", path, headers=headers).json()
     assert [side.get("amount", "none") for side in read["sides"]] == [None, "none", None]
