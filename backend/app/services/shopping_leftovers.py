@@ -1,8 +1,9 @@
 """What was bought and is left over after a change to the plan (#80): pure functions, no database.
 
 A row's `bought` is the part of what was settled that was bought (in the basket when the list was finished); the rest
-of `settled` was found at home. What a list needs of an ingredient now is `planned + adjust`, and what it already holds
-at home is `settled - bought`, so the bought amount left over is
+of `settled` was found at home. `used` is what is gone of it (#395, shopping_used.py), what was found at home first.
+What a list needs of an ingredient now is `planned + adjust`, and with `settled` less `used` still there, and `bought`
+never more than that, the bought amount left over is
 
     surplus = max(0, bought - max(0, planned + adjust - (settled - bought)))
 
@@ -43,8 +44,16 @@ def _ordinary(item: StoredShoppingItem) -> bool:
     return item.ingredient_id is not None and item.origin == RECIPE and not item.previously_bought
 
 
-def _left(bought: Decimal, settled: Decimal, need: Decimal) -> Decimal:
-    at_home = max(ZERO, settled - bought)
+def _still_bought(item: StoredShoppingItem) -> Decimal:
+    """What is not used up of what was bought."""
+    return max(ZERO, min(item.bought, item.settled - item.used))
+
+
+def _left(item: StoredShoppingItem, planned: Decimal) -> Decimal:
+    bought = _still_bought(item)
+    at_home = max(ZERO, item.settled - item.used - bought)
+    # What is used beyond `settled` was moved to another list and used there, so it is no longer missing here.
+    need = planned + item.adjust + max(ZERO, item.used - item.settled)
     return max(ZERO, bought - max(ZERO, need - at_home))
 
 
@@ -58,8 +67,7 @@ def surplus(
         if not _ordinary(item) or item.bought <= 0:
             continue
         key = (item.list_id, item.ingredient_id)  # type: ignore[assignment]
-        need = (item.planned if planned is None else planned.get(key, ZERO)) + item.adjust
-        amount = _left(item.bought, item.settled, need)
+        amount = _left(item, item.planned if planned is None else planned.get(key, ZERO))
         if amount > 0:
             left[key] = amount
     return left
@@ -90,7 +98,7 @@ def plan_carry(
                 continue
             row = ordinary.get((target, ingredient))
             need = planned.get((target, ingredient), ZERO)
-            shown = need + (row.adjust if row else ZERO) - (row.settled if row else ZERO)
+            shown = need + (row.adjust + row.used - row.settled if row else ZERO)
             room = max(ZERO, min(need, shown)) - carried.get((target, ingredient), ZERO)
             if room <= 0:
                 continue
@@ -102,7 +110,7 @@ def plan_carry(
 
 def _totals(standing: Standing, other: Standing | None = None) -> tuple[dict[UUID, Decimal], dict[UUID, Decimal]]:
     """What is left over per ingredient, and how much of it is carried on a later list. A row that `other` has and this
-    standing no longer has (its list went with the plan that needed it) counts everything bought on it as left over."""
+    standing no longer has (its list went with the plan that needed it) counts what is left of what was bought on it."""
     gone: Iterable[StoredShoppingItem] = ()
     if other is not None:
         here = {item.id for item in standing.items}
@@ -113,7 +121,7 @@ def _totals(standing: Standing, other: Standing | None = None) -> tuple[dict[UUI
         unused[ingredient] += amount
     for item in gone:
         if _ordinary(item) and item.bought > 0:
-            unused[item.ingredient_id] += item.bought  # type: ignore[index]
+            unused[item.ingredient_id] += _still_bought(item)  # type: ignore[index]
     for item in standing.items:
         if item.previously_bought and item.ingredient_id is not None:
             carried[item.ingredient_id] += item.planned

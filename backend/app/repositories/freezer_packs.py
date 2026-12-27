@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict
 from datetime import date
 from uuid import UUID
@@ -36,7 +36,7 @@ PACK_INGREDIENT_KEY = "freezer_packs_ingredient_fkey"
 # The CHECK on freezer_packs.size (008-freezer-packs).
 MAX_PACK_SIZE = 100000
 
-_COLUMNS = (FreezerPack.id, FreezerPack.ingredient_id, FreezerPack.size, FreezerPack.added_on)
+_COLUMNS = (FreezerPack.id, FreezerPack.ingredient_id, FreezerPack.size, FreezerPack.added_on, FreezerPack.counted)
 
 
 def _taken():
@@ -58,6 +58,7 @@ def _stored(row) -> StoredFreezerPack:
         size=row.size,
         added_on=row.added_on,
         taken=getattr(row, "taken", 0),
+        counted=row.counted,
     )
 
 
@@ -170,11 +171,24 @@ class FreezerPackRepository:
                 await self._session.execute(
                     update(FreezerPack)
                     .where(FreezerPack.id == pack_id, FreezerPack.household_id == household_id)
-                    .values(size=FreezerPack.size - amount, updated_at=func.now())
+                    .values(
+                        size=FreezerPack.size - amount,
+                        # What was eaten is gone from what was counted too, so a pack filled up again counts anew.
+                        counted=func.greatest(FreezerPack.counted - amount, 0),
+                        updated_at=func.now(),
+                    )
                 )
         await self._session.execute(
             delete(FreezerPackDeduction).where(FreezerPackDeduction.household_id == household_id, past)
         )
+
+    async def set_counted(self, household_id: str, sizes: Mapping[UUID, int]) -> None:
+        for pack_id, size in sizes.items():
+            await self._session.execute(
+                update(FreezerPack)
+                .where(FreezerPack.household_id == household_id, FreezerPack.id == pack_id)
+                .values(counted=size)
+            )
 
     async def households_to_settle(self, today: date) -> list[str]:
         has_rows = select(FreezerPackDeduction.household_id)
@@ -238,13 +252,20 @@ class FreezerPackRepository:
             .values(
                 ingredient_id=fields.ingredient_id,
                 size=fields.size + taken,
+                # A pack of another ingredient is a new pack to the shopping lists.
+                counted=FreezerPack.counted if current.ingredient_id == fields.ingredient_id else 0,
                 updated_at=func.now(),
             )
             .returning(*_COLUMNS)
         )
         row = (await self._session.execute(stmt)).one()
         return StoredFreezerPack(
-            id=row.id, ingredient_id=row.ingredient_id, size=row.size, added_on=row.added_on, taken=taken
+            id=row.id,
+            ingredient_id=row.ingredient_id,
+            size=row.size,
+            added_on=row.added_on,
+            taken=taken,
+            counted=row.counted,
         )
 
     async def _lock(self, household_id: str, pack_id: UUID) -> bool:

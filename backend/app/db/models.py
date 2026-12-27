@@ -195,6 +195,8 @@ class FreezerPack(Base):
     added_on: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    # How much of the size the shopping lists have compared with what was bought; 040-shopping-used-up.
+    counted: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
 
 
 class FreezerPackDeduction(Base):
@@ -247,10 +249,12 @@ class ShoppingList(Base):
     first_day: Mapped[date] = mapped_column(Date, nullable=False)  # the first dinner day the list buys for
     last_day: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    # What each day needed at the last rebuild; NULL for a list from before 040-shopping-used-up.
+    needs: Mapped[dict[str, dict[str, str]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
 
 
 class ShoppingItem(Base):
-    """A row of a shopping list (032-shopping-lists). What it shows is planned + adjust - settled."""
+    """A row of a shopping list (032-shopping-lists). What it shows is planned + adjust + used - settled."""
 
     __tablename__ = "shopping_items"
     __table_args__ = (
@@ -284,6 +288,8 @@ class ShoppingItem(Base):
     # The part of `settled` that was bought (basket at finish), not found at home; 033-changes-after-shopping.
     bought: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, server_default=text("0"))
     previously_bought: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # What is gone of it: eaten, or in the freezer as a pack; 040-shopping-used-up.
+    used: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, server_default=text("0"))
 
 
 class ShoppingShopper(Base):

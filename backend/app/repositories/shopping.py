@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import date
 from uuid import UUID
 
@@ -36,6 +36,7 @@ _ITEM_COLUMNS = (
     ShoppingItem.origin,
     ShoppingItem.bought,
     ShoppingItem.previously_bought,
+    ShoppingItem.used,
 )
 _UPDATABLE = {column.key for column in _ITEM_COLUMNS} - {"id", "origin"}
 
@@ -60,6 +61,7 @@ class ShoppingRepository:
             ShoppingList.shopping_day,
             ShoppingList.first_day,
             ShoppingList.last_day,
+            ShoppingList.needs,
         ).where(ShoppingList.household_id == household_id)
         if list_ids is not None:
             read = read.where(ShoppingList.id.in_(list_ids))
@@ -107,6 +109,13 @@ class ShoppingRepository:
             .values(plan_id=plan_id, shopping_day=shopping_day, first_day=first_day, last_day=last_day)
         )
 
+    async def set_needs(self, household_id: str, list_id: UUID, needs: Mapping[str, Mapping[str, str]]) -> None:
+        await self._session.execute(
+            update(ShoppingList)
+            .where(ShoppingList.household_id == household_id, ShoppingList.id == list_id)
+            .values(needs=needs)
+        )
+
     async def delete_lists(self, household_id: str, list_ids: Collection[UUID]) -> None:
         if list_ids:
             await self._session.execute(
@@ -131,6 +140,7 @@ class ShoppingRepository:
                 origin=item.origin,
                 bought=item.bought,
                 previously_bought=item.previously_bought,
+                used=item.used,
             )
             for item in items
         )

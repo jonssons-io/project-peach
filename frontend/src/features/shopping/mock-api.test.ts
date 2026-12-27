@@ -29,6 +29,7 @@ afterEach(() => {
 
 function recipe(id: string, lines: Recipe['lines']): Recipe {
   return {
+    unused: false,
     id,
     name: id,
     servings: 4,

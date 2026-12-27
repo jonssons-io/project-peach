@@ -50,6 +50,7 @@ import { SERVINGS_LIMITS } from './RecipeForm'
 import { SideList } from './SideList'
 import { formatAmount, formatServingCount, scaleAmount } from './scale'
 import { sidesWithoutAmount } from './sides'
+import { UnusedNote } from './UnusedNote'
 
 type FrameProps = {
   title: ReactNode
@@ -374,7 +375,7 @@ function FavouriteToggle({
             onAmountMissing(!recipe.favourite)
             return
           }
-          const { id, ...input } = recipe
+          const { id, unused: _, ...input } = recipe
           save.mutate({
             id,
             input: {
@@ -683,11 +684,9 @@ export function RecipeView({
                 )
               })}
             </ul>
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              {t('recipes.view.noMains')}
-            </p>
-          )}
+          ) : recipe.unused ? (
+            <UnusedNote>{t('recipes.view.noMains')}</UnusedNote>
+          ) : null}
         </section>
       ) : null}
 
