@@ -76,13 +76,15 @@ export function sideQuantity(
 
 /**
  * A side as a planned dinner answers it (#337): what `servings` of the main
- * make of it, rounded to 4 decimals, and whether the day eats it as leftovers
- * (#341). Only the mocks work it out; the app shows what the backend sends.
+ * make of it, rounded to 4 decimals, whether the day has to cook it (#413) and
+ * whether it eats it as leftovers (#341). Only the mocks work it out; the app
+ * shows what the backend sends.
  */
 export function planSide(
   side: PreferredSide,
   main: Pick<Recipe, 'servings'>,
   servings: number,
+  needsCooking: boolean,
   leftovers = false
 ): PlanSide {
   const quantity = sideQuantity(side, main, servings)
@@ -93,14 +95,16 @@ export function planSide(
         ingredientId: side.ingredientId,
         always: side.always,
         amount: rounded,
-        leftovers
+        leftovers,
+        needsCooking
       }
     : {
         kind: 'recipe',
         recipeId: side.recipeId,
         always: side.always,
         servings: rounded ?? servings,
-        leftovers
+        leftovers,
+        needsCooking
       }
 }
 
