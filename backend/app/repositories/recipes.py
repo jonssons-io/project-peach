@@ -6,9 +6,10 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from itertools import groupby
 from uuid import UUID
 
-from sqlalchemy import delete, func, insert, select, true, update
+from sqlalchemy import delete, func, insert, null, select, true, union_all, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +28,7 @@ from app.repositories.protocols import (
     LockedRecipe,
     MainSide,
     PreferredSideFields,
+    RecipeContents,
     RecipeFields,
     RecipeLineFields,
     RecipeSideFields,
@@ -251,6 +253,38 @@ class RecipeRepository:
             .limit(1)
         )
         return found is not None
+
+    async def list_contents(self, household_id: str) -> list[RecipeContents]:
+        # One statement, so the answer is from one moment even when a recipe is saved meanwhile.
+        parts = union_all(
+            select(
+                RecipeLine.recipe_id,
+                RecipeLine.ingredient_id,
+                null().cast(RecipeSide.side_recipe_id.type).label("side"),
+            ).where(RecipeLine.household_id == household_id),
+            select(RecipeSide.recipe_id, RecipeSide.ingredient_id, RecipeSide.side_recipe_id).where(
+                RecipeSide.household_id == household_id
+            ),
+        ).subquery()
+        result = await self._session.execute(
+            select(Recipe.id, Recipe.name, Recipe.is_side, parts.c.ingredient_id, parts.c.side)
+            .outerjoin(parts, parts.c.recipe_id == Recipe.id)
+            .where(Recipe.household_id == household_id)
+            .order_by(Recipe.name.collate(SORT_COLLATION), Recipe.id)
+        )
+        contents = []
+        for (recipe_id, name, is_side), rows in groupby(result, key=lambda row: (row.id, row.name, row.is_side)):
+            parts_of_it = list(rows)
+            contents.append(
+                RecipeContents(
+                    id=recipe_id,
+                    name=name,
+                    is_side=is_side,
+                    ingredient_ids=frozenset(row.ingredient_id for row in parts_of_it if row.ingredient_id is not None),
+                    side_recipe_ids=frozenset(row.side for row in parts_of_it if row.side is not None),
+                )
+            )
+        return contents
 
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
         result = await self._session.execute(

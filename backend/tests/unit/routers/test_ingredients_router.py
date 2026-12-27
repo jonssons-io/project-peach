@@ -33,6 +33,10 @@ BACON = StoredIngredient(**vars(BACON_FIELDS), id=INGREDIENT_ID)
 LONG_NAME = "Fläskfilé " + "x" * 90
 
 
+# The recipe repository's mock has no recipes, so nothing uses an ingredient (#391).
+IN_NO_RECIPE = {"sides": []}
+
+
 def bacon_body(**changes) -> dict:
     body = {
         "name": "Bacon",
@@ -57,7 +61,7 @@ def test_list_ingredients_returns_the_households_ingredients(
     resp = client.get("/api/v1/ingredients", headers=local_auth_header)
 
     assert resp.status_code == 200
-    assert resp.json() == [{"id": str(INGREDIENT_ID), **bacon_body()}]
+    assert resp.json() == [{"id": str(INGREDIENT_ID), **bacon_body(), "unused": IN_NO_RECIPE}]
     mock_ingredient_repository.list_for_household.assert_awaited_once_with(local_org_id)
 
 
@@ -69,7 +73,7 @@ def test_create_ingredient_stores_it_for_the_household(
     resp = client.post("/api/v1/ingredients", json=bacon_body(name=" Bacon  "), headers=local_auth_header)
 
     assert resp.status_code == 201
-    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body()}
+    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body(), "unused": IN_NO_RECIPE}
     mock_store_category_repository.exists.assert_awaited_once_with(local_org_id, CATEGORY_ID)
     mock_ingredient_repository.create.assert_awaited_once_with(local_org_id, BACON_FIELDS)
 
@@ -95,7 +99,7 @@ def test_create_ingredient_that_is_not_a_protein_has_no_family(
     resp = client.post("/api/v1/ingredients", json=body, headers=local_auth_header)
 
     assert resp.status_code == 201
-    assert resp.json() == {"id": str(INGREDIENT_ID), **body}
+    assert resp.json() == {"id": str(INGREDIENT_ID), **body, "unused": IN_NO_RECIPE}
     mock_ingredient_repository.create.assert_awaited_once_with(local_org_id, fields)
     mock_protein_family_repository.exists.assert_not_awaited()
 
@@ -175,7 +179,7 @@ def test_create_ingredient_accepts_every_valid_freezer_setting(
     resp = client.post("/api/v1/ingredients", json=bacon_body(**changes), headers=local_auth_header)
 
     assert resp.status_code == 201
-    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body(**changes)}
+    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body(**changes), "unused": IN_NO_RECIPE}
     mock_ingredient_repository.create.assert_awaited_once_with(local_org_id, stored_fields)
 
 
@@ -256,7 +260,7 @@ def test_update_ingredient_replaces_it(client, mock_ingredient_repository, local
     resp = client.put(f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(), headers=local_auth_header)
 
     assert resp.status_code == 200
-    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body()}
+    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body(), "unused": IN_NO_RECIPE}
     mock_ingredient_repository.get_locked.assert_awaited_once_with(local_org_id, INGREDIENT_ID, for_change=True)
     mock_ingredient_repository.update.assert_awaited_once_with(local_org_id, INGREDIENT_ID, BACON_FIELDS)
 
@@ -633,7 +637,7 @@ def test_create_ingredient_that_is_perishable_freezable_or_neither_is_201(
     resp = client.post("/api/v1/ingredients", json=bacon_body(**changes), headers=local_auth_header)
 
     assert resp.status_code == 201
-    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body(**changes)}
+    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body(**changes), "unused": IN_NO_RECIPE}
     mock_ingredient_repository.create.assert_awaited_once_with(local_org_id, replace(BACON_FIELDS, **stored))
 
 
@@ -710,7 +714,7 @@ def test_update_freezable_ingredient_without_packs_to_perishable_is_200(
     resp = client.put(f"/api/v1/ingredients/{INGREDIENT_ID}", json=bacon_body(**PERISHABLE), headers=local_auth_header)
 
     assert resp.status_code == 200
-    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body(**PERISHABLE)}
+    assert resp.json() == {"id": str(INGREDIENT_ID), **bacon_body(**PERISHABLE), "unused": IN_NO_RECIPE}
     mock_ingredient_repository.update.assert_awaited_once_with(
         local_org_id, INGREDIENT_ID, replace(BACON_FIELDS, **perishable)
     )

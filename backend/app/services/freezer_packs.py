@@ -11,10 +11,12 @@ from app.repositories.protocols import (
     FreezerPackRepositoryProtocol,
     IngredientRepositoryProtocol,
     PackTooBigError,
+    RecipeRepositoryProtocol,
     StoredFreezerPack,
 )
 from app.services.errors import not_found, unprocessable
 from app.services.household import Household
+from app.services.unused import find_unused
 
 NOT_FOUND = "Freezer pack not found."
 
@@ -34,16 +36,25 @@ def _model(stored: StoredFreezerPack) -> FreezerPack:
 
 class FreezerPackService:
     def __init__(
-        self, freezer_pack_repo: FreezerPackRepositoryProtocol, ingredient_repo: IngredientRepositoryProtocol
+        self,
+        freezer_pack_repo: FreezerPackRepositoryProtocol,
+        ingredient_repo: IngredientRepositoryProtocol,
+        recipe_repo: RecipeRepositoryProtocol,
     ) -> None:
         self._packs = freezer_pack_repo
         self._ingredients = ingredient_repo
+        self._recipes = recipe_repo
 
     async def list(self, household: Household) -> list[FreezerPackGroup]:
         """One group per ingredient, in the order the repository gives: ingredient name A–Ö, then oldest first."""
         stored = await self._packs.list_for_household(household.id)
+        unused = await find_unused(self._recipes, household.id)
         return [
-            FreezerPackGroup(ingredientId=ingredient_id, packs=[_model(pack) for pack in packs])
+            FreezerPackGroup(
+                ingredientId=ingredient_id,
+                packs=[_model(pack) for pack in packs],
+                unused=unused.ingredient(ingredient_id),
+            )
             for ingredient_id, packs in groupby(
                 (pack for pack in stored if pack.left > 0), key=lambda pack: pack.ingredient_id
             )

@@ -30,6 +30,7 @@ from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalenda
 from app.services.errors import conflict, not_found, save_named, unprocessable
 from app.services.household import Household
 from app.services.protein_families import is_single_emoji
+from app.services.unused import Unused, find_unused
 
 NOT_FOUND = "Recipe not found."
 IN_USE = "Recipe is still used by something in the household."
@@ -67,7 +68,7 @@ def _side_json(side: MainSide) -> dict:
             return {"kind": "recipe", "recipeId": recipe_id, "always": side.always, "servings": side.servings}
 
 
-def _model(stored: StoredRecipe) -> Recipe:
+def _model(stored: StoredRecipe, unused: Unused) -> Recipe:
     return Recipe.model_validate(
         {
             "id": stored.id,
@@ -85,6 +86,7 @@ def _model(stored: StoredRecipe) -> Recipe:
             "favourite": stored.favourite,
             "isSide": stored.is_side,
             "sides": [_side_json(side) for side in stored.sides],
+            "unused": unused.recipe(stored.id),
         }
     )
 
@@ -246,13 +248,15 @@ class RecipeService:
         self._calendar_sync = calendar_sync or NoCalendarSync()
 
     async def list(self, household: Household) -> list[Recipe]:
-        return [_model(stored) for stored in await self._recipes.list_for_household(household.id)]
+        recipes = await self._recipes.list_for_household(household.id)
+        unused = await find_unused(self._recipes, household.id)
+        return [_model(stored, unused) for stored in recipes]
 
     async def get(self, household: Household, recipe_id: UUID) -> Recipe:
         stored = await self._recipes.get(household.id, recipe_id)
         if stored is None:
             raise not_found(NOT_FOUND)
-        return _model(stored)
+        return _model(stored, await find_unused(self._recipes, household.id))
 
     async def create(self, household: Household, body: RecipeInput) -> Recipe:
         check_body(body, None)
@@ -265,7 +269,7 @@ class RecipeService:
             raise unprocessable(DUPLICATE_TAG) from None
         except UnknownSideError:
             raise unprocessable(UNKNOWN_SIDE_SINCE) from None
-        return _model(stored)
+        return _model(stored, await find_unused(self._recipes, household.id))
 
     async def update(self, household: Household, recipe_id: UUID, body: RecipeInput) -> Recipe:
         check_body(body, recipe_id)
@@ -293,7 +297,7 @@ class RecipeService:
             raise unprocessable(UNKNOWN_SIDE_SINCE) from None
         # Its name and emoji are in the calendar entries of its planned dinners.
         self._calendar_sync.wake(household.id)
-        return _model(stored)
+        return _model(stored, await find_unused(self._recipes, household.id))
 
     async def delete(self, household: Household, recipe_id: UUID) -> None:
         """Delete a recipe (Decisions, "Deleting a recipe that's in use").

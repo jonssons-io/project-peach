@@ -19,6 +19,9 @@ from tests.integration.test_store_order_flow import _call, _until_waiting_on_a_l
 
 PACKS = "/api/v1/freezer-packs"
 
+# No test here has a recipe, so nothing uses an ingredient (#391).
+IN_NO_RECIPE = {"sides": []}
+
 
 @pytest.fixture
 def client():
@@ -94,8 +97,8 @@ def test_packs_are_added_listed_per_ingredient_changed_and_removed(client, house
     listed = request(client, "GET", PACKS, headers=headers).json()
     # Ingredients A–Ö (Fläskfilé before Tortillas). Packs added the same day keep the order they were added in.
     assert listed == [
-        {"ingredientId": tenderloin["id"], "packs": [small, big]},
-        {"ingredientId": tortillas["id"], "packs": [eight, five]},
+        {"ingredientId": tenderloin["id"], "packs": [small, big], "unused": IN_NO_RECIPE},
+        {"ingredientId": tortillas["id"], "packs": [eight, five], "unused": IN_NO_RECIPE},
     ]
 
     # An update replaces the size and keeps the day it was added.
@@ -129,7 +132,7 @@ def test_only_freezable_ingredients_of_the_household_can_have_packs(client, head
         assert request(client, "PUT", f"{PACKS}/{pack['id']}", headers=headers, json=body).status_code == 422
 
     assert request(client, "GET", PACKS, headers=headers).json() == [
-        {"ingredientId": tenderloin["id"], "packs": [pack]}
+        {"ingredientId": tenderloin["id"], "packs": [pack], "unused": IN_NO_RECIPE}
     ]
 
 
@@ -191,7 +194,7 @@ def test_households_never_see_or_change_each_others_packs(client, household, loc
     assert request(client, "PUT", f"{PACKS}/{pack['id']}", headers=other_headers, json=body).status_code == 404
     assert request(client, "DELETE", f"{PACKS}/{pack['id']}", headers=other_headers).status_code == 404
     mine = request(client, "GET", PACKS, headers=headers).json()
-    assert mine == [{"ingredientId": tenderloin["id"], "packs": [pack]}]
+    assert mine == [{"ingredientId": tenderloin["id"], "packs": [pack], "unused": IN_NO_RECIPE}]
 
 
 def _concurrently(*calls) -> list[int]:
