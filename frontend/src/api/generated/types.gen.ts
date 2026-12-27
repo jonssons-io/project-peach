@@ -483,7 +483,7 @@ export type HouseholdSettingsInput = {
      */
     alwaysMakeLeftovers: boolean;
     /**
-     * How far a whole pack may differ from what a dinner with its extra needs, in percent, before the extra gets bigger or smaller to fit the pack. It never changes a dinner's own servings, and a surplus becomes an extra only for a `leftoverFriendly` recipe (see **Extra servings and packs** in `Plan`). Default 20.
+     * How far a whole pack may differ from what a dinner with its extra needs, in percent, before it counts as too big or too small. Beyond it, the dinner's extra gets bigger or smaller to fit the pack. A pack that is too big stays in the freezer when what is left of it can't become an extra: only a `leftoverFriendly` recipe's can. It never changes a dinner's own servings (see **Freezer packs** and **Extra servings and packs** in `Plan`). Default 20.
      */
     packTolerancePercent: Percent;
     /**
@@ -1358,7 +1358,7 @@ export type PlanDinner = {
      */
     fromFreezer: Array<FreezerPortion>;
     /**
-     * The freezer packs the dinner uses: the packs an active day holds (`deducted` true), or as `Plan` works them out every time the plan is read (see **Freezer packs** and **Stash deduction** there). Only a day from today on that makes something lists packs: a cooking day, and a leftovers day or a freezer day for the sides it makes itself. A day whose recipes have no freezable ingredient in stock has none. A cooking day's packs cover `servings`: its own servings, those of the leftovers days eating from it and its `extra`'s, and what its sides need too, each at the servings it is made for. Their size can differ from what the dinner needs: what they don't cover is bought, and only the `extra` can follow them (see **Extra servings and packs** in `Plan`). In the order the freezer lists its packs (`listFreezerPacks`): by ingredient A–Ö, and each ingredient's packs oldest first.
+     * The freezer packs the dinner uses: the packs an active day holds (`deducted` true), or as `Plan` works them out every time the plan is read (see **Freezer packs** and **Stash deduction** there). Only a day from today on that makes something lists packs: a cooking day, and a leftovers day or a freezer day for the sides it makes itself. A day whose recipes have no freezable ingredient in stock has none. A cooking day's packs cover `servings`: its own servings, those of the leftovers days eating from it and its `extra`'s, and what its sides need too, each at the servings it is made for. Their size can differ from what the dinner needs: what they don't cover is bought, and only the `extra` can follow them (see **Extra servings and packs** in `Plan`). A pack that is too big for the dinner isn't here: it stays in the freezer (see **Freezer packs** there). In the order the freezer lists its packs (`listFreezerPacks`): by ingredient A–Ö, and each ingredient's packs oldest first.
      */
     packs: Array<PlannedPack>;
     /**
@@ -1483,7 +1483,7 @@ export type PlannedPack = {
 };
 
 /**
- * How well the freezer covers a recipe on a day, from the stock no other day has claimed (see **Freezer packs** in `Plan`). `full`: every freezable ingredient of the recipe is covered at the day's servings. A `wholePack` ingredient counts as covered by any pack, whatever its size, so `full` doesn't promise that nothing has to be bought: what a pack that is too small doesn't cover is on the shopping list. `partial`: at least one is covered, at least in part, but not all. `none`: nothing is covered, or the recipe has no freezable ingredient. A candidate's sides don't count, only the recipe's own lines; a placed dinner's `packs` also hold its sides'.
+ * How well the freezer covers a recipe on a day, from the stock no other day has claimed (see **Freezer packs** in `Plan`). `full`: the packs the dinner takes cover all it needs of every freezable ingredient of the recipe, so none of them has to be bought. `partial`: they cover something, but not all: an ingredient has no pack, or its packs are smaller than the need, also when they are short by no more than `packTolerancePercent`. A pack that is too big for the dinner is left in the freezer and doesn't count. `none`: nothing is covered, or the recipe has no freezable ingredient. A candidate's sides don't count, only the recipe's own lines; a placed dinner's `packs` also hold its sides'.
  */
 export const FreezerCoverage = {
     FULL: 'full',
@@ -1492,7 +1492,7 @@ export const FreezerCoverage = {
 } as const;
 
 /**
- * How well the freezer covers a recipe on a day, from the stock no other day has claimed (see **Freezer packs** in `Plan`). `full`: every freezable ingredient of the recipe is covered at the day's servings. A `wholePack` ingredient counts as covered by any pack, whatever its size, so `full` doesn't promise that nothing has to be bought: what a pack that is too small doesn't cover is on the shopping list. `partial`: at least one is covered, at least in part, but not all. `none`: nothing is covered, or the recipe has no freezable ingredient. A candidate's sides don't count, only the recipe's own lines; a placed dinner's `packs` also hold its sides'.
+ * How well the freezer covers a recipe on a day, from the stock no other day has claimed (see **Freezer packs** in `Plan`). `full`: the packs the dinner takes cover all it needs of every freezable ingredient of the recipe, so none of them has to be bought. `partial`: they cover something, but not all: an ingredient has no pack, or its packs are smaller than the need, also when they are short by no more than `packTolerancePercent`. A pack that is too big for the dinner is left in the freezer and doesn't count. `none`: nothing is covered, or the recipe has no freezable ingredient. A candidate's sides don't count, only the recipe's own lines; a placed dinner's `packs` also hold its sides'.
  */
 export type FreezerCoverage = typeof FreezerCoverage[keyof typeof FreezerCoverage];
 
@@ -1730,18 +1730,33 @@ export type RecipeGapRule = {
  * need first, then the earlier day. A day with more servings thus gets its pick of the packs before an
  * ordinary day does.
  * - *Which packs.* A `wholePack` ingredient takes the closest total to the need of one untouched pack or of two
- * (the older pack, and a single pack before a pair, on a tie); a `loose` one takes a pack whose remainder is
+ * (the older pack, and a single pack before a pair, on a tie), among those that aren't too big for the dinner
+ * (below); a `loose` one takes a pack whose remainder is
  * exactly the need, otherwise empties the smallest remainders first and takes the last part from the next.
  * Within a kind, older packs (`addedOn`, then the order they were added) come first. A need the stock
- * can't cover takes what is there. The packs are chosen for the dinner's servings with its extra
- * (own, leftovers days' and the extra's, before the pack adjusts the extra). Then the extra follows the pack
- * when it differs beyond the pack tolerance (see **Extra servings and packs**).
- * The packs and the coverage follow `PlanDinner.servings`.
+ * can't cover takes what is there. The packs and the coverage follow `PlanDinner.servings`: the dinner's own,
+ * its leftovers days' and its extra's, once the extra has followed the pack (see **Extra servings and packs**).
+ * - *A pack that is too big* (#411). A dinner never takes a pack, or a pair, that is too big for it: it stays in
+ * the freezer, free for other dinners, and what the dinner doesn't get from another pack is bought. A total is
+ * too
+ * big when both of these are true: it is bigger than the need by more than `packTolerancePercent` of the need,
+ * and it gives at least one serving more than the dinner is cooked at. The servings a total gives are the total
+ * divided by what one serving needs, rounded to a whole number. So a total over the tolerance whose surplus is
+ * less than that is still taken, as there is no serving to save. Example: a dinner for 3 needs 750 g, and the
+ * pack
+ * is 1536 g, which gives 6 servings. Cooked at 3 it leaves the pack, and cooked at 6, with 3 of them for a
+ * leftovers day, it takes it. Each `wholePack` ingredient is judged on its own, at the servings the dinner ends
+ * up with. A dinner whose extra was made bigger for a pack is cooked at just the servings the pack gives, so it
+ * keeps the pack every time the plan is read, whatever the tolerance.
+ * - *Another dinner can still come first.* The largest need picks first, so a dinner that is planned later and
+ * needs more can take a pack that an earlier dinner's extra was made bigger for, until the active plan has
+ * deducted it. The earlier dinner keeps its servings, and what it then lacks is bought.
  * - *Coverage.* `listSlotCandidates` gives each recipe `full`, `partial` or `none` (see `FreezerCoverage`), from
- * the stock the other days leave, at the servings the dinner would be proposed at: the day's own and its
- * leftovers days', and the extra the planner would propose for that recipe on that day (doubled for a
- * leftover-friendly recipe when `alwaysMakeLeftovers` is on; see **Extra servings and packs**). `rerollPlanDay`
- * and the planner use the same stock and coverage, and `setPlanDayDinner` places whatever recipe it is given.
+ * the stock the other days leave, at the servings the dinner would get if it were placed: the day's own, its
+ * leftovers days', and the extra it would get for that recipe on that day, once that has followed the pack (see
+ * **Extra servings and packs**). It counts what the dinner would really take, so a pack that is too big for it
+ * doesn't count. `rerollPlanDay` and the planner use the same coverage at the same servings, and
+ * `setPlanDayDinner` places whatever recipe it is given.
  *
  * **Stash deduction** (#20). The packs of the active plan's dinners are taken out of the freezer, and the packs
  * of a dinner that goes away are put back. A day of the active plan (the hand-added dinners of the calendar view
@@ -1758,9 +1773,19 @@ export type RecipeGapRule = {
  * - *What is taken.* A `wholePack` ingredient takes the whole pack: it leaves `listFreezerPacks`. A `loose`
  * one takes the amount: the pack's `size` in `listFreezerPacks` is what is left of it, and the pack leaves
  * the list when nothing is left. A held pack is never claimed by another day.
- * - *What a day holds is fixed.* It is not worked out again when something else changes: a recipe or ingredient
- * edit (lines, servings, freezer mode, `canBeFrozen`) changes nothing a day holds, because the packs were
- * thawed for the dinner as it was planned. Only the dinner changing (above) puts the packs back.
+ * - *What a day holds is fixed,* with the exception below. It is not worked out again when something else changes:
+ * a recipe or ingredient edit (lines, servings, freezer mode, `canBeFrozen`) changes nothing a day holds,
+ * because the packs were thawed for the dinner as it was planned. Otherwise only the dinner changing (above)
+ * puts the packs back.
+ * - *A held pack that is too big* (#411). When what a day holds of a `wholePack` ingredient is too big for its
+ * dinner (see **Freezer packs**), the day gives it back: it takes a pack that isn't too big if there is one,
+ * and the rest of the need is on the shopping list. It happens in the next pass, and `PlanDinner.packs` shows it
+ * at once. This is what happens to a pack that a day took before #411, and also when a recipe edit or a lower
+ * `packTolerancePercent` makes a held pack too big. What the day holds of other ingredients stays. A day keeps
+ * the pack once the time to thaw it has come: the moment of the ingredient's thaw reminder, 18:00
+ * `thawDaysAhead` days before the day, or 09:00 on the day for 0, whether or not anyone gets reminders. With
+ * `thawDaysAhead` null it is from the start of the day itself. A dinner that changes always gives its packs
+ * back, also after that time, and then takes only what isn't too big.
  * - *A pack edited or removed.* Editing a pack that a day holds changes what is left of it (`updateFreezerPack`
  * takes the amount left, which may be more than before: it replaces the remaining amount), never what the
  * day took; a pack that is used up is removed with `deleteFreezerPack`, since `size` is at least 1. Removing a
@@ -1830,18 +1855,20 @@ export type RecipeGapRule = {
  * - *Within the tolerance.* The dinner's whole-pack ingredient with the largest need (the one the others
  * follow) gets its closest pack or pair. When that pack differs from the need by at most `packTolerancePercent`
  * of the need, the pack changes nothing: the extra stays as proposed, and what a smaller pack lacks is
- * bought. The need is the one of the dinner with its leftovers days and its proposed extra. The
- * tolerance also decides whether a bigger pack counts as having a surplus when recipes are ranked (below), and
- * nothing else.
- * - *A bigger pack.* Beyond the tolerance, the pack gives more servings than the dinner had: the servings times
- * the pack's size over the need, rounded. The servings beyond what the dinner had go to the extra. A
+ * bought. The need is the one of the dinner with its leftovers days and its proposed extra. The tolerance also
+ * decides which packs are too big for a dinner (see **Freezer packs**), and nothing else.
+ * - *A bigger pack.* Beyond the tolerance, the pack gives more servings than the dinner had: the pack's size over
+ * what one serving needs, rounded. The servings beyond what the dinner had go to the extra. A
  * dinner with a `day` or `freezer` extra gets them added to it. Otherwise, a
  * `leftoverFriendly` recipe gets a leftovers day (the first free day within 2 days, with the surplus as its
  * servings), and failing that, when it is also `freezable`, the freezer. A recipe that isn't
- * `leftoverFriendly` sends nothing to the freezer either. When the servings have nowhere to go, nothing is
- * planned for them: the dinner keeps its servings, and still takes the whole pack. The planner
- * and `rerollPlanDay` rank a recipe whose pack surplus has nowhere to go
- * lower, right after freezer coverage and before the fresh-first ordering, and `listSlotCandidates` sorts it the same way. Days with more servings
+ * `leftoverFriendly` sends nothing to the freezer either. The surplus is saved whole or not at all: when it
+ * would make a `freezer` extra more than a ready-made meal's 50 servings, it has nowhere to go. When the
+ * servings have nowhere to go (#411), the dinner keeps its servings and its extra as proposed, and the pack is
+ * too big for it: it stays in the freezer, and the dinner takes the closest pack or pair that isn't too big, if
+ * there is one. The rest is bought. When the household later takes the extra away (`setPlanDayExtra` with
+ * `none`), or an event does, a pack that is then too big goes back to the freezer the same way. Days with more
+ * servings
  * get the oversized packs first, as they get their pick of the packs first.
  * - *A smaller pack.* Beyond the tolerance, the shortfall comes off the extra, down to nothing. It never comes off
  * the dinner's own servings, those of the leftovers days that `needLeftovers` events send to the day, or those
@@ -1853,9 +1880,8 @@ export type RecipeGapRule = {
  *
  * **Fresh-first ordering:** among the recipes that pass, the planner prefers fresh ones just after a shopping
  * day and ones without fresh ingredients late in the week. It only ranks: it never leaves a day empty, never
- * makes a recipe that breaks a rule beat one that doesn't, never makes a recipe with worse freezer `coverage`
- * beat one with better, never makes a recipe whose oversized pack's surplus has nowhere to go beat one where it
- * has somewhere (see **Extra servings and packs**), and when no recipe is favoured it changes nothing.
+ * makes a recipe that breaks a rule beat one that doesn't, never makes a recipe with worse freezer `coverage` beat
+ * one with better, and when no recipe is favoured it changes nothing.
  * - *Shopping days.* The big shop (`bigShoppingDay`) is on the last such weekday on or before the plan's first
  * day, but not before today when the plan hasn't started. The weekly shop (`weeklyShoppingDay`) is on every
  * such weekday after the big shop. A day's distance is the days since the latest shopping day on or before
@@ -1872,7 +1898,8 @@ export type RecipeGapRule = {
  * `rerollPlanDay` pick at random among the favoured recipes of those with the best freezer `coverage` of
  * those that pass every rule: freshness ranks after coverage, never above it. The picker
  * (`listSlotCandidates`) lists the favoured recipes before the others among those that break equally many
- * rules and have the same `coverage` and surplus placement. Nothing else changes: `setPlanDayDinner` takes whatever recipe the household picks.
+ * rules and have the same `coverage`. Nothing else changes: `setPlanDayDinner` takes whatever recipe the
+ * household picks.
  *
  * **Sides:** every dinner gets all of its recipe's always served sides (`always` true), and exactly one of its
  * varied sides (`always` false) when it has any. A dinner whose recipe has no sides gets none. The planner
@@ -2078,7 +2105,8 @@ export type RecipeGapRule = {
  * day, see **Freezer packs**), a Google Calendar entry and thaw reminders, and removing or replacing it gives
  * the packs back and removes the entry. Its extra is always `none` (null while a leftovers day eats from it, see
  * *Leftovers from a hand-added dinner* below): no leftovers day and no ready-made box is
- * made around it, and a surplus from an oversized pack has nowhere to go (see **Extra servings and packs**).
+ * made around it, and a surplus from an oversized pack has nowhere to go, so a pack that is too big for the dinner
+ * stays in the freezer (see **Extra servings and packs**).
  * **Shopping lists** (#76, not built yet): a hand-added dinner is a plan day like any other for them. Which list it
  * lands on is decided by the shopping-list contract, which must read the hand-added days next to the active
  * plan's; nothing in #135 builds it. **`brokenRules`** look at hand-added days both ways: a hand-added day's
@@ -2357,7 +2385,7 @@ export type SlotCandidate = {
     brokenRules: Array<CandidateRule>;
     coverage: FreezerCoverage;
     /**
-     * The packs the recipe would use on the day, taken from the stock no other day has claimed: the day's own dinner gives its packs back while the day is picked again. Empty when `coverage` is `none`. At the day's servings (see `listSlotCandidates`).
+     * The packs the recipe would use on the day, taken from the stock no other day has claimed: the day's own dinner gives its packs back while the day is picked again. Empty when `coverage` is `none`. At the servings the dinner would get (see `listSlotCandidates`).
      */
     packs: Array<PlannedPack>;
 };
