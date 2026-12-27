@@ -1,6 +1,6 @@
 """
 Leftover days end to end, against the database of the local compose stack (#70): where a dinner's extra servings go
-(a leftovers day the planner makes, a planned box in the freezer, or nowhere), servings that follow an oversized or an
+(a leftovers day the planner makes, a planned box in the freezer, or nowhere), an extra that follows an oversized or an
 undersized pack, the planned boxes in the freezer list, how every edit treats them, and the locks. Every response is
 checked against openapi/peach.yaml. Every test uses its own household.
 """
@@ -591,7 +591,7 @@ def test_an_event_that_takes_leftovers_from_a_day_decides_it_and_the_extra_goes(
     assert first.isoformat() not in [meal["plannedFrom"] for meal in _boxes(client, headers)]
 
 
-# ───────── Servings that follow the pack ─────────
+# ───────── An extra that follows the pack ─────────
 
 
 def test_an_oversized_pack_sends_its_surplus_to_a_leftovers_day_when_the_recipe_is_leftover_friendly(
@@ -638,28 +638,30 @@ def test_an_oversized_pack_goes_to_the_freezer_only_for_a_leftover_friendly_reci
         kitchen.recipes["C bara fryst"],
     ]
 
-    # Freezable but not leftover friendly sends nothing to the freezer: the surplus is the dinner's own servings.
+    # Freezable but not leftover friendly sends nothing to the freezer, and the dinner's servings stay (#406).
     for name in ("A utan taggar", "C bara fryst"):
         stranded = _put_dinner(client, headers, plan, first, kitchen.recipes[name]).json()
-        assert _dinner(stranded, first)["servings"] == 8
+        assert _dinner(stranded, first)["servings"] == 4
         assert _dinner(stranded, first)["extra"] is None
 
 
 @pytest.mark.parametrize(
-    ("pack", "tolerance", "servings"),
-    [(650, 20, 4), (800, 20, 5), (450, 20, 3), (450, 25, 4), (600, 0, 4)],
+    ("pack", "tolerance", "extra"),
+    [(1300, 20, 4), (1500, 20, 6), (900, 20, 2), (900, 25, 4), (1200, 0, 4), (1350, 0, 5)],
 )
-def test_the_servings_stay_within_the_pack_tolerance_and_follow_the_pack_beyond_it(
-    client, household, today, pack, tolerance, servings
+def test_the_extra_stays_within_the_pack_tolerance_and_follows_the_pack_beyond_it(
+    client, household, today, pack, tolerance, extra
 ):
     _, headers = household
-    kitchen = Kitchen(client, headers, alwaysMakeLeftovers=False, packTolerancePercent=tolerance)
-    kitchen.recipe("Filé", pork=True)
+    kitchen = Kitchen(client, headers, alwaysMakeLeftovers=True, packTolerancePercent=tolerance)
+    kitchen.recipe("Filé", friendly=True, freezable=True, pork=True)
     kitchen.pack(pack)
 
     plan = kitchen.start(today + timedelta(days=1), 1)
 
-    assert _dinner(plan, today + timedelta(days=1))["servings"] == servings
+    # 4 servings and 4 extra need 1200 g.
+    dinner = _dinner(plan, today + timedelta(days=1))
+    assert (dinner["servings"], dinner["extra"]["servings"]) == (4 + extra, extra)
 
 
 def test_a_smaller_pack_takes_its_shortfall_off_the_extra_first(client, household, today):

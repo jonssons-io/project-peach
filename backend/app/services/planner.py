@@ -659,8 +659,8 @@ def propose(
     With a `freezer` (the stock the plan's other days leave), the pick is among the passing candidates with the best
     freezer coverage, then among those whose oversized pack leaves no servings stranded, then the favoured ones by
     freshness (`prefer_fresh`; `shopping` None for none). The packs of the one
-    picked are claimed for the days after it, at the servings it ends up with, and its servings follow the pack
-    (`settle`). A leftover-friendly dinner gets an extra when `rules.always_make_leftovers` is on: a box in the
+    picked are claimed for the days after it, at the servings it ends up with; the pack changes its extra, never its own
+    servings (`settle`). A leftover-friendly dinner gets an extra when `rules.always_make_leftovers` is on: a box in the
     freezer, or one of the next days in `days` that has no event, which then becomes its leftovers day (`leftovers_of`),
     so the day after it is planned as usual. `eaten` holds the servings that leftovers days of events outside `days`
     already eat from a day.

@@ -147,8 +147,9 @@ def assign(dinners: Sequence[tuple[Hashable, Sequence[Need]]], stock: Stock) -> 
 def coverage_of(needs: Sequence[Need], stock: Stock) -> tuple[str, list[Taken]]:
     """How well the stock covers a dinner, and the packs it would take, without using the stock up.
 
-    Full: every need is covered. A whole-pack need counts as covered by any pack, since the dinner follows the pack;
-    a loose one when the packs give all of it. Partial: some packs, but not all. None: no pack, or nothing is needed.
+    Full: every need is covered. A whole-pack need counts as covered by any pack, also one that is too small and whose
+    dinner needs more bought; a loose one when the packs give all of it. Partial: some packs, but not all. None: no
+    pack, or nothing is needed.
     """
     left = copy_of(stock)
     taken: list[Taken] = []
@@ -166,12 +167,13 @@ def coverage_of(needs: Sequence[Need], stock: Stock) -> tuple[str, list[Taken]]:
 
 
 def pack_servings(needs: Sequence[Need], stock: Stock, servings: int, tolerance_percent: int) -> int | None:
-    """The servings the packs give a dinner cooked at `servings`, when they differ beyond the pack tolerance.
+    """The servings the packs give a dinner cooked at `servings`, when they differ beyond the pack tolerance. `settle`
+    makes the dinner's extra bigger or smaller for them, never its own servings.
 
     The whole-pack ingredient with the largest need, which the others follow, gets its closest pack or pair from the
     stock, which isn't used up. When that total differs from the need by at most `tolerance_percent` of the need, the
-    servings stay (None) and the amounts scale. Beyond it the servings follow the pack: they are the servings its
-    total gives, at least 1. A loose ingredient, and a recipe with no whole pack to take, never change the servings.
+    pack changes nothing (None). Beyond it the answer is the servings its total gives, at least 1. A loose ingredient,
+    and a recipe with no whole pack to take, never change anything.
     """
     left = copy_of(stock)
     for need in sorted(needs, key=lambda need: -need.amount):
@@ -214,7 +216,7 @@ class RunningStock:
         return coverage_of(self._needs(recipe_id, servings), self._stock)[0]
 
     def fit(self, recipe_id: UUID, servings: int) -> int | None:
-        """The servings the packs would give the recipe cooked at `servings`, or None when they stay (see
+        """The servings the packs would give the recipe cooked at `servings`, or None when they change nothing (see
         `pack_servings`). It doesn't claim."""
         return pack_servings(self._needs(recipe_id, servings), self._stock, servings, self._tolerance)
 
