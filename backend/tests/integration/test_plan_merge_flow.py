@@ -384,7 +384,8 @@ def test_a_gap_day_is_an_ordinary_empty_day_for_the_picker(client, household, to
     _active(client, headers, today, today + timedelta(days=2))
     merged = _confirm(client, headers, _start(client, headers, today + timedelta(days=5), today + timedelta(days=6)))
     gap = _day(today, 3)
-    assert merged["days"][3] == {"date": gap, "dinner": None, "noSuitableOption": None, "brokenRules": []}
+    empty = {"dinner": None, "noSuitableOption": None, "brokenRules": [], "swapDates": []}
+    assert merged["days"][3] == {"date": gap, **empty}
 
     candidates = request(client, "GET", f"{PLANS}/{merged['id']}/days/{gap}/candidates", headers=headers)
     assert candidates.status_code == 200, candidates.text

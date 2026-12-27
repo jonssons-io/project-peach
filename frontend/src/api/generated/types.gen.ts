@@ -1524,6 +1524,14 @@ export type PlanDay = {
      * The planner's own proposals break nothing, so a dinner breaks a rule only after a change by hand (`swapPlanDays`, `setPlanDayDinner`, `setPlanDaySides`, a dinner kept while other days were proposed again) or a change to a recipe, a side recipe or the settings. A dinner that already broke a rule stays when an event changes, except for a shorter time limit (see **When an event changes** in `Plan`). A dinner whose recipe has been deleted (`recipeId` null) breaks nothing.
      */
     brokenRules: Array<CandidateRule>;
+    /**
+     * The dates of the plan that `swapPlanDays` accepts together with this day, with this day as `from`, earliest first. It follows every rule that `swapPlanDays` refuses by: both days are today or later, neither has a no-dinner or need-leftovers event, and with a `noCooking` event on either day, the dinner that arrives there must be one the day can have (see **Days without cooking** in `Plan`). A day without a dinner of its own can be in the list, since the dinner can move there. The rules a swap may break (`brokenRules`) leave no date out.
+     *
+     * Empty when the dinner can't move: on a day that cooks no recipe of its own, on a day before today, and on a hand-added day, which is in no plan.
+     *
+     * Read-only: worked out on every read, by the checks `swapPlanDays` makes. Always present in an answer. It becomes required once the app reads it.
+     */
+    swapDates?: Array<string>;
 };
 
 /**
@@ -1640,7 +1648,53 @@ export type NoCookingSide = {
      * The side recipe's `cookingMinutes` as it is now.
      */
     cookingMinutes: number;
+    /**
+     * The recipe's other sides that would solve this one, in the order a dinner shows its sides (the always served ones first). When this side is swapped for one of them, with its `leftovers`, and the day's other sides stay as they are, `setPlanDaySides` accepts it, and the new side doesn't need cooking. A side the day already has isn't listed, and a varied one is listed only when the day has no other varied side.
+     *
+     * Empty when nothing can replace the side, and on a day whose sides `setPlanDaySides` can't change: a day before today, and a hand-added day.
+     *
+     * Read-only: worked out on every read, by the rules `setPlanDaySides` checks. Always present in an answer. It becomes required once the app reads it.
+     */
+    replacements?: Array<SideReplacement>;
+    /**
+     * Whether the side itself can be eaten as leftovers instead: `true` when `setPlanDaySides` accepts it with `leftovers` true and the day's other sides as they are. That is on a leftovers day whose cooking day makes the side, whether it is `leftoverFriendly` or not. `false` on a cooking day and a freezer day, and on a day whose sides can't be changed (see `replacements`).
+     *
+     * Read-only, as `replacements`. Always present in an answer. It becomes required once the app reads it.
+     */
+    canBeLeftovers?: boolean;
 };
+
+/**
+ * A side that can replace one that needs cooking, on a day with a `noCooking` event: a plain ingredient or a side recipe, told apart by `kind`. It can be sent to `setPlanDaySides` as it is (a `PlanDaySideChoice`).
+ */
+export type SideReplacement = ({
+    kind: 'ingredient';
+} & IngredientSideReplacement) | ({
+    kind: 'recipe';
+} & RecipeSideReplacement);
+
+/**
+ * A plain ingredient that can replace a side that needs cooking.
+ */
+export type IngredientSideReplacement = {
+    kind: 'ingredient';
+    ingredientId: string;
+    leftovers: SideReplacementLeftovers;
+};
+
+/**
+ * A side recipe that can replace a side that needs cooking.
+ */
+export type RecipeSideReplacement = {
+    kind: 'recipe';
+    recipeId: string;
+    leftovers: SideReplacementLeftovers;
+};
+
+/**
+ * Whether the day would eat the side as leftovers: `true` for a `leftoverFriendly` side recipe that the cooking day makes, as such a side starts on a leftovers day. `false` for a side the day would make itself, which then needs no cooking, and always for a plain ingredient.
+ */
+export type SideReplacementLeftovers = boolean;
 
 /**
  * The day is a special dinner, and no main recipe has its tag.
@@ -2081,7 +2135,8 @@ export type RecipeGapRule = {
  * hand-added dinner that the day had before the event (below), the day keeps it and lists `noCooking` in `brokenRules` with the side.
  * - *By hand.* `setPlanDayDinner`, `setDayDinner` and `swapPlanDays` refuse a recipe the day can't have (`422` with
  * `code` `needsCooking`). `listSlotCandidates` and `listDayCandidates` leave those recipes out, and
- * `rerollPlanDay` never picks them. `setPlanDayExtra` can choose the day, though it refuses a day with any other
+ * `rerollPlanDay` never picks them. `PlanDay.swapDates` says which days a dinner can move to, and each side in the
+ * rule says what can replace it (`NoCookingSide`). `setPlanDayExtra` can choose the day, though it refuses a day with any other
  * event, unless that day eats this extra already. The household chose it then, so a side that needs cooking never makes it refuse: the day eats the
  * leftovers and lists `noCooking` with the side. When it moves an extra away from the day, the day is proposed again without that cooking day's dinner.
  * - *A hand-added dinner* on a day that gets the event is taken away when its main needs cooking, as with

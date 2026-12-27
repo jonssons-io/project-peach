@@ -106,6 +106,15 @@ class Home(Kitchen):
         dinner = self.day(day)["dinner"]
         return {names[side.get("recipeId") or side["ingredientId"]]: side["leftovers"] for side in dinner["sides"]}
 
+    def flagged(self, name: str, minutes: int, *replacements: dict, leftovers: bool = False) -> dict:
+        """A side of the day's `noCooking` rule: what can replace it, and whether it can be `leftovers` itself."""
+        return {
+            "recipeId": self.recipes[name],
+            "cookingMinutes": minutes,
+            "replacements": list(replacements),
+            "canBeLeftovers": leftovers,
+        }
+
     def shopping(self) -> dict[str, float]:
         totals: dict[str, float] = {}
         for shopping_list in self._send("GET", "/api/v1/shopping-lists", None, 200):
@@ -339,7 +348,7 @@ def test_with_a_leftovers_event_the_day_is_flagged_until_the_side_is_dealt_with(
     plan = home.plan(today, 2)
     slaw, mash = home.side("Coleslaw"), home.side("Mos")
     path = f"/api/v1/plans/{plan['id']}/days/{tomorrow.isoformat()}/sides"
-    flag = [{**RULE, "sides": [{"recipeId": home.recipes["Mos"], "cookingMinutes": 30}]}]
+    flag = [{**RULE, "sides": [home.flagged("Mos", 30)]}]
 
     assert home.sides(tomorrow) == {"Coleslaw": True, "Mos": False}
     assert home.day(tomorrow)["brokenRules"] == flag
@@ -465,8 +474,7 @@ def test_a_hand_added_dinner_with_a_side_that_needs_cooking_is_kept_and_flagged(
     # Only the varied side is picked again, when the recipe has another.
     assert sides == [[home.recipes["Mos"], home.recipes["Tomatsallad"]], [home.recipes["Rostade morötter"]]]
     assert [day["brokenRules"] for day in listed] == [
-        [{**RULE, "sides": [{"recipeId": home.recipes[name], "cookingMinutes": minutes}]}]
-        for name, minutes in (("Mos", 30), ("Rostade morötter", 25))
+        [{**RULE, "sides": [home.flagged(name, minutes)]}] for name, minutes in (("Mos", 30), ("Rostade morötter", 25))
     ]
 
 
@@ -483,8 +491,7 @@ def test_an_extra_moved_to_the_day_by_hand_is_kept_and_flags_the_side(home, toda
 
     assert home.day(after)["dinner"]["leftoversOf"] == today.isoformat()
     assert home.sides(after) == {"Coleslaw": True, "Mos": False}
-    mash = {"recipeId": home.recipes["Mos"], "cookingMinutes": 30}
-    assert home.day(after)["brokenRules"] == [{**RULE, "sides": [mash]}]
+    assert home.day(after)["brokenRules"] == [{**RULE, "sides": [home.flagged("Mos", 30)]}]
 
 
 def test_a_new_plan_keeps_a_hand_added_dinner_and_its_flag(home, today):
@@ -495,8 +502,7 @@ def test_a_new_plan_keeps_a_hand_added_dinner_and_its_flag(home, today):
     home.plan(today, 1)
 
     assert home.day(today)["dinner"]["recipeId"] == toast
-    mash = {"recipeId": home.recipes["Mos"], "cookingMinutes": 30}
-    assert home.day(today)["brokenRules"] == [{**RULE, "sides": [mash]}]
+    assert home.day(today)["brokenRules"] == [{**RULE, "sides": [home.flagged("Mos", 30)]}]
 
 
 def test_a_dinner_placed_by_hand_in_the_plan_is_proposed_again_like_for_any_event(home, today):

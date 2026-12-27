@@ -581,6 +581,7 @@ def test_a_day_no_recipe_is_quick_enough_for_is_flagged_and_stays_flagged(client
         "dinner": None,
         "noSuitableOption": {"reasons": [{"rule": "weekdayTime", "maxMinutes": 10, "side": None}]},
         "brokenRules": [],
+        "swapDates": [],
     }
     # Tomorrow has no limit.
     assert days[1]["dinner"] is not None
@@ -642,6 +643,7 @@ def test_a_special_recipe_is_not_planned_on_an_ordinary_day(client, household, t
         "dinner": None,
         "noSuitableOption": {"reasons": []},
         "brokenRules": [],
+        "swapDates": [],
     }
 
 

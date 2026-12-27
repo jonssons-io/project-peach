@@ -188,7 +188,11 @@ def _slot_rule(reason: SlotReason) -> dict:
             return {
                 "rule": "noCooking",
                 "mainCookingMinutes": minutes,
-                "sides": [{"recipeId": recipe_id, "cookingMinutes": side} for recipe_id, side in sides],
+                # TODO(#414): what can replace each side, and whether it can be leftovers.
+                "sides": [
+                    {"recipeId": recipe_id, "cookingMinutes": side, "replacements": [], "canBeLeftovers": False}
+                    for recipe_id, side in sides
+                ],
             }
         case SpecialReason(tag=tag):
             return {"rule": "special", "tag": tag}
@@ -412,6 +416,7 @@ def to_model(
                     if day.no_suitable_option is None or by_day[day.day].keys() & NOT_COOKING
                     else {"reasons": [_slot_rule(reason) for reason in day.no_suitable_option]},
                     "brokenRules": [_candidate_rule(reason) for reason in broken.get(day.day, ())],
+                    "swapDates": [],  # TODO(#414): the days this one can be swapped with.
                 }
                 for day in plan.days
             ],

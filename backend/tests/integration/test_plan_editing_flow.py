@@ -121,6 +121,7 @@ def test_a_dinner_moved_to_an_empty_day_leaves_its_day_empty_for_good_and_both_d
         "dinner": None,
         "noSuitableOption": None,
         "brokenRules": [],
+        "swapDates": [],
     }
     assert _stored(plan_id, stew_day)["emptied_by_hand"] is True
 
@@ -243,6 +244,7 @@ def test_a_dinner_taken_away_leaves_the_day_empty_and_its_leftovers_day_with_not
         "dinner": None,
         "noSuitableOption": None,
         "brokenRules": [],
+        "swapDates": [],
     }
     assert days[eating.isoformat()]["dinner"] is None
     stored = _stored(plan_id, cooking)
