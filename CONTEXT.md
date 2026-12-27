@@ -74,7 +74,7 @@ A day whose need-leftovers event takes leftovers from another day. It eats what 
 A day whose need-leftovers event takes ready-made meals from the freezer. It can cook sides.
 
 **Side made fresh**:
-A side that a leftovers day or a freezer day cooks itself ("Laga"), at that day's own servings and bought for that day. On a leftovers day each side is either this or eaten as leftovers ("Rester"), cooked bigger on the cooking day. The side recipe's leftover-friendly tag decides at first, and the household can switch it per day.
+A side that a leftovers day or a freezer day makes itself, at that day's own servings and bought for that day. The day lists it under "Laga" if it needs cooking, and otherwise under "Gör i ordning". On a leftovers day each side is either this or eaten as leftovers ("Rester"), cooked bigger on the cooking day. The side recipe's leftover-friendly tag decides at first, and the household can switch it per day.
 _Avoid_: new side, extra side
 
 ### The contract and its adapters

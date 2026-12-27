@@ -195,13 +195,15 @@ behaviour('Several sides', () => {
           ...recipe(k, 'Coleslaw'),
           always: true,
           servings: 6.6667,
-          leftovers: false
+          leftovers: false,
+          needsCooking: true
         },
         {
           ...ingredient(k, 'Ris'),
           always: false,
           amount: 400,
-          leftovers: false
+          leftovers: false,
+          needsCooking: false
         }
       ])
     }

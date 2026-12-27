@@ -78,15 +78,17 @@ const rostad: PreferredSide = {
   servings: 6
 }
 
-/** The side on a dinner for 4 of a recipe for 4. */
-const served = (side: PreferredSide) =>
-  planSide(
+/** The side on a dinner for 4 of a recipe for 4, made that day. */
+const served = (side: PreferredSide) => ({
+  ...planSide(
     side,
     {
       servings: 4
     },
     4
-  )
+  ),
+  needsCooking: side.kind === 'recipe'
+})
 
 const day = (
   date: string,
@@ -397,7 +399,8 @@ describe('PlanWeeks sides (#73)', () => {
             sides: [
               {
                 ...served(rostad),
-                leftovers: eaten
+                leftovers: eaten,
+                needsCooking: !eaten
               },
               served(broccoli)
             ]
@@ -427,7 +430,8 @@ describe('PlanWeeks sides (#73)', () => {
         tk('planWeeks.day.partLeftovers'),
         'Köttfärssås',
         sideText('Ugnsrostad broccoli'),
-        tk('planWeeks.day.partMake'),
+        // A plain ingredient has nothing to cook (#407).
+        tk('planWeeks.day.partPrepare'),
         sideText('Broccoli'),
         tk('planWeeks.day.servings', {
           servings: 4
@@ -445,6 +449,73 @@ describe('PlanWeeks sides (#73)', () => {
       )
     })
 
+    it('lists what it cooks before what it only prepares (#407)', () => {
+      renderPlan({
+        plan: leftoverPlan(false),
+        recipes
+      })
+      expect(textsOf(eating).slice(0, 6)).toEqual([
+        tk('planWeeks.day.partLeftovers'),
+        'Köttfärssås',
+        tk('planWeeks.day.partMake'),
+        sideText('Ugnsrostad broccoli'),
+        tk('planWeeks.day.partPrepare'),
+        sideText('Broccoli')
+      ])
+    })
+
+    /** The leftovers day when the backend says this about the side recipe. */
+    const renderSaying = (needsCooking: boolean | undefined) => {
+      const answered = leftoverPlan(false)
+      renderPlan({
+        plan: {
+          ...answered,
+          days: answered.days.map((d) =>
+            d.date === eating && d.dinner
+              ? {
+                  ...d,
+                  dinner: {
+                    ...d.dinner,
+                    sides: d.dinner.sides.map((side) =>
+                      side.kind === 'recipe'
+                        ? {
+                            ...side,
+                            needsCooking
+                          }
+                        : side
+                    )
+                  }
+                }
+              : d
+          )
+        },
+        recipes
+      })
+    }
+
+    it('goes by the backend, not by the recipe’s cooking time (#407)', () => {
+      expect(
+        recipes.find((r) => r.id === REC_ROSTAD_BROCCOLI)?.cookingMinutes
+      ).toBeGreaterThan(0)
+      renderSaying(false)
+      expect(textsOf(eating).slice(2, 5)).toEqual([
+        tk('planWeeks.day.partPrepare'),
+        sideText('Ugnsrostad broccoli'),
+        sideText('Broccoli')
+      ])
+      expect(textsOf(eating)).not.toContain(tk('planWeeks.day.partMake'))
+    })
+
+    it('puts no label on a side the backend says nothing about (#407)', () => {
+      renderSaying(undefined)
+      expect(textsOf(eating).slice(2, 5)).toEqual([
+        tk('planWeeks.day.partPrepare'),
+        sideText('Broccoli'),
+        sideText('Ugnsrostad broccoli')
+      ])
+      expect(textsOf(eating)).not.toContain(tk('planWeeks.day.partMake'))
+    })
+
     it('shows what a freezer day makes', () => {
       renderPlan({
         plan: {
@@ -454,6 +525,7 @@ describe('PlanWeeks sides (#73)', () => {
               '2026-12-25',
               REC_FLASKFILE,
               [
+                broccoli,
                 rostad
               ],
               {
@@ -463,9 +535,11 @@ describe('PlanWeeks sides (#73)', () => {
           ]
         }
       })
-      expect(textsOf('2026-12-25').slice(2, 4)).toEqual([
+      expect(textsOf('2026-12-25').slice(2, 6)).toEqual([
         tk('planWeeks.day.partMake'),
-        sideText('Ugnsrostad broccoli')
+        sideText('Ugnsrostad broccoli'),
+        tk('planWeeks.day.partPrepare'),
+        sideText('Broccoli')
       ])
     })
 

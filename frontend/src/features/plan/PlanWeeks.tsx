@@ -1510,6 +1510,13 @@ function DayCell({
   const eatsReady = !!leftoversOf || fromFreezer.length > 0
   const madeSides = eatsReady ? sides.filter((side) => !side.leftovers) : []
   const withMain = sides.filter((side) => !madeSides.includes(side))
+  // Of those, the ones to cook and the ones only put together, as the backend
+  // says (#407). An answer without the field gets no label, never a guess.
+  const cookedSides = madeSides.filter((side) => side.needsCooking === true)
+  const preparedSides = madeSides.filter((side) => side.needsCooking === false)
+  const unlabelledSides = madeSides.filter(
+    (side) => side.needsCooking === undefined
+  )
   const ingredients = names?.ingredients ?? []
   const nameOf = (option: SideRef) =>
     sideName(option, ingredients, recipes) ?? t('planWeeks.unknownSide')
@@ -1595,8 +1602,6 @@ function DayCell({
     rule.rule === 'noCooking' ? needsCookingLines(rule, recipes) : []
   )
   const shownRules = sideRules.length + (cookingLines.length > 0 ? 1 : 0)
-  // The day's own sides are only put together there, not cooked.
-  const onlyPrepares = hasNoCooking(events) && cookingLines.length === 0
   const nothingWithoutCooking =
     day.noSuitableOption?.reasons.some((r) => r.rule === 'noCooking') ?? false
   // The days that eat the same sides from here share a line.
@@ -1972,26 +1977,27 @@ function DayCell({
                 </p>
               )}
               {sideLines(withMain)}
-              {madeSides.length > 0 ? (
+              {cookedSides.length > 0 ? (
                 <>
                   <PartLabel
-                    icon={
-                      onlyPrepares ? (
-                        <HandPlatterIcon aria-hidden="true" />
-                      ) : (
-                        <CookingPotIcon aria-hidden="true" />
-                      )
-                    }
-                    text={t(
-                      onlyPrepares
-                        ? 'planWeeks.day.partPrepare'
-                        : 'planWeeks.day.partMake'
-                    )}
+                    icon={<CookingPotIcon aria-hidden="true" />}
+                    text={t('planWeeks.day.partMake')}
                     className="mt-1"
                   />
-                  {sideLines(madeSides)}
+                  {sideLines(cookedSides)}
                 </>
               ) : null}
+              {preparedSides.length > 0 ? (
+                <>
+                  <PartLabel
+                    icon={<HandPlatterIcon aria-hidden="true" />}
+                    text={t('planWeeks.day.partPrepare')}
+                    className="mt-1"
+                  />
+                  {sideLines(preparedSides)}
+                </>
+              ) : null}
+              {sideLines(unlabelledSides)}
               <p className="text-muted-foreground">
                 {recipe && !eatsReady
                   ? t('planWeeks.day.servingsAndMinutes', {

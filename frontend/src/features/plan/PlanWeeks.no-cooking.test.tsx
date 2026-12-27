@@ -84,7 +84,11 @@ const dinner = (
   leftoversOf,
   fromFreezer: [],
   packs: [],
-  sides: sides.map((side) => planSide(side, servings, 4)),
+  // As the backend says it (#413): Mos has to be cooked, Sallad doesn't.
+  sides: sides.map((side) => ({
+    ...planSide(side, servings, 4),
+    needsCooking: side === mos
+  })),
   extra: null
 })
 const noCooking: PlanEvent = {
@@ -217,6 +221,30 @@ describe('a day without cooking (#342)', () => {
     })
     expect(screen.getByText(tk('planWeeks.day.partPrepare'))).toBeTruthy()
     expect(screen.queryByText(tk('planWeeks.day.partMake'))).toBeNull()
+  })
+
+  it('tells a side that needs cooking from one that doesn’t (#407)', () => {
+    renderPlan({
+      ...flagged,
+      dinner: dinner(
+        REC_KOTTFARSSAS,
+        [
+          mos,
+          sallad
+        ],
+        FIRST
+      )
+    })
+    const day = screen
+      .getByText(tk('planWeeks.day.partMake'))
+      .closest('li') as HTMLElement
+    const texts = [
+      ...day.querySelectorAll('p')
+    ].map((p) => p.textContent)
+    const make = texts.indexOf(tk('planWeeks.day.partMake'))
+    expect(texts[make + 1]).toContain('Mos')
+    expect(texts[make + 2]).toBe(tk('planWeeks.day.partPrepare'))
+    expect(texts[make + 3]).toContain('Sallad')
   })
 
   it('says why it is empty', () => {

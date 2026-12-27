@@ -141,9 +141,11 @@ describe('sides (#73)', () => {
     always: false,
     amount: 300
   }
-  /** The side as a dinner for the default servings answers it. */
-  const served = (side: PreferredSide) =>
-    planSide(side, base[0], settings.defaultServings)
+  /** The plain side as a dinner for the default servings answers it. */
+  const served = (side: PreferredSide) => ({
+    ...planSide(side, base[0], settings.defaultServings),
+    needsCooking: false
+  })
   const always = (side: PreferredSide): PreferredSide => ({
     ...side,
     always: true
@@ -1163,7 +1165,8 @@ describe('createPlanMockHandler', () => {
           ...broccoli,
           always: true,
           amount: 300,
-          leftovers: false
+          leftovers: false,
+          needsCooking: false
         }
       ])
       const removed = (await (await put([])).json()) as Plan
@@ -1249,7 +1252,8 @@ describe('createPlanMockHandler', () => {
         {
           ...first,
           amount: null,
-          leftovers: false
+          leftovers: false,
+          needsCooking: false
         }
       ])
     })
@@ -1386,7 +1390,8 @@ describe('createPlanMockHandler', () => {
           {
             ...broccoli,
             amount: 300,
-            leftovers: false
+            leftovers: false,
+            needsCooking: false
           }
         ]
       ])
