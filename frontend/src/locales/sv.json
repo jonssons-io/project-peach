@@ -169,7 +169,7 @@
       "defaultLabel": "Portioner",
       "defaultAssistive": "Till en vanlig middag",
       "toleranceLabel": "Packtolerans",
-      "toleranceInfo": "Inom toleransen blir portionerna lite större eller mindre. Utanför den ändras antalet portioner efter paketet.",
+      "toleranceInfo": "Middagens portioner ändras aldrig. Är paketet större än toleransen tillåter lagas allt, om resten kan sparas som rester eller i frysen. Annars ligger paketet kvar i frysen, och det som behövs köps. Är paketet för litet köps det som saknas.",
       "toleranceAssistive": "Hur mycket ett helt paket får skilja från receptet",
       "leftoversLabel": "Laga dubbelt av restvänliga recept",
       "leftoversAssistive": "Det extra fryses in, eller äts inom 2 dagar. Välj per middag under Rester i planen."
