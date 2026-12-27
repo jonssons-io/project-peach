@@ -145,6 +145,32 @@ export function sidesRefusal(
 }
 
 /**
+ * Whether the day can have `choice` instead of its side `side`, while its
+ * other sides stay as they are.
+ */
+function accepts(
+  byHand: ByHand,
+  date: string,
+  side: SideRef,
+  choice: DaySide
+): boolean {
+  const sides = dayOf(byHand, date)?.dinner?.sides ?? []
+  return (
+    sidesRefusal(byHand, date, [
+      ...sides.filter((s) => !sameSide(s, side)),
+      choice
+    ]) === undefined
+  )
+}
+
+/** Whether the day can eat its side as leftovers (#430). */
+const canBeLeftovers = (byHand: ByHand, date: string, side: SideRef) =>
+  accepts(byHand, date, side, {
+    ...sideRef(side),
+    leftovers: true
+  })
+
+/**
  * What the household can do about a side that needs cooking on a day without
  * cooking, while the day's other sides stay as they are.
  */
@@ -157,12 +183,6 @@ function waysOut(
   const dinner = dayOf(byHand, date)?.dinner
   const recipe = recipes.find((r) => r.id === dinner?.recipeId)
   const cooked = sidesCookedFor(byHand, date)
-  const others = (dinner?.sides ?? []).filter((s) => !sameSide(s, side))
-  const accepted = (choice: DaySide) =>
-    sidesRefusal(byHand, date, [
-      ...others,
-      choice
-    ]) === undefined
   const options = recipe ? usableSides(recipe, recipes) : []
   return {
     // The always served ones first, as a dinner shows its sides.
@@ -182,20 +202,25 @@ function waysOut(
       .filter(
         (option) =>
           (option.leftovers || !sideNeedsCooking(option, recipes)) &&
-          accepted(option)
+          accepts(byHand, date, side, option)
       ),
-    canBeLeftovers: accepted({
-      ...sideRef(side),
-      leftovers: true
-    })
+    canBeLeftovers: canBeLeftovers(byHand, date, side)
   }
 }
 
 const withSides = (
   day: PlanDay,
+  canBeLeftovers: (side: SideRef) => boolean,
   ways: (side: NoCookingSide) => Partial<NoCookingSide>
 ): PlanDay => ({
   ...day,
+  dinner: day.dinner && {
+    ...day.dinner,
+    sides: day.dinner.sides.map((side) => ({
+      ...side,
+      canBeLeftovers: canBeLeftovers(side)
+    }))
+  },
   brokenRules: day.brokenRules.map((rule) =>
     rule.rule === 'noCooking'
       ? {
@@ -211,16 +236,19 @@ const withSides = (
 
 /**
  * A plan's days as they are answered: with the days each dinner can be
- * swapped with, and the ways out of each side that needs cooking. Worked out
- * on every answer, never stored.
+ * swapped with, whether each side can be leftovers, and the ways out of each
+ * that needs cooking. Worked out on every answer, never stored.
  */
 export const withChoices = (byHand: ByHand): PlanDay[] =>
   byHand.plan.days.map((day) => ({
-    ...withSides(day, ({ recipeId }) =>
-      waysOut(byHand, day.date, {
-        kind: 'recipe',
-        recipeId
-      })
+    ...withSides(
+      day,
+      (side) => canBeLeftovers(byHand, day.date, side),
+      ({ recipeId }) =>
+        waysOut(byHand, day.date, {
+          kind: 'recipe',
+          recipeId
+        })
     ),
     swapDates: byHand.plan.days
       .map(({ date }) => date)
@@ -229,9 +257,13 @@ export const withChoices = (byHand: ByHand): PlanDay[] =>
 
 /** A hand-added day as it is answered: neither endpoint reaches it. */
 export const withoutChoices = (day: PlanDay): PlanDay => ({
-  ...withSides(day, () => ({
-    replacements: [],
-    canBeLeftovers: false
-  })),
+  ...withSides(
+    day,
+    () => false,
+    () => ({
+      replacements: [],
+      canBeLeftovers: false
+    })
+  ),
   swapDates: []
 })

@@ -220,6 +220,94 @@ behaviour('Leftovers per side', () => {
   )
 
   scenario(
+    'each side says whether it can be leftovers, as the change is accepted (#430)',
+    async (household) => {
+      const { days, tomorrowNow, today, tomorrow, side, setSides } =
+        await jerkPork(household)
+      type Day = {
+        dinner: {
+          sides: {
+            recipeId: string
+            canBeLeftovers: boolean
+          }[]
+        }
+      }
+      const said = (day: Day) =>
+        day.dinner.sides.map((s) => [
+          s.recipeId,
+          s.canBeLeftovers
+        ])
+      const coleslaw = side('Coleslaw').recipeId
+      const mash = side('Mos').recipeId
+
+      // The day that cooks them, then the one that eats Coleslaw and makes the
+      // mash, which isn't leftover friendly.
+      expect(said(days[0])).toEqual([
+        [
+          coleslaw,
+          false
+        ],
+        [
+          mash,
+          false
+        ]
+      ])
+      expect(said(days[1])).toEqual([
+        [
+          coleslaw,
+          true
+        ],
+        [
+          mash,
+          true
+        ]
+      ])
+
+      // A side only the leftovers day has can't be leftovers.
+      await setSides(today, side('Mos'))
+      const own = await setSides(tomorrow, side('Mos'), {
+        ...side('Coleslaw'),
+        leftovers: false
+      })
+      expect(own.status, JSON.stringify(own.body)).toBe(200)
+      expect(
+        new Map(
+          said(own.body.days[1]) as [
+            string,
+            boolean
+          ][]
+        )
+      ).toEqual(
+        new Map([
+          [
+            mash,
+            true
+          ],
+          [
+            coleslaw,
+            false
+          ]
+        ])
+      )
+      expect(said(await tomorrowNow())).toEqual(said(own.body.days[1]))
+      const eaten = await setSides(
+        tomorrow,
+        {
+          ...side('Mos'),
+          leftovers: true
+        },
+        side('Coleslaw')
+      )
+      const refused = await setSides(tomorrow, side('Mos'), {
+        ...side('Coleslaw'),
+        leftovers: true
+      })
+      expect(eaten.status, JSON.stringify(eaten.body)).toBe(200)
+      expect(refused.status).toBe(422)
+    }
+  )
+
+  scenario(
     'a side that takes too long on a leftovers day is named in its broken rule',
     async (household) => {
       const { tomorrow, tomorrowNow, side, setSides } = await jerkPork(
@@ -303,7 +391,8 @@ behaviour('Leftovers per side', () => {
       {
         recipeId: k.recipes.Coleslaw,
         servings: 4,
-        leftovers: false
+        leftovers: false,
+        canBeLeftovers: false
       }
     ])
   })
@@ -366,7 +455,9 @@ behaviour('Leftovers per side', () => {
         {
           recipeId: k.recipes.Coleslaw,
           servings: 4,
-          leftovers: true
+          leftovers: true,
+          // The dinner that makes it is outside the plan (#430).
+          canBeLeftovers: true
         }
       ])
       const [cooked] = (
@@ -383,7 +474,8 @@ behaviour('Leftovers per side', () => {
         {
           recipeId: k.recipes.Coleslaw,
           servings: 8,
-          leftovers: false
+          leftovers: false,
+          canBeLeftovers: false
         }
       ])
     }

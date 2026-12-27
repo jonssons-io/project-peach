@@ -167,7 +167,6 @@ export function DaysWeeks({
         recipes={recipes}
         today={today}
         events={events.data}
-        sourceDays={daysBefore}
         // Added once they are loaded, so a day's other conditions are known.
         onAddEvent={
           events.isSuccess

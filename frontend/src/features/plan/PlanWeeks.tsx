@@ -152,8 +152,6 @@ type PlanWeeksProps = {
    * leftovers day whether one is leftovers or made that day (#341).
    */
   onSetSides?: (date: string, sides: PlanDaySides['sides']) => void
-  /** Days outside the plan that its leftovers days eat from (#341). */
-  sourceDays?: PlanDay[]
   /** Picks where a day's extra servings go (#71). */
   onSetExtra?: (date: string, extra: PlanDayExtra) => void
   /**
@@ -229,7 +227,6 @@ export function PlanWeeks({
   onReroll,
   onClear,
   onSetSides,
-  sourceDays = [],
   onSetExtra,
   plannedMeals = [],
   busy = false,
@@ -399,13 +396,6 @@ export function PlanWeeks({
                     highlighted={date === highlightDay}
                     dimmed={showPast && date < today}
                     leftoversTo={leftoversTo.get(date) ?? []}
-                    sourceSides={
-                      [
-                        ...plan.days,
-                        ...sourceDays
-                      ].find((d) => d.date === day.dinner?.leftoversOf)?.dinner
-                        ?.sides
-                    }
                     sourceExtra={
                       day.dinner?.leftoversOf
                         ? extraChangeFor(day.dinner.leftoversOf)
@@ -672,12 +662,8 @@ type SideChange = {
     side: PreferredSide
     name: string
   }[]
+  /** The day's sides. Each says whether it can be leftovers (#432). */
   current: PlanDinner['sides']
-  /**
-   * On a leftovers day, the sides its cooking day has: those can be eaten as
-   * leftovers or made that day (#341).
-   */
-  cooked?: SideRef[]
   onChange: (sides: PlanDaySides['sides']) => void
 }
 
@@ -685,11 +671,11 @@ const NO_SIDE = 'none'
 
 /**
  * Byt tillbehör (#338): the sides served every time, each switched on or
- * off for the day, and the varied ones to choose one of, or none. On a
- * leftovers day a side the day has can also be switched between Rester and
- * Laga ny (#341).
+ * off for the day, and the varied ones to choose one of, or none. A side the
+ * day has can also be switched between Rester and Laga ny (#341), when the
+ * backend says that it can be leftovers (#432).
  */
-function SideItem({ options, current, cooked, onChange }: SideChange) {
+function SideItem({ options, current, onChange }: SideChange) {
   const { t } = useTranslation()
   const isOn = (side: PreferredSide) => current.some((c) => sameSide(c, side))
   const always = options.filter(({ side }) => side.always)
@@ -706,8 +692,7 @@ function SideItem({ options, current, cooked, onChange }: SideChange) {
   // On a phone the buttons go under the name: beside it they don't fit.
   const eatOrMake = ({ side, name }: SideChange['options'][number]) => {
     const has = current.find((c) => sameSide(c, side))
-    if (!has || !(has.leftovers || cooked?.some((c) => sameSide(c, side))))
-      return null
+    if (!has?.canBeLeftovers) return null
     return (
       <DropdownMenuButtonGroup
         aria-label={t('planWeeks.menu.eatOrMake', {
@@ -1385,7 +1370,6 @@ function DayCell({
   highlighted = false,
   dimmed = false,
   leftoversTo = [],
-  sourceSides,
   sourceExtra,
   frozenEatenOn,
   names,
@@ -1412,8 +1396,6 @@ function DayCell({
   dimmed?: boolean
   /** The days that eat this day's leftovers (#71), and which sides (#341). */
   leftoversTo?: LeftoversTo[]
-  /** On a leftovers day, the sides its cooking day has (#341). */
-  sourceSides?: SideRef[]
   /**
    * The cooking day's Rester choice, on a day that eats its extra servings
    * (#71): the footer line opens it.
@@ -1504,7 +1486,6 @@ function DayCell({
       ? {
           options: sideOptions,
           current: sides,
-          cooked: leftoversOf ? (sourceSides ?? []) : undefined,
           onChange: onSetSides
         }
       : undefined

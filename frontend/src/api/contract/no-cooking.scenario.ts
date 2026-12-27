@@ -444,6 +444,13 @@ behaviour('Days without cooking', () => {
           canBeLeftovers: true
         }
       ])
+      // The side says the same itself (#430).
+      expect(alone.dinner.sides).toMatchObject([
+        {
+          recipeId: recipes.Mos,
+          canBeLeftovers: true
+        }
+      ])
       // A dinner has one varied side at most.
       expect(flagged(besideVaried)).toMatchObject([
         {
