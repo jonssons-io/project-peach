@@ -9,7 +9,7 @@ import {
   SnowflakeIcon,
   Trash2Icon
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { offlineRemoveMessage } from '@/api/offline'
 import { problemCode } from '@/api/problem'
@@ -30,6 +30,7 @@ import { unusedIngredientText } from '@/features/ingredients/labels'
 import { formatDay, today, weekdayShort } from '@/features/plan/dates'
 import { recipesQueryOptions } from '@/features/recipes/api'
 import { UnusedNote } from '@/features/recipes/UnusedNote'
+import { cn } from '@/lib/utils'
 import {
   type FreezerPack,
   freezerPacksQueryOptions,
@@ -87,7 +88,12 @@ type Deleting =
  * The Freezer Stash: ready-made meals grouped per recipe first, then every
  * pack grouped per ingredient.
  */
-export function FreezerPage() {
+export function FreezerPage({
+  highlightIngredientId
+}: {
+  /** Marked and scrolled to, when it is in the freezer (#393). */
+  highlightIngredientId?: string
+}) {
   const { t } = useTranslation()
   const stash = useQuery(freezerPacksQueryOptions())
   const ingredients = useQuery(ingredientsQueryOptions())
@@ -220,6 +226,7 @@ export function FreezerPage() {
           <StashSection
             title={t('freezer.page.wholePacksTitle')}
             groups={groups.filter((g) => !isLoose(g))}
+            highlightIngredientId={highlightIngredientId}
             onAdd={openNew}
             onEdit={openEdit}
             onDelete={askDelete}
@@ -228,6 +235,7 @@ export function FreezerPage() {
             title={t('freezer.page.looseTitle')}
             loose
             groups={groups.filter(isLoose)}
+            highlightIngredientId={highlightIngredientId}
             onAdd={openNew}
             onEdit={openEdit}
             onDelete={askDelete}
@@ -319,12 +327,14 @@ function StashSection({
   title,
   loose = false,
   groups,
+  highlightIngredientId,
   ...actions
 }: RowActions & {
   title: string
   /** Loose rows also show the total, since bags are used a bit at a time. */
   loose?: boolean
   groups: StashGroup[]
+  highlightIngredientId?: string
 }) {
   if (groups.length === 0) return null
   return (
@@ -341,6 +351,7 @@ function StashSection({
             key={group.ingredientId}
             group={group}
             loose={loose}
+            highlighted={group.ingredientId === highlightIngredientId}
             {...actions}
           />
         ))}
@@ -361,18 +372,37 @@ const CHIP =
 function StashRow({
   group,
   loose,
+  highlighted,
   onAdd,
   onEdit,
   onDelete
 }: RowActions & {
   group: StashGroup
   loose: boolean
+  highlighted: boolean
 }) {
   const { t } = useTranslation()
+  const ref = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (highlighted) {
+      ref.current?.scrollIntoView?.({
+        block: 'center'
+      })
+    }
+  }, [
+    highlighted
+  ])
   const { ingredient, name, unused } = group
   const lowerName = name.toLocaleLowerCase('sv')
   return (
-    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
+    <li
+      ref={ref}
+      aria-current={highlighted ? 'true' : undefined}
+      className={cn(
+        'flex flex-col gap-2 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4',
+        highlighted && 'rounded-lg bg-primary/5 ring-2 ring-primary'
+      )}
+    >
       <span className="truncate font-medium sm:w-44 sm:shrink-0">{name}</span>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-1">
         {sizeChips(group.packs).map((chip) => {

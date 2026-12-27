@@ -195,6 +195,12 @@
       "description": "Du får en notis om vad som ska tinas: kvällen före kl. 18 (eller så många dagar före som står på varan), eller samma dag kl. 09. Gäller alla dina enheter.",
       "loadFailed": "Det gick inte att läsa inställningen för push notiser om att tina frysvaror.",
       "saveFailed": "Det gick inte att spara. Försök igen."
+    },
+    "freezer": {
+      "label": "Påminn mig om ingredienser i frysen som inte ingår i något recept",
+      "description": "Du får högst en notis i månaden, den första helgen, om en ingrediens som ni har i frysen men inte i något recept. Gäller alla dina enheter.",
+      "loadFailed": "Det gick inte att läsa inställningen för påminnelser om ingredienser i frysen.",
+      "saveFailed": "Det gick inte att spara. Försök igen."
     }
   },
   "offline": {

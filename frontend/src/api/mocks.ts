@@ -63,6 +63,7 @@ export async function createMockApi(
     demo,
     { createCalendarMockHandler },
     { createSettingsMockHandler },
+    { createFreezerRemindersMockHandler },
     { withUnused }
   ] = await Promise.all([
     import('@/features/ingredients/mock-api'),
@@ -76,6 +77,7 @@ export async function createMockApi(
     import('./demo-data'),
     import('@/features/calendar/mock-api'),
     import('@/features/settings/mock-api'),
+    import('@/features/push/mock-api'),
     import('@/features/recipes/unused-mock')
   ])
   const seeded = (options.seed ?? 'demo') === 'demo'
@@ -223,7 +225,8 @@ export async function createMockApi(
       ingredientData.storeCategories.map((category) => category.id)
     ),
     createCalendarMockHandler(),
-    createSettingsMockHandler()
+    createSettingsMockHandler(),
+    createFreezerRemindersMockHandler()
   ]
   return async (request) => {
     const method = request.method.toUpperCase()

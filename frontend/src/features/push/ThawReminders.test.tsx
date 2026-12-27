@@ -108,8 +108,8 @@ describe('ThawReminders', () => {
   })
 })
 
-describe('PushPanel and the thaw switch', () => {
-  it('shows the switch only when notifications are on for the device', async () => {
+describe('PushPanel and the reminder switches', () => {
+  it('shows the switches only when notifications are on for the device', async () => {
     fakeServer(true)
     const { unmount } = renderWithClient(
       <PushPanel
@@ -128,6 +128,38 @@ describe('PushPanel and the thaw switch', () => {
         deviceOn
       />
     )
-    expect(await screen.findByRole('switch')).toBeTruthy()
+    expect(screen.getAllByRole('switch')).toHaveLength(2)
+  })
+
+  it('keeps the thaw switch working when the freezer one cannot be read', async () => {
+    client.setConfig({
+      baseUrl: 'https://api.test',
+      fetch: async (input) =>
+        (input as Request).url.endsWith('/freezer-reminders')
+          ? Response.json(
+              {},
+              {
+                status: 404
+              }
+            )
+          : Response.json({
+              enabled: true
+            })
+    })
+    renderWithClient(
+      <PushPanel
+        vapidPublicKey="key"
+        support="supported"
+        deviceOn
+      />
+    )
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      tk('push.freezer.loadFailed')
+    )
+    const thaw = screen.getByRole('switch', {
+      name: tk('push.thaw.label')
+    })
+    expect(thaw.getAttribute('aria-checked')).toBe('true')
+    expect(thaw.hasAttribute('disabled')).toBe(false)
   })
 })
