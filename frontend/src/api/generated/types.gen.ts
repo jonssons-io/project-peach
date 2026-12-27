@@ -288,7 +288,7 @@ export type ThawReminders = ThawRemindersInput;
  *
  * *What it's about.* One ingredient, picked at random among those with something left of a pack in the freezer (a group in `listFreezerPacks`; a pack the active plan holds all of doesn't count) that no recipe has: its `unused` isn't null and has no `sides`. An ingredient that is only in a side recipe counts as used here, also when no main has that side. Ready-made meals are not included. It's worked out when the push is sent, from the recipes and packs as they are then. The same ingredient can come again another month.
  *
- * *When.* The first Saturday of the month, at a minute from 10:00 up to 16:00 Europe/Stockholm. The minute is the household's own and differs from month to month. If the backend was down then, the push is sent when it's up again, until the end of that Sunday. After that the month is skipped.
+ * *When.* The first Saturday of the month, at a minute from 10:00 up to 16:00 Europe/Stockholm. The minute is the household's own and differs from month to month. If the backend was down then, the push is sent late, when it's up again, but only between 10:00 and 20:00 that Saturday or Sunday, never at night. From 20:00 on the Sunday the month is skipped.
  *
  * *Once a month.* A household is looked at once a month, when its minute comes, and gets at most one push for it, also if the backend restarts or two workers run at once. If there is nothing to suggest then, or nobody to send it to, nothing is sent that month, also if that changes later the same weekend.
  *
