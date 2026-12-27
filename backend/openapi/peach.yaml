@@ -910,12 +910,11 @@ components:
             unused:
               description: >-
                 Why the planner never uses the ingredient, or null when it does. Worked out from the household's
-                recipes on every read, always present in an answer (also as null), and ignored if sent. It becomes
-                required once the app has it (#384).
+                recipes on every read, always present in an answer (also as null), and ignored if sent.
               oneOf:
                 - $ref: '#/components/schemas/UnusedIngredient'
                 - type: 'null'
-          required: [id]
+          required: [id, unused]
         - $ref: '#/components/schemas/IngredientInput'
 
     UnusedIngredient:
@@ -1068,11 +1067,11 @@ components:
         unused:
           description: >-
             The same value as `unused` on the group's ingredient: why the planner never uses these packs, or null
-            when it can. Always present in an answer (also as null). It becomes required once the app has it (#384).
+            when it can. Always present in an answer (also as null).
           oneOf:
             - $ref: '#/components/schemas/UnusedIngredient'
             - type: 'null'
-      required: [ingredientId, packs]
+      required: [ingredientId, packs, unused]
 
     # ───────── Recipes ─────────
     RecipeLine:
@@ -1703,8 +1702,8 @@ components:
               description: >-
                 `true` for a side recipe that no main has among its `sides`, so the planner never uses it. Always
                 `false` for a main. Worked out from the household's recipes on every read, always present in an
-                answer, and ignored if sent. It becomes required once the app has it (#384).
-          required: [id, sides, favourite]
+                answer, and ignored if sent.
+          required: [id, sides, favourite, unused]
         - $ref: '#/components/schemas/RecipeBase'
 
     # ───────── Freezer meals ─────────

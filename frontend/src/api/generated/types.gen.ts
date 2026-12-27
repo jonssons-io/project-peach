@@ -619,9 +619,9 @@ export type Ingredient = {
      */
     id: string;
     /**
-     * Why the planner never uses the ingredient, or null when it does. Worked out from the household's recipes on every read, always present in an answer (also as null), and ignored if sent. It becomes required once the app has it (#384).
+     * Why the planner never uses the ingredient, or null when it does. Worked out from the household's recipes on every read, always present in an answer (also as null), and ignored if sent.
      */
-    unused?: UnusedIngredient | null;
+    unused: UnusedIngredient | null;
 } & IngredientInput;
 
 /**
@@ -722,9 +722,9 @@ export type FreezerPackGroup = {
      */
     packs: Array<FreezerPack>;
     /**
-     * The same value as `unused` on the group's ingredient: why the planner never uses these packs, or null when it can. Always present in an answer (also as null). It becomes required once the app has it (#384).
+     * The same value as `unused` on the group's ingredient: why the planner never uses these packs, or null when it can. Always present in an answer (also as null).
      */
-    unused?: UnusedIngredient | null;
+    unused: UnusedIngredient | null;
 };
 
 /**
@@ -1098,9 +1098,9 @@ export type Recipe = {
      */
     favourite: boolean;
     /**
-     * `true` for a side recipe that no main has among its `sides`, so the planner never uses it. Always `false` for a main. Worked out from the household's recipes on every read, always present in an answer, and ignored if sent. It becomes required once the app has it (#384).
+     * `true` for a side recipe that no main has among its `sides`, so the planner never uses it. Always `false` for a main. Worked out from the household's recipes on every read, always present in an answer, and ignored if sent.
      */
-    unused?: boolean;
+    unused: boolean;
 } & RecipeBase;
 
 /**
