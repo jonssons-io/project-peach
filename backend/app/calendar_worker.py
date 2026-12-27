@@ -1,6 +1,7 @@
 """
 The background workers: one keeps households' Google calendars in step with their plans (app/services/calendar_sync.py),
-the other sends their thaw reminders (app/services/thaw_reminders.py). Both are a `CalendarWorker`.
+one sends their thaw reminders (app/services/thaw_reminders.py), one settles their stash (`PlanService.settle`), and one
+sends their monthly freezer reminder (app/services/freezer_reminders.py). Each is a `CalendarWorker`.
 
 One asyncio task in the API process. It syncs a household when a request wakes it (after the request's changes are
 committed, through CalendarSyncTrigger), and sweeps every household with a calendar every five minutes and at startup,
@@ -12,6 +13,8 @@ The stash worker (`PlanService.settle`) runs every minute over the households th
 The thaw reminder worker is the same, woken by the same trigger and by its own sweep, every minute because a reminder
 should come at its moment, not up to five minutes after it. A second container would be harmless too: a reminder
 moment is claimed with one UPDATE that only one of them wins.
+The freezer reminder worker sweeps every minute too, but reads the database only on the first weekend of a month. No
+request wakes it. A household's month is claimed with one INSERT that only one worker wins.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +33,7 @@ logger = logging.getLogger(__name__)
 SWEEP_SECONDS = 300.0
 THAW_SWEEP_SECONDS = 60.0
 STASH_SWEEP_SECONDS = 60.0
+FREEZER_SWEEP_SECONDS = 60.0
 
 
 class CalendarWorker:
@@ -154,6 +159,31 @@ async def _households_to_remind() -> list[str]:
 
 thaw_worker = CalendarWorker(
     _remind_household, _households_to_remind, sweep_seconds=THAW_SWEEP_SECONDS, name="thaw-reminders"
+)
+
+
+async def _suggest_from_freezer(household_id: str) -> None:
+    from app.services.deps import freezer_reminder_service_for
+
+    async with async_session_factory() as session:
+        service = freezer_reminder_service_for(session)
+        message = await service.prepare(household_id, datetime.now(UTC))
+        # The month is committed as claimed before anything is sent, so it is sent at most once.
+        await session.commit()
+        await service.deliver(household_id, message)
+        await session.commit()
+
+
+async def _households_to_suggest_to() -> list[str]:
+    from app.services.deps import freezer_reminder_service_for
+
+    # A session takes no connection until its first query, so outside the weekend this costs nothing.
+    async with async_session_factory() as session:
+        return await freezer_reminder_service_for(session).households_due(datetime.now(UTC))
+
+
+freezer_worker = CalendarWorker(
+    _suggest_from_freezer, _households_to_suggest_to, sweep_seconds=FREEZER_SWEEP_SECONDS, name="freezer-reminders"
 )
 
 

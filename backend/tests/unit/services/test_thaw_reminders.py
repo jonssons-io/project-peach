@@ -317,6 +317,7 @@ def test_the_push_says_what_to_thaw_in_swedish_and_opens_the_cooking_day():
     assert one.message().title == "Ta fram från frysen"
     assert one.message().body == "Kom ihåg att tina 600 g bacon"
     assert one.message().url == "/?day=2026-12-20"
+    assert (one.message().ttl_seconds, one.message().urgency) == (None, "high")  # the sender's own hour, as before
     assert two.message().body == "Kom ihåg att tina 600 g bacon och 8 st tortillas"
     assert three.message().body == "Kom ihåg att tina 400 g lax, 600 g bacon och 250 ml BBQ-sås"
     assert three.message().url == "/?day=2026-12-20"  # the earliest cooking day

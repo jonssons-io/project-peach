@@ -671,3 +671,23 @@ class ThawReminder(Base):
     moment: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class FreezerReminderPreference(Base):
+    """Whether a user gets the monthly freezer reminder (040-freezer-reminders). No row means on."""
+
+    __tablename__ = "freezer_reminder_preferences"
+
+    user_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class FreezerReminder(Base):
+    """A month a household's freezer reminder is taken care of (040-freezer-reminders). Whoever inserts it sends it."""
+
+    __tablename__ = "freezer_reminders"
+
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    month: Mapped[date] = mapped_column(Date, primary_key=True)  # its first day
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

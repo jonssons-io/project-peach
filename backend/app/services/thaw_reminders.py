@@ -21,16 +21,13 @@ reminders off and has a subscribed device.
 
 from __future__ import annotations
 
-import asyncio
-import logging
-import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from app.clerk import ClerkClientProtocol, ClerkError
+from app.clerk import ClerkClientProtocol
 from app.generated.models import BaseUnit, ThawReminders, ThawRemindersInput
 from app.repositories.protocols import (
     IngredientRepositoryProtocol,
@@ -41,9 +38,8 @@ from app.repositories.protocols import (
 )
 from app.services.household import Household
 from app.services.plans import PlanService, dinner_needs
-from app.services.web_push import PushMessage, PushOutcome, PushSenderProtocol
-
-logger = logging.getLogger(__name__)
+from app.services.reminder_push import ReminderPush, spoken_name
+from app.services.web_push import PushMessage, PushSenderProtocol
 
 STOCKHOLM = ZoneInfo("Europe/Stockholm")
 # 18:00 the evening before (or `thawDaysAhead` days before), 09:00 on the morning of the cooking day for "Samma dag".
@@ -60,9 +56,6 @@ MAX_LISTED = 6
 SHOWN_WHEN_CUT = 5
 UNITS = {BaseUnit.G: "g", BaseUnit.ML: "ml", BaseUnit.PIECES: "st"}
 
-# A word with two capitals in a row (BBQ-sås) keeps its capitals; other names are written in lower case, mid-sentence.
-_ACRONYM = re.compile(r"[A-ZÅÄÖ]{2}")
-
 
 def moment_of(day: date, thaw_days_ahead: int) -> datetime:
     """When to take out an ingredient for a dinner on `day`, as a UTC instant."""
@@ -78,10 +71,6 @@ def _alphabetical(name: str) -> str:
     return name.casefold().translate(str.maketrans("åäö", "{|}"))
 
 
-def _spoken(name: str) -> str:
-    return " ".join(word if _ACRONYM.search(word) else word.lower() for word in name.split())
-
-
 @dataclass(frozen=True)
 class ThawItem:
     day: date
@@ -90,7 +79,7 @@ class ThawItem:
     amount: int
 
     def text(self) -> str:
-        return f"{self.amount} {self.unit} {_spoken(self.name)}"
+        return f"{self.amount} {self.unit} {spoken_name(self.name)}"
 
 
 @dataclass(frozen=True)
@@ -207,10 +196,8 @@ class ThawReminderService:
         sender: PushSenderProtocol,
     ) -> None:
         self._repo = repo
-        self._push = push_repo
         self._moments = ThawMoments(plans, recipe_repo, ingredient_repo)
-        self._clerk = clerk
-        self._sender = sender
+        self._reminder_push = ReminderPush("Thaw reminders", repo, push_repo, clerk, sender)
 
     async def wanted(self, household_id: str, today: date) -> dict[datetime, ThawReminder]:
         """What the household's active plan wants reminders for, by moment, for the dinners from `today` on."""
@@ -232,43 +219,5 @@ class ThawReminderService:
         return claimed
 
     async def deliver(self, household_id: str, reminders: list[ThawReminder]) -> None:
-        """Push each reminder to every device of every member who hasn't switched reminders off. Devices the push
-        service says are gone are deleted. The sends run at the same time, each with its own timeout, so a slow push
-        service holds up no other."""
-        if not reminders:
-            return
-        by_user = await self._push.list_by_user(household_id)
-        saved = await self._repo.preferences(list(by_user))
-        recipients = [user for user in by_user if saved.get(user, True) and await self._is_member(household_id, user)]
-        subscriptions = [subscription for user in recipients for subscription in by_user[user]]
-        if not subscriptions:
-            logger.info("Thaw reminders have no devices | household=%s reminders=%d", household_id, len(reminders))
-            return
-        results = await asyncio.gather(
-            *(self._sender.send_many(subscriptions, reminder.message()) for reminder in reminders)
-        )
-        gone = {
-            subscription.id
-            for outcomes in results
-            for subscription, outcome in zip(subscriptions, outcomes, strict=True)
-            if outcome is PushOutcome.GONE
-        }
-        await self._push.delete(sorted(gone))
-        logger.info(
-            "Thaw reminders sent | household=%s reminders=%d devices=%d sent=%d removed=%d failed=%d",
-            household_id,
-            len(reminders),
-            len(subscriptions),
-            sum(outcomes.count(PushOutcome.SENT) for outcomes in results),
-            len(gone),
-            sum(outcomes.count(PushOutcome.FAILED) for outcomes in results),
-        )
-
-    async def _is_member(self, household_id: str, user_id: str) -> bool:
-        """Whether the subscribed user is still in the household. If Clerk can't say, they are: a missed reminder is
-        worse than one to someone who just left."""
-        try:
-            return await self._clerk.is_member(household_id, user_id)
-        except ClerkError:
-            logger.warning("Clerk couldn't say if a thaw reminder's recipient is a member | household=%s", household_id)
-            return True
+        """Push each reminder to the members who haven't switched them off (app/services/reminder_push.py)."""
+        await self._reminder_push.deliver(household_id, [reminder.message() for reminder in reminders])

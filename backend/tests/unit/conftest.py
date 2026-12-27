@@ -12,6 +12,7 @@ from app.repositories.deps import (
     get_event_repository,
     get_freezer_meal_repository,
     get_freezer_pack_repository,
+    get_freezer_reminder_repository,
     get_household_repository,
     get_ingredient_repository,
     get_join_link_repository,
@@ -248,6 +249,15 @@ def mock_event_repository() -> MagicMock:
 
 
 @pytest.fixture
+def mock_freezer_reminder_repository() -> MagicMock:
+    """A mock that implements FreezerReminderRepositoryProtocol's preference, for a user who never saved it."""
+    repo = MagicMock()
+    repo.get_preference = AsyncMock(return_value=None)
+    repo.save_preference = AsyncMock(return_value=None)
+    return repo
+
+
+@pytest.fixture
 def mock_thaw_reminder_repository() -> MagicMock:
     """A mock that implements ThawReminderRepositoryProtocol's preference, for a user who never saved it."""
     repo = MagicMock()
@@ -325,6 +335,7 @@ def client(
     mock_event_repository: MagicMock,
     fake_page_fetcher: MagicMock,
     mock_thaw_reminder_repository: MagicMock,
+    mock_freezer_reminder_repository: MagicMock,
 ) -> Iterator[TestClient]:
     """TestClient with real auth and mocked repositories. Unhandled errors become responses, as in production."""
     overrides = {
@@ -352,6 +363,7 @@ def client(
             fake_page_fetcher, IngredientLineService(mock_ingredient_repository)
         ),
         get_thaw_reminder_repository: lambda: mock_thaw_reminder_repository,
+        get_freezer_reminder_repository: lambda: mock_freezer_reminder_repository,
     }
     app.dependency_overrides.update(overrides)
     try:

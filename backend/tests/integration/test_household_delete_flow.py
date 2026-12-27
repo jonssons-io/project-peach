@@ -295,6 +295,12 @@ def _fill(client, headers, org_id: str) -> None:
         "INSERT INTO thaw_reminders (household_id, moment, sent_at) VALUES ($1, now() + interval '1 day', now())",
         org_id,
     )
+    # This month's freezer reminder (#392), claimed here so the API's worker can't add the row while a test counts.
+    _query(
+        "INSERT INTO freezer_reminders (household_id, month)"
+        " VALUES ($1, date_trunc('month', now() AT TIME ZONE 'Europe/Stockholm')::date) ON CONFLICT DO NOTHING",
+        org_id,
+    )
     # A member who is shopping a list (#167): the API writes it when a status is set, which needs a row to set it on.
     _query(
         "INSERT INTO shopping_shoppers (household_id, list_id, member_id, name)"

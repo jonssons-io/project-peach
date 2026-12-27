@@ -182,3 +182,17 @@ async def test_a_subscription_with_unusable_keys_fails_without_stopping_the_othe
 
 async def test_no_subscriptions_sends_nothing(vapid_keys):
     assert await WebPushSender(private_key=vapid_keys[0], subject=SUBJECT).send_many([], MESSAGE) == []
+
+
+async def test_a_message_can_set_its_own_time_to_live_and_urgency_and_the_others_keep_theirs(push_service, vapid_keys):
+    device = browser_keys()
+    sender = WebPushSender(private_key=vapid_keys[0], subject=SUBJECT)
+    subscription = _stored(1, f"{push_service.origin}/push/abc", device)
+
+    await sender.send_many([subscription], PushMessage(title="A", body="B", ttl_seconds=86400, urgency="normal"))
+    await sender.send_many([subscription], MESSAGE)
+
+    patient, usual = push_service.requests
+    assert (patient[1]["TTL"], patient[1]["Urgency"]) == ("86400", "normal")
+    assert _decrypt(patient[2], device) == {"title": "A", "body": "B", "url": "/"}  # they are not for the device
+    assert (usual[1]["TTL"], usual[1]["Urgency"]) == ("3600", "high")

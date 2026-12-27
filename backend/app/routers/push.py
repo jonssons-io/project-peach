@@ -14,8 +14,8 @@ from app.generated.models import (
     ThawRemindersInput,
 )
 from app.household import CurrentHousehold
-from app.services.deps import get_push_service, get_thaw_preference_service
-from app.services.errors import not_implemented
+from app.services.deps import get_freezer_preference_service, get_push_service, get_thaw_preference_service
+from app.services.freezer_reminders import FreezerPreferenceService
 from app.services.push import PushService
 from app.services.thaw_reminders import ThawPreferenceService
 from app.services.web_push import endpoint_origin
@@ -73,12 +73,21 @@ async def update_thaw_reminders(
     return await service.save(household, body)
 
 
-# TODO(#392): stubs until the implementation PR.
 @router.get("/freezer-reminders", operation_id="getFreezerReminders", response_model=FreezerReminders)
-async def get_freezer_reminders(household: CurrentHousehold) -> FreezerReminders:
-    raise not_implemented()
+async def get_freezer_reminders(
+    household: CurrentHousehold,
+    service: Annotated[FreezerPreferenceService, Depends(get_freezer_preference_service)],
+) -> FreezerReminders:
+    return await service.get(household)
 
 
 @router.put("/freezer-reminders", operation_id="updateFreezerReminders", response_model=FreezerReminders)
-async def update_freezer_reminders(body: FreezerRemindersInput, household: CurrentHousehold) -> FreezerReminders:
-    raise not_implemented()
+async def update_freezer_reminders(
+    body: FreezerRemindersInput,
+    household: CurrentHousehold,
+    service: Annotated[FreezerPreferenceService, Depends(get_freezer_preference_service)],
+) -> FreezerReminders:
+    logger.info(
+        "updateFreezerReminders | household=%s user=%s enabled=%s", household.id, household.user_id, body.enabled
+    )
+    return await service.save(household, body)
