@@ -1,7 +1,7 @@
 """Unit-test fixtures: the app with its repositories and the push sender replaced by mocks."""
 
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -216,6 +216,7 @@ def mock_plan_repository() -> MagicMock:
     """A mock that implements PlanRepositoryProtocol, on 14 December 2026, with no plans stored."""
     repo = MagicMock()
     repo.today = AsyncMock(return_value=date(2026, 12, 14))
+    repo.now = AsyncMock(return_value=datetime(2026, 12, 14, 11, 0, tzinfo=UTC))
     repo.lock_plans = AsyncMock(return_value=None)
     repo.get = AsyncMock(return_value=None)
     repo.find_current = AsyncMock(return_value=None)

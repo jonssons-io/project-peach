@@ -7,11 +7,11 @@ plan is read (see `PlanService`), so a changed pack, recipe or day shows at once
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 from itertools import combinations
-from math import ceil
+from math import ceil, floor
 from typing import Hashable
 from uuid import UUID
 
@@ -51,11 +51,34 @@ def copy_of(stock: Stock) -> Stock:
 
 @dataclass(frozen=True)
 class Need:
-    """How much of one freezable ingredient a dinner needs, in the ingredient's base unit."""
+    """How much of one freezable ingredient a dinner needs, in the ingredient's base unit.
+
+    `exact` is the amount before it was rounded up, `servings` what the dinner is cooked at and `tolerance` the
+    household's pack tolerance in percent: together they say which packs are too big for the dinner (`too_big`).
+    Without a tolerance no pack is.
+    """
 
     ingredient_id: UUID
     amount: int
     mode: FreezerMode
+    exact: Fraction | None = field(default=None, compare=False)
+    servings: int = field(default=1, compare=False)
+    tolerance: int | None = field(default=None, compare=False)
+
+    def gives(self, total: int) -> int:
+        """The servings that `total` of the ingredient gives, rounded half up. It depends on what one serving needs, not
+        on the servings the dinner has, so a dinner made bigger for a pack always finds that the pack fits it."""
+        return floor(total * self.servings / (self.exact or Fraction(self.amount)) + Fraction(1, 2))
+
+    def within_tolerance(self, total: int) -> bool:
+        return abs(total - self.amount) * 100 <= (self.tolerance or 0) * self.amount
+
+    def too_big(self, total: int) -> bool:
+        """Whether whole packs of this total stay in the freezer rather than go to the dinner (#411): they are bigger
+        than the need beyond the tolerance, and give at least one serving more than the dinner is cooked at."""
+        if self.tolerance is None or total <= self.amount or self.within_tolerance(total):
+            return False
+        return self.gives(total) > self.servings
 
 
 @dataclass(frozen=True)
@@ -75,10 +98,13 @@ class Taken:
 Part = tuple[Iterable[tuple[UUID, Decimal]], int, int]
 
 
-def needs_of(parts: Iterable[Part], modes: Mapping[UUID, FreezerMode]) -> list[Need]:
+def needs_of(
+    parts: Iterable[Part], modes: Mapping[UUID, FreezerMode], servings: int = 1, tolerance: int | None = None
+) -> list[Need]:
     """The freezable ingredients a dinner needs. `modes` holds the freezer mode of each ingredient that can be frozen;
     any other ingredient needs nothing from the freezer. The amounts of an ingredient that several lines or recipes
-    (the main and its side) have are added, then rounded up to a whole base unit. In the order of first appearance."""
+    (the main and its side) have are added, then rounded up to a whole base unit. In the order of first appearance.
+    `servings` is what the dinner is cooked at, and `tolerance` the pack tolerance (see `Need`)."""
     totals: dict[UUID, Fraction] = {}
     for lines, recipe_servings, servings in parts:
         for ingredient_id, amount in lines:
@@ -86,7 +112,7 @@ def needs_of(parts: Iterable[Part], modes: Mapping[UUID, FreezerMode]) -> list[N
                 scaled = Fraction(amount) * servings / recipe_servings
                 totals[ingredient_id] = totals.get(ingredient_id, Fraction(0)) + scaled
     return [
-        Need(ingredient_id=ingredient_id, amount=max(1, ceil(total)), mode=modes[ingredient_id])
+        Need(ingredient_id, max(1, ceil(total)), modes[ingredient_id], total, servings, tolerance)
         for ingredient_id, total in totals.items()
     ]
 
@@ -94,15 +120,16 @@ def needs_of(parts: Iterable[Part], modes: Mapping[UUID, FreezerMode]) -> list[N
 def take(stock: Stock, need: Need) -> list[Taken]:
     """Take the packs for one need from the stock, which it uses up, and return what it took.
 
-    A whole-pack ingredient takes the closest total to the need of one untouched pack or of two; on a tie a single
-    pack beats a pair, and then the older packs win. A loose one takes a pack whose remainder is exactly the need,
-    otherwise empties the smallest remainders first (the older on a tie), the last of them only in part. A need the
-    stock can't cover takes what there is.
+    A whole-pack ingredient takes the closest total to the need of one untouched pack or of two, among those that
+    aren't too big for the dinner (`Need.too_big`); on a tie a single pack beats a pair, and then the older packs win.
+    A loose one takes a pack whose remainder is exactly the need, otherwise empties the smallest remainders first (the
+    older on a tie), the last of them only in part. A need the stock can't cover takes what there is.
     """
     packs = [pack for pack in stock if pack.ingredient_id == need.ingredient_id and pack.left > 0]
     if need.mode == FreezerMode.WHOLE_PACK:
         whole = [pack for pack in packs if pack.left == pack.size]
-        choices = [*combinations(whole, 1), *combinations(whole, 2)]
+        pairs = [*combinations(whole, 1), *combinations(whole, 2)]
+        choices = [choice for choice in pairs if not need.too_big(sum(pack.size for pack in choice))]
         if not choices:
             return []
         # `combinations` keeps the listed order, so the first of the closest is the oldest, and singles come first.
@@ -147,9 +174,8 @@ def assign(dinners: Sequence[tuple[Hashable, Sequence[Need]]], stock: Stock) -> 
 def coverage_of(needs: Sequence[Need], stock: Stock) -> tuple[str, list[Taken]]:
     """How well the stock covers a dinner, and the packs it would take, without using the stock up.
 
-    Full: every need is covered. A whole-pack need counts as covered by any pack, also one that is too small and whose
-    dinner needs more bought; a loose one when the packs give all of it. Partial: some packs, but not all. None: no
-    pack, or nothing is needed.
+    Full: the packs give all of every need, so nothing of it has to be bought (#408). Partial: some packs, but not all.
+    None: no pack, or nothing is needed. A pack that is too big for the dinner isn't taken, so it doesn't count.
     """
     left = copy_of(stock)
     taken: list[Taken] = []
@@ -157,7 +183,7 @@ def coverage_of(needs: Sequence[Need], stock: Stock) -> tuple[str, list[Taken]]:
     for need in sorted(needs, key=lambda need: -need.amount):
         packs = take(left, need)
         taken.extend(packs)
-        if packs and (need.mode == FreezerMode.WHOLE_PACK or sum(pack.amount for pack in packs) >= need.amount):
+        if sum(pack.amount for pack in packs) >= need.amount:
             covered += 1
     position = {pack.id: index for index, pack in enumerate(stock)}
     taken.sort(key=lambda pack: position[pack.pack_id])
@@ -166,24 +192,23 @@ def coverage_of(needs: Sequence[Need], stock: Stock) -> tuple[str, list[Taken]]:
     return (PARTIAL, taken) if taken else (NONE, taken)
 
 
-def pack_servings(needs: Sequence[Need], stock: Stock, servings: int, tolerance_percent: int) -> int | None:
-    """The servings the packs give a dinner cooked at `servings`, when they differ beyond the pack tolerance. `settle`
-    makes the dinner's extra bigger or smaller for them, never its own servings.
+def pack_servings(needs: Sequence[Need], stock: Stock) -> int | None:
+    """The servings the packs give a dinner with these needs, when they differ beyond the pack tolerance. `settle` makes
+    the dinner's extra bigger or smaller for them, never its own servings. The packs are looked at whatever their size,
+    since the extra can grow for one that is too big for the dinner as it is.
 
     The whole-pack ingredient with the largest need, which the others follow, gets its closest pack or pair from the
-    stock, which isn't used up. When that total differs from the need by at most `tolerance_percent` of the need, the
-    pack changes nothing (None). Beyond it the answer is the servings its total gives, at least 1. A loose ingredient,
+    stock, which isn't used up. When that total differs from the need by at most the tolerance, the pack changes nothing
+    (None). Beyond it the answer is the servings its total gives, at least 1. A loose ingredient,
     and a recipe with no whole pack to take, never change anything.
     """
     left = copy_of(stock)
     for need in sorted(needs, key=lambda need: -need.amount):
-        taken = take(left, need)
+        taken = take(left, replace(need, tolerance=None))
         if need.mode != FreezerMode.WHOLE_PACK or not taken:
             continue
         total = sum(pack.size for pack in taken)
-        if abs(total - need.amount) * 100 <= tolerance_percent * need.amount:
-            return None
-        return max(1, round(servings * total / need.amount))
+        return None if need.within_tolerance(total) else max(1, need.gives(total))
     return None
 
 
@@ -207,10 +232,9 @@ class RunningStock:
     """The stock while the planner proposes days one after the other: it asks how well a recipe is covered, and claims
     the packs of the one it picked, so the days after it see what is left."""
 
-    def __init__(self, stock: Stock, needs: Callable[[UUID, int], list[Need]], tolerance_percent: int = 20) -> None:
+    def __init__(self, stock: Stock, needs: Callable[[UUID, int], list[Need]]) -> None:
         self._stock = copy_of(stock)
         self._needs = needs
-        self._tolerance = tolerance_percent
 
     def coverage(self, recipe_id: UUID, servings: int) -> str:
         return coverage_of(self._needs(recipe_id, servings), self._stock)[0]
@@ -218,7 +242,7 @@ class RunningStock:
     def fit(self, recipe_id: UUID, servings: int) -> int | None:
         """The servings the packs would give the recipe cooked at `servings`, or None when they change nothing (see
         `pack_servings`). It doesn't claim."""
-        return pack_servings(self._needs(recipe_id, servings), self._stock, servings, self._tolerance)
+        return pack_servings(self._needs(recipe_id, servings), self._stock)
 
     def claim(self, recipe_id: UUID, servings: int) -> None:
         for need in sorted(self._needs(recipe_id, servings), key=lambda need: -need.amount):

@@ -977,6 +977,10 @@ class PlanRepositoryProtocol(Protocol):
         """Today's date in Swedish time (Europe/Stockholm), from the database's clock."""
         ...
 
+    async def now(self) -> datetime:
+        """The database's clock."""
+        ...
+
     async def lock_plans(self, household_id: str) -> None:
         """Hold the household's plans for a change until the transaction ends. Other plan changes wait for it."""
         ...
