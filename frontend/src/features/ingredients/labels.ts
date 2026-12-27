@@ -6,7 +6,8 @@ import type {
   FreezerMode,
   Ingredient,
   IngredientInput,
-  StoreCategory
+  StoreCategory,
+  UnusedIngredient
 } from './api'
 
 const UNITS: BaseUnit[] = [
@@ -325,4 +326,13 @@ export function sameName(a: string, b: string): boolean {
       b.trim().toLocaleLowerCase('sv')
     ) === 0
   )
+}
+
+/** The warning on an ingredient the planner never uses, as a sentence (#384). */
+export function unusedIngredientText({ sides }: UnusedIngredient): string {
+  return sides.length === 0
+    ? t('recipes.unused.ingredient')
+    : t('recipes.unused.ingredientInSides', {
+        sides: sides.map((side) => side.name).join(', ')
+      })
 }

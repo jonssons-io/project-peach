@@ -6,8 +6,9 @@ stored lists with the result. The rules are written out in the contract (`Shoppi
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -22,7 +23,7 @@ from app.services.sides import DinnerSide, dinner_parts, rounded, unmeasured
 BIG = "big"
 PERISHABLES = "perishables"
 # A plain ingredient side without an amount is one row with no amount. It is stored as an amount of 1 (so that it is
-# bought or found at home like any row and then not shown), and written out as no amount.
+# bought or found at home like any row and then not shown) for each dinner that has it, and written out as no amount.
 PLAIN_AMOUNT = Decimal(1)
 WEEK_DAYS = 7
 
@@ -62,6 +63,13 @@ class WantedLine:
     unit: str | None
     store_category_id: UUID
     plain: bool = False
+    # How many dinners have the plain side.
+    dinners: int = 1
+
+    @property
+    def planned(self) -> Decimal:
+        """The amount as a row stores it."""
+        return PLAIN_AMOUNT * self.dinners if self.amount is None else self.amount
 
 
 LineKey = tuple[str | date, UUID, bool]
@@ -77,6 +85,24 @@ class Wanted:
     # onto a later list that needs them.
     fresh: frozenset[UUID] = frozenset()
     today: date | None = None
+    # What each day from today on needs of each line, and what each day before today needed (#395, shopping_used.py).
+    needs: Mapping[LineKey, Mapping[date, Fraction]] = field(default_factory=dict)
+    past: Mapping[LineKey, Mapping[date, Fraction]] = field(default_factory=dict)
+    # What the packs no rebuild has counted yet take off each line, and what stays free in them per ingredient.
+    frozen: Mapping[LineKey, Decimal] = field(default_factory=dict)
+    spare: Mapping[UUID, Decimal] = field(default_factory=dict)
+    # Those packs' sizes: what is counted once this is written.
+    counted: Mapping[UUID, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class NewPack:
+    """A pack that holds more than a rebuild has counted (`counted` of its `size`), and what no dinner takes of it."""
+
+    ingredient_id: UUID
+    size: int
+    counted: int
+    free: int
 
 
 class DinnerLike(Protocol):
@@ -123,6 +149,7 @@ def build_wanted(
     today: date,
     big_weekday: int,
     weekly_weekday: int,
+    new_packs: Mapping[UUID, NewPack] | None = None,
 ) -> Wanted:
     """The lists and lines of a household whose active plan is `plan` (None for none) and whose confirmed cooking days
     are `dinners` (the active plan's and the hand-added ones).
@@ -130,8 +157,12 @@ def build_wanted(
     The plan's own lists always exist: the big shop (`Shopping.of_plan`) and a weekly list for each weekly weekday after
     it up to the plan's last day. Every other list is made for the dinners no plan list covers, one per shopping
     week, and only when a dinner there needs something; it is not the plan's own (`plan_id` None). A dinner's need of
-    an ingredient is taken down by what its packs cover (never below 0). A dinner before today counts for nothing. A
-    plain ingredient side without an amount adds its ingredient with no amount.
+    an ingredient is taken down by what its packs cover (never below 0). A dinner before today is on no list; what
+    it needed is in `past`, without its packs, which are gone. A plain ingredient side without an amount adds its
+    ingredient with no amount, and counts 1 for each dinner.
+
+    `new_packs` are the packs no rebuild has counted yet, by id. What they take off a dinner's need, after what older
+    packs cover, is in `frozen`, and what stays free in them in `spare`.
     """
     big_day = None
     specs: dict[str | date, ListSpec] = {}
@@ -156,8 +187,13 @@ def build_wanted(
             return weekly
         return weekly_day_of(day, weekly_weekday)
 
-    totals: dict[LineKey, Fraction] = {}
-    plain: set[LineKey] = set()
+    needs: dict[LineKey, dict[date, Fraction]] = defaultdict(dict)
+    past: dict[LineKey, dict[date, Fraction]] = defaultdict(dict)
+    packed: dict[LineKey, Fraction] = {}
+    new_packs = new_packs or {}
+    # What is left of each new pack that a rebuild has counted already; the earlier dinners take that.
+    known = {pack_id: Fraction(pack.counted) for pack_id, pack in new_packs.items()}
+    covering: dict[UUID, Fraction] = {pack_id: Fraction(0) for pack_id in new_packs}
     reach: dict[str | date, list[date]] = {}
 
     def reached(key: str | date, day: date) -> None:
@@ -167,27 +203,50 @@ def build_wanted(
             specs[key] = ListSpec(PERISHABLES, key, key, key + timedelta(days=WEEK_DAYS - 1), None)
         reach.setdefault(key, []).append(day)
 
-    for dinner in dinners:
+    def add(to: dict[LineKey, dict[date, Fraction]], line_key: LineKey, day: date, amount: Fraction) -> None:
+        # A day of the plan and a hand-added dinner can be on the same date.
+        to[line_key][day] = to[line_key].get(day, Fraction(0)) + amount
+
+    for dinner in sorted(dinners, key=lambda dinner: dinner.day):
         if dinner.day < today:
+            for ingredient_id, need in dinner_lines(recipes, dinner.recipe_id, dinner.servings, dinner.sides).items():
+                if ingredient_id in ingredients:
+                    key = list_key(dinner.day, ingredients[ingredient_id].fresh)
+                    add(past, (key, ingredient_id, False), dinner.day, need)
+            for ingredient_id in unmeasured(recipes, dinner.recipe_id, dinner.sides):
+                if ingredient_id in ingredients:
+                    key = list_key(dinner.day, ingredients[ingredient_id].fresh)
+                    add(past, (key, ingredient_id, True), dinner.day, Fraction(1))
             continue
-        covered: dict[UUID, int] = {}
-        for pack in packs.get((dinner.plan_id, dinner.day), ()):
-            covered[pack.ingredient_id] = covered.get(pack.ingredient_id, 0) + pack.amount
+        taken: dict[UUID, list[Taken]] = defaultdict(list)
+        # The packs that were there before cover the need first.
+        for pack in sorted(packs.get((dinner.plan_id, dinner.day), ()), key=lambda pack: pack.pack_id in new_packs):
+            taken[pack.ingredient_id].append(pack)
         for ingredient_id, need in dinner_lines(recipes, dinner.recipe_id, dinner.servings, dinner.sides).items():
             ingredient = ingredients.get(ingredient_id)
-            left = need - covered.get(ingredient_id, 0)
-            if ingredient is None or left <= 0:
+            if ingredient is None:
                 continue
             key = list_key(dinner.day, ingredient.fresh)
-            reached(key, dinner.day)
             line_key = (key, ingredient_id, False)
-            totals[line_key] = totals.get(line_key, Fraction(0)) + left
+            left = need
+            for pack in taken[ingredient_id]:
+                covers = min(left, Fraction(pack.amount))
+                left -= covers
+                if pack.pack_id in new_packs:
+                    old = min(covers, known[pack.pack_id])
+                    known[pack.pack_id] -= old
+                    covering[pack.pack_id] += covers - old
+                    packed[line_key] = packed.get(line_key, Fraction(0)) + covers - old
+            if left <= 0:
+                continue
+            reached(key, dinner.day)
+            add(needs, line_key, dinner.day, left)
         for ingredient_id in unmeasured(recipes, dinner.recipe_id, dinner.sides):
             if ingredient_id not in ingredients:
                 continue
             key = list_key(dinner.day, ingredients[ingredient_id].fresh)
             reached(key, dinner.day)
-            plain.add((key, ingredient_id, True))
+            add(needs, (key, ingredient_id, True), dinner.day, Fraction(1))
 
     # The big list reaches the dinners it buys for, a hand-added one before or after the plan too.
     if BIG in specs and plan is not None:
@@ -197,20 +256,32 @@ def build_wanted(
         )
 
     lines: dict[LineKey, WantedLine] = {}
+    totals = {line_key: sum(days.values(), Fraction(0)) for line_key, days in needs.items()}
     for line_key, total in totals.items():
         amount = rounded(total)
         if amount <= 0:
             continue
         ingredient = ingredients[line_key[1]]
+        if line_key[2]:
+            lines[line_key] = WantedLine(None, ingredient.name, None, ingredient.store_category_id, True, int(total))
+            continue
         unit = getattr(ingredient.base_unit, "value", ingredient.base_unit)
         lines[line_key] = WantedLine(amount, ingredient.name, unit, ingredient.store_category_id)
-    for line_key in plain:
-        ingredient = ingredients[line_key[1]]
-        lines[line_key] = WantedLine(None, ingredient.name, None, ingredient.store_category_id, plain=True)
 
     # Only a plan list exists without a line; any other list is dropped when no line is left on it.
     used = {line_key[0] for line_key in lines}
     wanted = [spec for key, spec in specs.items() if spec.plan_id is not None or key in used]
     ordered = sorted(wanted, key=lambda spec: (spec.shopping_day, spec.kind != BIG))
     fresh = frozenset(ingredient_id for ingredient_id, ingredient in ingredients.items() if ingredient.fresh)
-    return Wanted(tuple(ordered), lines, fresh, today)
+    spare: dict[UUID, Decimal] = {}
+    for pack_id, pack in new_packs.items():
+        free = min(Fraction(pack.free), pack.size - pack.counted - covering[pack_id])
+        if free > 0:
+            spare[pack.ingredient_id] = spare.get(pack.ingredient_id, Decimal(0)) + rounded(free)
+    # As the difference it makes to the line's rounded amount.
+    frozen = {
+        line_key: rounded(totals.get(line_key, Fraction(0)) + amount) - rounded(totals.get(line_key, Fraction(0)))
+        for line_key, amount in packed.items()
+    }
+    counted = {pack_id: pack.size for pack_id, pack in new_packs.items()}
+    return Wanted(tuple(ordered), lines, fresh, today, dict(needs), dict(past), frozen, spare, counted)

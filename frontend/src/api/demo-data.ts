@@ -351,6 +351,7 @@ const INGREDIENTS: IngredientSeed[] = [
 
 export const demoIngredients: Ingredient[] = INGREDIENTS.map(
   ([id, name, storeCategoryId, baseUnit, fresh, extra]) => ({
+    unused: null,
     id,
     name,
     storeCategoryId,
@@ -960,6 +961,7 @@ const SIDES: Record<string, PreferredSide[]> = {
 }
 
 export const demoRecipes: Recipe[] = RECIPES.map((seed) => ({
+  unused: false,
   id: seed.id,
   name: seed.name,
   servings: seed.servings ?? 4,
