@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { kitchen, type RecipeSpec } from '@/api/contract/kitchen'
 import { plusDays } from '@/api/contract/scenario'
 import { type Household, mockTarget } from '@/api/contract/targets'
+import type { PlanDay } from './api'
 
 /**
  * Days without cooking (#342) beyond the contract scenarios: what a change by
@@ -127,7 +128,10 @@ describe('days without cooking in the mock (#342)', () => {
 
     await send('DELETE', `/events/${event.id}`)
     const after = await current()
-    expect(after.days.slice(0, 2)).toEqual(during.days.slice(0, 2))
+    // What can be swapped follows the event; what the days have doesn't.
+    const had = (days: PlanDay[]) =>
+      days.slice(0, 2).map(({ swapDates, ...day }) => day)
+    expect(had(after.days)).toEqual(had(during.days))
   })
 
   it('leaves the extra in the freezer when the household moves it back there', async () => {
@@ -233,10 +237,14 @@ describe('days without cooking in the mock (#342)', () => {
         sides: [
           {
             recipeId: recipes.Mos,
-            cookingMinutes: 30
+            cookingMinutes: 30,
+            // No endpoint changes a hand-added day's sides (#415).
+            replacements: [],
+            canBeLeftovers: false
           }
         ]
       }
     ])
+    expect(days[0].swapDates).toEqual([])
   })
 })

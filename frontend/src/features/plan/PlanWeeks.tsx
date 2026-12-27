@@ -33,6 +33,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { NoCookingSide } from '@/api/generated/types.gen'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -104,11 +105,6 @@ import {
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { packsSummary, plannedPackLines } from './freezer-packs'
 import { leftoversDaysFor } from './leftovers'
-import {
-  canHaveWithoutCooking,
-  hasNoCooking,
-  sideNeedsCooking
-} from './no-cooking'
 import {
   candidateRuleLabel,
   needsCookingLines,
@@ -284,26 +280,10 @@ export function PlanWeeks({
 
   // Editing (#67): only days from today on, and not while an edit is saved.
   const editable = (day: PlanDay) => !busy && day.date >= today
-  // A day that cooks its own recipe can be moved to another day that takes
-  // one (#67, #315): it swaps with a cooking day, and replaces an empty day
-  // or the planner's leftovers or ready-made meals.
-  const canMove = (day: PlanDay) =>
-    !!onSwap && editable(day) && allows(day).swapFrom
-  const canReceive = (day: PlanDay) =>
-    !!onSwap && day.date >= today && allows(day).swapTo
-  // A dinner can't come to a day without cooking that can't have it (#342),
-  // in either direction of a swap: the server refuses it.
-  const canTake = (to: PlanDay, from: PlanDay) => {
-    const recipe = recipes.find((r) => r.id === from.dinner?.recipeId)
-    return (
-      kindOf(from) !== 'cooking' ||
-      !recipe ||
-      !hasNoCooking(eventsOn(to.date)) ||
-      canHaveWithoutCooking(recipe, recipes, from.dinner?.sides)
-    )
-  }
+  // The days a dinner can move to are the backend's to say (#415). A day it
+  // names none for, or an answer without the field, can't be moved.
   const canSwap = (from: PlanDay, to: PlanDay) =>
-    canReceive(to) && canTake(to, from) && canTake(from, to)
+    from.swapDates?.includes(to.date) ?? false
   // The day that eats the box a day's dinner will freeze, if any (#71).
   const eatenOn = (date: string) =>
     plannedMeals.find((meal) => meal.plannedFrom === date)?.plannedFor ??
@@ -443,11 +423,10 @@ export function PlanWeeks({
                       recipes
                     }}
                     move={
-                      onSwap && canMove(day)
+                      onSwap && !busy && day.swapDates?.length
                         ? {
-                            targets: plan.days.filter(
-                              (other) =>
-                                other.date !== date && canSwap(day, other)
+                            targets: plan.days.filter((other) =>
+                              canSwap(day, other)
                             ),
                             onSwap: (to) => onSwap(date, to)
                           }
@@ -471,9 +450,7 @@ export function PlanWeeks({
                     changeExtra={extraChangeFor(date)}
                     frozenEatenOn={eatenOn(date)}
                     receive={
-                      draggedDay !== undefined &&
-                      dragging !== date &&
-                      canSwap(draggedDay, day)
+                      draggedDay !== undefined && canSwap(draggedDay, day)
                     }
                   />
                 ) : (
@@ -614,7 +591,7 @@ function DayMenu({
         {changeExtra ? <ExtraItem {...changeExtra} /> : null}
         {move ? (
           <DropdownMenuSub>
-            <DropdownMenuSubTrigger disabled={move.targets.length === 0}>
+            <DropdownMenuSubTrigger>
               <ArrowRightLeftIcon />
               {t('planWeeks.menu.moveTo')}
             </DropdownMenuSubTrigger>
@@ -1225,43 +1202,34 @@ function footerText(event: PlanEvent): string {
 
 /**
  * On a day without cooking, something it makes that needs cooking (#342), with
- * the ways out for a side: eat it as leftovers, swap it or take it away.
+ * the ways out for a side: eat it as leftovers, swap it or take it away. The
+ * first two are offered only as the backend says (#415).
  */
 function NeedsCookingLine({
   text,
+  rule,
   side,
   name,
-  recipes,
+  nameOf,
   change
 }: {
   /** "Mos behöver lagas (30 min)" */
   text: string
+  /** What the day's rule says of the side; none for the main. */
+  rule?: NoCookingSide
   /** The day's side; none for the main, or one that has gone. */
   side?: PlanDinner['sides'][number]
   name?: string
-  recipes: Recipe[]
+  nameOf: (side: SideRef) => string
   /** Given when the day's sides can change. */
   change?: SideChange
 }) {
   const { t } = useTranslation()
-  const isCooked = (other: SideRef) =>
-    !!change?.cooked?.some((c) => sameSide(c, other))
-  const others =
-    change?.current.filter((s) => !side || !sameSide(s, side)) ?? []
-  // Only sides that solve it: they need no cooking, or start as leftovers.
-  const swaps = change?.options.filter(
-    ({ side: option }) =>
-      !change.current.some((s) => sameSide(s, option)) &&
-      (option.always || others.every((s) => s.always)) &&
-      (!sideNeedsCooking(option, recipes) ||
-        (isCooked(option) &&
-          option.kind === 'recipe' &&
-          recipes.some((r) => r.id === option.recipeId && r.leftoverFriendly)))
-  )
+  const replacements = rule?.replacements ?? []
   // The other sides are sent without `leftovers`: they keep what they have.
   const set = (replacement: PlanDaySides['sides']) =>
     change?.onChange([
-      ...others.map(sideRef),
+      ...change.current.filter((s) => !side || !sameSide(s, side)).map(sideRef),
       ...replacement
     ])
   return (
@@ -1272,7 +1240,7 @@ function NeedsCookingLine({
       </p>
       {change && side ? (
         <div className="flex flex-wrap gap-1 pb-1">
-          {isCooked(side) ? (
+          {rule?.canBeLeftovers ? (
             <Button
               variant="outline"
               size="xs"
@@ -1291,7 +1259,7 @@ function NeedsCookingLine({
               {t('planWeeks.menu.eatLeftovers')}
             </Button>
           ) : null}
-          {swaps && swaps.length > 0 ? (
+          {replacements.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -1305,16 +1273,16 @@ function NeedsCookingLine({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
-                {swaps.map((option) => (
+                {replacements.map((replacement) => (
                   <DropdownMenuItem
-                    key={sideKey(option.side)}
+                    key={sideKey(replacement)}
                     onSelect={() =>
                       set([
-                        sideRef(option.side)
+                        replacement
                       ])
                     }
                   >
-                    {option.name}
+                    {nameOf(replacement)}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
@@ -1615,17 +1583,18 @@ function DayCell({
   }
 
   const footer = [
-    ...cookingLines.map(({ sideId, text }) => {
+    ...cookingLines.map(({ side: ruleSide, text }) => {
       const side = sides.find(
-        (s) => s.kind === 'recipe' && s.recipeId === sideId
+        (s) => s.kind === 'recipe' && s.recipeId === ruleSide?.recipeId
       )
       return (
         <NeedsCookingLine
-          key={`needs-cooking-${sideId ?? 'main'}`}
+          key={`needs-cooking-${ruleSide?.recipeId ?? 'main'}`}
           text={text}
+          rule={ruleSide}
           side={side}
           name={side && nameOf(side)}
-          recipes={recipes}
+          nameOf={nameOf}
           change={changeSide}
         />
       )

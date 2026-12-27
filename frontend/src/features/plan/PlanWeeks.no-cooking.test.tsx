@@ -1,14 +1,9 @@
 // @vitest-environment jsdom
 
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within
-} from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { NoCookingSide } from '@/api/generated/types.gen'
 import {
   REC_FLASKFILE,
   REC_KOTTFARSSAS,
@@ -134,14 +129,14 @@ function renderPlan(second: Partial<PlanDay>, handlers = {}) {
   )
 }
 
-const flagged: Partial<PlanDay> = {
-  dinner: dinner(
-    REC_KOTTFARSSAS,
-    [
-      mos
-    ],
-    FIRST
-  ),
+/** The day makes Mos, and the backend answers these ways out of it (#415). */
+const flaggedWith = (
+  ways: Pick<NoCookingSide, 'replacements' | 'canBeLeftovers'>,
+  sides: PreferredSide[] = [
+    mos
+  ]
+): Partial<PlanDay> => ({
+  dinner: dinner(REC_KOTTFARSSAS, sides, FIRST),
   brokenRules: [
     {
       rule: 'noCooking',
@@ -149,12 +144,22 @@ const flagged: Partial<PlanDay> = {
       sides: [
         {
           recipeId: MOS,
-          cookingMinutes: 30
+          cookingMinutes: 30,
+          ...ways
         }
       ]
     }
   ]
-}
+})
+const flagged = flaggedWith({
+  replacements: [
+    {
+      ...sideRef(sallad),
+      leftovers: false
+    }
+  ],
+  canBeLeftovers: true
+})
 
 const button = (key: Parameters<typeof tk>[0]) =>
   screen.getByRole('button', {
@@ -202,9 +207,85 @@ describe('a day without cooking (#342)', () => {
       })
     )
     expect(onSetSides).toHaveBeenLastCalledWith(SECOND, [
-      sideRef(sallad)
+      {
+        ...sideRef(sallad),
+        leftovers: false
+      }
     ])
   })
+
+  it('offers exactly the replacements, and sends one as it is beside the other sides (#415)', () => {
+    const onSetSides = vi.fn()
+    const broccoli = {
+      kind: 'recipe' as const,
+      recipeId: REC_ROSTAD_BROCCOLI,
+      leftovers: true
+    }
+    renderPlan(
+      flaggedWith(
+        {
+          // Broccoli takes time and isn't on the recipe: the app doesn't judge.
+          replacements: [
+            broccoli
+          ],
+          canBeLeftovers: false
+        },
+        [
+          mos,
+          sallad
+        ]
+      ),
+      {
+        onSetSides
+      }
+    )
+    fireEvent.keyDown(button('planWeeks.needsCooking.swapLabel'), {
+      key: 'Enter'
+    })
+    const items = screen.getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual([
+      seeds.find((r) => r.id === REC_ROSTAD_BROCCOLI)?.name
+    ])
+    fireEvent.click(items[0])
+    expect(onSetSides).toHaveBeenLastCalledWith(SECOND, [
+      sideRef(sallad),
+      broccoli
+    ])
+  })
+
+  it.each([
+    [
+      'says there is none',
+      {
+        replacements: [],
+        canBeLeftovers: false
+      }
+    ],
+    [
+      'doesn’t say',
+      {}
+    ]
+  ])(
+    'offers only to take the side away when the backend %s (#415)',
+    (_, ways) => {
+      renderPlan(flaggedWith(ways), {
+        onSetSides: vi.fn()
+      })
+      expect(button('planWeeks.needsCooking.removeLabel')).toBeTruthy()
+      for (const key of [
+        'planWeeks.needsCooking.eatLeftoversLabel',
+        'planWeeks.needsCooking.swapLabel'
+      ] as const) {
+        expect(
+          screen.queryByRole('button', {
+            name: tk(key, {
+              side: 'Mos'
+            })
+          })
+        ).toBeNull()
+      }
+    }
+  )
 
   it('prepares, not cooks, sides that need no cooking', () => {
     renderPlan({
@@ -264,31 +345,22 @@ describe('a day without cooking (#342)', () => {
     ).toBeNull()
   })
 
-  it('is no target for a dinner that needs cooking', () => {
+  it('has no dinner to move when the backend names no day for it (#415)', () => {
     renderPlan(
       {
-        dinner: dinner(REC_FLASKFILE, [])
+        dinner: dinner(REC_FLASKFILE, []),
+        swapDates: []
       },
       {
         onSwap: vi.fn()
       }
     )
-    fireEvent.keyDown(
-      screen.getByRole('button', {
-        name: tk('planWeeks.menu.label', {
-          day: formatWeekdayAndDay(FIRST)
-        })
-      }),
-      {
-        key: 'Enter'
-      }
-    )
     expect(
-      within(screen.getByRole('menu'))
-        .getByRole('menuitem', {
-          name: tk('planWeeks.menu.moveTo')
+      screen.queryByRole('button', {
+        name: tk('planWeeks.drag.gripLabel', {
+          day: formatWeekdayAndDay(SECOND)
         })
-        .getAttribute('aria-disabled')
-    ).toBe('true')
+      })
+    ).toBeNull()
   })
 })

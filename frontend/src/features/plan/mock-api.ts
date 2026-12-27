@@ -46,7 +46,7 @@ import {
 import type { FreezerPack } from '@/features/freezer/api'
 import type { FreezerMeal } from '@/features/freezer/meals-api'
 import type { Ingredient } from '@/features/ingredients/api'
-import { type Recipe, type SideRef, sideKey } from '@/features/recipes/api'
+import { type Recipe, sideKey } from '@/features/recipes/api'
 import {
   pickMainProtein,
   proteinIngredients,
@@ -81,6 +81,17 @@ import { type DayKind, dayAllows, dayKind, decidingEvent } from './day-kind'
 import type { CandidateRule, SlotCandidate } from './days-api'
 import type { PlanEvent, PlanEventKind } from './events-api'
 import { FRIDGE_DAYS, leftoversDaysFor } from './leftovers'
+import {
+  type ByHand,
+  cookingRefusal,
+  notEditable,
+  type Refusal,
+  sidesCookedFor,
+  sidesRefusal,
+  swapRefusal,
+  withChoices,
+  withoutChoices
+} from './mock/by-hand'
 import { clearedPlans } from './mock/clear'
 import {
   broughtSides,
@@ -94,9 +105,7 @@ import {
   leftoversFit,
   leftoversWithoutCooking,
   serveSides,
-  sidesProblem,
-  slowestSide,
-  usableSides
+  slowestSide
 } from './mock/day-sides'
 import { dayRules, keptDinner } from './mock/keeps-dinner'
 import { suggestPlanLength } from './mock/length-suggestion'
@@ -1960,22 +1969,33 @@ export function createPlanMockHandler({
     }
   }
 
+  /** The plan as the checks of what can change by hand see it (#415). */
+  const byHand = (plan: Plan): ByHand => ({
+    plan,
+    outside: outsideOf(plan),
+    events: events(),
+    recipes: recipes(),
+    today: today()
+  })
+
+  const refusal = ({ detail, code }: Refusal): Response =>
+    problem(422, 'Unprocessable Entity', detail, code)
+
   /** The answer when a day without cooking can't have the recipe (#342). */
   const refusesCooking = (
     date: string,
-    recipe: Recipe | undefined,
-    sides?: SideRef[]
-  ): Response | undefined =>
-    recipe &&
-    hasNoCooking(eventsOnDate(date, events())) &&
-    !canHaveWithoutCooking(recipe, recipes(), sides)
-      ? problem(
-          422,
-          'Unprocessable Entity',
-          `${recipe.name} can't be placed on ${date}: it needs cooking, and the day has a no cooking event.`,
-          ProblemCode.NEEDS_COOKING
-        )
-      : undefined
+    recipe: Recipe | undefined
+  ): Response | undefined => {
+    const refused = cookingRefusal(
+      {
+        events: events(),
+        recipes: recipes()
+      },
+      date,
+      recipe
+    )
+    return refused && refusal(refused)
+  }
 
   /**
    * The plan as it stands, with each day's broken rules worked out again:
@@ -2012,7 +2032,8 @@ export function createPlanMockHandler({
   /**
    * The plans with each dinner's packs (#69): the active plan claims first,
    * then the hand-added days (#135), then the draft from what's left. Uses
-   * the stock up.
+   * the stock up. Every plan is answered through here, so its days also get
+   * what can be changed by hand (#415).
    */
   const withPacks = <P extends Plan>(
     list: (P | null)[],
@@ -2028,9 +2049,14 @@ export function createPlanMockHandler({
       stock,
       assignable()
     )
-    return list.map(
-      (plan) => plan && ((assigned.find((a) => a.id === plan.id) as P) ?? plan)
-    )
+    return list.map((plan) => {
+      if (!plan) return plan
+      const answered = (assigned.find((a) => a.id === plan.id) as P) ?? plan
+      return {
+        ...answered,
+        days: withChoices(byHand(answered))
+      }
+    })
   }
 
   /** The hand-added days with the packs they hold, after the active plan's. */
@@ -2047,7 +2073,7 @@ export function createPlanMockHandler({
       stockOf(packs()),
       assignable()
     )
-    return assigned[assigned.length - 1].days as PlanDay[]
+    return assigned[assigned.length - 1].days.map(withoutChoices)
   }
 
   /** A plan just edited, with its packs, as the edit requests answer. */
@@ -2142,15 +2168,6 @@ export function createPlanMockHandler({
     draft = current(draft)
   }
 
-  /** Why a day of the plan can't be edited, if it can't. */
-  const notEditable = (plan: Plan, date: string): string | undefined => {
-    if (!plan.days.some((day) => day.date === date)) {
-      return `${date} is not a day of the plan`
-    }
-    if (date < today()) return `${date} has passed`
-    return undefined
-  }
-
   const handle = async (request: Request): Promise<Response | undefined> => {
     const { pathname } = new URL(request.url)
     const method = request.method.toUpperCase()
@@ -2185,7 +2202,10 @@ export function createPlanMockHandler({
       emptied.active.clear()
       emptied.draft.clear()
       return Response.json({
-        active,
+        active: active && {
+          ...active,
+          days: withChoices(byHand(active))
+        },
         draft,
         unusedBought: null
       } satisfies CurrentPlansWithUnusedBought)
@@ -2227,17 +2247,8 @@ export function createPlanMockHandler({
 
       if (edit[2] === 'swap') {
         const { from, to } = (await request.json()) as PlanSwap
-        const error =
-          notEditable(plan, from) ??
-          notEditable(plan, to) ??
-          (from === to ? 'from and to are the same day' : undefined) ??
-          (dayAllows(kindOn(plan, from, dayEvents)).swapFrom
-            ? undefined
-            : `${from} doesn't cook a recipe of its own`) ??
-          (dayAllows(kindOn(plan, to, dayEvents)).swapTo
-            ? undefined
-            : `${to} is decided by its events`)
-        if (error) return problem(422, 'Unprocessable Entity', error)
+        const refused = swapRefusal(byHand(plan), from, to)
+        if (refused) return refusal(refused)
         const keep = keepAll(plan)
         // A dinner moved to an empty day, or to one the planner gave
         // leftovers or ready-made meals (#315), leaves its day empty,
@@ -2245,15 +2256,6 @@ export function createPlanMockHandler({
         const toKind = kindOn(plan, to, dayEvents)
         const back =
           toKind === 'cooking' ? dayOf(to)?.dinner?.recipeId : undefined
-        const recipeOf = (id?: string | null) =>
-          recipes().find((r) => r.id === id)
-        const refused =
-          refusesCooking(
-            to,
-            recipeOf(dayOf(from)?.dinner?.recipeId),
-            dayOf(from)?.dinner?.sides
-          ) ?? refusesCooking(from, recipeOf(back), dayOf(to)?.dinner?.sides)
-        if (refused) return refused
         keep.set(from, back ?? null)
         keep.set(to, dayOf(from)?.dinner?.recipeId ?? null)
         // Where each dinner's extra servings go (#254): a `freezer` or
@@ -2339,7 +2341,7 @@ export function createPlanMockHandler({
 
       const date = decodeURIComponent(edit[3])
       const error =
-        notEditable(plan, date) ??
+        notEditable(byHand(plan), date) ??
         (dayAllows(kindOn(plan, date, dayEvents)).reroll
           ? undefined
           : `${date} is decided by its events`)
@@ -2581,7 +2583,8 @@ export function createPlanMockHandler({
           handDays.set(date, day)
           settleLeftovers()
           return Response.json({
-            ...(handWithPacks().find((held) => held.date === date) ?? day),
+            ...(handWithPacks().find((held) => held.date === date) ??
+              withoutChoices(day)),
             unusedBought: null
           } satisfies PlanDayWithUnusedBought)
         }
@@ -2647,25 +2650,8 @@ export function createPlanMockHandler({
         const wanted: DaySide[] = ((await request.json()) as PlanDaySides).sides
         const day = plan.days.find((d) => d.date === date)
         const recipe = recipes().find((r) => r.id === day?.dinner?.recipeId)
-        // What the day it eats from has, to eat as leftovers (#341).
-        const cooked = day?.dinner?.leftoversOf
-          ? ([
-              ...plan.days,
-              ...outsideOf(plan)
-            ].find((d) => d.date === day.dinner?.leftoversOf)?.dinner?.sides ??
-            [])
-          : []
-        const error =
-          notEditable(plan, date) ??
-          (day?.dinner && dayAllows(kindOn(plan, date, events())).side
-            ? undefined
-            : `${date} has no sides to change`) ??
-          sidesProblem(
-            wanted,
-            recipe ? usableSides(recipe, recipes()) : [],
-            day?.dinner?.sides ?? [],
-            cooked
-          )
+        const cooked = sidesCookedFor(byHand(plan), date)
+        const error = sidesRefusal(byHand(plan), date, wanted)
         if (error) return problem(422, 'Unprocessable Entity', error)
         const sides = keepSides(plan)
         sides.set(date, {
@@ -2692,7 +2678,7 @@ export function createPlanMockHandler({
         const recipe = recipes().find((r) => r.id === day?.dinner?.recipeId)
         const dayEvents = events()
         const error =
-          notEditable(plan, date) ??
+          notEditable(byHand(plan), date) ??
           (dayAllows(kindOn(plan, date, dayEvents)).extra &&
           day?.dinner?.extra &&
           recipe
