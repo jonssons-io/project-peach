@@ -409,7 +409,6 @@ describe('StartPlanForm hand-added dinners (#136)', () => {
       leftoversOf: null,
       fromFreezer: [],
       packs: [],
-      side: null,
       sides: [],
       extra: null
     },

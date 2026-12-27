@@ -426,9 +426,6 @@ export function serveSides(
         }))
       )
     }
-    const firstVaried = has.find((s) => !s.side.always)
-    // Deprecated, but still in the answer: the first varied side.
-    dinner.side = firstVaried ? sideRef(firstVaried.side) : null
   }
 
   for (const day of days) {
@@ -597,21 +594,4 @@ export function chosenSides(
       (isLeftoverFriendly(side, recipes) &&
         cooked.some((c) => sameSide(c, side)))
   }))
-}
-
-/**
- * The day's sides (`current`) after the deprecated route sets `side`: its
- * always sides stay, and `side` takes the place of every varied one. An
- * always side it already has changes nothing.
- */
-export function withVariedSide(
-  current: PlanDinner['sides'],
-  side: SideRef | null
-): SideRef[] {
-  if (!side) return current.filter((s) => s.always)
-  if (current.some((s) => s.always && sameSide(s, side))) return current
-  return [
-    ...current.filter((s) => s.always),
-    side
-  ]
 }

@@ -22,7 +22,7 @@ import type { Ingredient, StoreCategory } from '@/features/ingredients/api'
 import { IngredientsPage } from '@/features/ingredients/IngredientsPage'
 import { type MockBackend, serveMockBackend } from '@/test/mock-backend'
 import { tk } from '@/test/tk'
-import type { PreferredSide, Recipe, RecipeInput } from './api'
+import type { Recipe, RecipeInput } from './api'
 import { RecipesPage } from './RecipesPage'
 
 vi.mock('@clerk/react', () => ({
@@ -101,7 +101,7 @@ const addRecipe = async (
     ...rest
   })) as Recipe
 
-const served = (recipeId: string): PreferredSide => ({
+const served = (recipeId: string): RecipeInput['sides'][number] => ({
   kind: 'recipe',
   recipeId,
   always: true,

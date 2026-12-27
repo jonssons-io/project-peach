@@ -95,8 +95,7 @@ import {
   serveSides,
   sidesProblem,
   slowestSide,
-  usableSides,
-  withVariedSide
+  usableSides
 } from './mock/day-sides'
 import { dayRules, keptDinner } from './mock/keeps-dinner'
 import { suggestPlanLength } from './mock/length-suggestion'
@@ -810,7 +809,6 @@ export function generateDays(
         leftoversOf: null,
         fromFreezer,
         packs: [],
-        side: null,
         sides: [],
         extra: null
       },
@@ -908,7 +906,6 @@ export function generateDays(
                 leftoversOf: null,
                 fromFreezer,
                 packs: [],
-                side: null,
                 sides: [],
                 extra: null
               }
@@ -932,7 +929,6 @@ export function generateDays(
                 leftoversOf: source.date,
                 fromFreezer: [],
                 packs: [],
-                side: null,
                 sides: [],
                 extra: null
               }
@@ -965,7 +961,6 @@ export function generateDays(
           leftoversOf: from,
           fromFreezer: [],
           packs: [],
-          side: null,
           sides: [],
           extra: null
         },
@@ -1025,7 +1020,6 @@ export function generateDays(
               leftoversOf: null,
               fromFreezer: [],
               packs: [],
-              side: null,
               sides: [],
               extra: extraFor(date, picked)
             }
@@ -2474,7 +2468,7 @@ export function createPlanMockHandler({
     // The empty-slot picker (#65): a day's candidates, and placing one.
     // And a day's sides (#73).
     const dayMatch = pathname.match(
-      /^\/api\/v1\/plans\/([^/]+)\/days\/([^/]+)\/(candidates|dinner|sides|side|extra)$/
+      /^\/api\/v1\/plans\/([^/]+)\/days\/([^/]+)\/(candidates|dinner|sides|extra)$/
     )
     if (dayMatch) {
       const planId = decodeURIComponent(dayMatch[1])
@@ -2541,24 +2535,9 @@ export function createPlanMockHandler({
           }) satisfies SlotCandidate[]
         )
       }
-      if (
-        (dayMatch[3] === 'sides' || dayMatch[3] === 'side') &&
-        method === 'PUT'
-      ) {
-        const body = await request.json()
+      if (dayMatch[3] === 'sides' && method === 'PUT') {
+        const wanted: DaySide[] = ((await request.json()) as PlanDaySides).sides
         const day = plan.days.find((d) => d.date === date)
-        // The deprecated route (until #346) changes only the varied side.
-        const wanted: DaySide[] =
-          dayMatch[3] === 'sides'
-            ? (body as PlanDaySides).sides
-            : withVariedSide(
-                day?.dinner?.sides ?? [],
-                (
-                  body as {
-                    side: SideRef | null
-                  }
-                ).side
-              )
         const recipe = recipes().find((r) => r.id === day?.dinner?.recipeId)
         // What the day it eats from has, to eat as leftovers (#341).
         const cooked = day?.dinner?.leftoversOf
@@ -2568,12 +2547,9 @@ export function createPlanMockHandler({
             ].find((d) => d.date === day.dinner?.leftoversOf)?.dinner?.sides ??
             [])
           : []
-        const kind = kindOn(plan, date, events())
         const error =
           notEditable(plan, date) ??
-          (day?.dinner &&
-          dayAllows(kind).side &&
-          (dayMatch[3] === 'sides' || kind === 'cooking')
+          (day?.dinner && dayAllows(kindOn(plan, date, events())).side
             ? undefined
             : `${date} has no sides to change`) ??
           sidesProblem(
