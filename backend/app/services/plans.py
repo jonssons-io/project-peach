@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Collection, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from random import Random
 from types import MappingProxyType
 from uuid import UUID
@@ -135,7 +135,8 @@ from app.services.settings import DEFAULT_SETTINGS
 from app.services.shopping import ShoppingService
 from app.services.shopping_build import NewPack, PlanSpan, Wanted, build_wanted, dinner_lines
 from app.services.shopping_leftovers import Standing, unused_bought, unused_ingredients
-from app.services.sides import DinnerSide, MadeSide, dinner_parts, rounded, served, side_amount, side_servings
+from app.services.sides import DinnerSide, MadeSide, dinner_parts, made_for, rounded, served, side_amount, side_servings
+from app.services.thaw_moments import thawing
 from app.weekdays import WEEKDAYS
 
 DRAFT = "draft"
@@ -282,7 +283,6 @@ def _rules(settings: StoredSettings) -> Rules:
         recipe_gap_days=settings.recipe_gap_days,
         favourite_recipe_gap_days=settings.favourite_recipe_gap_days,
         always_make_leftovers=settings.always_make_leftovers,
-        pack_tolerance_percent=settings.pack_tolerance_percent,
     )
 
 
@@ -629,10 +629,13 @@ def dinner_needs(
     recipe_id: UUID,
     servings: int,
     sides: Sequence[DinnerSide] = (),
+    tolerance: int | None = None,
 ) -> list[Need]:
     """What a dinner needs of the ingredients in `modes` at `servings`: its recipe's lines and all its sides, scaled
-    (`dinner_parts`), added per ingredient and rounded up to a whole base unit (`needs_of`)."""
-    return needs_of(dinner_parts(recipes, recipe_id, servings, sides), modes)
+    (`dinner_parts`), added per ingredient and rounded up to a whole base unit (`needs_of`). With the pack `tolerance`
+    the needs say which packs are too big; a day that makes only sides is judged by the servings it makes them for."""
+    cooked = servings or max(made_for(sides, servings).values(), default=0) or 1
+    return needs_of(dinner_parts(recipes, recipe_id, servings, sides), modes, cooked, tolerance)
 
 
 @dataclass(frozen=True)
@@ -646,28 +649,50 @@ class _Freezer:
     # What the active plan's days have deducted (031-stash-deduction): the dinner the rows were taken for, and the
     # packs and amounts, by the day's plan and date.
     held: dict[tuple[UUID, date], tuple[str, list[tuple[UUID, int]]]] = field(default_factory=dict)
+    # The household's pack tolerance in percent (None: no pack is too big), each freezable ingredient's thaw time, and
+    # the time now: they decide when a day gives back a held pack that is too big for it (#411).
+    tolerance: int | None = None
+    thaw_days: dict[UUID, int | None] = field(default_factory=dict)
+    now: datetime | None = None
 
     def needs(self, recipe_id: UUID, servings: int, sides: Sequence[DinnerSide] = ()) -> list[Need]:
         """What the dinner needs from the freezer at `servings`: its recipe's freezable lines, and its sides'."""
-        return dinner_needs(self.recipes, self.modes, recipe_id, servings, sides)
+        return dinner_needs(self.recipes, self.modes, recipe_id, servings, sides, self.tolerance)
+
+    def _given_back(self, claim: _Claim, held: Sequence[Taken]) -> set[UUID]:
+        """The ingredients whose held packs are too big for the day's dinner and not taken out to thaw yet: the day
+        gives them back (#411). What it holds of an ingredient the dinner no longer needs stays."""
+        totals: dict[UUID, int] = {}
+        for pack in held:
+            totals[pack.ingredient_id] = totals.get(pack.ingredient_id, 0) + pack.amount
+        return {
+            need.ingredient_id
+            for need in self.needs(claim.recipe_id, claim.servings, claim.sides)
+            if need.mode == FreezerMode.WHOLE_PACK
+            and need.too_big(totals.get(need.ingredient_id, 0))
+            and self.now is not None
+            and not thawing(claim.day, self.thaw_days.get(need.ingredient_id), self.now)
+        }
 
     def assign(self, claims: Sequence[_Claim]) -> tuple[dict[tuple[UUID, date], list[Taken]], Stock]:
         """The packs each dinner takes, assigned for all of them at once, and the stock they leave. A day among
         `claims` that holds packs for the same dinner keeps them (`deducted`), so the others are assigned from what
-        they leave. The packs held by a day that isn't among `claims` (a day a draft replaces, a dinner that changed)
-        are back in the stock."""
+        they leave, except those that are too big for it (`_given_back`). The packs held by a day that isn't among
+        `claims` (a day a draft replaces, a dinner that changed) are back in the stock."""
         assigned, left, _ = self.resolve(claims)
         return assigned, left
 
     def resolve(
         self, claims: Sequence[_Claim]
     ) -> tuple[dict[tuple[UUID, date], list[Taken]], Stock, set[tuple[UUID, date]]]:
-        """`assign`, and the days that keep what they hold."""
+        """`assign`, and the days that keep all they hold. A day that gives only some of it back isn't among them: the
+        rest of its packs are still `deducted`."""
         left = copy_of(self.stock)
         by_id = {pack.id: pack for pack in left}
         position = {pack.id: index for index, pack in enumerate(left)}
         wanted = {(claim.plan_id, claim.day): claim for claim in claims}
         fixed: dict[tuple[UUID, date], list[Taken]] = {}
+        whole: set[tuple[UUID, date]] = set()
         for key, (signature, rows) in self.held.items():
             claim = wanted.get(key)
             if claim is None or _signature(claim) != signature:
@@ -678,6 +703,13 @@ class _Freezer:
                 if pack is not None:
                     pack.left -= amount
                     taken.append(Taken(pack.id, pack.ingredient_id, pack.size, amount, deducted=True))
+            if back := self._given_back(claim, taken):
+                for pack in taken:
+                    if pack.ingredient_id in back:
+                        by_id[pack.pack_id].left += pack.amount
+                taken = [pack for pack in taken if pack.ingredient_id not in back]
+            elif taken:
+                whole.add(key)
             if taken:
                 fixed[key] = sorted(taken, key=lambda pack: position[pack.pack_id])
         # A day that holds packs but is short of an ingredient (no pack of it, or less than a loose one needs) is
@@ -694,7 +726,7 @@ class _Freezer:
             for need in self.needs(claim.recipe_id, claim.servings, claim.sides):
                 have = held.get(need.ingredient_id, 0)
                 if need.mode == FreezerMode.WHOLE_PACK:
-                    # Any pack covers a whole-pack need, so only a day with none of it is short.
+                    # A day never takes a second pack next to the one it holds, so only a day with none of it is short.
                     if have == 0:
                         short.append(need)
                 elif have < need.amount:
@@ -712,7 +744,7 @@ class _Freezer:
             ],
             left,
         )
-        return {**fixed, **assigned}, left, {key for key in fixed}
+        return {**fixed, **assigned}, left, whole
 
 
 def _needs_cooking(recipe: StoredRecipe, day: date) -> HTTPException:
@@ -858,7 +890,7 @@ class PlanService:
             servings=setup.servings,
             random=self._random,
             kept=await self._planned_days(household.id, [*later, *copies], setup),
-            freezer=RunningStock(freezer.assign(others)[1], freezer.needs, setup.rules.pack_tolerance_percent),
+            freezer=RunningStock(freezer.assign(others)[1], freezer.needs),
             shopping=await self._shopping(household.id, body.first_day),
             freshness=self._freshness,
             # The draft being replaced lets go of the meals its days reserve.
@@ -1187,7 +1219,7 @@ class PlanService:
                 shopping=await self._shopping(household_id, plan.first_day),
                 freshness=self._freshness,
                 kept=await self._planned_days(household_id, [*kept, *later], setup),
-                freezer=RunningStock(freezer.assign(others)[1], freezer.needs, setup.rules.pack_tolerance_percent),
+                freezer=RunningStock(freezer.assign(others)[1], freezer.needs),
                 eaten=_event_eaters(plan.days, events, skip=touched),
                 # The days proposed again let go of their meals; the kept days keep theirs.
                 ready=await self._ready_stock(household_id, today, [(plan.id, day) for day in touched]),
@@ -1491,13 +1523,21 @@ class PlanService:
         held: dict[tuple[UUID, date], tuple[str, list[tuple[UUID, int]]]] = {}
         for row in deductions:
             held.setdefault((row.plan_id, row.day), (row.signature, []))[1].append((row.pack_id, row.amount))
-        modes = {
-            ingredient.id: ingredient.freezer_mode
+        frozen = [
+            ingredient
             for ingredient in await self._ingredients.list_for_household(household_id)
             if ingredient.can_be_frozen and ingredient.freezer_mode is not None
-        }
-        recipes = {recipe.id: recipe for recipe in await self._recipes.list_for_household(household_id)}
-        return _Freezer(modes=modes, stock=stock_of(packs), recipes=recipes, held=held)
+        ]
+        settings = await self._settings.get(household_id) or DEFAULT_SETTINGS
+        return _Freezer(
+            modes={ingredient.id: ingredient.freezer_mode for ingredient in frozen},
+            stock=stock_of(packs),
+            recipes={recipe.id: recipe for recipe in await self._recipes.list_for_household(household_id)},
+            held=held,
+            tolerance=settings.pack_tolerance_percent,
+            thaw_days={ingredient.id: ingredient.thaw_days_ahead for ingredient in frozen},
+            now=await self._plans.now() if held else None,
+        )
 
     async def _claims(
         self, household_id: str, today: date, statuses: Sequence[str] = PLAN_STATUSES, *, since: date | None = None
@@ -1887,21 +1927,20 @@ class PlanService:
         unused = await self._unused(household.id)
         ranked = []
         for recipe, broken in rank(mains, day_rules, rules=rules, nearby=nearby, side_recipes=side_recipes):
-            # At the servings the dinner would be proposed at: its own, the leftovers days of events' and the extra the
-            # planner would propose for it, before the pack adjusts them.
+            # At the servings the dinner would get: its own, the leftovers days of events' and its extra, once that has
+            # followed the pack.
             settled = self._settled(
                 stored_by_id[recipe.id], day_rules, plan, events, settings, free, freezer, left, side_recipes
             )
-            coverage, taken = coverage_of(freezer.needs(recipe.id, settled.before), left)
-            ranked.append((recipe, broken, coverage, taken, settled.stranded))
-        # Fewest broken rules, then better coverage, then a pack's surplus with somewhere to go, then the recipes that
-        # use goods that were bought and are left over (#80), then the recipes the day's freshness preference favours;
-        # the sort is stable, so A–Ö is kept among equals.
+            coverage, taken = coverage_of(freezer.needs(recipe.id, settled.total), left)
+            ranked.append((recipe, broken, coverage, taken))
+        # Fewest broken rules, then better coverage, then the recipes that use goods that were bought and are left over
+        # (#80), then the recipes the day's freshness preference favours; the sort is stable, so A–Ö is kept among
+        # equals.
         ranked.sort(
             key=lambda candidate: (
                 len(candidate[1]),
                 COVERAGE_RANK[candidate[2]],
-                candidate[4],
                 not _uses(stored_by_id[candidate[0].id], unused),
                 self._freshness.tier(candidate[0], day, shopping),
             )
@@ -1924,7 +1963,7 @@ class PlanService:
                     ],
                 }
             )
-            for recipe, broken, coverage, taken, _ in ranked
+            for recipe, broken, coverage, taken in ranked
         ]
 
     async def set_dinner(self, household: Household, plan_id: UUID, day: date, body: PlanDayDinnerInput) -> Plan:
@@ -2133,9 +2172,7 @@ class PlanService:
             day_servings=settings.default_servings,
             make_leftovers=settings.always_make_leftovers,
             free=[other for other in free if side_recipes.fit_leftovers(as_candidate, limits[other])],
-            fit=lambda total: pack_servings(
-                freezer.needs(recipe.id, total), left, total, settings.pack_tolerance_percent
-            ),
+            fit=lambda total: pack_servings(freezer.needs(recipe.id, total), left),
             feeds=self._feeds(recipe, plan, events, settings, day_rules.day, side_recipes),
         )
 
@@ -2406,9 +2443,10 @@ class PlanService:
         for claim in claims:
             key = (claim.plan_id, claim.day)
             amounts: dict[UUID, int] = {}
-            # What isn't deducted yet: the packs of a day that holds nothing, and a held day's top-up.
+            # What isn't deducted yet: the packs of a day that holds nothing, and a held day's top-up. A day that gave
+            # only some of its packs back has its rows written again, with the ones it still holds.
             for pack in assigned.get(key, ()):
-                if not pack.deducted:
+                if not pack.deducted or key in remove:
                     amounts[pack.pack_id] = amounts.get(pack.pack_id, 0) + pack.amount
             add.extend(
                 StoredDeduction(claim.plan_id, claim.day, pack_id, amount, _signature(claim))
@@ -2467,7 +2505,7 @@ class PlanService:
         left = await self._stock_left(household.id, today, freezer, without=(plan.id, day))
         all_events = await self._events.list_between(household.id, plan.first_day, plan.last_day)
         free = self._free_days(plan, all_events, day, today, rules)
-        # The best coverage at the servings the dinner would get, then a pack's surplus with somewhere to go.
+        # The best coverage at the servings the dinner would get.
         unused = await self._unused(household.id)
         by_stored = {recipe.id: recipe for recipe in stored}
         ranks = {}
@@ -2476,8 +2514,7 @@ class PlanService:
                 by_stored[recipe.id], day_rules, plan, all_events, settings, free, freezer, left, side_recipes
             )
             ranks[recipe.id] = (
-                COVERAGE_RANK[coverage_of(freezer.needs(recipe.id, settled.before), left)[0]],
-                settled.stranded,
+                COVERAGE_RANK[coverage_of(freezer.needs(recipe.id, settled.total), left)[0]],
                 # Then the recipes that use goods that were bought and are left over (#80).
                 not _uses(by_stored[recipe.id], unused),
             )

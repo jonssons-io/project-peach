@@ -13,7 +13,7 @@ from app.repositories.protocols import IngredientSideFields, MainSide, RecipeSid
 from app.services.packs import Need
 from app.services.plans import CookingDinner, _signature, dinner_needs
 from app.services.shopping_build import dinner_lines
-from app.services.sides import side_amount, side_servings, unmeasured
+from app.services.sides import MadeSide, side_amount, side_servings, unmeasured
 
 MAIN, SLAW, CABBAGE, BROCCOLI, SALT = (uuid.UUID(int=n) for n in range(1, 6))
 SLAW_SIDE, BROCCOLI_SIDE = RecipeSideFields(recipe_id=SLAW), IngredientSideFields(ingredient_id=BROCCOLI)
@@ -107,3 +107,55 @@ def test_the_text_a_days_deducted_packs_are_kept_by(sides, text):
     )
 
     assert _signature(dinner) == text
+
+
+WHOLE = FreezerMode.WHOLE_PACK
+PORK = uuid.UUID(int=6)
+MASH = RecipeSideFields(recipe_id=SLAW)
+
+
+@pytest.mark.parametrize(
+    ("side", "chosen"),
+    [
+        pytest.param(None, None, id="no side"),
+        pytest.param(MainSide(MASH, always=True), MASH, id="a side recipe"),
+        pytest.param(MainSide(MASH, always=True, servings=5), MASH, id="a side recipe with servings of its own"),
+        pytest.param(MainSide(MASH, always=True), MadeSide(MASH, 1), id="a side recipe made for fewer"),
+        pytest.param(MainSide(MASH, always=True), MadeSide(MASH, 9), id="a side recipe made for more"),
+        pytest.param(MainSide(BROCCOLI_SIDE, amount=Decimal(400)), BROCCOLI_SIDE, id="a plain side"),
+        pytest.param(MainSide(BROCCOLI_SIDE, amount=Decimal(400)), MadeSide(BROCCOLI_SIDE, 1), id="plain, for fewer"),
+        pytest.param(MainSide(BROCCOLI_SIDE, amount=Decimal(400)), MadeSide(BROCCOLI_SIDE, 9), id="plain, for more"),
+    ],
+)
+def test_a_side_without_the_ingredient_never_changes_whether_a_pack_is_too_big(side, chosen):
+    """500 g for 2: 620 g is over the tolerance and gives 2, and 800 g gives 3, whatever the side is made for."""
+    recipes = {
+        MAIN: _recipe(2, [(PORK, 500)], () if side is None else (side,)),
+        SLAW: _recipe(4, [(CABBAGE, 400)]),
+    }
+    modes = {PORK: WHOLE, CABBAGE: WHOLE, BROCCOLI: WHOLE}
+
+    pork = dinner_needs(recipes, modes, MAIN, 2, [] if chosen is None else [chosen], 20)[0]
+
+    assert (pork.ingredient_id, pork.servings, pork.amount) == (PORK, 2, 500)
+    assert (pork.gives(620), pork.too_big(620)) == (2, False)
+    assert (pork.gives(800), pork.too_big(800)) == (3, True)
+
+
+def test_a_side_with_the_same_ingredient_adds_to_what_a_serving_needs():
+    """The main needs 250 g a serving and the side 100 g: 1050 g is three servings of the dinner, not 1050 / 250."""
+    recipes = {MAIN: _recipe(2, [(PORK, 500)], (MainSide(MASH, always=True),)), SLAW: _recipe(4, [(PORK, 400)])}
+
+    [need] = dinner_needs(recipes, {PORK: WHOLE}, MAIN, 2, [MASH], 20)
+
+    assert (need.servings, need.amount, need.gives(1050)) == (2, 700, 3)
+
+
+def test_a_day_that_makes_only_sides_is_judged_by_the_servings_it_makes_them_for():
+    """A leftovers day for 3 that makes its side recipe, 100 g a serving, itself."""
+    recipes = {MAIN: _recipe(2, [(PORK, 500)], (MainSide(MASH, always=True),)), SLAW: _recipe(4, [(CABBAGE, 400)])}
+
+    [need] = dinner_needs(recipes, {PORK: WHOLE, CABBAGE: WHOLE}, MAIN, 0, [MadeSide(MASH, 3)], 0)
+
+    assert (need.ingredient_id, need.servings, need.amount) == (CABBAGE, 3, 300)
+    assert (need.too_big(340), need.too_big(400)) == (False, True)

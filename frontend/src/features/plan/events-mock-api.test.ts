@@ -228,10 +228,9 @@ describe('generateDays with events', () => {
     const main = seedRecipes().find((r) => r.id === cooked?.recipeId)
     if (!main) throw new Error('no recipe')
     const servedAt = (servings: number) =>
-      main.sides.map((side) => ({
-        ...planSide(side, main, servings),
-        needsCooking: side.kind === 'recipe'
-      }))
+      main.sides.map((side) =>
+        planSide(side, main, servings, side.kind === 'recipe')
+      )
     expect(days[1].dinner).toEqual({
       recipeId: cooked?.recipeId,
       recipeName: cooked?.recipeName,

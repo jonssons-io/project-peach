@@ -416,7 +416,9 @@ export function serveSides(
         .flatMap((s) => ingredientsOf(s.side, recipe))
     )
     // Before the amounts, which look at who eats what.
-    dinner.sides = has.map((s) => planSide(s.side, recipe, 0, s.leftovers))
+    dinner.sides = has.map((s) =>
+      answeredSide(s.side, recipe, 0, s.leftovers, recipes)
+    )
     if (gone.length > 0) {
       waiting.set(
         dinner.sides,
@@ -440,6 +442,22 @@ export function serveSides(
   }
 }
 
+/** A side as the plan answers it: a day never cooks what it eats as leftovers. */
+const answeredSide = (
+  side: PreferredSide,
+  main: Recipe,
+  servings: number,
+  leftovers: boolean,
+  recipes: Recipe[]
+): PlanSide =>
+  planSide(
+    side,
+    main,
+    servings,
+    !leftovers && sideNeedsCooking(side, recipes),
+    leftovers
+  )
+
 /**
  * Works out how much of each side a dinner has: for its `own` servings and
  * those of each leftovers day (`eaters`) that eats the side as leftovers. Also
@@ -462,10 +480,7 @@ function setAmounts(
       )
       .reduce((sum, d) => sum + (d.dinner?.servings ?? 0), own)
     return [
-      {
-        ...planSide(side, recipe, servings, has.leftovers),
-        needsCooking: !has.leftovers && sideNeedsCooking(side, recipes)
-      }
+      answeredSide(side, recipe, servings, has.leftovers, recipes)
     ]
   })
   const gone = waiting.get(before)

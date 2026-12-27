@@ -25,6 +25,7 @@ from app.weekdays import WEEKDAYS
 from tests.integration.live_api_utils import request
 from tests.integration.test_changes_after_shopping_flow import _drop, _names, _shop
 from tests.integration.test_freezer_planning_flow import client, household, today  # noqa: F401 (fixtures)
+from tests.integration.test_plans_flow import _put_settings
 from tests.integration.test_shopping_lists_flow import (
     CLEAR,
     LISTS,
@@ -498,6 +499,8 @@ def test_correcting_a_free_packs_size_through_the_api_uses_nothing_up_twice(clie
 
 def test_a_pack_from_before_the_shop_never_counts_as_bought(client, household, fish):
     org_id, headers = household
+    # The pack is a third bigger than the smaller dinner needs, which it takes only with a higher tolerance (#411).
+    _put_settings(client, headers, packTolerancePercent=50)
     fish.pack("Fisk", 800)
     plan_id = fish.plan(org_id, {1: "Fisk 800", 2: "Fisk 600", 3: None})
     _settle(org_id)

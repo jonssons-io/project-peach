@@ -2736,7 +2736,7 @@ components:
           too
           big when both of these are true: it is bigger than the need by more than `packTolerancePercent` of the need,
           and it gives at least one serving more than the dinner is cooked at. The servings a total gives are the total
-          divided by what one serving needs, rounded to a whole number. So a total over the tolerance whose surplus is
+          divided by what one serving needs, rounded to a whole number (a half up). So a total over the tolerance whose surplus is
           less than that is still taken, as there is no serving to save. Example: a dinner for 3 needs 750 g, and the
           pack
           is 1536 g, which gives 6 servings. Cooked at 3 it leaves the pack, and cooked at 6, with 3 of them for a
