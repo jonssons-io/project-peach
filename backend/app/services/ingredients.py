@@ -19,13 +19,14 @@ from app.repositories.protocols import (
 from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, save_named, unprocessable
 from app.services.household import Household
+from app.services.unused import Unused, find_unused
 
 NOT_FOUND = "Ingredient not found."
 UNKNOWN_FAMILY = "proteinFamilyId is not one of the household's protein families."
 IN_USE = "Ingredient is still used by something in the household."
 
 
-def _model(stored: StoredIngredient) -> Ingredient:
+def _model(stored: StoredIngredient, unused: Unused) -> Ingredient:
     return Ingredient.model_validate(
         {
             "id": stored.id,
@@ -38,6 +39,7 @@ def _model(stored: StoredIngredient) -> Ingredient:
             "thawDaysAhead": stored.thaw_days_ahead,
             "isProtein": stored.is_protein,
             "proteinFamilyId": stored.protein_family_id,
+            "unused": unused.ingredient(stored.id),
         }
     )
 
@@ -109,7 +111,9 @@ class IngredientService:
         self._calendar_sync = calendar_sync or NoCalendarSync()
 
     async def list(self, household: Household) -> list[Ingredient]:
-        return [_model(stored) for stored in await self._ingredients.list_for_household(household.id)]
+        ingredients = await self._ingredients.list_for_household(household.id)
+        unused = await find_unused(self._recipes, household.id)
+        return [_model(stored, unused) for stored in ingredients]
 
     async def create(self, household: Household, body: IngredientInput) -> Ingredient:
         fields = await self._fields(household, body)
@@ -117,7 +121,7 @@ class IngredientService:
             stored = await save_named(self._ingredients.create(household.id, fields), duplicate=_duplicate(fields.name))
         except UnknownProteinFamilyError:
             raise unprocessable(UNKNOWN_FAMILY) from None
-        return _model(stored)
+        return _model(stored, await find_unused(self._recipes, household.id))
 
     async def update(self, household: Household, ingredient_id: UUID, body: IngredientInput) -> Ingredient:
         fields = await self._fields(household, body)
@@ -135,7 +139,7 @@ class IngredientService:
             raise unprocessable(UNKNOWN_FAMILY) from None
         if (current.can_be_frozen, current.thaw_days_ahead) != (fields.can_be_frozen, fields.thaw_days_ahead):
             self._calendar_sync.wake(household.id)
-        return _model(stored)
+        return _model(stored, await find_unused(self._recipes, household.id))
 
     async def delete(self, household: Household, ingredient_id: UUID) -> None:
         # The foreign keys decide whether something uses it (see IngredientRepository.delete), so a use saved at the

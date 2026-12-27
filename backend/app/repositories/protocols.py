@@ -449,6 +449,19 @@ class LockedRecipe:
     favourite: bool = False
 
 
+@dataclass(frozen=True)
+class RecipeContents:
+    """Which ingredients and side recipes a recipe has, without amounts."""
+
+    id: UUID
+    name: str
+    is_side: bool
+    # In its lines or, for a main, among its sides as a plain ingredient. Always served and varied sides alike.
+    ingredient_ids: frozenset[UUID]
+    # The side recipes among a main's sides. Empty for a side.
+    side_recipe_ids: frozenset[UUID]
+
+
 class RecipeRepositoryProtocol(Protocol):
     """Protocol for recipe data access — implement or mock in tests. Every call is scoped to one household."""
 
@@ -512,6 +525,10 @@ class RecipeRepositoryProtocol(Protocol):
 
     async def has_special_tag(self, household_id: str, tag: str) -> bool:
         """Whether any of the household's recipes has this special tag, compared with swedish_ci."""
+        ...
+
+    async def list_contents(self, household_id: str) -> list[RecipeContents]:
+        """What every recipe in the household has in it, sorted by name A–Ö. One query."""
         ...
 
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:

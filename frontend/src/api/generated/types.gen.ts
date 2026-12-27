@@ -569,7 +569,7 @@ export const FreezerMode = { WHOLE_PACK: 'wholePack', LOOSE: 'loose' } as const;
 export type FreezerMode = typeof FreezerMode[keyof typeof FreezerMode];
 
 /**
- * The body of create and update: every field of the ingredient except `id`. Update replaces the whole ingredient, so every field is sent each time.
+ * The body of create and update: every field of the ingredient except `id` and `unused`. Update replaces the whole ingredient, so every field is sent each time.
  *
  * Perishable or freezable, never both: an ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither. A body with both true is `422` with `code` `freshAndFreezable`. Of the rules the backend checks rather than the schema, this one comes first, so it is the answer even when the body also breaks a freezer or protein rule, or a `409` rule.
  *
@@ -618,7 +618,35 @@ export type Ingredient = {
      * Assigned by the backend.
      */
     id: string;
+    /**
+     * Why the planner never uses the ingredient, or null when it does. Worked out from the household's recipes on every read, always present in an answer (also as null), and ignored if sent. It becomes required once the app has it (#384).
+     */
+    unused?: UnusedIngredient | null;
 } & IngredientInput;
+
+/**
+ * Why the planner never uses an ingredient. An ingredient is used when a main has it in its `lines` or as a plain ingredient among its `sides` (always served or varied, with or without an amount), or when it's in the `lines` of a side recipe that a main has among its `sides`. It is information only: nothing is blocked.
+ */
+export type UnusedIngredient = {
+    /**
+     * The side recipes that have the ingredient in their lines, all of them `unused`, sorted by name A–Ö. Empty when no recipe has the ingredient.
+     */
+    sides: Array<UnusedSide>;
+};
+
+/**
+ * A side recipe that no main has among its `sides`.
+ */
+export type UnusedSide = {
+    /**
+     * The side recipe.
+     */
+    recipeId: string;
+    /**
+     * Its name.
+     */
+    name: string;
+};
 
 /**
  * Exactly one emoji, including one joined from several code points (🧑‍🍳) or with a skin tone. Leading and trailing whitespace is removed before it is checked and stored. Anything that isn't a single emoji, such as two emojis, text, or a flag made of regional indicators, is `422`. The length limit counts code points.
@@ -693,6 +721,10 @@ export type FreezerPackGroup = {
      * The ingredient's packs, oldest first: by `addedOn`, and packs added the same day in the order they were added.
      */
     packs: Array<FreezerPack>;
+    /**
+     * The same value as `unused` on the group's ingredient: why the planner never uses these packs, or null when it can. Always present in an answer (also as null). It becomes required once the app has it (#384).
+     */
+    unused?: UnusedIngredient | null;
 };
 
 /**
@@ -966,7 +998,7 @@ export type RecipeSideRef = {
 };
 
 /**
- * What a recipe's body (`RecipeInput`) and its answer (`Recipe`) have in common: every field except `id` and `sides`.
+ * What a recipe's body (`RecipeInput`) and its answer (`Recipe`) have in common: every field except `id`, `sides` and `unused`.
  */
 export type RecipeBase = {
     name: Name;
@@ -1065,6 +1097,10 @@ export type Recipe = {
      * Whether it is one of the household's favourites, always present in an answer. `false` for a recipe nobody has made a favourite.
      */
     favourite: boolean;
+    /**
+     * `true` for a side recipe that no main has among its `sides`, so the planner never uses it. Always `false` for a main. Worked out from the household's recipes on every read, always present in an answer, and ignored if sent. It becomes required once the app has it (#384).
+     */
+    unused?: boolean;
 } & RecipeBase;
 
 /**

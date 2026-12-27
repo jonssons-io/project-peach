@@ -17,6 +17,9 @@ from tests.integration.live_api_utils import base_url, request
 FAMILIES = "/api/v1/protein-families"
 INGREDIENTS = "/api/v1/ingredients"
 
+# No test here has a recipe, so nothing uses an ingredient (#391).
+IN_NO_RECIPE = {"sides": []}
+
 
 @pytest.fixture
 def client():
@@ -136,13 +139,13 @@ def test_a_protein_ingredient_has_one_of_the_households_families(client, househo
     created = request(client, "POST", INGREDIENTS, headers=headers, json=_ingredient_body(chark["id"], flask["id"]))
     assert created.status_code == 201
     bacon = created.json()
-    assert bacon == {"id": bacon["id"], **_ingredient_body(chark["id"], flask["id"])}
+    assert bacon == {"id": bacon["id"], **_ingredient_body(chark["id"], flask["id"]), "unused": IN_NO_RECIPE}
 
     # Moving it to another family, then making it a non-protein.
     for body in (_ingredient_body(chark["id"], not_["id"]), _ingredient_body(chark["id"], None)):
         resp = request(client, "PUT", f"{INGREDIENTS}/{bacon['id']}", headers=headers, json=body)
         assert resp.status_code == 200
-        assert resp.json() == {"id": bacon["id"], **body}
+        assert resp.json() == {"id": bacon["id"], **body, "unused": IN_NO_RECIPE}
     [row] = _execute("SELECT is_protein, protein_family_id FROM ingredients WHERE id = $1::uuid", bacon["id"])
     assert tuple(row) == (False, None)
 

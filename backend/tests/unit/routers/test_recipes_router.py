@@ -145,7 +145,7 @@ def test_list_recipes_returns_the_households_recipes_with_their_lines(
     resp = client.get("/api/v1/recipes", headers=local_auth_header)
 
     assert resp.status_code == 200
-    assert resp.json() == [{"id": str(RECIPE_ID), **recipe_body()}]
+    assert resp.json() == [{"id": str(RECIPE_ID), **recipe_body(), "unused": False}]
     mock_recipe_repository.list_for_household.assert_awaited_once_with(local_org_id)
 
 
@@ -155,7 +155,7 @@ def test_get_recipe_returns_it(client, mock_recipe_repository, local_auth_header
     resp = client.get(f"/api/v1/recipes/{RECIPE_ID}", headers=local_auth_header)
 
     assert resp.status_code == 200
-    assert resp.json() == {"id": str(RECIPE_ID), **recipe_body()}
+    assert resp.json() == {"id": str(RECIPE_ID), **recipe_body(), "unused": False}
     mock_recipe_repository.get.assert_awaited_once_with(local_org_id, RECIPE_ID)
 
 
@@ -182,7 +182,7 @@ def test_create_recipe_stores_it_for_the_household(
     resp = client.post("/api/v1/recipes", json=recipe_body(name="  Fläskfilé med gräddsås "), headers=local_auth_header)
 
     assert resp.status_code == 201
-    assert resp.json() == {"id": str(RECIPE_ID), **recipe_body()}
+    assert resp.json() == {"id": str(RECIPE_ID), **recipe_body(), "unused": False}
     # Each line's ingredient is locked FOR SHARE, so its base unit can't change before the recipe is saved.
     assert mock_ingredient_repository.get_locked.await_args_list == [
         call(local_org_id, PORK_ID, for_change=False),

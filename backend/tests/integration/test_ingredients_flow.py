@@ -15,6 +15,9 @@ import pytest
 from tests.conftest import mint_local_token
 from tests.integration.live_api_utils import base_url, request
 
+# No test here has a recipe, so nothing uses an ingredient (#391).
+IN_NO_RECIPE = {"sides": []}
+
 
 @pytest.fixture
 def client():
@@ -129,7 +132,7 @@ def test_ingredients_are_created_updated_listed_and_deleted(client, household):
     created = request(client, "POST", "/api/v1/ingredients", headers=headers, json=_body(chark["id"]))
     assert created.status_code == 201
     ingredient = created.json()
-    assert ingredient == {"id": ingredient["id"], **_body(chark["id"])}
+    assert ingredient == {"id": ingredient["id"], **_body(chark["id"]), "unused": IN_NO_RECIPE}
 
     peas = request(
         client,
@@ -152,7 +155,7 @@ def test_ingredients_are_created_updated_listed_and_deleted(client, household):
     moved = _body(frys["id"], thawDaysAhead=0)
     resp = request(client, "PUT", f"/api/v1/ingredients/{ingredient['id']}", headers=headers, json=moved)
     assert resp.status_code == 200
-    assert resp.json() == {"id": ingredient["id"], **moved}
+    assert resp.json() == {"id": ingredient["id"], **moved, "unused": IN_NO_RECIPE}
 
     listed = request(client, "GET", "/api/v1/ingredients", headers=headers).json()
     assert [i["name"] for i in listed] == ["broccoli", "Fläskfilé", "Ärtor"]

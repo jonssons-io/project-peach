@@ -221,9 +221,10 @@ def get_protein_family_service(
 def get_freezer_pack_service(
     freezer_pack_repo: Annotated[FreezerPackRepositoryProtocol, Depends(get_freezer_pack_repository)],
     ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
+    recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
 ) -> FreezerPackService:
     """Return FreezerPackService with its repositories bound to the request session."""
-    return FreezerPackService(freezer_pack_repo, ingredient_repo)
+    return FreezerPackService(freezer_pack_repo, ingredient_repo, recipe_repo)
 
 
 def get_recipe_service(

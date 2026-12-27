@@ -824,7 +824,7 @@ components:
     IngredientInput:
       type: object
       description: >-
-        The body of create and update: every field of the ingredient except `id`. Update replaces the whole
+        The body of create and update: every field of the ingredient except `id` and `unused`. Update replaces the whole
         ingredient, so every field is sent each time.
 
 
@@ -907,8 +907,46 @@ components:
               format: uuid
               description: Assigned by the backend.
               examples: [9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d]
+            unused:
+              description: >-
+                Why the planner never uses the ingredient, or null when it does. Worked out from the household's
+                recipes on every read, always present in an answer (also as null), and ignored if sent. It becomes
+                required once the app has it (#384).
+              oneOf:
+                - $ref: '#/components/schemas/UnusedIngredient'
+                - type: 'null'
           required: [id]
         - $ref: '#/components/schemas/IngredientInput'
+
+    UnusedIngredient:
+      type: object
+      description: >-
+        Why the planner never uses an ingredient. An ingredient is used when a main has it in its `lines` or as a
+        plain ingredient among its `sides` (always served or varied, with or without an amount), or when it's in the
+        `lines` of a side recipe that a main has among its `sides`. It is information only: nothing is blocked.
+      properties:
+        sides:
+          type: array
+          description: >-
+            The side recipes that have the ingredient in their lines, all of them `unused`, sorted by name A–Ö.
+            Empty when no recipe has the ingredient.
+          items:
+            $ref: '#/components/schemas/UnusedSide'
+      required: [sides]
+
+    UnusedSide:
+      type: object
+      description: A side recipe that no main has among its `sides`.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: The side recipe.
+        name:
+          type: string
+          description: Its name.
+          examples: [Coleslaw]
+      required: [recipeId, name]
 
     # ───────── Protein families ─────────
     Emoji:
@@ -1027,6 +1065,13 @@ components:
             were added.
           items:
             $ref: '#/components/schemas/FreezerPack'
+        unused:
+          description: >-
+            The same value as `unused` on the group's ingredient: why the planner never uses these packs, or null
+            when it can. Always present in an answer (also as null). It becomes required once the app has it (#384).
+          oneOf:
+            - $ref: '#/components/schemas/UnusedIngredient'
+            - type: 'null'
       required: [ingredientId, packs]
 
     # ───────── Recipes ─────────
@@ -1455,8 +1500,8 @@ components:
     RecipeBase:
       type: object
       description: >-
-        What a recipe's body (`RecipeInput`) and its answer (`Recipe`) have in common: every field except `id` and
-        `sides`.
+        What a recipe's body (`RecipeInput`) and its answer (`Recipe`) have in common: every field except `id`,
+        `sides` and `unused`.
       properties:
         name:
           $ref: '#/components/schemas/Name'
@@ -1653,6 +1698,12 @@ components:
               description: >-
                 Whether it is one of the household's favourites, always present in an answer. `false` for a recipe
                 nobody has made a favourite.
+            unused:
+              type: boolean
+              description: >-
+                `true` for a side recipe that no main has among its `sides`, so the planner never uses it. Always
+                `false` for a main. Worked out from the household's recipes on every read, always present in an
+                answer, and ignored if sent. It becomes required once the app has it (#384).
           required: [id, sides, favourite]
         - $ref: '#/components/schemas/RecipeBase'
 
