@@ -8,7 +8,8 @@
 // The lists are built the first time they're asked for after a plan is
 // confirmed, by a simple stand-in for the backend's rules (#25):
 // - The big list is on the last big shopping day on or before the plan's
-//   first day, or today if that has passed. It has the fresh goods for the
+//   first day, or today if that has passed and the plan hasn't started. Only
+//   dinners from today on count. It has the fresh goods for the
 //   dinners up to the first weekly shopping day after it, and every dry and
 //   frozen good (not `fresh`) for the whole plan.
 // - Each weekly shopping day after that, within the plan, gets a list of the
@@ -31,13 +32,15 @@
 // its basket: she puts one more item in it and keeps shopping until someone
 // presses Handla klart för alla.
 //
-// When the plan changes, the lists are built again and matched to the ones
-// in use by the contract's "After shopping" rules (#80, mock-rebuild.ts), and
+// When the plan or the freezer changes, or a day has passed, the lists are
+// built again and matched to the ones in use by the contract's "After
+// shopping" rules (#80, mock-rebuild.ts), and
 // `sync()` says what the change left of the shopping: the `unusedBought` that
 // src/api/mocks.ts puts in the answer to the change. Clearing the plan takes
 // its lists away, so everything bought for its dinners from today on is left
 // over.
 import { MEMBER_ANNA, MEMBER_YOU, stableId } from '@/api/mock-ids'
+import type { FreezerPack } from '@/features/freezer/api'
 import type { Ingredient } from '@/features/ingredients/api'
 import type { Plan } from '@/features/plan/api'
 import { addDays, today, weekdayIndex } from '@/features/plan/dates'
@@ -61,11 +64,18 @@ import type {
   ShoppingOp
 } from './api'
 import {
+  countUsedUp,
+  type DayNeeds,
+  ingredientOf,
+  isPlainKey,
   type Ledger,
   newLedger,
   newlyAdded,
+  plainKey,
   rebuildLists,
-  recordOp
+  recordOp,
+  rounded,
+  totalNeed
 } from './mock-rebuild'
 import { applyOp, completesShop, withShopper } from './ops'
 
@@ -95,21 +105,45 @@ type BuildOptions = {
   ingredients: Ingredient[]
   settings: HouseholdSettings
   today: string
+  /** The packs that hold more than a rebuild has counted (#395). */
+  newPacks?: NewPack[]
+}
+
+/** A pack, whole, and how much of it the rebuilds have counted already. */
+type NewPack = Pick<FreezerPack, 'id' | 'ingredientId' | 'size'> & {
+  counted: number
+}
+
+type Built = {
+  lists: ShoppingList[]
+  /** What each day needs, per list id. */
+  needs: Map<string, DayNeeds>
+  /** What the new packs cover of the needs, per list id. */
+  frozen: Map<string, Map<string, number>>
+  /** What no dinner takes of the new packs, per ingredient. */
+  free: Map<string, number>
+}
+
+/** The lists alone, see `buildTarget`. */
+export function buildShoppingLists(options: BuildOptions): ShoppingList[] {
+  return buildTarget(options).lists
 }
 
 /**
  * The shopping lists, one per shopping day in order, everything to buy. A
  * day of the plan with nothing to buy gets an empty list; a list for
- * hand-added dinners outside the plan exists only when needed (#289).
+ * hand-added dinners outside the plan exists only when needed (#289). Dinners
+ * before today are on no list.
  */
-export function buildShoppingLists({
+function buildTarget({
   plan,
   handDays = [],
   recipes,
   ingredients,
   settings,
-  today: todayDay
-}: BuildOptions): ShoppingList[] {
+  today: todayDay,
+  newPacks = []
+}: BuildOptions): Built {
   const recipeById = new Map(
     recipes.map((recipe) => [
       recipe.id,
@@ -123,60 +157,118 @@ export function buildShoppingLists({
     ])
   )
 
-  /**
-   * Each ingredient's amount for the dinners of `days` in the period, and
-   * the ingredients served as a plain side without an amount.
-   */
-  function needs(days: PlanDay[], firstDay: string, lastDay: string) {
-    const amounts = new Map<string, number>()
-    const plain = new Set<string>()
-    for (const day of days) {
-      if (day.date < firstDay || day.date > lastDay || !day.dinner) continue
-      // Leftovers are bought on their cooking day, and freezer meals not at
-      // all (#61), but such a day can make sides (#341).
-      const { recipeId, packs } = day.dinner
-      const recipe = recipeId ? recipeById.get(recipeId) : undefined
-      if (!recipe) continue
-      const dinner = new Map<string, number>()
-      for (const { ingredientId, amount } of madeLines(
-        day.dinner,
-        recipe,
-        recipes
-      )) {
-        if (amount === null) plain.add(ingredientId)
-        else dinner.set(ingredientId, (dinner.get(ingredientId) ?? 0) + amount)
+  // Hand-added dinners outside the plan have lists of their own.
+  const outside = handDays.filter(
+    (day) =>
+      day.date >= todayDay &&
+      (!plan || day.date < plan.firstDay || day.date > plan.lastDay)
+  )
+
+  /** What one day needs, and what the new packs cover of it. */
+  type DinnerNeeds = {
+    date: string
+    needs: Map<string, number>
+    frozen: Map<string, number>
+  }
+  const newById = new Map(
+    newPacks.map((pack) => [
+      pack.id,
+      {
+        ...pack,
+        // What is left of the part already counted: earlier dinners take it.
+        known: pack.counted,
+        covering: 0,
+        claimed: 0
       }
-      for (const [ingredientId, amount] of dinner) {
-        // Per dinner: what is over of a big pack covers no other day's need.
-        const covered = packs
-          .filter((pack) => pack.ingredientId === ingredientId)
-          .reduce((sum, pack) => sum + pack.amount, 0)
-        if (amount > covered) {
-          amounts.set(
-            ingredientId,
-            (amounts.get(ingredientId) ?? 0) + amount - covered
-          )
-        }
+    ])
+  )
+
+  function dinnerNeeds({ date, dinner }: PlanDay): DinnerNeeds {
+    const needs = new Map<string, number>()
+    const frozen = new Map<string, number>()
+    // Leftovers are bought on their cooking day, and freezer meals not at
+    // all (#61), but such a day can make sides (#341).
+    const recipe = dinner?.recipeId
+      ? recipeById.get(dinner.recipeId)
+      : undefined
+    if (!dinner || !recipe) {
+      return {
+        date,
+        needs,
+        frozen
+      }
+    }
+    for (const { ingredientId, amount } of madeLines(dinner, recipe, recipes)) {
+      // A plain side without an amount counts one per dinner (#395).
+      if (amount === null) needs.set(plainKey(ingredientId), 1)
+      else needs.set(ingredientId, (needs.get(ingredientId) ?? 0) + amount)
+    }
+    // Per dinner: what is over of a big pack covers no other day's need. The
+    // packs that were there before cover it first.
+    for (const pack of [
+      ...dinner.packs
+    ].sort(
+      (a, b) => Number(newById.has(a.packId)) - Number(newById.has(b.packId))
+    )) {
+      const added = newById.get(pack.packId)
+      if (added) added.claimed += pack.amount
+      const need = needs.get(pack.ingredientId)
+      if (need === undefined) continue
+      const covers = Math.min(need, pack.amount)
+      needs.set(pack.ingredientId, need - covers)
+      if (!added) continue
+      const old = Math.min(covers, added.known)
+      added.known -= old
+      added.covering += covers - old
+      frozen.set(
+        pack.ingredientId,
+        (frozen.get(pack.ingredientId) ?? 0) + covers - old
+      )
+    }
+    return {
+      date,
+      needs,
+      frozen
+    }
+  }
+  const planDinners = (plan?.days ?? [])
+    .filter((day) => day.date >= todayDay)
+    .map(dinnerNeeds)
+  const outsideDinners = outside.map(dinnerNeeds)
+
+  type Needs = {
+    needs: DayNeeds
+    frozen: Map<string, number>
+  }
+
+  /** What the dinners in the period need, each day by itself. */
+  function needsOf(
+    dinners: DinnerNeeds[],
+    firstDay: string,
+    lastDay: string
+  ): Needs {
+    const needs: DayNeeds = new Map()
+    const frozen = new Map<string, number>()
+    for (const dinner of dinners) {
+      if (dinner.date < firstDay || dinner.date > lastDay) continue
+      for (const [key, amount] of dinner.needs) {
+        if (amount <= 0) continue
+        const days = needs.get(key) ?? new Map<string, number>()
+        days.set(dinner.date, amount)
+        needs.set(key, days)
+      }
+      for (const [key, amount] of dinner.frozen) {
+        frozen.set(key, (frozen.get(key) ?? 0) + amount)
       }
     }
     return {
-      amounts: new Map(
-        [
-          ...amounts
-        ]
-          .map(
-            ([id, amount]) =>
-              [
-                id,
-                Math.round(amount * 10_000) / 10_000
-              ] as const
-          )
-          .filter(([, amount]) => amount > 0)
-      ),
-      plain
+      needs,
+      frozen
     }
   }
-  type Needs = ReturnType<typeof needs>
+
+  const needsByList = new Map<string, DayNeeds>()
+  const frozenByList = new Map<string, Map<string, number>>()
 
   function list(
     kind: ShoppingListKind,
@@ -185,8 +277,10 @@ export function buildShoppingLists({
     shoppingDay: string,
     firstDay: string,
     lastDay: string,
-    { amounts, plain }: Needs
+    { needs, frozen }: Needs
   ): ShoppingList {
+    needsByList.set(id, needs)
+    frozenByList.set(id, frozen)
     const items: ShoppingItem[] = []
     const known = (ingredientId: string) => {
       const ingredient = ingredientById.get(ingredientId)
@@ -195,7 +289,9 @@ export function buildShoppingLists({
         storeCategoryId: ingredient?.storeCategoryId ?? null
       }
     }
-    for (const [ingredientId, amount] of amounts) {
+    for (const [ingredientId, days] of needs) {
+      const amount = totalNeed(days)
+      if (isPlainKey(ingredientId) || amount <= 0) continue
       const ingredient = ingredientById.get(ingredientId)
       items.push({
         id: stableId(`${id}-${ingredientId}`),
@@ -209,9 +305,11 @@ export function buildShoppingLists({
       })
     }
     // A plain side without an amount: one row, never added to a sum.
-    for (const ingredientId of plain) {
+    for (const key of needs.keys()) {
+      if (!isPlainKey(key)) continue
+      const ingredientId = ingredientOf(key)
       items.push({
-        id: plainRowId(id, ingredientId),
+        id: stableId(`${id}-${ingredientId}-plain`),
         ingredientId,
         ...known(ingredientId),
         amount: null,
@@ -236,26 +334,26 @@ export function buildShoppingLists({
 
   const isFresh = (ingredientId: string) =>
     ingredientById.get(ingredientId)?.fresh ?? true
-  const only = ({ amounts, plain }: Needs, fresh: boolean): Needs => ({
-    amounts: new Map(
+  const only = ({ needs, frozen }: Needs, fresh: boolean): Needs => ({
+    needs: new Map(
       [
-        ...amounts
-      ].filter(([ingredientId]) => isFresh(ingredientId) === fresh)
+        ...needs
+      ].filter(([key]) => isFresh(ingredientOf(key)) === fresh)
     ),
-    plain: new Set(
+    frozen: new Map(
       [
-        ...plain
-      ].filter((ingredientId) => isFresh(ingredientId) === fresh)
+        ...frozen
+      ].filter(([key]) => isFresh(key) === fresh)
     )
   })
   const merge = (a: Needs, b: Needs): Needs => ({
-    amounts: new Map([
-      ...a.amounts,
-      ...b.amounts
+    needs: new Map([
+      ...a.needs,
+      ...b.needs
     ]),
-    plain: new Set([
-      ...a.plain,
-      ...b.plain
+    frozen: new Map([
+      ...a.frozen,
+      ...b.frozen
     ])
   })
 
@@ -265,7 +363,8 @@ export function buildShoppingLists({
       plan.firstDay,
       settings.bigShoppingDay
     )
-    const bigDay = plannedBig < todayDay ? todayDay : plannedBig
+    const bigDay =
+      plannedBig < todayDay && plan.firstDay >= todayDay ? todayDay : plannedBig
 
     const weeklyDays: string[] = []
     for (
@@ -276,7 +375,7 @@ export function buildShoppingLists({
       if (day > plan.firstDay) weeklyDays.push(day)
     }
     const planNeeds = (firstDay: string, lastDay: string) =>
-      needs(plan.days, firstDay, lastDay)
+      needsOf(planDinners, firstDay, lastDay)
     const weekOneLast = weeklyDays[0]
       ? addDays(weeklyDays[0], -1)
       : plan.lastDay
@@ -314,11 +413,6 @@ export function buildShoppingLists({
 
   // Hand-added dinners outside the plan: one list for each shopping week
   // that has a dinner needing something, with no plan, dry goods too (#289).
-  const outside = handDays.filter(
-    (day) =>
-      day.date >= todayDay &&
-      (!plan || day.date < plan.firstDay || day.date > plan.lastDay)
-  )
   const weeks = new Set(
     outside.map((day) =>
       lastWeekdayOnOrBefore(day.date, settings.weeklyShoppingDay)
@@ -328,8 +422,12 @@ export function buildShoppingLists({
     ...weeks
   ].sort()) {
     const last = addDays(shoppingDay, 6)
-    const week = needs(outside, shoppingDay, last)
-    if (week.amounts.size === 0 && week.plain.size === 0) continue
+    const week = needsOf(outsideDinners, shoppingDay, last)
+    if (week.needs.size === 0) {
+      // Its dinners may be covered by packs that use up what was bought.
+      frozenByList.set(stableId(`hand-list-${shoppingDay}`), week.frozen)
+      continue
+    }
     lists.push(
       list(
         'perishables',
@@ -343,13 +441,31 @@ export function buildShoppingLists({
     )
   }
   // The big list is always first, the rest in shopping-day order.
-  return lists.sort((a, b) =>
+  lists.sort((a, b) =>
     a.kind === b.kind
       ? a.shoppingDay.localeCompare(b.shoppingDay)
       : a.kind === 'big'
         ? -1
         : 1
   )
+  const free = new Map<string, number>()
+  for (const pack of newById.values()) {
+    const left = rounded(
+      Math.min(
+        pack.size - pack.claimed,
+        pack.size - pack.counted - pack.covering
+      )
+    )
+    if (left > 0) {
+      free.set(pack.ingredientId, (free.get(pack.ingredientId) ?? 0) + left)
+    }
+  }
+  return {
+    lists,
+    needs: needsByList,
+    frozen: frozenByList,
+    free
+  }
 }
 
 type ShoppingMockOptions = {
@@ -363,6 +479,8 @@ type ShoppingMockOptions = {
   recipes: () => Recipe[]
   ingredients: () => Ingredient[]
   settings?: () => HouseholdSettings
+  /** The freezer's packs, whole: also what a dinner holds of them (#395). */
+  packs?: () => FreezerPack[]
   /** Who is calling: the signed-in member (#168). */
   caller?: () => Shopper
   /**
@@ -424,6 +542,7 @@ export function createShoppingMockHandler({
   recipes,
   ingredients,
   settings = readMockSettings,
+  packs = () => [],
   caller = () => YOU,
   companion = {
     shopper: MOCK_ANNA,
@@ -437,39 +556,64 @@ export function createShoppingMockHandler({
   const joined = new Map<string, ReturnType<typeof setTimeout>>()
   let current: {
     plan: Plan | null
-    /** The plan's and the hand-added dinners, to tell when they change. */
+    /** What the lists were built from, to tell when it changes. */
     signature: string
     /** Those dinners' days, to tell which a change dropped or moved. */
     days: DinnerDay[]
     lists: ShoppingList[]
     ledger: Ledger
+    /** How much of each pack has used up what was bought (#395). */
+    counted: Counted
     /** Bought and unused, per ingredient, as of the last change. */
     unused: Map<string, number>
     /** Bought fresh goods needed later, as of the last change. */
     mayGoStale: Map<string, number>
   } | null = null
 
-  const build = (plan: Plan | null, hand: PlanDay[]) =>
-    buildShoppingLists({
+  const build = (plan: Plan | null, hand: PlanDay[], counted: Counted) =>
+    buildTarget({
       plan,
       handDays: hand,
       recipes: recipes(),
       ingredients: ingredients(),
       settings: settings(),
-      today: today()
+      today: today(),
+      newPacks: packs()
+        .map((pack) => ({
+          ...pack,
+          counted: countedOf(counted, pack)
+        }))
+        .filter((pack) => pack.size > pack.counted)
     })
 
   /**
-   * Brings the lists up to date with the active plan. After a change to its
+   * Brings the lists up to date with the active plan, the freezer and today. After a change to its
    * dinners, says what bought ingredients the change left unused (#81).
    */
   async function sync(): Promise<UnusedBought | null> {
     const plan = await activePlan()
     const hand = await handDays()
-    const target = build(plan, hand)
+    const built = build(plan, hand, current?.counted ?? new Map())
+    const target = built.lists
     const gone = !plan && target.length === 0
     if (!current && gone) return null
-    const signature = dinnersOf(plan, hand)
+    const stock = packs().map(({ id, ingredientId, size }) => [
+      id,
+      ingredientId,
+      size
+    ])
+    const signature = JSON.stringify([
+      today(),
+      stock,
+      dinnersOf(plan, hand)
+    ])
+    const counted: Counted = new Map(current?.counted)
+    for (const pack of packs()) {
+      counted.set(pack.id, {
+        ingredientId: pack.ingredientId,
+        size: Math.max(pack.size, countedOf(counted, pack))
+      })
+    }
     // The planned days (hand) include the plan's own: one per date.
     const days: DinnerDay[] = [
       ...new Map(
@@ -483,12 +627,19 @@ export function createShoppingMockHandler({
       ).values()
     ]
     if (!current || (plan && current.plan?.id !== plan.id)) {
+      const ledger = newLedger()
+      countUsedUp({
+        ...built,
+        ledger,
+        today: today()
+      })
       current = {
         plan,
         signature,
         days,
         lists: target,
-        ledger: newLedger(),
+        ledger,
+        counted,
         unused: new Map(),
         mayGoStale: new Map()
       }
@@ -501,6 +652,12 @@ export function createShoppingMockHandler({
         ingredient
       ])
     )
+    countUsedUp({
+      ...built,
+      ledger: current.ledger,
+      lists: current.lists,
+      today: today()
+    })
     const rebuilt = rebuildLists({
       lists: current.lists,
       target,
@@ -531,7 +688,8 @@ export function createShoppingMockHandler({
           plan,
           signature,
           days,
-          lists: withPlainRows(rebuilt.lists, target),
+          lists: rebuilt.lists,
+          counted,
           unused: rebuilt.unused,
           mayGoStale: rebuilt.mayGoStale
         }
@@ -866,70 +1024,40 @@ function shopping(
   )
 }
 
-/** The ids of the plain-ingredient rows (#289) the mock has built. */
-const plainRowIds = new Set<string>()
+/** Per pack id: how much of it is counted, as a pack of which ingredient. */
+type Counted = Map<string, Pick<FreezerPack, 'ingredientId' | 'size'>>
 
-function plainRowId(listId: string, ingredientId: string): string {
-  const id = stableId(`${listId}-${ingredientId}-plain`)
-  plainRowIds.add(id)
-  return id
+/** A pack changed to another ingredient is a new pack to the lists. */
+function countedOf(
+  counted: Counted,
+  pack: Pick<FreezerPack, 'id' | 'ingredientId'>
+): number {
+  const known = counted.get(pack.id)
+  return known?.ingredientId === pack.ingredientId ? known.size : 0
 }
 
-/**
- * Sets the plain-ingredient rows (no amount, #289) of each list to the
- * target's, keeping the status of a row that is still there. The rebuild
- * rules in mock-rebuild.ts work on amounts and leave these rows alone.
- */
-function withPlainRows(
-  lists: ShoppingList[],
-  target: ShoppingList[]
-): ShoppingList[] {
-  const isPlain = (item: ShoppingItem) => plainRowIds.has(item.id)
-  return lists.map((list) => {
-    const built = target.find((candidate) => candidate.id === list.id)
-    if (!built) return list
-    const before = new Map(
-      list.items.filter(isPlain).map((item) => [
-        item.id,
-        item
-      ])
-    )
-    const plain = built.items
-      .filter(isPlain)
-      .map((item) => before.get(item.id) ?? item)
-    if (plain.length === 0 && before.size === 0) return list
-    return {
-      ...list,
-      finished: plain.some((item) => !before.has(item.id))
-        ? false
-        : list.finished,
-      items: [
-        ...list.items.filter((item) => !isPlain(item)),
-        ...plain
-      ]
-    }
-  })
-}
-
-/** The dinners, for telling when they've changed. */
 /** A day with its dinner: the active plan's, or one added by hand. */
 type DinnerDay = Pick<PlanDay, 'date' | 'dinner'>
 
-function dinnersOf(plan: Plan | null, hand: PlanDay[]): string {
-  return JSON.stringify(
-    [
-      ...(plan?.days ?? []),
-      ...hand
-    ].map((day) => [
-      day.date,
-      day.dinner?.recipeId,
-      day.dinner?.servings,
-      day.dinner?.leftoversOf,
-      day.dinner?.fromFreezer.length,
-      // The sides' ingredients are on the lists too (#73).
-      day.dinner?.sides ?? []
+/** What the lists take from the dinners, for telling when they've changed. */
+function dinnersOf(plan: Plan | null, hand: PlanDay[]) {
+  return [
+    ...(plan?.days ?? []),
+    ...hand
+  ].map((day) => [
+    day.date,
+    day.dinner?.recipeId,
+    day.dinner?.servings,
+    day.dinner?.leftoversOf,
+    day.dinner?.fromFreezer.length,
+    // The sides' ingredients are on the lists too (#73).
+    day.dinner?.sides ?? [],
+    // What the freezer covers isn't.
+    (day.dinner?.packs ?? []).map((pack) => [
+      pack.packId,
+      pack.amount
     ])
-  )
+  ])
 }
 
 /**
