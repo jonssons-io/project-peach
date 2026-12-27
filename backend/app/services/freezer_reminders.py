@@ -11,7 +11,8 @@ at most one push a month, whatever else runs at the same time or after a restart
 push loses that push. The month is claimed also when there is nothing to suggest or nobody to send to, so nothing that
 turns up later that weekend is sent, and the household is not looked at again.
 A backend that was down at the minute finds the month unclaimed and sends late, but only from 10:00 up to 20:00 that
-Saturday or Sunday, so never at night. After that the month is skipped.
+Saturday or Sunday: nothing is sent from 20:00 on or during the night. A month not sent by 20:00 on the Sunday is
+skipped.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ STOCKHOLM = ZoneInfo("Europe/Stockholm")
 # The minutes a household's can be: 10:00 is the first and 15:59 the last.
 OPENS = time(10, 0)
 MINUTES = 6 * 60
-# A late push is sent from OPENS up to this, on the Saturday and the Sunday.
+# A late push is sent from OPENS up to this, on the Saturday and the Sunday. At 20:00 exactly nothing is sent.
 CLOSES = time(20, 0)
 SATURDAY = 5
 
