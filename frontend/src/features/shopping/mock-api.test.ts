@@ -259,7 +259,8 @@ describe('buildShoppingLists', () => {
         recipeId: 'salad',
         always: true,
         servings: 8,
-        leftovers: false
+        leftovers: false,
+        needsCooking: true
       }
     ]
     second.dinner.sides = [
@@ -268,7 +269,8 @@ describe('buildShoppingLists', () => {
         ingredientId: ING_TORTILLA,
         always: true,
         amount: null,
-        leftovers: false
+        leftovers: false,
+        needsCooking: false
       }
     ]
     const [big] = buildShoppingLists({
@@ -659,7 +661,8 @@ describe('items without an amount and lists without a plan (#289)', () => {
     ingredientId: ING_BROCCOLI,
     always: true,
     amount: null,
-    leftovers: false
+    leftovers: false,
+    needsCooking: false
   }
   const dinner = (recipeId: string, sides: PlanSide[] = []) => ({
     recipeId,
@@ -738,7 +741,8 @@ describe('items without an amount and lists without a plan (#289)', () => {
                       {
                         servings: 4
                       },
-                      2
+                      2,
+                      false
                     )
                   )
                 ),
