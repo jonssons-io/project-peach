@@ -28,7 +28,6 @@ import {
   sideKey
 } from './api'
 import { proteinIngredients, sameTag } from './protein'
-import { sameSide } from './sides'
 
 export function seedRecipes(): Recipe[] {
   return [
@@ -190,31 +189,21 @@ function problem(
 
 const MAX_TAG_LENGTH = 30
 
-/**
- * The body's sides as they're saved. TEMPORARY in the contract (#337): a side
- * without `always`, as an older app sends it, keeps what the recipe has for
- * it, and a new one becomes varied.
- */
-function sidesToSave(
-  body: RecipeInput,
-  saved: PreferredSide[]
-): PreferredSide[] {
-  return body.sides.map((side) => {
-    const before = saved.find((s) => sameSide(s, side))
-    if (side.always === undefined && before) return before
-    const always = side.always ?? false
-    return side.kind === 'ingredient'
+/** The body's sides as they're saved, once `invalid` has let them through. */
+function sidesToSave(body: RecipeInput): PreferredSide[] {
+  return body.sides.map((side) =>
+    side.kind === 'ingredient'
       ? {
           ...side,
-          always,
+          always: side.always === true,
           amount: side.amount ?? null
         }
       : {
           ...side,
-          always,
+          always: side.always === true,
           servings: side.servings ?? null
         }
-  })
+  )
 }
 
 function invalid(
@@ -259,25 +248,19 @@ function invalid(
   }
   const keys = body.sides.map(sideKey)
   if (new Set(keys).size !== keys.length) return 'a side is listed twice'
-  const saved = recipes.find((r) => r.id === id)?.sides ?? []
-  for (const [index, side] of sidesToSave(body, saved).entries()) {
+  for (const side of body.sides) {
+    if (typeof side.always !== 'boolean') return 'always is required on a side'
     if (side.kind === 'ingredient') {
-      // TEMPORARY in the contract (#337): none is fine for a side the recipe
-      // already has without an amount, and for one from an older app.
-      const before = saved.find((s) => sameSide(s, side))
-      const older = body.sides[index].always === undefined
-      const without = before?.kind === 'ingredient' && before.amount === null
-      if (side.amount === null && (older || without)) continue
-      if (side.amount === null || side.amount <= 0 || side.amount > 100_000) {
+      // Also for a side the recipe already has without one (#346).
+      if (!side.amount || side.amount <= 0 || side.amount > 100_000) {
         return 'an ingredient side needs an amount above 0'
       }
       continue
     }
+    const servings = side.servings ?? null
     if (
-      side.servings !== null &&
-      (!Number.isInteger(side.servings) ||
-        side.servings < 1 ||
-        side.servings > 20)
+      servings !== null &&
+      (!Number.isInteger(servings) || servings < 1 || servings > 20)
     ) {
       return 'a side recipe’s servings must be 1–20, or null for the main’s'
     }
@@ -375,7 +358,7 @@ export function createRecipeMockHandler(
         const recipe = {
           ...body,
           favourite: body.favourite ?? false,
-          sides: sidesToSave(body, []),
+          sides: sidesToSave(body),
           id: crypto.randomUUID(),
           unused: false
         }
@@ -417,7 +400,7 @@ export function createRecipeMockHandler(
         ...body,
         // Left out, the saved value is kept (#328).
         favourite: body.favourite ?? recipes[index].favourite,
-        sides: sidesToSave(body, recipes[index].sides),
+        sides: sidesToSave(body),
         id,
         unused: false
       }

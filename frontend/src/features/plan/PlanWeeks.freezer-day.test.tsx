@@ -46,7 +46,6 @@ const plan: Plan = {
           }
         ],
         packs: [],
-        side: null,
         sides: [],
         extra: null
       },

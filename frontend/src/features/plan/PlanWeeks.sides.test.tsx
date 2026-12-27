@@ -102,7 +102,6 @@ const day = (
     leftoversOf: null,
     fromFreezer: [],
     packs: [],
-    side: null,
     sides: sides.map(served),
     extra: null,
     ...extra

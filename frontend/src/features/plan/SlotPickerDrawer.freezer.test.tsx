@@ -118,7 +118,6 @@ const plan: Plan = {
         leftoversOf: null,
         fromFreezer: [],
         packs: [],
-        side: null,
         sides: [],
         extra: null
       }

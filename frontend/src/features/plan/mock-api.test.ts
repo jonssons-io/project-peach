@@ -980,7 +980,6 @@ describe('createPlanMockHandler', () => {
             leftoversOf: null,
             fromFreezer: [],
             packs: [],
-            side: null,
             sides: [],
             extra: null
           }
@@ -1218,10 +1217,6 @@ describe('createPlanMockHandler', () => {
       ]
       const both = (await (await put(varied)).json()) as Plan
       expect(both.days[1].dinner?.sides).toHaveLength(2)
-      expect(both.days[1].dinner?.side).toEqual({
-        kind: 'ingredient',
-        ingredientId: ING_BROCCOLI
-      })
       await refused([
         ...varied,
         cream
@@ -1237,6 +1232,26 @@ describe('createPlanMockHandler', () => {
         ])
       ).json()) as Plan
       expect(left.days[1].dinner?.sides).toHaveLength(1)
+
+      // One stored before sides had amounts is still planned (#346).
+      sauce.sides = [
+        {
+          ...first,
+          amount: null
+        }
+      ]
+      const without = (await (
+        await put([
+          first
+        ])
+      ).json()) as Plan
+      expect(without.days[1].dinner?.sides).toEqual([
+        {
+          ...first,
+          amount: null,
+          leftovers: false
+        }
+      ])
     })
 
     it('changes the sides of a leftovers day and a freezer day (#341)', async () => {
