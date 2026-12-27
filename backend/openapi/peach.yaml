@@ -2066,7 +2066,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PlanExtra'
             - type: 'null'
-      required: [recipeId, recipeName, servings, sides, side, leftoversOf, fromFreezer, packs, extra]
+      required: [recipeId, recipeName, servings, sides, leftoversOf, fromFreezer, packs, extra]
 
     PlanSide:
       description: >-
