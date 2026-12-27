@@ -4,6 +4,8 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.generated.models import FreezerMode
 from app.repositories.protocols import StoredFreezerPack
 from app.services.packs import (
@@ -13,6 +15,7 @@ from app.services.packs import (
     coverage_of,
     has_unclaimed,
     needs_of,
+    pack_servings,
     stock_of,
     take,
 )
@@ -125,7 +128,7 @@ def test_a_pack_is_never_claimed_twice():
     assert list(assigned) == ["mon"]
 
 
-def test_coverage_is_full_when_every_need_is_covered_and_a_whole_pack_counts_whatever_its_size():
+def test_coverage_is_full_when_the_packs_give_all_of_every_need():
     stock = stock_of([pack(PORK, 1200), pack(TORTILLA, 8)])
     needs = [Need(ingredient_id=PORK, amount=600, mode=WHOLE), Need(ingredient_id=TORTILLA, amount=8, mode=LOOSE)]
 
@@ -159,3 +162,81 @@ def test_an_ingredient_is_unclaimed_while_one_of_its_packs_has_something_left():
     take(stock, Need(ingredient_id=PORK, amount=500, mode=WHOLE))
 
     assert not has_unclaimed(stock, PORK)
+
+
+def dinner(grams: str, servings: int, tolerance: int = 20, ingredient: uuid.UUID = PORK) -> Need:
+    """The need of a dinner cooked at `servings`, of a recipe that needs `grams` per serving, thawed whole."""
+    [need] = needs_of([([(ingredient, Decimal(grams))], 1, servings)], {ingredient: WHOLE}, servings, tolerance)
+    return need
+
+
+def taken_sizes(need: Need, *sizes: int) -> list[int]:
+    return [taken.amount for taken in take(stock_of([pack(need.ingredient_id, size) for size in sizes]), need)]
+
+
+def test_a_pack_that_is_too_big_is_left_and_the_closest_that_is_not_is_taken():
+    assert taken_sizes(dinner("250", 3), 1536) == []
+    assert taken_sizes(dinner("250", 6), 1536) == [1536]
+    # A smaller pack, a pair of them, and never a pair that is too big together.
+    assert taken_sizes(dinner("250", 3), 1536, 200) == [200]
+    assert taken_sizes(dinner("250", 3), 1536, 200, 300) == [200, 300]
+    assert taken_sizes(dinner("250", 3), 700, 700) == [700]
+
+
+def test_a_pack_is_too_big_only_beyond_the_tolerance_and_with_a_whole_serving_to_spare():
+    need = dinner("250", 10)
+    assert (need.too_big(3000), need.too_big(3001)) == (False, True)
+    # 24% over, but less than half a serving more: there is nothing to save.
+    assert not dinner("250", 2).too_big(620)
+    assert dinner("250", 2, tolerance=0).too_big(625)
+    assert not dinner("250", 2, tolerance=0).too_big(624)
+    assert not dinner("250", 3).too_big(1)
+
+
+@pytest.mark.parametrize("tolerance", [0, 1, 20])
+@pytest.mark.parametrize("per_serving", ["250", "133.3333", "0.4", "0.75", "1.5", "7"])
+def test_a_dinner_made_bigger_for_a_pack_always_keeps_it(per_serving, tolerance):
+    """The pack never looks too big at the servings it gave, whatever rounding leaves, and it is still the one taken."""
+    for own in range(1, 9):
+        for size in range(1, 2000, 13):
+            servings = pack_servings([dinner(per_serving, own, tolerance)], stock_of([pack(PORK, size)]))
+            if servings is not None and servings > own:
+                assert taken_sizes(dinner(per_serving, servings, tolerance), size) == [size]
+
+
+def test_the_servings_a_pack_gives_look_at_the_closest_pack_whatever_its_size():
+    assert pack_servings([dinner("250", 3)], stock_of([pack(PORK, 1536)])) == 6
+    assert pack_servings([dinner("250", 3)], stock_of([pack(PORK, 800)])) is None
+    assert pack_servings([dinner("250", 3)], stock_of([pack(PORK, 250)])) == 1
+    assert pack_servings([dinner("250", 3)], stock_of([])) is None
+
+
+def test_a_pack_that_one_dinner_leaves_is_free_for_another():
+    stock = stock_of([pack(PORK, 1536)])
+
+    assigned = assign([("mon", [dinner("250", 3)]), ("tue", [dinner("250", 5)]), ("wed", [dinner("250", 6)])], stock)
+
+    assert list(assigned) == ["wed"]
+
+
+def test_coverage_counts_what_the_dinner_takes():
+    def coverage(need: Need, *sizes: int) -> str:
+        return coverage_of([need], stock_of([pack(PORK, size) for size in sizes]))[0]
+
+    assert coverage(dinner("250", 3), 750) == "full"
+    assert coverage(dinner("250", 3), 900) == "full"
+    # Short, also within the tolerance: the rest is bought (#408).
+    assert coverage(dinner("250", 3), 749) == "partial"
+    assert coverage(dinner("250", 3), 450) == "partial"
+    # Too big: left in the freezer (#411).
+    assert coverage(dinner("250", 3), 1536) == "none"
+    assert coverage(dinner("250", 3), 1536, 200) == "partial"
+    assert coverage(dinner("250", 6), 1536) == "full"
+
+
+def test_each_whole_pack_ingredient_is_judged_on_its_own():
+    needs = [dinner("250", 6), dinner("50", 6, ingredient=SALT)]
+
+    coverage, taken = coverage_of(needs, stock_of([pack(PORK, 1536), pack(SALT, 900)]))
+
+    assert (coverage, [t.ingredient_id for t in taken]) == ("partial", [PORK])

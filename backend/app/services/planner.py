@@ -77,9 +77,8 @@ class Rules:
     protein_family_gap_days: int
     recipe_gap_days: int
     favourite_recipe_gap_days: int
-    # Cook leftover-friendly recipes double (`alwaysMakeLeftovers`), and the pack tolerance (`packTolerancePercent`).
+    # Cook leftover-friendly recipes double (`alwaysMakeLeftovers`).
     always_make_leftovers: bool = False
-    pack_tolerance_percent: int = 20
 
     @property
     def longest_gap(self) -> int:
@@ -662,13 +661,12 @@ def propose(
     Candidates are picked in the order given, so a seeded `random` gives the same plan.
 
     With a `freezer` (the stock the plan's other days leave), the pick is among the passing candidates with the best
-    freezer coverage, then among those whose oversized pack leaves no servings stranded, then the favoured ones by
-    freshness (`prefer_fresh`; `shopping` None for none). The packs of the one
-    picked are claimed for the days after it, at the servings it ends up with; the pack changes its extra, never its own
-    servings (`settle`). A leftover-friendly dinner gets an extra when `rules.always_make_leftovers` is on: a box in the
-    freezer, or one of the next days in `days` that has no event, which then becomes its leftovers day (`leftovers_of`),
-    so the day after it is planned as usual. `eaten` holds the servings that leftovers days of events outside `days`
-    already eat from a day.
+    freezer coverage at the servings they would end up with, then the favoured ones by freshness (`prefer_fresh`;
+    `shopping` None for none). The packs of the one picked are claimed for the days after it, at those servings; the
+    pack changes its extra, never its own servings (`settle`). A leftover-friendly dinner gets an extra when
+    `rules.always_make_leftovers` is on: a box in the freezer, or one of the next days in `days` that has no event,
+    which then becomes its leftovers day (`leftovers_of`), so the day after it is planned as usual. `eaten` holds the
+    servings that leftovers days of events outside `days` already eat from a day.
 
     With `ready` (the household's ready-made meals that no day reserves), a day where no recipe passes gets boxes of one
     recipe that cover its servings instead of being flagged, if there are any (#239): a freezer day, not a cooking day,
@@ -789,17 +787,17 @@ def propose(
         # A day without cooking after this one eats first: a recipe it can eat goes before freezer coverage.
         passing = [recipe for recipe in passing if feeds(recipe, day.day) != NO_EXTRA] or passing
         if freezer is not None:
-            ranks = {recipe.id: COVERAGE_RANK[freezer.coverage(recipe.id, own_servings)] for recipe in passing}
+            ranks = {
+                recipe.id: COVERAGE_RANK[freezer.coverage(recipe.id, settled(recipe, day, own_servings).total)]
+                for recipe in passing
+            }
             best = min(ranks.values())
             passing = [recipe for recipe in passing if ranks[recipe.id] == best]
-            # A pack whose surplus has nowhere to go ranks lower, right after coverage.
-            unstranded = [recipe for recipe in passing if not settled(recipe, day, own_servings).stranded]
-            passing = unstranded or passing
-        # Freshness ranks after coverage and stranding: it only narrows what they left, never empties it.
+        # Freshness ranks after coverage: it only narrows what they left, never empties it.
         recipe = random.choice(prefer_fresh(passing, day.day, shopping=shopping, freshness=freshness))
         result = settled(recipe, day, own_servings)
         if freezer is not None:
-            freezer.claim(recipe.id, result.total(fixed_by_day[day.day]))
+            freezer.claim(recipe.id, result.total)
         if result.extra.use == DAY and result.extra.day is not None:
             reserved[result.extra.day] = (day.day, result.extra.servings)
         nearby.add(day.day, recipe.id, recipe.protein_id, recipe.family_id)

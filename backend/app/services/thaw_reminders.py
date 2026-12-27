@@ -23,9 +23,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from app.clerk import ClerkClientProtocol
 from app.generated.models import BaseUnit, ThawReminders, ThawRemindersInput
@@ -39,12 +38,9 @@ from app.repositories.protocols import (
 from app.services.household import Household
 from app.services.plans import PlanService, dinner_needs
 from app.services.reminder_push import ReminderPush, spoken_name
+from app.services.thaw_moments import STOCKHOLM, moment_of
 from app.services.web_push import PushMessage, PushSenderProtocol
 
-STOCKHOLM = ZoneInfo("Europe/Stockholm")
-# 18:00 the evening before (or `thawDaysAhead` days before), 09:00 on the morning of the cooking day for "Samma dag".
-EVENING = time(18, 0)
-MORNING = time(9, 0)
 # A moment that is older than this when the backend finds it is skipped, never sent late.
 GRACE = timedelta(minutes=30)
 # Rows are kept (sent ones, to show a moment is taken) until a day after their moment.
@@ -55,15 +51,6 @@ TITLE = "Ta fram från frysen"
 MAX_LISTED = 6
 SHOWN_WHEN_CUT = 5
 UNITS = {BaseUnit.G: "g", BaseUnit.ML: "ml", BaseUnit.PIECES: "st"}
-
-
-def moment_of(day: date, thaw_days_ahead: int) -> datetime:
-    """When to take out an ingredient for a dinner on `day`, as a UTC instant."""
-    if thaw_days_ahead == 0:
-        local = datetime.combine(day, MORNING, tzinfo=STOCKHOLM)
-    else:
-        local = datetime.combine(day - timedelta(days=thaw_days_ahead), EVENING, tzinfo=STOCKHOLM)
-    return local.astimezone(ZoneInfo("UTC"))
 
 
 def _alphabetical(name: str) -> str:

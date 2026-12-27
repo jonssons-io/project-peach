@@ -37,14 +37,21 @@ def test_a_bigger_pack_sends_the_surplus_to_a_day_or_the_freezer_only_for_a_frie
 
 
 @pytest.mark.parametrize("pack", [8, 50])
-def test_a_bigger_pack_with_nowhere_for_its_surplus_strands_it_and_leaves_the_servings(pack):
+def test_a_bigger_pack_with_nowhere_for_its_surplus_changes_nothing(pack):
     # Not leftover friendly, even when freezable; no free day and not freezable; and an event's leftovers day.
-    for stranded in (
+    for settled in (
         _settle(freezable=True, pack=pack),
         _settle(friendly=True, free=(), pack=pack),
         _settle(friendly=True, freezable=True, fixed=2, pack=pack),
     ):
-        assert (stranded.own, stranded.extra, stranded.stranded) == (4, NO_EXTRA, True)
+        assert (settled.own, settled.extra) == (4, NO_EXTRA)
+
+
+def test_a_surplus_that_would_make_a_freezer_box_too_big_is_not_saved_in_part():
+    # A ready-made meal holds at most 50 servings: 46 more next to the 4 fit, 47 don't.
+    assert _settle(friendly=True, freezable=True, make=True, pack=54).extra == Extra(FREEZER, 50)
+    assert _settle(friendly=True, freezable=True, make=True, pack=55).extra == Extra(FREEZER, 4)
+    assert _settle(friendly=True, freezable=True, free=(), pack=55).extra == NO_EXTRA
 
 
 def test_a_smaller_pack_comes_off_the_extra_and_never_the_own_servings():
@@ -54,7 +61,7 @@ def test_a_smaller_pack_comes_off_the_extra_and_never_the_own_servings():
     assert (settled.own, settled.extra) == (4, NO_EXTRA)
     assert (_settle(pack=2).own, _settle(pack=1).own) == (4, 4)
     # Nor the servings that an event's leftovers day eats.
-    assert _settle(friendly=True, fixed=3, pack=2).total(3) == 7
+    assert _settle(friendly=True, fixed=3, pack=2).total == 7
 
 
 def test_a_day_without_cooking_eats_first_and_a_small_pack_never_takes_from_it():

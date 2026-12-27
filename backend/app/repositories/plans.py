@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -219,6 +219,9 @@ class PlanRepository:
 
     async def today(self) -> date:
         return await self._session.scalar(text("SELECT (now() AT TIME ZONE 'Europe/Stockholm')::date"))
+
+    async def now(self) -> datetime:
+        return await self._session.scalar(select(func.now()))
 
     async def lock_plans(self, household_id: str) -> None:
         # FOR NO KEY UPDATE serialises plan changes per household without blocking the FOR KEY SHARE locks that

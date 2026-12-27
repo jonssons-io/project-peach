@@ -39,19 +39,18 @@ NO_EXTRA = Extra()
 class Settled:
     """A dinner's servings once its extra and its pack are settled.
 
-    `own` is its own servings, always the ones asked for. `extra` is where its extra goes. `before` is the servings the
-    packs were chosen for: own, the leftovers days of events and the extra, before the pack adjusted the extra.
-    `stranded` says an oversized pack has a surplus with nowhere to go: no servings are planned for it.
+    `own` is its own servings, always the ones asked for. `fixed` is what the leftovers days of events eat from it, and
+    `extra` where its extra goes.
     """
 
     own: int
+    fixed: int
     extra: Extra
-    before: int
-    stranded: bool = False
 
-    def total(self, fixed: int) -> int:
-        """The servings the dinner is cooked at, with the `fixed` servings that events' leftovers days eat."""
-        return self.own + fixed + self.extra.servings
+    @property
+    def total(self) -> int:
+        """The servings the dinner is cooked at: what its packs and its coverage are worked out for."""
+        return self.own + self.fixed + self.extra.servings
 
 
 def settle(
@@ -74,10 +73,12 @@ def settle(
     each eating `day_servings`), and otherwise none. `fit(servings)` is the servings the packs give for a dinner cooked
     at `servings`, when that differs beyond the pack tolerance, and otherwise None.
 
-    A bigger pack's surplus goes to the extra. With no extra, a leftover-friendly recipe gets a leftovers day, or
-    the freezer when it is freezable, and otherwise the surplus has nowhere to go (`stranded`): a recipe that isn't
-    leftover friendly sends nothing to the freezer either. A smaller pack's shortfall comes off the extra, and what is
-    left of it is bought. A pack never changes the dinner's own servings (#406).
+    A bigger pack's surplus goes to the extra. With no extra, a leftover-friendly recipe gets a leftovers day, or the
+    freezer when it is freezable. Otherwise it has nowhere to go, and neither has one that would make a freezer box too
+    big (`MEAL_MAX`): then nothing changes, and the pack is too big for the dinner, which leaves it in the freezer
+    (`Need.too_big`, #411). A recipe that isn't leftover friendly sends nothing to the freezer either. A smaller pack's
+    shortfall comes off the extra, and what is left of it is bought. A pack never changes the dinner's own servings
+    (#406).
 
     `feeds` is a day without cooking (#343) that can eat this dinner's leftovers, with that day's servings. It gets them
     before anything else, whatever `make_leftovers` says, and a small pack never takes from it.
@@ -94,23 +95,18 @@ def settle(
     before = own + fixed + choice.servings
     pack = fit(before)
     if pack is None or pack == before:
-        return Settled(own, choice, before)
+        return Settled(own, fixed, choice)
     if pack > before:
         surplus = pack - before
-        match choice.use:
-            case "day":
-                choice = replace(choice, servings=choice.servings + surplus)
-            case "freezer":
-                choice = replace(choice, servings=min(MEAL_MAX, choice.servings + surplus))
-            case _ if fixed == 0 and leftover_friendly and free:
-                choice = Extra(DAY, surplus, free[0])
-            case _ if fixed == 0 and leftover_friendly and freezable:
-                choice = Extra(FREEZER, min(MEAL_MAX, surplus))
-            case _:
-                return Settled(own, choice, before, stranded=True)
-        return Settled(own, choice, before)
+        if choice.use == NONE and fixed == 0 and leftover_friendly:
+            if free:
+                choice = Extra(DAY, 0, free[0])
+            elif freezable:
+                choice = Extra(FREEZER, 0)
+        saved = choice.servings + surplus
+        if choice.use == NONE or (choice.use == FREEZER and saved > MEAL_MAX):
+            return Settled(own, fixed, choice if choice.servings else NO_EXTRA)
+        return Settled(own, fixed, replace(choice, servings=saved))
     cut = min(before - pack, choice.servings - needed)
     choice = replace(choice, servings=choice.servings - cut)
-    if choice.servings == 0:
-        choice = NO_EXTRA
-    return Settled(own, choice, before)
+    return Settled(own, fixed, choice if choice.servings else NO_EXTRA)
