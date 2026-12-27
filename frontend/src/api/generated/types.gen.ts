@@ -1287,7 +1287,7 @@ export type PlanDinner = {
      *
      * @deprecated
      */
-    side: SideRef | null;
+    side?: SideRef | null;
     /**
      * On a leftovers day from a day, the cooking day it eats from, as `YYYY-MM-DD`, whoever made the day (an event or the planner); null on every other day. A leftovers day always keeps its cooking day's date, so after a swap it eats what that date now cooks.
      */
