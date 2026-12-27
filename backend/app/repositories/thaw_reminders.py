@@ -7,43 +7,17 @@ from datetime import date, datetime
 
 from sqlalchemy import delete, func, select, union, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Plan, ThawReminder, ThawReminderPreference
 from app.repositories.protocols import CONFIRMED_STATUSES
+from app.repositories.reminder_preferences import ReminderPreferenceRepository
 
 
-class ThawReminderRepository:
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
+class ThawReminderRepository(ReminderPreferenceRepository):
+    _preference = ThawReminderPreference
 
     async def now(self) -> datetime:
         return await self._session.scalar(select(func.clock_timestamp()))
-
-    async def get_preference(self, user_id: str) -> bool | None:
-        return await self._session.scalar(
-            select(ThawReminderPreference.enabled).where(ThawReminderPreference.user_id == user_id)
-        )
-
-    async def save_preference(self, user_id: str, enabled: bool) -> None:
-        stmt = insert(ThawReminderPreference).values(user_id=user_id, enabled=enabled)
-        # Saving the same value again changes nothing, not even updated_at.
-        stmt = stmt.on_conflict_do_update(
-            index_elements=[ThawReminderPreference.user_id],
-            set_={"enabled": stmt.excluded.enabled, "updated_at": func.now()},
-            where=ThawReminderPreference.enabled != stmt.excluded.enabled,
-        )
-        await self._session.execute(stmt)
-
-    async def preferences(self, user_ids: Sequence[str]) -> dict[str, bool]:
-        if not user_ids:
-            return {}
-        rows = await self._session.execute(
-            select(ThawReminderPreference.user_id, ThawReminderPreference.enabled).where(
-                ThawReminderPreference.user_id.in_(list(user_ids))
-            )
-        )
-        return {row.user_id: row.enabled for row in rows}
 
     async def households_to_check(self, today: date) -> list[str]:
         with_plan = select(Plan.household_id).where(Plan.status.in_(CONFIRMED_STATUSES), Plan.last_day >= today)

@@ -10,6 +10,7 @@ from app.repositories.calendar import CalendarRepository
 from app.repositories.events import EventRepository
 from app.repositories.freezer_meals import FreezerMealRepository
 from app.repositories.freezer_packs import FreezerPackRepository
+from app.repositories.freezer_reminders import FreezerReminderRepository
 from app.repositories.household import HouseholdRepository
 from app.repositories.ingredients import IngredientRepository
 from app.repositories.join_links import JoinLinkRepository
@@ -142,3 +143,10 @@ def get_thaw_reminder_repository(
 ) -> ThawReminderRepository:
     """Return a ThawReminderRepository using the request's database session."""
     return ThawReminderRepository(session)
+
+
+def get_freezer_reminder_repository(
+    session: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> FreezerReminderRepository:
+    """Return a FreezerReminderRepository using the request's database session."""
+    return FreezerReminderRepository(session)

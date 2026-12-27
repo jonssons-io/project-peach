@@ -48,4 +48,5 @@
     <include file="changelog/038-days-without-cooking.xml" relativeToChangelogFile="true"/>
     <include file="changelog/039-drop-old-side-columns.xml" relativeToChangelogFile="true"/>
     <include file="changelog/040-shopping-used-up.xml" relativeToChangelogFile="true"/>
+    <include file="changelog/041-freezer-reminders.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

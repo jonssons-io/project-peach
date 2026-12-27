@@ -97,12 +97,8 @@ class PushSubscriptionRepositoryProtocol(Protocol):
         ...
 
 
-class ThawReminderRepositoryProtocol(Protocol):
-    """Protocol for thaw reminder data access — implement or mock in tests. Moments are timezone-aware datetimes."""
-
-    async def now(self) -> datetime:
-        """The database's clock."""
-        ...
+class ReminderPreferenceRepositoryProtocol(Protocol):
+    """Each user's switch for one kind of reminder."""
 
     async def get_preference(self, user_id: str) -> bool | None:
         """The user's saved preference, or None if they never saved one."""
@@ -112,6 +108,27 @@ class ThawReminderRepositoryProtocol(Protocol):
 
     async def preferences(self, user_ids: Sequence[str]) -> dict[str, bool]:
         """The saved preference of each of these users who has one."""
+        ...
+
+
+class FreezerReminderRepositoryProtocol(ReminderPreferenceRepositoryProtocol, Protocol):
+    """Protocol for freezer reminder data access — implement or mock in tests. A month is its first day."""
+
+    async def households_left(self, month: date) -> list[str]:
+        """Every household whose reminder for the month isn't claimed."""
+        ...
+
+    async def claim(self, household_id: str, month: date) -> bool:
+        """Take care of the household's reminder for the month. True for the one caller that got it. Another caller at
+        the same time waits until this one commits or rolls back."""
+        ...
+
+
+class ThawReminderRepositoryProtocol(ReminderPreferenceRepositoryProtocol, Protocol):
+    """Protocol for thaw reminder data access — implement or mock in tests. Moments are timezone-aware datetimes."""
+
+    async def now(self) -> datetime:
+        """The database's clock."""
         ...
 
     async def households_to_check(self, today: date) -> list[str]:
