@@ -281,6 +281,41 @@ export type ThawRemindersInput = {
  */
 export type ThawReminders = ThawRemindersInput;
 
+/**
+ * The body of `updateFreezerReminders`: whether the caller gets the monthly freezer reminder push.
+ *
+ * **Freezer reminders.** Once a month the household gets a push about **one** ingredient in its freezer that isn't in any of its recipes, since the planner never uses it. The backend sends it from a background job, and no call is needed for it.
+ *
+ * *What it's about.* One ingredient, picked at random among those with something left of a pack in the freezer (a group in `listFreezerPacks`; a pack the active plan holds all of doesn't count) that no recipe has: its `unused` isn't null and has no `sides`. An ingredient that is only in a side recipe counts as used here, also when no main has that side. Ready-made meals are not included. It's worked out when the push is sent, from the recipes and packs as they are then. The same ingredient can come again another month.
+ *
+ * *When.* The first Saturday of the month, at a minute from 10:00 up to 16:00 Europe/Stockholm. The minute is the household's own and differs from month to month. If the backend was down then, the push is sent late, when it's up again, but only from 10:00 up to 20:00 that Saturday or Sunday: nothing is sent from 20:00 on or during the night. A month not sent by 20:00 on the Sunday is skipped.
+ *
+ * *Once a month.* A household is looked at once a month, when its minute comes, and gets at most one push for it, also if the backend restarts or two workers run at once. If there is nothing to suggest then, or nobody to send it to, nothing is sent that month, also if that changes later the same weekend.
+ *
+ * *Who gets it.* Every member of the household with `enabled` true (the default) who has at least one subscribed device, on all their devices in the household. All get the same ingredient and text. A device whose push service answers 404 or 410 is deleted from the subscriptions. The push has normal urgency, and the push service may hold it for a day for a device that is offline.
+ *
+ * *What it says.* The push's JSON is `{title, body, url}`, like every push. The text is Swedish and decided by the backend, one of these picked at random:
+ *
+ * - `Vi hittade högrev i frysen` / `Men inget av era recept använder högrev. Dags att lägga till ett?`
+ * - `Dags för högrev?` / `Det finns högrev i frysen, men inte i något av era recept. Lägg till ett, så kan vi planera in middagen.`
+ * - `Vad gör man med högrev?` / `I frysen sedan juli, men inte med i något av era recept. Har ni någon idé?`
+ *
+ * The name is written in lower case, except a word with two capitals in a row (`BBQ-sås`), as in thaw reminders. The month is that of the `addedOn` of the ingredient's oldest pack with something left. The year is added when that is twelve months ago or more (`sedan juli 2025`), and the text with the month isn't used for a pack added in the month the push is sent.
+ *
+ * *What it opens.* `url` is `/freezer?ingredient=<ingredientId>`. The ingredient, or its packs, can be gone when the push is tapped.
+ */
+export type FreezerRemindersInput = {
+    /**
+     * Whether the caller gets the monthly freezer reminder on all their devices. Default true.
+     */
+    enabled: boolean;
+};
+
+/**
+ * The caller's freezer reminder preference, as saved: `enabled` true until the user saves otherwise.
+ */
+export type FreezerReminders = FreezerRemindersInput;
+
 export const Weekday = {
     MONDAY: 'monday',
     TUESDAY: 'tuesday',
@@ -3179,6 +3214,76 @@ export type UpdateThawRemindersResponses = {
 };
 
 export type UpdateThawRemindersResponse = UpdateThawRemindersResponses[keyof UpdateThawRemindersResponses];
+
+export type GetFreezerRemindersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/freezer-reminders';
+};
+
+export type GetFreezerRemindersErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetFreezerRemindersError = GetFreezerRemindersErrors[keyof GetFreezerRemindersErrors];
+
+export type GetFreezerRemindersResponses = {
+    /**
+     * The preference
+     */
+    200: FreezerReminders;
+};
+
+export type GetFreezerRemindersResponse = GetFreezerRemindersResponses[keyof GetFreezerRemindersResponses];
+
+export type UpdateFreezerRemindersData = {
+    body: FreezerRemindersInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/freezer-reminders';
+};
+
+export type UpdateFreezerRemindersErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateFreezerRemindersError = UpdateFreezerRemindersErrors[keyof UpdateFreezerRemindersErrors];
+
+export type UpdateFreezerRemindersResponses = {
+    /**
+     * The saved preference
+     */
+    200: FreezerReminders;
+};
+
+export type UpdateFreezerRemindersResponse = UpdateFreezerRemindersResponses[keyof UpdateFreezerRemindersResponses];
 
 export type GetSettingsData = {
     body?: never;
