@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { sendTestPushMutation } from '@/api/generated/@tanstack/react-query.gen'
 import { createPushSubscription } from '@/api/generated/sdk.gen'
+import { FreezerReminders } from './FreezerReminders'
 import {
   getPushSupport,
   hasDeviceSubscription,
@@ -40,7 +41,7 @@ export function PushPanel({
     queryFn: hasDeviceSubscription,
     enabled: deviceOn === undefined && support === 'supported'
   })
-  const showThaw = deviceOn ?? device.data === true
+  const showReminders = deviceOn ?? device.data === true
   const subscribe = useMutation({
     mutationFn: async () => {
       const body = await subscribeToPush(vapidPublicKey)
@@ -87,7 +88,12 @@ export function PushPanel({
         </>
       )}
 
-      {showThaw ? <ThawReminders /> : null}
+      {showReminders ? (
+        <div className="my-4 grid gap-4">
+          <ThawReminders />
+          <FreezerReminders />
+        </div>
+      ) : null}
 
       <p>
         <button
