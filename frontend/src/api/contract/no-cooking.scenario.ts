@@ -360,6 +360,208 @@ behaviour('Days without cooking', () => {
   )
 
   scenario(
+    'a side that needs cooking says what can replace it, and each choice solves it (#415)',
+    async (household) => {
+      const {
+        today,
+        tomorrow,
+        ingredients,
+        recipes,
+        main,
+        side,
+        addEvent,
+        planned
+      } = await warmingUp(household)
+      await main('Jerk Pork', [
+        side('Tomatsallad', false),
+        side('Mos'),
+        side('Coleslaw'),
+        {
+          kind: 'ingredient',
+          ingredientId: ingredients.Gurka,
+          always: false,
+          amount: 300
+        }
+      ])
+      await addEvent({
+        kind: 'needLeftovers',
+        date: tomorrow,
+        source: {
+          from: 'day',
+          date: today
+        }
+      })
+      const plan = await planned()
+      const recipe = (name: string, leftovers?: boolean) => ({
+        kind: 'recipe',
+        recipeId: recipes[name],
+        ...(leftovers === undefined
+          ? {}
+          : {
+              leftovers
+            })
+      })
+      const cucumber = {
+        kind: 'ingredient',
+        ingredientId: ingredients.Gurka,
+        leftovers: false
+      }
+      const setSides = async (sides: unknown[]) => {
+        const answer = await household.send(
+          'PUT',
+          `/api/v1/plans/${plan.id}/days/${tomorrow}/sides`,
+          {
+            sides
+          }
+        )
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200)
+        return answer.body.days[1]
+      }
+      const flagged = (day: {
+        brokenRules: {
+          sides: unknown[]
+        }[]
+      }) => day.brokenRules.flatMap((rule) => rule.sides)
+
+      const alone = await setSides([
+        recipe('Mos', false)
+      ])
+      const besideVaried = await setSides([
+        recipe('Mos', false),
+        recipe('Tomatsallad', false)
+      ])
+
+      // The always served first. Coleslaw takes 15 minutes, and today makes it.
+      expect(flagged(alone)).toEqual([
+        {
+          recipeId: recipes.Mos,
+          cookingMinutes: 30,
+          replacements: [
+            recipe('Coleslaw', true),
+            recipe('Tomatsallad', false),
+            cucumber
+          ],
+          canBeLeftovers: true
+        }
+      ])
+      // A dinner has one varied side at most.
+      expect(flagged(besideVaried)).toMatchObject([
+        {
+          replacements: [
+            recipe('Coleslaw', true)
+          ]
+        }
+      ])
+      for (const choice of [
+        recipe('Coleslaw', true),
+        recipe('Tomatsallad', false),
+        cucumber,
+        recipe('Mos', true)
+      ]) {
+        const day = await setSides([
+          choice
+        ])
+        expect(day.dinner.sides).toMatchObject([
+          choice
+        ])
+        expect(day.brokenRules).toEqual([])
+      }
+    }
+  )
+
+  scenario(
+    'each day says where its dinner can move, and every other move is refused (#415)',
+    async (household) => {
+      const { today, tomorrow, recipes, main, addEvent } =
+        await warmingUp(household)
+      const third = plusDays(today, 2)
+      const fourth = plusDays(today, 3)
+      await main('Gryta', [], {
+        leftoverFriendly: false
+      })
+      await main('Smörgåsar', [], {
+        cookingMinutes: 0,
+        leftoverFriendly: false
+      })
+      await addEvent({
+        kind: 'noDinner',
+        date: third
+      })
+      const draft = await household.send('POST', '/api/v1/plans', {
+        firstDay: today,
+        lastDay: fourth,
+        keepLaterDinners: true
+      })
+      expect(draft.status, JSON.stringify(draft.body)).toBe(201)
+      const path = `/api/v1/plans/${draft.body.id}`
+      const place = async (date: string, name: string) => {
+        const answer = await household.send(
+          'PUT',
+          `${path}/days/${date}/dinner`,
+          {
+            recipeId: recipes[name]
+          }
+        )
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200)
+        return answer.body
+      }
+      const swap = (from: string, to: string) =>
+        household.send('POST', `${path}/swap`, {
+          from,
+          to
+        })
+      const datesOf = (plan: {
+        days: {
+          swapDates: string[]
+        }[]
+      }) => plan.days.map((day) => day.swapDates)
+
+      await place(today, 'Gryta')
+      await place(tomorrow, 'Smörgåsar')
+      const full = await place(fourth, 'Gryta')
+      const emptied = await household.send(
+        'DELETE',
+        `${path}/days/${today}/dinner`
+      )
+
+      // Gryta can't come to the day without cooking, in either direction.
+      expect(datesOf(full)).toEqual([
+        [
+          fourth
+        ],
+        [],
+        [],
+        [
+          today
+        ]
+      ])
+      expect(emptied.status, JSON.stringify(emptied.body)).toBe(200)
+      expect(datesOf(emptied.body)).toEqual([
+        [],
+        [
+          today
+        ],
+        [],
+        [
+          today
+        ]
+      ])
+      const dates: string[] = emptied.body.days.map(
+        (day: { date: string }) => day.date
+      )
+      for (const [index, from] of dates.entries()) {
+        for (const to of dates) {
+          if (datesOf(emptied.body)[index].includes(to)) continue
+          expect((await swap(from, to)).status, `${from} to ${to}`).toBe(422)
+        }
+      }
+      const moved = await swap(tomorrow, today)
+      expect(moved.status, JSON.stringify(moved.body)).toBe(200)
+      expect(moved.body.days[0].dinner.recipeId).toBe(recipes.Smörgåsar)
+    }
+  )
+
+  scenario(
     'a recipe that needs cooking can’t be placed on the day',
     async (household) => {
       const { tomorrow, recipes, main, planned } = await warmingUp(household)

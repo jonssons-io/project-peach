@@ -92,12 +92,26 @@ const plan: Plan = {
   keepLaterDinners: null,
   keepHandAddedDinners: null,
   days: [
-    day('2026-12-19', REC_FLASKFILE),
-    day('2026-12-20', null),
-    day('2026-12-21', REC_FLASKFILE, {
-      brokenRules
+    // What the backend answers (#415), not what the app would work out: 22 Dec
+    // can't move to 21 Dec, which nothing else here explains.
+    day('2026-12-19', REC_FLASKFILE, {
+      swapDates: []
     }),
-    day('2026-12-22', REC_KOTTFARSSAS),
+    day('2026-12-20', null, {
+      swapDates: []
+    }),
+    day('2026-12-21', REC_FLASKFILE, {
+      brokenRules,
+      swapDates: [
+        '2026-12-20'
+      ]
+    }),
+    day('2026-12-22', REC_KOTTFARSSAS, {
+      swapDates: [
+        '2026-12-20',
+        '2026-12-23'
+      ]
+    }),
     {
       ...day('2026-12-23', REC_KOTTFARSSAS),
       dinner: {
@@ -189,9 +203,9 @@ const openMenu = (date: string) =>
   )
 
 describe('PlanWeeks editing (#67)', () => {
-  it('lets only cooking days from today be moved', () => {
+  it('lets only days with somewhere to go be moved', () => {
     renderPlan()
-    // Not the past day, the empty day or the leftovers day.
+    // Not those with an empty list, or an answer without one.
     expect(
       screen
         .getAllByRole('button', {
@@ -419,7 +433,7 @@ describe('PlanWeeks editing (#67)', () => {
     ).toHaveLength(1)
   })
 
-  it('moves a dinner from its menu to a cooking or empty day', () => {
+  it('moves a dinner from its menu to the days the backend lists (#415)', () => {
     const { onSwap } = renderPlan()
     openMenu('2026-12-22')
     fireEvent.keyDown(
@@ -436,10 +450,9 @@ describe('PlanWeeks editing (#67)', () => {
       .filter((item) =>
         plan.days.some((d) => item.textContent?.startsWith(dayText(d.date)))
       )
-    // Not the past day or the leftovers day.
     expect(targets.map((item) => item.textContent)).toEqual([
       dayText('2026-12-20') + tk('planWeeks.menu.emptyDay'),
-      `${dayText('2026-12-21')}Fläskfilé med gräddsås`
+      `${dayText('2026-12-23')}Köttfärssås`
     ])
     fireEvent.click(targets[0])
     expect(onSwap).toHaveBeenCalledWith('2026-12-22', '2026-12-20')

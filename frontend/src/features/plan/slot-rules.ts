@@ -1,4 +1,4 @@
-import type { NoCookingRule } from '@/api/generated/types.gen'
+import type { NoCookingRule, NoCookingSide } from '@/api/generated/types.gen'
 import type { Ingredient, ProteinFamily } from '@/features/ingredients/api'
 import type { Recipe } from '@/features/recipes/api'
 import { WEEKDAYS } from '@/features/settings/settings'
@@ -37,8 +37,8 @@ export function needsCookingLines(
   rule: NoCookingRule,
   recipes: Recipe[] = []
 ): {
-  /** The side recipe, or none for the main. */
-  sideId?: string
+  /** The side, as the rule has it, or none for the main. */
+  side?: NoCookingSide
   text: string
 }[] {
   return [
@@ -51,13 +51,13 @@ export function needsCookingLines(
             })
           }
         ]),
-    ...rule.sides.map(({ recipeId, cookingMinutes }) => ({
-      sideId: recipeId,
+    ...rule.sides.map((side) => ({
+      side,
       text: t('plan.slotRules.sideNeedsCooking', {
         side:
-          recipes.find((r) => r.id === recipeId)?.name ??
+          recipes.find((r) => r.id === side.recipeId)?.name ??
           t('planWeeks.unknownSide'),
-        minutes: cookingMinutes
+        minutes: side.cookingMinutes
       })
     }))
   ]
