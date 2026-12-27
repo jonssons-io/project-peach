@@ -6,7 +6,7 @@ the month gives, the household is looked at once: one of the ingredients with so
 no recipe at all is picked at random, and pushed to the members who haven't switched it off.
 
 A run for a household (`prepare`, then `deliver`; app/calendar_worker.py) claims the month by inserting its row
-(040-freezer-reminders), which only one caller can. The claim is committed before anything is sent, so a household gets
+(041-freezer-reminders), which only one caller can. The claim is committed before anything is sent, so a household gets
 at most one push a month, whatever else runs at the same time or after a restart. A crash between the claim and the
 push loses that push. The month is claimed also when there is nothing to suggest or nobody to send to, so nothing that
 turns up later that weekend is sent, and the household is not looked at again.

@@ -674,7 +674,7 @@ class ThawReminder(Base):
 
 
 class FreezerReminderPreference(Base):
-    """Whether a user gets the monthly freezer reminder (040-freezer-reminders). No row means on."""
+    """Whether a user gets the monthly freezer reminder (041-freezer-reminders). No row means on."""
 
     __tablename__ = "freezer_reminder_preferences"
 
@@ -684,7 +684,7 @@ class FreezerReminderPreference(Base):
 
 
 class FreezerReminder(Base):
-    """A month a household's freezer reminder is taken care of (040-freezer-reminders). Whoever inserts it sends it."""
+    """A month a household's freezer reminder is taken care of (041-freezer-reminders). Whoever inserts it sends it."""
 
     __tablename__ = "freezer_reminders"
 

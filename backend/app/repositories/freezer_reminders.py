@@ -1,4 +1,4 @@
-"""Freezer reminder repository — the preference per user, and the months taken care of (040-freezer-reminders)."""
+"""Freezer reminder repository — the preference per user, and the months taken care of (041-freezer-reminders)."""
 
 from __future__ import annotations
 
