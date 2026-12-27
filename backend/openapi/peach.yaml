@@ -2216,7 +2216,7 @@ components:
           $ref: '#/components/schemas/SideLeftovers'
         needsCooking:
           $ref: '#/components/schemas/SideNeedsCooking'
-      required: [kind, ingredientId, always, amount, leftovers]
+      required: [kind, ingredientId, always, amount, leftovers, needsCooking]
 
     PlanRecipeSide:
       type: object
@@ -2243,7 +2243,7 @@ components:
           $ref: '#/components/schemas/SideLeftovers'
         needsCooking:
           $ref: '#/components/schemas/SideNeedsCooking'
-      required: [kind, recipeId, always, servings, leftovers]
+      required: [kind, recipeId, always, servings, leftovers, needsCooking]
 
     SideLeftovers:
       type: boolean
@@ -2262,8 +2262,7 @@ components:
         (*What needs cooking*) in `Plan`, and every planned dinner has it, not only on days with a `noCooking` event.
 
 
-        Read-only: worked out from the side recipe as it is now on every read, always present in an answer, and ignored
-        if sent. It becomes required once the app reads it (#407).
+        Read-only: worked out from the side recipe as it is now on every read, and ignored if sent.
       examples: [true]
 
     PlanExtra:
