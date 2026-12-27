@@ -496,8 +496,9 @@ components:
 
 
         *When.* The first Saturday of the month, at a minute from 10:00 up to 16:00 Europe/Stockholm. The minute is the
-        household's own and differs from month to month. If the backend was down then, the push is sent when it's up
-        again, until the end of that Sunday. After that the month is skipped.
+        household's own and differs from month to month. If the backend was down then, the push is sent late, when it's
+        up again, but only between 10:00 and 20:00 that Saturday or Sunday, never at night. From 20:00 on the Sunday
+        the month is skipped.
 
 
         *Once a month.* A household is looked at once a month, when its minute comes, and gets at most one push for
