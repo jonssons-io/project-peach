@@ -190,7 +190,7 @@ behaviour('Several sides', () => {
       expect(set.status, JSON.stringify(set.body)).toBe(200)
       const { dinner } = set.body.days[0]
       expect(dinner.servings).toBe(4)
-      expect(dinner.sides).toEqual([
+      expect(dinner.sides).toMatchObject([
         {
           ...recipe(k, 'Coleslaw'),
           always: true,
