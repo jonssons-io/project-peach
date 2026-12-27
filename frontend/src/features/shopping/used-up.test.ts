@@ -418,7 +418,8 @@ describe('a plain side without an amount', () => {
     ingredientId: ING_BROCCOLI,
     always: true,
     amount: null,
-    leftovers: false
+    leftovers: false,
+    needsCooking: false
   }
   const recipe = (id: string): Recipe => ({
     unused: false,

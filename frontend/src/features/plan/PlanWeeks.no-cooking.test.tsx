@@ -85,10 +85,7 @@ const dinner = (
   fromFreezer: [],
   packs: [],
   // As the backend says it (#413): Mos has to be cooked, Sallad doesn't.
-  sides: sides.map((side) => ({
-    ...planSide(side, servings, 4),
-    needsCooking: side === mos
-  })),
+  sides: sides.map((side) => planSide(side, servings, 4, side === mos)),
   extra: null
 })
 const noCooking: PlanEvent = {

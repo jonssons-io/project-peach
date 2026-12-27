@@ -79,16 +79,15 @@ const rostad: PreferredSide = {
 }
 
 /** The side on a dinner for 4 of a recipe for 4, made that day. */
-const served = (side: PreferredSide) => ({
-  ...planSide(
+const served = (side: PreferredSide) =>
+  planSide(
     side,
     {
       servings: 4
     },
-    4
-  ),
-  needsCooking: side.kind === 'recipe'
-})
+    4,
+    side.kind === 'recipe'
+  )
 
 const day = (
   date: string,
@@ -464,7 +463,10 @@ describe('PlanWeeks sides (#73)', () => {
       ])
     })
 
-    /** The leftovers day when the backend says this about the side recipe. */
+    /**
+     * The leftovers day when the backend says this about the side recipe, or
+     * nothing, as one from before #413 did.
+     */
     const renderSaying = (needsCooking: boolean | undefined) => {
       const answered = leftoverPlan(false)
       renderPlan({
@@ -480,7 +482,7 @@ describe('PlanWeeks sides (#73)', () => {
                       side.kind === 'recipe'
                         ? {
                             ...side,
-                            needsCooking
+                            needsCooking: needsCooking as boolean
                           }
                         : side
                     )

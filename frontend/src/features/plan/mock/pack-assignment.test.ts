@@ -137,7 +137,8 @@ describe('assignPacks (#69 mock)', () => {
               ingredientId: ING_BACON,
               always: true,
               amount: 140,
-              leftovers: false
+              leftovers: false,
+              needsCooking: false
             }
           ])
         ])

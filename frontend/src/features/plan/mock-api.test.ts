@@ -142,10 +142,8 @@ describe('sides (#73)', () => {
     amount: 300
   }
   /** The plain side as a dinner for the default servings answers it. */
-  const served = (side: PreferredSide) => ({
-    ...planSide(side, base[0], settings.defaultServings),
-    needsCooking: false
-  })
+  const served = (side: PreferredSide) =>
+    planSide(side, base[0], settings.defaultServings, false)
   const always = (side: PreferredSide): PreferredSide => ({
     ...side,
     always: true
@@ -1354,7 +1352,8 @@ describe('createPlanMockHandler', () => {
                   sides: [
                     {
                       ...broccoli,
-                      leftovers: false
+                      leftovers: false,
+                      needsCooking: false
                     }
                   ],
                   extra: null
