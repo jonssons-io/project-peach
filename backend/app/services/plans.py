@@ -1999,7 +1999,7 @@ class PlanService:
     ) -> None:
         """Put a locked main on a day, at the day's own servings (its more-servings event's, or the default) and with
         new sides, clearing the day's flag and its emptied-by-hand mark. The dinner gets a fresh proposal for its
-        extra and its servings from the pack (`settle`); the extra of the dinner the day had is gone, so a leftovers
+        extra, which follows the pack (`settle`); the extra of the dinner the day had is gone, so a leftovers
         day it fed is proposed again, unless the new extra reuses it, and its planned box is dropped. The caller holds
         `lock_plans`.
 
@@ -2114,7 +2114,7 @@ class PlanService:
         }  # `free` has no events, so these are the weekdays' limits
         as_candidate = _candidate(recipe, {})
         return settle(
-            # A hand-added dinner has no extra: nothing eats from it and no box is made, so a surplus is its own.
+            # A hand-added dinner has no extra: nothing eats from it and no box is made for a surplus.
             leftover_friendly=recipe.leftover_friendly and plan.status != HAND,
             freezable=recipe.freezable,
             own=day_rules.servings or settings.default_servings,

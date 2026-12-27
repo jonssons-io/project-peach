@@ -1,8 +1,9 @@
-"""Extra servings: where a cooking day's extra goes, and how its servings follow a pack (#70). Plain code, no I/O.
+"""Extra servings: where a cooking day's extra goes, and how it follows a pack (#70). Plain code, no I/O.
 
 A dinner can cook more than it eats: for a leftovers day within the fridge window after it, or as a box for the freezer.
-A pack can also give it more or fewer servings than it needs. `settle` works both out for one dinner, the same way
-wherever a dinner is placed: when the planner proposes a day, and for a re-roll and a picked recipe.
+A pack can also give more or fewer servings than the dinner needs: that changes its extra, never its own servings
+(#406). `settle` works both out for one dinner, the same way wherever a dinner is placed: when the planner proposes a
+day, and for a re-roll and a picked recipe.
 """
 
 from __future__ import annotations
@@ -38,9 +39,9 @@ NO_EXTRA = Extra()
 class Settled:
     """A dinner's servings once its extra and its pack are settled.
 
-    `own` is its own servings, smaller than asked when a small pack cut into them. `extra` is where its extra goes.
-    `before` is the servings the packs were chosen for: own, the leftovers days of events and the extra, before the
-    pack adjusted them. `stranded` says an oversized pack left servings with nowhere to go, so they became `own`.
+    `own` is its own servings, always the ones asked for. `extra` is where its extra goes. `before` is the servings the
+    packs were chosen for: own, the leftovers days of events and the extra, before the pack adjusted the extra.
+    `stranded` says an oversized pack has a surplus with nowhere to go: no servings are planned for it.
     """
 
     own: int
@@ -74,9 +75,9 @@ def settle(
     at `servings`, when that differs beyond the pack tolerance, and otherwise None.
 
     A bigger pack's surplus goes to the extra. With no extra, a leftover-friendly recipe gets a leftovers day, or
-    the freezer when it is freezable, and otherwise (not leftover friendly) the surplus is the dinner's own servings
-    (`stranded`): a recipe that isn't leftover friendly sends nothing to the freezer either. A smaller pack's
-    shortfall comes off the extra first, then off the dinner's own servings, never below 1.
+    the freezer when it is freezable, and otherwise the surplus has nowhere to go (`stranded`): a recipe that isn't
+    leftover friendly sends nothing to the freezer either. A smaller pack's shortfall comes off the extra, and what is
+    left of it is bought. A pack never changes the dinner's own servings (#406).
 
     `feeds` is a day without cooking (#343) that can eat this dinner's leftovers, with that day's servings. It gets them
     before anything else, whatever `make_leftovers` says, and a small pack never takes from it.
@@ -106,12 +107,10 @@ def settle(
             case _ if fixed == 0 and leftover_friendly and freezable:
                 choice = Extra(FREEZER, min(MEAL_MAX, surplus))
             case _:
-                return Settled(own + surplus, choice, before, stranded=True)
+                return Settled(own, choice, before, stranded=True)
         return Settled(own, choice, before)
-    short = before - pack
-    cut = min(short, choice.servings - needed)
-    short -= cut
+    cut = min(before - pack, choice.servings - needed)
     choice = replace(choice, servings=choice.servings - cut)
     if choice.servings == 0:
         choice = NO_EXTRA
-    return Settled(max(1, own - short), choice, before)
+    return Settled(own, choice, before)
