@@ -329,6 +329,11 @@ class SideRecipes:
             return True
         return self.minutes.get(side.recipe_id, 0) <= max_minutes
 
+    def needs_cooking(self, side: PreferredSideFields) -> bool:
+        """Whether a day that makes the side itself has to cook it: a side recipe with a cooking time above 0. The one
+        definition of it, for the days without cooking (#343) and for what the plan answers (#413)."""
+        return not self.within(side, 0)
+
     def slowest(self, sides: Iterable[PreferredSideFields]) -> tuple[UUID, int] | None:
         """The side recipe among these that takes longest, and its minutes: the first when several take as long. None
         when there is no side recipe."""
@@ -371,8 +376,8 @@ class SideRecipes:
         varied = _varied(recipe)
         # One that was taken off the recipe is gone from the day too.
         on_recipe = {side.side for side in recipe.sides}
-        cooked = [side for side in made if side in on_recipe and not self.within(side, 0)]
-        return all(side in varied for side in cooked) and (not cooked or any(self.within(side, 0) for side in varied))
+        cooked = [side for side in made if side in on_recipe and self.needs_cooking(side)]
+        return all(side in varied for side in cooked) and (not cooked or not all(map(self.needs_cooking, varied)))
 
     def fit_without_cooking(
         self,
@@ -554,7 +559,7 @@ def broken_by_cooking(
     sides = tuple(
         (side.recipe_id, side_recipes.minutes[side.recipe_id])
         for side in made
-        if isinstance(side, RecipeSideFields) and not side_recipes.within(side, 0)
+        if isinstance(side, RecipeSideFields) and side_recipes.needs_cooking(side)
     )
     return (NoCookingReason(main_minutes or None, sides),) if main_minutes or sides else ()
 
