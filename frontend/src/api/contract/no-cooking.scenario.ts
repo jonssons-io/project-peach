@@ -205,6 +205,66 @@ behaviour('Days without cooking', () => {
   )
 
   scenario(
+    'a dinner says which of its sides the day has to cook (#413)',
+    async (household) => {
+      const { today, ingredients, recipes, main, side, planned } =
+        await warmingUp(household)
+      await main('Gryta', [
+        side('Coleslaw'),
+        side('Tomatsallad'),
+        {
+          kind: 'ingredient',
+          ingredientId: ingredients.Gurka,
+          always: true,
+          amount: 300
+        }
+      ])
+      const needsCooking = (day: {
+        dinner: {
+          sides: {
+            needsCooking: boolean
+          }[]
+        }
+      }) => day.dinner.sides.map((s) => s.needsCooking)
+
+      const plan = await planned()
+      const path = `/api/v1/recipes/${recipes.Tomatsallad}`
+      const salad = (await household.send('GET', path)).body
+      const saved = await household.send('PUT', path, {
+        ...salad,
+        cookingMinutes: 10
+      })
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+      const after = await household.send('GET', '/api/v1/plans/current')
+
+      // Coleslaw takes 15 minutes, and the second day eats it as leftovers.
+      expect(plan.days[1].dinner.leftoversOf).toBe(today)
+      expect(needsCooking(plan.days[0])).toEqual([
+        true,
+        false,
+        false
+      ])
+      expect(needsCooking(plan.days[1])).toEqual([
+        false,
+        false,
+        false
+      ])
+      // It follows the recipe as it is now.
+      expect(after.status, JSON.stringify(after.body)).toBe(200)
+      expect(needsCooking(after.body.active.days[0])).toEqual([
+        true,
+        true,
+        false
+      ])
+      expect(needsCooking(after.body.active.days[1])).toEqual([
+        false,
+        true,
+        false
+      ])
+    }
+  )
+
+  scenario(
     'the varied side is one that needs no cooking',
     async (household) => {
       const { today, main, side, planned } = await warmingUp(household)

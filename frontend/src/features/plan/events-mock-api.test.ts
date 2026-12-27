@@ -190,7 +190,8 @@ describe('generateDays with events', () => {
           recipeId: REC_ROSTAD_BROCCOLI,
           always: true,
           servings: 8,
-          leftovers: false
+          leftovers: false,
+          needsCooking: true
         }
       ],
       // Leftover friendly, with "always make leftovers" off (#71).
@@ -227,7 +228,10 @@ describe('generateDays with events', () => {
     const main = seedRecipes().find((r) => r.id === cooked?.recipeId)
     if (!main) throw new Error('no recipe')
     const servedAt = (servings: number) =>
-      main.sides.map((side) => planSide(side, main, servings))
+      main.sides.map((side) => ({
+        ...planSide(side, main, servings),
+        needsCooking: side.kind === 'recipe'
+      }))
     expect(days[1].dinner).toEqual({
       recipeId: cooked?.recipeId,
       recipeName: cooked?.recipeName,
@@ -305,7 +309,8 @@ describe('generateDays with events', () => {
           ingredientId: ING_BROCCOLI,
           always: true,
           amount: 500,
-          leftovers: false
+          leftovers: false,
+          needsCooking: false
         }
       ],
       extra: null
