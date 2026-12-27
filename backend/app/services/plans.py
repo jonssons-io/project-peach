@@ -12,8 +12,6 @@ from random import Random
 from types import MappingProxyType
 from uuid import UUID
 
-from fastapi import HTTPException
-
 from app.generated.models import (
     CurrentPlans,
     FreezerMode,
@@ -62,6 +60,22 @@ from app.repositories.protocols import (
     StoredRecipe,
     StoredSettings,
     WeekdayTimeReason,
+)
+from app.services.by_hand import (
+    NOT_COOKING_DAY,
+    NOT_COOKING_ITS_OWN,
+    PAST_DAY,
+    Refusal,
+    SideChoice,
+    SwapDays,
+    WaysOut,
+    needs_cooking_refusal,
+    past_day_refusal,
+    same_day_refusal,
+    sides_refusal,
+    starts_as_leftovers,
+    swap_dates,
+    ways_out,
 )
 from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, unprocessable
@@ -114,6 +128,7 @@ from app.services.planner import (
     broken_by_cooking,
     broken_by_sides,
     broken_rules,
+    can_arrive,
     can_have,
     days_of,
     eating_sides,
@@ -149,21 +164,12 @@ MAX_LIST_DAYS = 100
 
 NOT_FOUND = "Plan not found."
 DAY_NOT_FOUND = "The plan has no day {day}: it runs from {first_day} to {last_day}."
-PAST_DAY = "{day} is before today ({today}). Days before today can't change."
 NO_DINNER = "{day} has no dinner, so it has no side."
 NOT_A_SIDE = "side is not one of the preferred sides of {recipe}."
-SIDES_NOT_A_SIDE = "sides[{index}] is not one of the sides of {recipe}."
-SIDES_TWICE = "sides[{index}] is already in the list. Each side is listed once."
-SIDES_NOT_LEFTOVERS = "sides[{index}] can't be eaten as leftovers on {day}: no cooking day makes it for that day."
-SIDES_SEVERAL_VARIED = "A dinner has at most one varied side (one with always false on the recipe)."
 NOT_A_MAIN = "recipeId is not one of the household's main recipes."
 RANGE_ORDER = "to is before from."
 RANGE_TOO_LONG = "The range is at most {limit} days, from and to counted."
-NOT_COOKING_DAY = "{day} has a no dinner or need leftovers event, so its dinner changes only through that event."
 BAD_PROTEIN = "protein is an ingredient's id, none or unclaimed."
-NOT_A_PLAN_DAY = "{day} is not a day of the plan: it runs from {first_day} to {last_day}."
-SAME_DAY = "from and to are the same day."
-NOT_COOKING_ITS_OWN = "{day} doesn't cook a recipe of its own, so it has no dinner to move."
 NO_PASSING_RECIPE = "No other main recipe passes every rule of {day}."
 NO_EXTRA_TO_PLACE = (
     "{day} has no extra servings to place: its recipe isn't leftover friendly, and nothing eats from it."
@@ -173,12 +179,12 @@ EXTRA_DAY_OUT_OF_REACH = "{chosen} isn't a day of the plan 1 or 2 days after {da
 EXTRA_DAY_HAS_EVENT = "{chosen} has an event, so it can't eat leftovers the planner makes."
 EXTRA_DAY_EATS_OTHERS = "{chosen} already eats another day's leftovers."
 EXTRA_DAY_IS_A_SOURCE = "{chosen} is the cooking day of leftovers days, so it can't eat leftovers itself."
-NEEDS_COOKING = "{recipe} can't be placed on {day}: the day has a no cooking event, and {what}."
 WITHOUT_PROTEIN = "none"
 UNCLAIMED = "unclaimed"
 
 
-def _slot_rule(reason: SlotReason) -> dict:
+def _slot_rule(reason: SlotReason, solved: Mapping[UUID, WaysOut] = MappingProxyType({})) -> dict:
+    """A rule as the API shows it. `solved` is the ways out for each side recipe that `NoCookingReason` names."""
     match reason:
         case LimitedTimeReason(max_minutes=minutes):
             return {"rule": "limitedTime", "maxMinutes": minutes}
@@ -188,9 +194,8 @@ def _slot_rule(reason: SlotReason) -> dict:
             return {
                 "rule": "noCooking",
                 "mainCookingMinutes": minutes,
-                # TODO(#414): what can replace each side, and whether it can be leftovers.
                 "sides": [
-                    {"recipeId": recipe_id, "cookingMinutes": side, "replacements": [], "canBeLeftovers": False}
+                    {"recipeId": recipe_id, "cookingMinutes": side, **_ways_out_json(solved.get(recipe_id, WaysOut()))}
                     for recipe_id, side in sides
                 ],
             }
@@ -232,6 +237,13 @@ def _side_key_json(side: PreferredSideFields) -> dict:
             return {"kind": "recipe", "recipeId": recipe_id}
 
 
+def _ways_out_json(ways: WaysOut) -> dict:
+    return {
+        "replacements": [{**_side_key_json(side.side), "leftovers": side.leftovers} for side in ways.replacements],
+        "canBeLeftovers": ways.can_be_leftovers,
+    }
+
+
 def _sides_json(
     recipe: StoredRecipe | None,
     sides: Sequence[DaySide],
@@ -267,7 +279,7 @@ def _side_fields(side: IngredientSideChoice | RecipeSideChoice) -> PreferredSide
             return RecipeSideFields(recipe_id=side.recipe_id)
 
 
-def _candidate_rule(reason: CandidateReason) -> dict:
+def _candidate_rule(reason: CandidateReason, solved: Mapping[UUID, WaysOut] = MappingProxyType({})) -> dict:
     match reason:
         case MissingTagReason(tag=tag):
             return {"rule": "missingTag", "tag": tag}
@@ -276,7 +288,7 @@ def _candidate_rule(reason: CandidateReason) -> dict:
         case SideTimeReason(time=time, recipe_id=recipe_id, cooking_minutes=minutes):
             return {**_slot_rule(time), "side": {"recipeId": recipe_id, "cookingMinutes": minutes}}
         case _:
-            return _slot_rule(reason)
+            return _slot_rule(reason, solved)
 
 
 def _rules(settings: StoredSettings) -> Rules:
@@ -328,6 +340,7 @@ def to_model(
     eating: Mapping[date, Eating] | None = None,
     eaters: Sequence[Eating] = (),
     recipes: Mapping[UUID, StoredRecipe] = MappingProxyType({}),
+    today: date | None = None,
 ) -> Plan:
     """The plan as the API shows it. The day's events decide what each day is, as the plan is read (see `PlanDinner`): a
     no-dinner day has none, a leftovers day eats what its cooking day in this plan, or in `others` (`_outside_days`),
@@ -340,7 +353,10 @@ def to_model(
     day cooks. `broken` holds the rules each day breaks (`PlanService._broken`), and `packs` the freezer packs each day
     takes (`PlanService._assignment`). `recipes` holds the household's recipes: they say what a day makes of its sides
     and which of those it cooks, and the leftover friendly ones' dinners show an extra, `none` when nothing extra is
-    cooked."""
+    cooked.
+
+    `today` is for what the household can change with `setPlanDaySides` and `swapPlanDays` (#414), or None for the
+    hand-added days, which those can't reach: they list nothing."""
     broken = broken or {}
     packs = packs or {}
     by_day: dict[date, dict[str, StoredEvent]] = defaultdict(dict)
@@ -385,6 +401,7 @@ def to_model(
         elif day.dinner.recipe_id in recipes and recipes[day.dinner.recipe_id].leftover_friendly:
             dinner["extra"] = {"use": NO_USE, "servings": 0, "date": None}
     side_recipes = SideRecipes.of(recipes.values())
+    solved: dict[date, dict[UUID, WaysOut]] = defaultdict(dict)
     for day in plan.days:
         dinner = dinners[day.day]
         if dinner is None:
@@ -398,7 +415,25 @@ def to_model(
                 day.dinner,
                 [meal for meal in eating_here if meal.cooking_day is not None and meal.cooking_day.day == day.day],
             )
-        dinner.update(_sides_json(recipes.get(dinner["recipeId"]), sides, servings, side_recipes))
+        recipe = recipes.get(dinner["recipeId"])
+        dinner.update(_sides_json(recipe, sides, servings, side_recipes))
+        if today is None or recipe is None:
+            continue
+        cooked = () if eaten is None else eaten.cooked
+        for reason in broken.get(day.day, ()):
+            if isinstance(reason, NoCookingReason):
+                for recipe_id, _ in reason.sides:
+                    side = RecipeSideFields(recipe_id=recipe_id)
+                    solved[day.day][recipe_id] = ways_out(day.day, side, recipe, sides, cooked, side_recipes, today)
+    swaps: Mapping[date, Sequence[date]] = {}
+    if today is not None:
+        mains = {day.dinner.recipe_id for day in plan.days if day.dinner is not None} & recipes.keys()
+        swaps = swap_dates(
+            plan.days,
+            SwapDays(plan.first_day, plan.last_day, by_day, today),
+            {recipe_id: _candidate(recipes[recipe_id], {}) for recipe_id in mains},
+            side_recipes,
+        )
 
     return Plan.model_validate(
         {
@@ -415,8 +450,8 @@ def to_model(
                     "noSuitableOption": None
                     if day.no_suitable_option is None or by_day[day.day].keys() & NOT_COOKING
                     else {"reasons": [_slot_rule(reason) for reason in day.no_suitable_option]},
-                    "brokenRules": [_candidate_rule(reason) for reason in broken.get(day.day, ())],
-                    "swapDates": [],  # TODO(#414): the days this one can be swapped with.
+                    "brokenRules": [_candidate_rule(reason, solved[day.day]) for reason in broken.get(day.day, ())],
+                    "swapDates": swaps.get(day.day, ()),
                 }
                 for day in plan.days
             ],
@@ -752,12 +787,10 @@ class _Freezer:
         return {**fixed, **assigned}, left, whole
 
 
-def _needs_cooking(recipe: StoredRecipe, day: date) -> HTTPException:
-    """422 for a recipe that a day without cooking can't have (#343)."""
-    what = "it takes time to cook" if recipe.cooking_minutes else "a side of it needs cooking"
-    return unprocessable(
-        NEEDS_COOKING.format(recipe=recipe.name, day=day.isoformat(), what=what), code=ProblemCode.NEEDS_COOKING
-    )
+def _accept(refusal: Refusal | None) -> None:
+    """422 for a change that is refused (app/services/by_hand.py)."""
+    if refusal is not None:
+        raise unprocessable(refusal.detail, code=refusal.code)
 
 
 class PlanService:
@@ -812,8 +845,10 @@ class PlanService:
         draft = await self._plans.find_current(household.id, DRAFT, today)
         assigned = await self._assignment(household.id, today) if active or draft else {}
         return CurrentPlans(
-            active=None if active is None else await self._model(household.id, active, assigned),
-            draft=None if draft is None else await self._model(household.id, draft, assigned, active=active),
+            active=None if active is None else await self._model(household.id, active, assigned, today=today),
+            draft=(
+                None if draft is None else await self._model(household.id, draft, assigned, active=active, today=today)
+            ),
         )
 
     async def suggest_length(self, household: Household) -> PlanLengthSuggestion:
@@ -1414,7 +1449,8 @@ class PlanService:
         if not day_rules.no_cooking:
             return tuple(sides)
         main = _candidate(recipe, {})
-        if recipe.cooking_minutes > 0 or not (chosen or side_recipes.without_cooking(main, sides)):
+        kept = chosen and recipe.cooking_minutes == 0
+        if not kept and not can_arrive(main, sides, side_recipes, no_cooking=True):
             return None
         found = varied_without_cooking(main, [DaySide(side) for side in sides], side_recipes)
         if found is None:
@@ -1454,12 +1490,14 @@ class PlanService:
         assigned: Mapping[tuple[UUID, date], Sequence[Taken]] | None = None,
         *,
         active: StoredPlan | None | _Unread = _UNREAD,
+        today: date | None = None,
     ) -> Plan:
         """The plan as the API shows it. `assigned` is the packs of every dinner (`_assignment`), and `active` the
-        active plan (None for none), each worked out here when the caller has not."""
+        active plan (None for none), each worked out here when the caller has not, as `today` is."""
+        today = today or await self._plans.today()
         events = await self._events.list_between(household_id, plan.first_day, plan.last_day)
         if assigned is None:
-            assigned = await self._assignment(household_id, await self._plans.today())
+            assigned = await self._assignment(household_id, today)
         packs = {day: taken for (plan_id, day), taken in assigned.items() if plan_id == plan.id}
         eaters: list[Eating] = []
         if plan.status == HAND:
@@ -1471,7 +1509,16 @@ class PlanService:
         recipes = {recipe.id: recipe for recipe in await self._recipes.list_for_household(household_id)}
         shown = replace(plan, status=ACTIVE) if plan.status == HAND else plan
         broken = await self._broken(household_id, plan, events, eating)
-        return to_model(shown, events, broken, packs, eating=eating, eaters=eaters, recipes=recipes)
+        return to_model(
+            shown,
+            events,
+            broken,
+            packs,
+            eating=eating,
+            eaters=eaters,
+            recipes=recipes,
+            today=None if plan.status == HAND else today,
+        )
 
     async def _days_outside(
         self, household_id: str, plan: StoredPlan, active: StoredPlan | None | _Unread = _UNREAD
@@ -1730,39 +1777,21 @@ class PlanService:
         a freezer day they are sides of the recipe it eats, and each keeps being leftovers or made that day unless the
         body says which."""
 
-        def checked(recipe: StoredRecipe, current: Collection[PreferredSideFields]) -> list[PreferredSideFields]:
-            sides = [_side_fields(side) for side in body.sides]
-            on_recipe = {side.side: side for side in recipe.sides}
-            for index, side in enumerate(sides):
-                if side not in on_recipe:
-                    raise unprocessable(SIDES_NOT_A_SIDE.format(index=index, recipe=recipe.name))
-                if side in sides[:index]:
-                    raise unprocessable(SIDES_TWICE.format(index=index))
-            varied = [side for side in sides if not on_recipe[side].always]
-            if len(varied) > 1 and not set(varied) <= set(current):
-                raise unprocessable(SIDES_SEVERAL_VARIED)
-            return sides
-
-        def as_leftovers(index: int) -> HTTPException:
-            return unprocessable(SIDES_NOT_LEFTOVERS.format(index=index, day=day.isoformat()))
+        sent = [SideChoice(_side_fields(side), side.leftovers) for side in body.sides]
 
         def chosen(recipe: StoredRecipe, current: Sequence[PreferredSideFields]) -> list[PreferredSideFields]:
-            sides = checked(recipe, current)
-            for index, side in enumerate(body.sides):
-                if side.leftovers:
-                    raise as_leftovers(index)
-            return sides
+            _accept(sides_refusal(day, recipe, sent, current))
+            return [choice.side for choice in sent]
 
         def on_eating(recipe: StoredRecipe, eating: Eating, side_recipes: SideRecipes) -> list[DaySide]:
             has = {side.side: side.leftovers for side in eating.sides}
+            _accept(sides_refusal(day, recipe, sent, has, eating.cooked))
             sides: list[DaySide] = []
-            for index, (side, sent) in enumerate(zip(checked(recipe, has), body.sides, strict=True)):
-                leftovers = sent.leftovers
-                if leftovers and side not in eating.cooked:
-                    raise as_leftovers(index)
+            for choice in sent:
+                leftovers = choice.leftovers
                 if leftovers is None:
-                    leftovers = has.get(side, side in eating.cooked and side_recipes.is_friendly(side))
-                sides.append(DaySide(side, leftovers))
+                    leftovers = has.get(choice.side, starts_as_leftovers(choice.side, eating.cooked, side_recipes))
+                sides.append(DaySide(choice.side, leftovers))
             # A side eaten as leftovers that the cooking day doesn't have now isn't shown, so the body can't name it. It
             # stays, to come back with the cooking day's, unless the body gives the day another varied side.
             always = {side.side for side in recipe.sides if side.always}
@@ -1798,8 +1827,7 @@ class PlanService:
         today = await self._plans.today()
         await self._lock(household.id)
         plan, planned = await self._plan_day(household, plan_id, day)
-        if day < today:
-            raise unprocessable(PAST_DAY.format(day=day.isoformat(), today=today.isoformat()))
+        _accept(past_day_refusal(day, today))
         events = await self._events.list_between(household.id, plan.first_day, plan.last_day)
         eating = eating_days(plan.days, events, await self._days_outside(household.id, plan)).get(day)
         if eating is not None:
@@ -2025,7 +2053,7 @@ class PlanService:
         if recipe is None:
             raise AssertionError("The recipe is gone, although it was locked.")
         if not can_have(_candidate(recipe, {}), day_rules, SideRecipes.of(stored)):
-            raise _needs_cooking(recipe, day)
+            _accept(needs_cooking_refusal(recipe.name, recipe.cooking_minutes, day))
         await self._place_day(household, plan, day_rules, settings, recipe, stored)
 
     async def _place(
@@ -2613,7 +2641,7 @@ class PlanService:
                 if not days:
                     continue
                 plan = replace(plan, days=days, first_day=days[0].day, last_day=days[-1].day)
-            for planned in (await self._model(household.id, plan, assigned)).days:
+            for planned in (await self._model(household.id, plan, assigned, today=today)).days:
                 if since <= planned.date <= until:
                     listed.setdefault(planned.date, planned)
         return [listed[day] for day in sorted(listed)]
@@ -2644,26 +2672,18 @@ class PlanService:
         The plan is read again once they are locked, since a recipe deleted meanwhile has emptied its days.
         """
         first, second = body.from_, body.to
-        if first == second:
-            raise unprocessable(SAME_DAY)
+        _accept(same_day_refusal(first, second))
         today = await self._plans.today()
         await self._lock(household.id)
         plan = await self._plans.get(household.id, plan_id)
         if plan is None:
             raise not_found(NOT_FOUND)
-        for day in (first, second):
-            if not plan.first_day <= day <= plan.last_day:
-                raise unprocessable(
-                    NOT_A_PLAN_DAY.format(
-                        day=day.isoformat(), first_day=plan.first_day.isoformat(), last_day=plan.last_day.isoformat()
-                    )
-                )
-            if day < today:
-                raise unprocessable(PAST_DAY.format(day=day.isoformat(), today=today.isoformat()))
         events = await self._events.list_between(household.id, min(first, second), max(first, second))
-        for day in (first, second):
-            if any(event.day == day and event.kind in NOT_COOKING for event in events):
-                raise unprocessable(NOT_COOKING_DAY.format(day=day.isoformat()))
+        kinds: dict[date, set[str]] = defaultdict(set)
+        for event in events:
+            kinds[event.day].add(event.kind)
+        swap = SwapDays(plan.first_day, plan.last_day, kinds, today)
+        _accept(swap.refusal(first, second))
 
         for day in (first, second):
             dinner = _day(plan, day).dinner
@@ -2677,9 +2697,16 @@ class PlanService:
         plan = await self._plans.get(household.id, plan_id)
         if plan is None:
             raise AssertionError("The plan is gone, although the household's plans were locked.")
-        moving, other = _day(plan, first).dinner, _day(plan, second).dinner
-        if moving is None or moving.recipe_id is None:
-            raise unprocessable(NOT_COOKING_ITS_OWN.format(day=first.isoformat()))
+        moving, other = (
+            None if dinner is None else replace(dinner, sides=sides.get(day, ()))
+            for day, dinner in ((day, _day(plan, day).dinner) for day in (first, second))
+        )
+        stored = await self._recipes.list_for_household(household.id)
+        side_recipes = SideRecipes.of(stored)
+        candidates = {recipe.id: _candidate(recipe, {}) for recipe in stored}
+        _accept(swap.dinners_refusal(first, second, moving, other, candidates, side_recipes))
+        if moving is None:
+            raise AssertionError("A day without a dinner was accepted as the day a dinner moves from.")
         # A leftovers day keeps its cooking day's date, so a date that has one decides its extra: a dinner arriving
         # there loses its own freezer extra. Otherwise the extra (freezer or none) goes with the dinner.
         with_leftovers = {day.leftovers_of for day in plan.days if day.leftovers_of is not None}
@@ -2688,24 +2715,22 @@ class PlanService:
             extra = None if day in with_leftovers else dinner.extra_freezer_servings
             return replace(dinner, extra_freezer_servings=extra, sides_for_freezer=False)
 
-        moving = replace(moving, sides=sides.get(first, ()))
         settings = await self._settings.get(household.id) or DEFAULT_SETTINGS
         first_rules, second_rules = event_rules([first, second], _rules(settings), events)
-        stored = await self._recipes.list_for_household(household.id)
 
         def fitted(dinner: PlanDinnerFields, day_rules: DayRules) -> PlanDinnerFields:
-            """The dinner as the day can have it: 422 when it needs cooking on a day without cooking (#343)."""
+            """The dinner with the sides it has on the day, which can have it (`dinners_refusal`)."""
             recipe = next((recipe for recipe in stored if recipe.id == dinner.recipe_id), None)
             if recipe is None:
                 return dinner
-            chosen = self._sides_for(day_rules, recipe, dinner.sides, SideRecipes.of(stored), plan.days, stored)
+            chosen = self._sides_for(day_rules, recipe, dinner.sides, side_recipes, plan.days, stored)
             if chosen is None:
-                raise _needs_cooking(recipe, day_rules.day)
+                raise AssertionError("The day can't have the dinner, although the swap was accepted.")
             return replace(dinner, sides=chosen)
 
         moving = fitted(moving, second_rules)
         if other is not None and other.recipe_id is not None:
-            other = fitted(replace(other, sides=sides.get(second, ())), first_rules)
+            other = fitted(other, first_rules)
             days = [
                 PlanDayFields(day=first, dinner=arriving(replace(other, servings=moving.servings), first)),
                 PlanDayFields(day=second, dinner=arriving(replace(moving, servings=other.servings), second)),
