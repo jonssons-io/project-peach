@@ -17,6 +17,7 @@ from app.repositories.deps import (
     get_event_repository,
     get_freezer_meal_repository,
     get_freezer_pack_repository,
+    get_freezer_reminder_repository,
     get_household_repository,
     get_ingredient_repository,
     get_join_link_repository,
@@ -34,12 +35,14 @@ from app.repositories.deps import (
 from app.repositories.events import EventRepository
 from app.repositories.freezer_meals import FreezerMealRepository
 from app.repositories.freezer_packs import FreezerPackRepository
+from app.repositories.freezer_reminders import FreezerReminderRepository
 from app.repositories.ingredients import IngredientRepository
 from app.repositories.plans import PlanRepository
 from app.repositories.protocols import (
     EventRepositoryProtocol,
     FreezerMealRepositoryProtocol,
     FreezerPackRepositoryProtocol,
+    FreezerReminderRepositoryProtocol,
     HouseholdRepositoryProtocol,
     IngredientRepositoryProtocol,
     JoinLinkRepositoryProtocol,
@@ -65,6 +68,7 @@ from app.services.clerk_webhooks import ClerkWebhookService
 from app.services.events import EventService
 from app.services.freezer_meals import FreezerMealService
 from app.services.freezer_packs import FreezerPackService
+from app.services.freezer_reminders import FreezerPreferenceService, FreezerReminderService
 from app.services.household import HouseholdService
 from app.services.ingredient_lines import IngredientLineService
 from app.services.ingredients import IngredientService
@@ -221,9 +225,10 @@ def get_protein_family_service(
 def get_freezer_pack_service(
     freezer_pack_repo: Annotated[FreezerPackRepositoryProtocol, Depends(get_freezer_pack_repository)],
     ingredient_repo: Annotated[IngredientRepositoryProtocol, Depends(get_ingredient_repository)],
+    recipe_repo: Annotated[RecipeRepositoryProtocol, Depends(get_recipe_repository)],
 ) -> FreezerPackService:
     """Return FreezerPackService with its repositories bound to the request session."""
-    return FreezerPackService(freezer_pack_repo, ingredient_repo)
+    return FreezerPackService(freezer_pack_repo, ingredient_repo, recipe_repo)
 
 
 def get_recipe_service(
@@ -316,6 +321,13 @@ def get_thaw_preference_service(
     return ThawPreferenceService(thaw_repo)
 
 
+def get_freezer_preference_service(
+    freezer_reminder_repo: Annotated[FreezerReminderRepositoryProtocol, Depends(get_freezer_reminder_repository)],
+) -> FreezerPreferenceService:
+    """Return FreezerPreferenceService with its repository bound to the request session."""
+    return FreezerPreferenceService(freezer_reminder_repo)
+
+
 def plan_service_for(session: AsyncSession) -> PlanService:
     """A PlanService on its own session, for the workers (app/calendar_worker.py). Not a FastAPI dependency."""
     return PlanService(
@@ -346,6 +358,19 @@ def thaw_reminder_service_for(session: AsyncSession) -> ThawReminderService:
         plans,
         recipe_repo,
         ingredient_repo,
+        get_clerk_client(),
+        get_push_sender(),
+    )
+
+
+def freezer_reminder_service_for(session: AsyncSession) -> FreezerReminderService:
+    """The freezer reminder worker's service, on its own session (app/calendar_worker.py). Not a FastAPI dependency."""
+    return FreezerReminderService(
+        FreezerReminderRepository(session),
+        PushSubscriptionRepository(session),
+        FreezerPackRepository(session),
+        RecipeRepository(session),
+        IngredientRepository(session),
         get_clerk_client(),
         get_push_sender(),
     )

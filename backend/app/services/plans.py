@@ -133,7 +133,7 @@ from app.services.ready_meals import ReadyStock
 from app.services.recipes import main_protein
 from app.services.settings import DEFAULT_SETTINGS
 from app.services.shopping import ShoppingService
-from app.services.shopping_build import PlanSpan, Wanted, build_wanted, dinner_lines
+from app.services.shopping_build import NewPack, PlanSpan, Wanted, build_wanted, dinner_lines
 from app.services.shopping_leftovers import Standing, unused_bought, unused_ingredients
 from app.services.sides import DinnerSide, MadeSide, dinner_parts, rounded, served, side_amount, side_servings
 from app.weekdays import WEEKDAYS
@@ -1488,13 +1488,16 @@ class PlanService:
         recipes = {recipe.id: recipe for recipe in await self._recipes.list_for_household(household_id)}
         return _Freezer(modes=modes, stock=stock_of(packs), recipes=recipes, held=held)
 
-    async def _claims(self, household_id: str, today: date, statuses: Sequence[str] = PLAN_STATUSES) -> list[_Claim]:
+    async def _claims(
+        self, household_id: str, today: date, statuses: Sequence[str] = PLAN_STATUSES, *, since: date | None = None
+    ) -> list[_Claim]:
         """The dinners that claim packs, in date order: the cooking days from today on of the draft, the active plan
         and the hand-added days. Where the draft shares a date with the active plan only the draft's day claims, since
         confirming it replaces the active plan's; and the active plan's days after the draft stop claiming when the
         draft deletes them (`keep_later_dinners`). A hand-added day is replaced only inside the draft's period, and
         never by `keep_later_dinners`. A leftovers day adds its servings to its cooking day in either plan, and to the
-        sides it eats as leftovers, and like a freezer day it claims for the sides it makes itself."""
+        sides it eats as leftovers, and like a freezer day it claims for the sides it makes itself. With `since`, the
+        days from then on, for what the passed days needed."""
         plans: list[tuple[StoredPlan, list[PlanDayFields]]] = []
         replaced: list[tuple[date, date]] = []
         replaced_hand: list[tuple[date, date]] = []
@@ -1541,7 +1544,7 @@ class PlanService:
         claims = [
             claim
             for (plan, days), meals, eating_from in zip(plans, eating, eaters, strict=True)
-            for claim in _claims_of(plan, days, events, eaten, meals, eating_from, today)
+            for claim in _claims_of(plan, days, events, eaten, meals, eating_from, since or today)
         ]
         return sorted(claims, key=lambda claim: claim.day)
 
@@ -2196,8 +2199,10 @@ class PlanService:
     async def watched[T](self, household_id: str, edit: Callable[[], Awaitable[T]]) -> tuple[T, UnusedBought | None]:
         """Run `edit`, a change to the active plan's dinners, and say what it left of what was bought (#80). Both
         standings are read under `lock_plans` and the lists' locks, in the transaction of the edit, which rebuilds the
-        lists itself (`_hold`), so a read after the answer shows them."""
+        lists itself (`_hold`), so a read after the answer shows them. They are rebuilt before it too: just after
+        midnight, or with a pack just added, what was eaten or frozen would count as left over by the edit (#395)."""
         await self._plans.lock_plans(household_id)
+        await self._rebuild_shopping(household_id)
         before = await self._standing(household_id)
         result = await edit()
         if before is None:
@@ -2217,13 +2222,21 @@ class PlanService:
         """The shopping lists the household should have and what each holds (#76). The dinners are the confirmed ones
         from today on (`cooking_dinners`: the active plan's and the hand-added ones, so hand-added days count with or
         without an active plan), at the servings they are cooked at, and the packs are the ones `PlanDinner.packs`
-        shows."""
+        shows. A draft takes nothing from them: it holds no pack until it is confirmed. The days before today come
+        along as `past`, for a list that has not stored what its days need (#395); they cost no query."""
         today = await self._plans.today()
         active = await self._plans.find_current(household_id, ACTIVE, today)
-        dinners = await self.cooking_dinners(household_id, today)
-        if active is None and not dinners:
+        dinners = await self._claims(household_id, today, CONFIRMED_STATUSES, since=date.min)
+        coming = [dinner for dinner in dinners if dinner.day >= today]
+        if active is None and not coming:
             return Wanted((), {})
-        packs = await self._assignment(household_id, today)
+        stored = await self._packs.list_for_household(household_id)
+        freezer = await self._freezer(household_id, stored)
+        packs = freezer.assign(coming)[0] if freezer.stock else {}
+        # What a dinner claims and hasn't deducted yet isn't free.
+        claimed: dict[UUID, int] = defaultdict(int)
+        for pack in (pack for taken in packs.values() for pack in taken if not pack.deducted):
+            claimed[pack.pack_id] += pack.amount
         settings = await self._settings.get(household_id) or DEFAULT_SETTINGS
         recipes = {recipe.id: recipe for recipe in await self._recipes.list_for_household(household_id)}
         ingredients = {i.id: i for i in await self._ingredients.list_for_household(household_id)}
@@ -2236,11 +2249,20 @@ class PlanService:
             today=today,
             big_weekday=WEEKDAYS.index(settings.big_shopping_day),
             weekly_weekday=WEEKDAYS.index(settings.weekly_shopping_day),
+            new_packs={
+                pack.id: NewPack(pack.ingredient_id, pack.size, pack.counted, pack.left - claimed[pack.id])
+                for pack in stored
+                if pack.size > pack.counted
+            },
         )
 
     async def _rebuild_shopping(self, household_id: str) -> None:
         if self._shopping_lists is not None:
-            await self._shopping_lists.sync(household_id, await self.shopping_wanted(household_id))
+            wanted = await self.shopping_wanted(household_id)
+            await self._shopping_lists.sync(household_id, wanted)
+            # The new packs have used up what was bought, in this transaction, and never do again.
+            if wanted.counted:
+                await self._packs.set_counted(household_id, wanted.counted)
 
     async def _hold(self, household_id: str) -> bool:
         """Make the stash and the shopping lists match the active plan: first the sides of the days that eat leftovers

@@ -195,6 +195,8 @@ class FreezerPack(Base):
     added_on: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    # How much of the size the shopping lists have compared with what was bought; 040-shopping-used-up.
+    counted: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
 
 
 class FreezerPackDeduction(Base):
@@ -247,10 +249,12 @@ class ShoppingList(Base):
     first_day: Mapped[date] = mapped_column(Date, nullable=False)  # the first dinner day the list buys for
     last_day: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    # What each day needed at the last rebuild; NULL for a list from before 040-shopping-used-up.
+    needs: Mapped[dict[str, dict[str, str]] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
 
 
 class ShoppingItem(Base):
-    """A row of a shopping list (032-shopping-lists). What it shows is planned + adjust - settled."""
+    """A row of a shopping list (032-shopping-lists). What it shows is planned + adjust + used - settled."""
 
     __tablename__ = "shopping_items"
     __table_args__ = (
@@ -284,6 +288,8 @@ class ShoppingItem(Base):
     # The part of `settled` that was bought (basket at finish), not found at home; 033-changes-after-shopping.
     bought: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, server_default=text("0"))
     previously_bought: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # What is gone of it: eaten, or in the freezer as a pack; 040-shopping-used-up.
+    used: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, server_default=text("0"))
 
 
 class ShoppingShopper(Base):
@@ -489,7 +495,7 @@ class PlanDay(Base):
     One day of a plan (014-plans). Its dinner is recipe_id, recipe_name and servings, or all null for no dinner. A
     leftovers day from an earlier day has servings only: its own, which the day it eats from is cooked bigger by.
     recipe_id alone is null on a past day whose recipe was deleted (ON DELETE SET NULL (recipe_id)). Its sides are
-    PlanDaySide rows; the table's own side columns (016-plan-day-sides) are no longer used.
+    PlanDaySide rows.
     """
 
     __tablename__ = "plan_days"
@@ -671,3 +677,23 @@ class ThawReminder(Base):
     moment: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class FreezerReminderPreference(Base):
+    """Whether a user gets the monthly freezer reminder (041-freezer-reminders). No row means on."""
+
+    __tablename__ = "freezer_reminder_preferences"
+
+    user_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class FreezerReminder(Base):
+    """A month a household's freezer reminder is taken care of (041-freezer-reminders). Whoever inserts it sends it."""
+
+    __tablename__ = "freezer_reminders"
+
+    household_id: Mapped[str] = mapped_column(Text, ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
+    month: Mapped[date] = mapped_column(Date, primary_key=True)  # its first day
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

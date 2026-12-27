@@ -204,8 +204,11 @@ type EventMockOptions = {
   recipes: () => Recipe[]
   /** The freezer's ready-made meals, for leftovers from it. */
   meals?: () => FreezerMeal[]
-  /** Called with the dates an event change touches, to re-propose them. */
-  onChange?: (dates: string[]) => void
+  /**
+   * Called with the dates an event change touches and the events as they were
+   * before it, so the plan's days can follow (#379).
+   */
+  onChange?: (dates: string[], before: PlanEvent[]) => void
   /** Events to start with, e.g. in tests. */
   events?: PlanEvent[]
 }
@@ -297,15 +300,21 @@ export function createEventMockHandler({
         if (blocked) {
           return problem(409, 'Conflict', blocked.detail, blocked.code)
         }
+        const before = [
+          ...events
+        ]
         const event = {
           ...clean(body),
           // The contract's ids are UUIDs (#310).
           id: crypto.randomUUID()
         } as PlanEvent
         events.push(event)
-        onChange([
-          event.date
-        ])
+        onChange(
+          [
+            event.date
+          ],
+          before
+        )
         // The mock doesn't work out what a change leaves of the shopping
         // (#80), so `unusedBought` is always null.
         return Response.json(
@@ -347,13 +356,19 @@ export function createEventMockHandler({
         ...clean(body),
         id: current.id
       } as PlanEvent
+      const before = [
+        ...events
+      ]
       events[index] = event
-      onChange([
-        ...new Set([
-          current.date,
-          event.date
-        ])
-      ])
+      onChange(
+        [
+          ...new Set([
+            current.date,
+            event.date
+          ])
+        ],
+        before
+      )
       return Response.json({
         ...event,
         unusedBought: null
@@ -364,10 +379,16 @@ export function createEventMockHandler({
       if (current.date < today()) {
         return problem(422, 'Unprocessable Entity', 'the event is in the past')
       }
+      const before = [
+        ...events
+      ]
       events.splice(index, 1)
-      onChange([
-        current.date
-      ])
+      onChange(
+        [
+          current.date
+        ],
+        before
+      )
       return Response.json({
         unusedBought: null
       } satisfies UnusedBoughtAnswer)
@@ -385,6 +406,9 @@ export function createEventMockHandler({
      */
     dropMeals(ids: string[]) {
       const dates: string[] = []
+      const before = [
+        ...events
+      ]
       for (let i = events.length - 1; i >= 0; i--) {
         const event = events[i]
         if (event.kind !== 'needLeftovers' || event.source.from !== 'freezer') {
@@ -403,7 +427,7 @@ export function createEventMockHandler({
             }
           }
       }
-      if (dates.length > 0) onChange(dates)
+      if (dates.length > 0) onChange(dates, before)
     },
     /** The day an event reserved the freezer meal for, or null. */
     plannedFor: (mealId: string): string | null =>

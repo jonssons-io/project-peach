@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="040-shopping-used-up" author="project-peach">
+        <comment>
+            Issue #395: what was bought or found at home stops counting once it is eaten or in the freezer.
+
+            shopping_items.used is the part of `settled` that is gone from the kitchen: a dinner that has passed ate it,
+            or it was put in the freezer and counts as a pack. A row shows planned + adjust + used - settled. `settled`
+            and `bought` stay as the history they were (a list is finished when some row has settled above 0).
+
+            shopping_lists.needs is what each day needed of each ingredient at the last rebuild, less what the freezer
+            covered: {"INGREDIENT_ID": {"2026-12-27": "200"}}, with ":side" after the id for a plain side without an
+            amount, and the amounts as exact fractions ("400/3"). When a day has passed, the next rebuild adds what it
+            needed to `used` and writes the days that are left, so each day counts once. NULL is a list from before
+            this changeset: its first rebuild works its passed days out from the plan.
+
+            freezer_packs.counted is how much of the pack's size a rebuild has already compared with what was bought,
+            so that a pack uses up bought food once. A pack from before this changeset counts as new only when
+            something of its ingredient was bought or found at home on a list that was made before the pack was added,
+            with a shopping day no later than that. Any other pack was there before the shop, and is marked as counted.
+
+            Only adds columns, all with defaults, so an API from before this change runs on it unchanged.
+        </comment>
+        <sql>
+            ALTER TABLE shopping_items ADD COLUMN used NUMERIC(14, 4) NOT NULL DEFAULT 0 CHECK (used >= 0);
+            ALTER TABLE shopping_lists ADD COLUMN needs JSONB;
+            ALTER TABLE freezer_packs ADD COLUMN counted INTEGER NOT NULL DEFAULT 0 CHECK (counted >= 0);
+            UPDATE freezer_packs p SET counted = p.size
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM shopping_items i
+                JOIN shopping_lists l ON l.household_id = i.household_id AND l.id = i.list_id
+                WHERE i.household_id = p.household_id AND i.ingredient_id = p.ingredient_id
+                    AND i.settled &gt; 0 AND l.created_at &lt;= p.created_at
+                    AND l.shopping_day &lt;= p.added_on
+            );
+        </sql>
+    </changeSet>
+</databaseChangeLog>

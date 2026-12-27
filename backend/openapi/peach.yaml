@@ -79,7 +79,9 @@ tags:
       Web push. Devices register their push subscription, and the backend sends notifications to them. The backend
       also sends thaw reminders from a background job, to the members who haven't switched them off
       (`getThawReminders`, `updateThawReminders`). Their rules, text and what they leave out are in the description of
-      the `ThawRemindersInput` schema.
+      the `ThawRemindersInput` schema. Once a month it also sends a freezer reminder, about an ingredient in the
+      freezer that no recipe uses (`getFreezerReminders`, `updateFreezerReminders`), described in
+      `FreezerRemindersInput`.
   - name: Settings
     description: The household's global settings, which the planner uses.
   - name: Ingredients
@@ -475,6 +477,74 @@ components:
       allOf:
         - $ref: '#/components/schemas/ThawRemindersInput'
 
+    FreezerRemindersInput:
+      type: object
+      description: >-
+        The body of `updateFreezerReminders`: whether the caller gets the monthly freezer reminder push.
+
+
+        **Freezer reminders.** Once a month the household gets a push about **one** ingredient in its freezer that
+        isn't in any of its recipes, since the planner never uses it. The backend sends it from a background job, and
+        no call is needed for it.
+
+
+        *What it's about.* One ingredient, picked at random among those with something left of a pack in the freezer
+        (a group in `listFreezerPacks`; a pack the active plan holds all of doesn't count) that no recipe has: its
+        `unused` isn't null and has no `sides`. An ingredient that is only in a side recipe counts as used here, also
+        when no main has that side. Ready-made meals are not included. It's worked out when the push is sent, from
+        the recipes and packs as they are then. The same ingredient can come again another month.
+
+
+        *When.* The first Saturday of the month, at a minute from 10:00 up to 16:00 Europe/Stockholm. The minute is the
+        household's own and differs from month to month. If the backend was down then, the push is sent late, when it's
+        up again, but only from 10:00 up to 20:00 that Saturday or Sunday: nothing is sent from 20:00 on or during the
+        night. A month not sent by 20:00 on the Sunday is skipped.
+
+
+        *Once a month.* A household is looked at once a month, when its minute comes, and gets at most one push for
+        it, also if the backend restarts or two workers run at once. If there is nothing to suggest then, or nobody
+        to send it to, nothing is sent that month, also if that changes later the same weekend.
+
+
+        *Who gets it.* Every member of the household with `enabled` true (the default) who has at least one subscribed
+        device, on all their devices in the household. All get the same ingredient and text. A device whose push
+        service answers 404 or 410 is deleted from the subscriptions. The push has normal urgency, and the push
+        service may hold it for a day for a device that is offline.
+
+
+        *What it says.* The push's JSON is `{title, body, url}`, like every push. The text is Swedish and decided by the
+        backend, one of these picked at random:
+
+
+        - `Vi hittade högrev i frysen` / `Men inget av era recept använder högrev. Dags att lägga till ett?`
+
+        - `Dags för högrev?` / `Det finns högrev i frysen, men inte i något av era recept. Lägg till ett, så kan vi
+        planera in middagen.`
+
+        - `Vad gör man med högrev?` / `I frysen sedan juli, men inte med i något av era recept. Har ni någon idé?`
+
+
+        The name is written in lower case, except a word with two capitals in a row (`BBQ-sås`), as in thaw reminders.
+        The month is that of the `addedOn` of the ingredient's oldest pack with something left. The year is added when
+        that is twelve months ago or more (`sedan juli 2025`), and the text with the month isn't used for a pack added
+        in the month the push is sent.
+
+
+        *What it opens.* `url` is `/freezer?ingredient=<ingredientId>`. The ingredient, or its packs, can be gone when
+        the push is tapped.
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the caller gets the monthly freezer reminder on all their devices. Default true.
+          examples: [true]
+      required: [enabled]
+
+    FreezerReminders:
+      description: >-
+        The caller's freezer reminder preference, as saved: `enabled` true until the user saves otherwise.
+      allOf:
+        - $ref: '#/components/schemas/FreezerRemindersInput'
+
     # ───────── Settings ─────────
     Weekday:
       type: string
@@ -824,7 +894,7 @@ components:
     IngredientInput:
       type: object
       description: >-
-        The body of create and update: every field of the ingredient except `id`. Update replaces the whole
+        The body of create and update: every field of the ingredient except `id` and `unused`. Update replaces the whole
         ingredient, so every field is sent each time.
 
 
@@ -907,8 +977,45 @@ components:
               format: uuid
               description: Assigned by the backend.
               examples: [9b2e4d1c-7a3f-4e8b-b5c6-0d1f2a3b4c5d]
-          required: [id]
+            unused:
+              description: >-
+                Why the planner never uses the ingredient, or null when it does. Worked out from the household's
+                recipes on every read, always present in an answer (also as null), and ignored if sent.
+              oneOf:
+                - $ref: '#/components/schemas/UnusedIngredient'
+                - type: 'null'
+          required: [id, unused]
         - $ref: '#/components/schemas/IngredientInput'
+
+    UnusedIngredient:
+      type: object
+      description: >-
+        Why the planner never uses an ingredient. An ingredient is used when a main has it in its `lines` or as a
+        plain ingredient among its `sides` (always served or varied, with or without an amount), or when it's in the
+        `lines` of a side recipe that a main has among its `sides`. It is information only: nothing is blocked.
+      properties:
+        sides:
+          type: array
+          description: >-
+            The side recipes that have the ingredient in their lines, all of them `unused`, sorted by name A–Ö.
+            Empty when no recipe has the ingredient.
+          items:
+            $ref: '#/components/schemas/UnusedSide'
+      required: [sides]
+
+    UnusedSide:
+      type: object
+      description: A side recipe that no main has among its `sides`.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: The side recipe.
+        name:
+          type: string
+          description: Its name.
+          examples: [Coleslaw]
+      required: [recipeId, name]
 
     # ───────── Protein families ─────────
     Emoji:
@@ -1027,7 +1134,14 @@ components:
             were added.
           items:
             $ref: '#/components/schemas/FreezerPack'
-      required: [ingredientId, packs]
+        unused:
+          description: >-
+            The same value as `unused` on the group's ingredient: why the planner never uses these packs, or null
+            when it can. Always present in an answer (also as null).
+          oneOf:
+            - $ref: '#/components/schemas/UnusedIngredient'
+            - type: 'null'
+      required: [ingredientId, packs, unused]
 
     # ───────── Recipes ─────────
     RecipeLine:
@@ -1443,8 +1557,8 @@ components:
     RecipeBase:
       type: object
       description: >-
-        What a recipe's body (`RecipeInput`) and its answer (`Recipe`) have in common: every field except `id` and
-        `sides`.
+        What a recipe's body (`RecipeInput`) and its answer (`Recipe`) have in common: every field except `id`,
+        `sides` and `unused`.
       properties:
         name:
           $ref: '#/components/schemas/Name'
@@ -1641,7 +1755,13 @@ components:
               description: >-
                 Whether it is one of the household's favourites, always present in an answer. `false` for a recipe
                 nobody has made a favourite.
-          required: [id, sides, favourite]
+            unused:
+              type: boolean
+              description: >-
+                `true` for a side recipe that no main has among its `sides`, so the planner never uses it. Always
+                `false` for a main. Worked out from the household's recipes on every read, always present in an
+                answer, and ignored if sent.
+          required: [id, sides, favourite, unused]
         - $ref: '#/components/schemas/RecipeBase'
 
     # ───────── Freezer meals ─────────
@@ -3674,7 +3794,8 @@ components:
         warning points at, and a reopened list.
 
         It is `null` when nothing bought is left over, never an object with all four arrays empty. A need is taken down by what the freezer covers
-        (`PlanDinner.packs`) before anything counts as left over.
+        (`PlanDinner.packs`) before anything counts as left over. What is eaten or was put in the freezer is not left
+        over (see **What is used up** in `ShoppingList`).
 
 
         - `droppedDinners`: dinners from today on that the change dropped (replaced, emptied or moved away with
@@ -3820,7 +3941,10 @@ components:
         amount: an item with `amount` null and `unit` null. A list has one such item per ingredient, merged over all
         its dinners, apart from the ingredient's item with an amount, if it has one, and it is never added into a sum
         of real amounts. It is
-        always listed until it is bought (`finishShoppingList`) or found at home (`confirmShoppingInventory`); its
+        always listed until it is bought (`finishShoppingList`) or found at home (`confirmShoppingInventory`), and that
+        covers one side for each dinner that had it then (#395). So a dinner added after the shop lists it again:
+        broccoli bought for Monday's dinner is listed once more when Thursday gets a dinner with broccoli. Swapping
+        Monday's dinner for another one with broccoli doesn't list it, since as many dinners have it as before. Its
         `status` works as for other items, but `atHomeAmount` doesn't apply (`setShoppingItemAtHome` answers `422`).
       properties:
         id:
@@ -3839,7 +3963,8 @@ components:
           type: [number, 'null']
           description: >-
             What is left to buy, in `unit`, not rounded: the need of the list's dinners less what the freezer covers
-            (`PlanDinner.packs`), less what was bought or found at home for good. Above 0 for an item with an amount
+            (`PlanDinner.packs`), less what is still there of what was bought or found at home for good (see **What is
+            used up** in `ShoppingList`). Above 0 for an item with an amount
             (a row with nothing left is not listed). Null for a plain ingredient side without an amount (see above) and for a free-text
             item without an amount.
           examples: [1000]
@@ -3876,7 +4001,8 @@ components:
             as its own row on the target list, whatever that list holds. The household ticks it as at home in the inventory, or sets
             `atHomeAmount`, like any row: confirming the inventory settles it, so it doesn't come back on the next
             rebuild. It can't be deleted (`removeShoppingItem` is for free-text items). The ordinary row of the same
-            ingredient asks for that much less. Dry and frozen goods are never carried this way.
+            ingredient asks for that much less. Goods whose dinner has passed are eaten, and are not carried. Dry and
+            frozen goods are never carried this way.
       required: [id, ingredientId, name, amount, unit, storeCategoryId, status, atHomeAmount, previouslyBought]
 
     ShoppingList:
@@ -3926,7 +4052,8 @@ components:
         below 0. A line has no freezer fields. The lists are rebuilt whenever a day settles, also without a request
         (a pack deleted or added, a plan changed or cleared, a recipe, ingredient or setting edited), so a client
         reads them again now and then, and a rebuild keeps every item's status and at-home amount (cut down to what
-        is left) and never brings back what was bought or found at home for good.
+        is left) and never brings back what was bought or found at home for good while it is still there (see **What is
+        used up**).
 
         **After shopping (#80).** What is bought (`finishShoppingList`) and found at home stays settled, so a change
         to the plan after shopping works on what is left:
@@ -3937,6 +4064,20 @@ components:
           nothing left. What is left of what was bought counts as unused: `UnusedBought` reports it in the answer to
           the change. Fresh goods that a later list needs go on that list as a `previouslyBought` row instead.
         - *A shopped list that a change empties again* comes back as `finished` true.
+        - *What is used up (#395).* What was bought or found at home counts until it is eaten or in the freezer, so it
+          never hides a later need of the same ingredient. *Eaten*: when a day has passed, what its dinner needed from
+          the list, less what the freezer covered, is gone. What was bought goes to the earliest dinner first. 600 g of
+          pasta bought for Monday is used up on Tuesday, and a dinner with 400 g that is added then is listed in full,
+          also when it comes with a draft that is merged into the plan. *In the freezer*: a pack added after the shop
+          uses up, once, what it covers of the dinners' needs and what no dinner takes of it, so food that is bought and
+          then frozen counts only as the pack. If its dinner is dropped, the pack is free again and nothing more is at
+          home. A pack that was there before the shop uses up nothing, a pack made bigger uses up the difference, and a
+          pack removed or made smaller gives nothing back. *Everything else* stays at home for the next need: what was
+          bought for a dinner that is still to come or was dropped, whether or not it is in the freezer.
+          The app can't see the fridge. It lists something the household may still have rather than leave out something
+          it needs, and the inventory ticks it off. One case is left the other way: with 800 g bought and a 600 g pack
+          added, the other 200 g counts as at home, and if that dinner is dropped, it can hide 200 g of a later need.
+          More than the list asked for (a bigger bag of pasta) isn't tracked.
         - *A row that a rebuild removes* answers `404` to a late change for it; the client drops it and reads the
           lists again. A row that was bought or found at home is kept hidden, so it never comes back.
         The rebuild is part of the plan edit: it runs in the same transaction as the change, so `listShoppingLists`
@@ -4438,6 +4579,61 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ThawReminders'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/push/freezer-reminders:
+    get:
+      operationId: getFreezerReminders
+      summary: Get the signed-in user's freezer reminder preference.
+      description: >-
+        Whether the caller gets the monthly push about a freezer ingredient that no recipe uses (see
+        `FreezerRemindersInput`). It belongs to the user and applies to all their devices, and is separate from the
+        thaw reminder preference. A user who never saved it gets `enabled: true`, and reading it writes nothing. Like
+        every `/api/v1` operation it needs an active household (`403` without one), although the preference itself is
+        not the household's.
+      tags: [Push]
+      responses:
+        '200':
+          description: The preference
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreezerReminders'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      operationId: updateFreezerReminders
+      summary: Switch the signed-in user's freezer reminders on or off.
+      description: >-
+        Saves the caller's preference and answers with what was saved. Saving the value that is already saved changes
+        nothing. It takes effect at once, for a reminder not yet sent: a member who switches on after the month's
+        reminder gets the next month's. It does not depend on a device's subscription, so a device can subscribe
+        before or after.
+      tags: [Push]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezerRemindersInput'
+      responses:
+        '200':
+          description: The saved preference
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreezerReminders'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

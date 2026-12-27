@@ -69,7 +69,8 @@ export function slotRuleLabel(
   date: string,
   { ingredients = [], proteinFamilies = [], recipes = [] }: Names = {}
 ): string {
-  // A leftovers or freezer day's own side that takes too long (#341).
+  // A side takes too long: one cooked with the main (#362), or one that a
+  // leftovers or freezer day makes itself (#341).
   if ('side' in rule && rule.side) {
     const { recipeId, cookingMinutes } = rule.side
     return t('plan.slotRules.sideTime', {

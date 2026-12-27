@@ -281,6 +281,41 @@ export type ThawRemindersInput = {
  */
 export type ThawReminders = ThawRemindersInput;
 
+/**
+ * The body of `updateFreezerReminders`: whether the caller gets the monthly freezer reminder push.
+ *
+ * **Freezer reminders.** Once a month the household gets a push about **one** ingredient in its freezer that isn't in any of its recipes, since the planner never uses it. The backend sends it from a background job, and no call is needed for it.
+ *
+ * *What it's about.* One ingredient, picked at random among those with something left of a pack in the freezer (a group in `listFreezerPacks`; a pack the active plan holds all of doesn't count) that no recipe has: its `unused` isn't null and has no `sides`. An ingredient that is only in a side recipe counts as used here, also when no main has that side. Ready-made meals are not included. It's worked out when the push is sent, from the recipes and packs as they are then. The same ingredient can come again another month.
+ *
+ * *When.* The first Saturday of the month, at a minute from 10:00 up to 16:00 Europe/Stockholm. The minute is the household's own and differs from month to month. If the backend was down then, the push is sent late, when it's up again, but only from 10:00 up to 20:00 that Saturday or Sunday: nothing is sent from 20:00 on or during the night. A month not sent by 20:00 on the Sunday is skipped.
+ *
+ * *Once a month.* A household is looked at once a month, when its minute comes, and gets at most one push for it, also if the backend restarts or two workers run at once. If there is nothing to suggest then, or nobody to send it to, nothing is sent that month, also if that changes later the same weekend.
+ *
+ * *Who gets it.* Every member of the household with `enabled` true (the default) who has at least one subscribed device, on all their devices in the household. All get the same ingredient and text. A device whose push service answers 404 or 410 is deleted from the subscriptions. The push has normal urgency, and the push service may hold it for a day for a device that is offline.
+ *
+ * *What it says.* The push's JSON is `{title, body, url}`, like every push. The text is Swedish and decided by the backend, one of these picked at random:
+ *
+ * - `Vi hittade högrev i frysen` / `Men inget av era recept använder högrev. Dags att lägga till ett?`
+ * - `Dags för högrev?` / `Det finns högrev i frysen, men inte i något av era recept. Lägg till ett, så kan vi planera in middagen.`
+ * - `Vad gör man med högrev?` / `I frysen sedan juli, men inte med i något av era recept. Har ni någon idé?`
+ *
+ * The name is written in lower case, except a word with two capitals in a row (`BBQ-sås`), as in thaw reminders. The month is that of the `addedOn` of the ingredient's oldest pack with something left. The year is added when that is twelve months ago or more (`sedan juli 2025`), and the text with the month isn't used for a pack added in the month the push is sent.
+ *
+ * *What it opens.* `url` is `/freezer?ingredient=<ingredientId>`. The ingredient, or its packs, can be gone when the push is tapped.
+ */
+export type FreezerRemindersInput = {
+    /**
+     * Whether the caller gets the monthly freezer reminder on all their devices. Default true.
+     */
+    enabled: boolean;
+};
+
+/**
+ * The caller's freezer reminder preference, as saved: `enabled` true until the user saves otherwise.
+ */
+export type FreezerReminders = FreezerRemindersInput;
+
 export const Weekday = {
     MONDAY: 'monday',
     TUESDAY: 'tuesday',
@@ -569,7 +604,7 @@ export const FreezerMode = { WHOLE_PACK: 'wholePack', LOOSE: 'loose' } as const;
 export type FreezerMode = typeof FreezerMode[keyof typeof FreezerMode];
 
 /**
- * The body of create and update: every field of the ingredient except `id`. Update replaces the whole ingredient, so every field is sent each time.
+ * The body of create and update: every field of the ingredient except `id` and `unused`. Update replaces the whole ingredient, so every field is sent each time.
  *
  * Perishable or freezable, never both: an ingredient is perishable (`fresh`), freezable (`canBeFrozen`) or neither. A body with both true is `422` with `code` `freshAndFreezable`. Of the rules the backend checks rather than the schema, this one comes first, so it is the answer even when the body also breaks a freezer or protein rule, or a `409` rule.
  *
@@ -618,7 +653,35 @@ export type Ingredient = {
      * Assigned by the backend.
      */
     id: string;
+    /**
+     * Why the planner never uses the ingredient, or null when it does. Worked out from the household's recipes on every read, always present in an answer (also as null), and ignored if sent.
+     */
+    unused: UnusedIngredient | null;
 } & IngredientInput;
+
+/**
+ * Why the planner never uses an ingredient. An ingredient is used when a main has it in its `lines` or as a plain ingredient among its `sides` (always served or varied, with or without an amount), or when it's in the `lines` of a side recipe that a main has among its `sides`. It is information only: nothing is blocked.
+ */
+export type UnusedIngredient = {
+    /**
+     * The side recipes that have the ingredient in their lines, all of them `unused`, sorted by name A–Ö. Empty when no recipe has the ingredient.
+     */
+    sides: Array<UnusedSide>;
+};
+
+/**
+ * A side recipe that no main has among its `sides`.
+ */
+export type UnusedSide = {
+    /**
+     * The side recipe.
+     */
+    recipeId: string;
+    /**
+     * Its name.
+     */
+    name: string;
+};
 
 /**
  * Exactly one emoji, including one joined from several code points (🧑‍🍳) or with a skin tone. Leading and trailing whitespace is removed before it is checked and stored. Anything that isn't a single emoji, such as two emojis, text, or a flag made of regional indicators, is `422`. The length limit counts code points.
@@ -693,6 +756,10 @@ export type FreezerPackGroup = {
      * The ingredient's packs, oldest first: by `addedOn`, and packs added the same day in the order they were added.
      */
     packs: Array<FreezerPack>;
+    /**
+     * The same value as `unused` on the group's ingredient: why the planner never uses these packs, or null when it can. Always present in an answer (also as null).
+     */
+    unused: UnusedIngredient | null;
 };
 
 /**
@@ -962,7 +1029,7 @@ export type RecipeSideRef = {
 };
 
 /**
- * What a recipe's body (`RecipeInput`) and its answer (`Recipe`) have in common: every field except `id` and `sides`.
+ * What a recipe's body (`RecipeInput`) and its answer (`Recipe`) have in common: every field except `id`, `sides` and `unused`.
  */
 export type RecipeBase = {
     name: Name;
@@ -1061,6 +1128,10 @@ export type Recipe = {
      * Whether it is one of the household's favourites, always present in an answer. `false` for a recipe nobody has made a favourite.
      */
     favourite: boolean;
+    /**
+     * `true` for a side recipe that no main has among its `sides`, so the planner never uses it. Always `false` for a main. Worked out from the household's recipes on every read, always present in an answer, and ignored if sent.
+     */
+    unused: boolean;
 } & RecipeBase;
 
 /**
@@ -2528,7 +2599,7 @@ export type UnusedBoughtItem = {
  * What a change to the active plan left of the shopping, shown once after the change (nothing is stored, and `getCurrentPlans` doesn't carry it). **Bought** means in the basket when `finishShoppingList` was pressed; what was found at home in the inventory was never bought. Only what this change left over counts, not what earlier changes did. Dishes before today are never listed.
  * **Which answers carry it.** Only the answers of the operations in this contract that change the active plan's dinners or an event (`PlanWithUnusedBought`, `PlanDayWithUnusedBought`, `CurrentPlansWithUnusedBought`, `PlanEventWithUnusedBought`, `UnusedBoughtAnswer`). Deleting a planned recipe and changes to the freezer, to ingredients or to the settings rebuild the lists too, but give no warning.
  * **The lists are ready when it arrives.** The rebuild is part of the change, in the same transaction, so a `listShoppingLists` sent after the answer already shows the rebuilt lists: the `previouslyBought` rows the warning points at, and a reopened list.
- * It is `null` when nothing bought is left over, never an object with all four arrays empty. A need is taken down by what the freezer covers (`PlanDinner.packs`) before anything counts as left over.
+ * It is `null` when nothing bought is left over, never an object with all four arrays empty. A need is taken down by what the freezer covers (`PlanDinner.packs`) before anything counts as left over. What is eaten or was put in the freezer is not left over (see **What is used up** in `ShoppingList`).
  *
  * - `droppedDinners`: dinners from today on that the change dropped (replaced, emptied or moved away with
  * nothing in their place), where something bought for them is now left over.
@@ -2628,7 +2699,10 @@ export type ShoppingItemStatus = typeof ShoppingItemStatus[keyof typeof Shopping
  * amount: an item with `amount` null and `unit` null. A list has one such item per ingredient, merged over all
  * its dinners, apart from the ingredient's item with an amount, if it has one, and it is never added into a sum
  * of real amounts. It is
- * always listed until it is bought (`finishShoppingList`) or found at home (`confirmShoppingInventory`); its
+ * always listed until it is bought (`finishShoppingList`) or found at home (`confirmShoppingInventory`), and that
+ * covers one side for each dinner that had it then (#395). So a dinner added after the shop lists it again:
+ * broccoli bought for Monday's dinner is listed once more when Thursday gets a dinner with broccoli. Swapping
+ * Monday's dinner for another one with broccoli doesn't list it, since as many dinners have it as before. Its
  * `status` works as for other items, but `atHomeAmount` doesn't apply (`setShoppingItemAtHome` answers `422`).
  */
 export type ShoppingItem = {
@@ -2642,7 +2716,7 @@ export type ShoppingItem = {
      */
     name: string;
     /**
-     * What is left to buy, in `unit`, not rounded: the need of the list's dinners less what the freezer covers (`PlanDinner.packs`), less what was bought or found at home for good. Above 0 for an item with an amount (a row with nothing left is not listed). Null for a plain ingredient side without an amount (see above) and for a free-text item without an amount.
+     * What is left to buy, in `unit`, not rounded: the need of the list's dinners less what the freezer covers (`PlanDinner.packs`), less what is still there of what was bought or found at home for good (see **What is used up** in `ShoppingList`). Above 0 for an item with an amount (a row with nothing left is not listed). Null for a plain ingredient side without an amount (see above) and for a free-text item without an amount.
      */
     amount: number | null;
     /**
@@ -2659,7 +2733,7 @@ export type ShoppingItem = {
      */
     atHomeAmount: number | null;
     /**
-     * True for a row of fresh goods that were bought for a dinner and are still at home: the dinner moved to this list's period after the shopping, or a later dinner on this list now needs the same goods (see `UnusedBought`, `mayGoStale`). It is its own row, never merged with an ordinary row of the same ingredient (not by a rebuild and not by `moveShoppingItem` either), and its `amount` is what is still there. `finishShoppingList` settles it like any row that is in the basket: it is bought again, hidden for good, and no rebuild brings it back. `moveShoppingItem` can move it: it keeps its flag and its `id` as its own row on the target list, whatever that list holds. The household ticks it as at home in the inventory, or sets `atHomeAmount`, like any row: confirming the inventory settles it, so it doesn't come back on the next rebuild. It can't be deleted (`removeShoppingItem` is for free-text items). The ordinary row of the same ingredient asks for that much less. Dry and frozen goods are never carried this way.
+     * True for a row of fresh goods that were bought for a dinner and are still at home: the dinner moved to this list's period after the shopping, or a later dinner on this list now needs the same goods (see `UnusedBought`, `mayGoStale`). It is its own row, never merged with an ordinary row of the same ingredient (not by a rebuild and not by `moveShoppingItem` either), and its `amount` is what is still there. `finishShoppingList` settles it like any row that is in the basket: it is bought again, hidden for good, and no rebuild brings it back. `moveShoppingItem` can move it: it keeps its flag and its `id` as its own row on the target list, whatever that list holds. The household ticks it as at home in the inventory, or sets `atHomeAmount`, like any row: confirming the inventory settles it, so it doesn't come back on the next rebuild. It can't be deleted (`removeShoppingItem` is for free-text items). The ordinary row of the same ingredient asks for that much less. Goods whose dinner has passed are eaten, and are not carried. Dry and frozen goods are never carried this way.
      */
     previouslyBought: boolean;
 };
@@ -2709,7 +2783,8 @@ export type ShoppingItem = {
  * below 0. A line has no freezer fields. The lists are rebuilt whenever a day settles, also without a request
  * (a pack deleted or added, a plan changed or cleared, a recipe, ingredient or setting edited), so a client
  * reads them again now and then, and a rebuild keeps every item's status and at-home amount (cut down to what
- * is left) and never brings back what was bought or found at home for good.
+ * is left) and never brings back what was bought or found at home for good while it is still there (see **What is
+ * used up**).
  *
  * **After shopping (#80).** What is bought (`finishShoppingList`) and found at home stays settled, so a change
  * to the plan after shopping works on what is left:
@@ -2720,6 +2795,20 @@ export type ShoppingItem = {
  * nothing left. What is left of what was bought counts as unused: `UnusedBought` reports it in the answer to
  * the change. Fresh goods that a later list needs go on that list as a `previouslyBought` row instead.
  * - *A shopped list that a change empties again* comes back as `finished` true.
+ * - *What is used up (#395).* What was bought or found at home counts until it is eaten or in the freezer, so it
+ * never hides a later need of the same ingredient. *Eaten*: when a day has passed, what its dinner needed from
+ * the list, less what the freezer covered, is gone. What was bought goes to the earliest dinner first. 600 g of
+ * pasta bought for Monday is used up on Tuesday, and a dinner with 400 g that is added then is listed in full,
+ * also when it comes with a draft that is merged into the plan. *In the freezer*: a pack added after the shop
+ * uses up, once, what it covers of the dinners' needs and what no dinner takes of it, so food that is bought and
+ * then frozen counts only as the pack. If its dinner is dropped, the pack is free again and nothing more is at
+ * home. A pack that was there before the shop uses up nothing, a pack made bigger uses up the difference, and a
+ * pack removed or made smaller gives nothing back. *Everything else* stays at home for the next need: what was
+ * bought for a dinner that is still to come or was dropped, whether or not it is in the freezer.
+ * The app can't see the fridge. It lists something the household may still have rather than leave out something
+ * it needs, and the inventory ticks it off. One case is left the other way: with 800 g bought and a 600 g pack
+ * added, the other 200 g counts as at home, and if that dinner is dropped, it can hide 200 g of a later need.
+ * More than the list asked for (a bigger bag of pasta) isn't tracked.
  * - *A row that a rebuild removes* answers `404` to a late change for it; the client drops it and reads the
  * lists again. A row that was bought or found at home is kept hidden, so it never comes back.
  * The rebuild is part of the plan edit: it runs in the same transaction as the change, so `listShoppingLists`
@@ -3105,6 +3194,76 @@ export type UpdateThawRemindersResponses = {
 };
 
 export type UpdateThawRemindersResponse = UpdateThawRemindersResponses[keyof UpdateThawRemindersResponses];
+
+export type GetFreezerRemindersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/freezer-reminders';
+};
+
+export type GetFreezerRemindersErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetFreezerRemindersError = GetFreezerRemindersErrors[keyof GetFreezerRemindersErrors];
+
+export type GetFreezerRemindersResponses = {
+    /**
+     * The preference
+     */
+    200: FreezerReminders;
+};
+
+export type GetFreezerRemindersResponse = GetFreezerRemindersResponses[keyof GetFreezerRemindersResponses];
+
+export type UpdateFreezerRemindersData = {
+    body: FreezerRemindersInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/freezer-reminders';
+};
+
+export type UpdateFreezerRemindersErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type UpdateFreezerRemindersError = UpdateFreezerRemindersErrors[keyof UpdateFreezerRemindersErrors];
+
+export type UpdateFreezerRemindersResponses = {
+    /**
+     * The saved preference
+     */
+    200: FreezerReminders;
+};
+
+export type UpdateFreezerRemindersResponse = UpdateFreezerRemindersResponses[keyof UpdateFreezerRemindersResponses];
 
 export type GetSettingsData = {
     body?: never;

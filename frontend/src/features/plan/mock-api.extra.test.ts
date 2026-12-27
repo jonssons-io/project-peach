@@ -4,6 +4,7 @@ import { seedRecipes } from '@/features/recipes/mock-api'
 import { DEFAULT_SETTINGS } from '@/features/settings/settings'
 import type { Plan } from './api'
 import { addDays, today } from './dates'
+import type { PlanEvent } from './events-api'
 import { createEventMockHandler } from './events-mock-api'
 import { leftoversDaysFor } from './leftovers'
 import { createPlanMockHandler, plannedMealId } from './mock-api'
@@ -38,7 +39,7 @@ describe('leftover days on the contract (#254)', () => {
     const events = createEventMockHandler({
       recipes: () => recipes,
       meals: () => plans.plannedMeals(),
-      onChange: (dates) => plans.reproposeDays(dates)
+      onChange: (dates, before) => plans.followEvents(dates, before)
     })
     const first = today()
     const started = (await (
@@ -137,6 +138,59 @@ describe('leftover days on the contract (#254)', () => {
     expect(day(placed, next)?.dinner?.fromFreezer).toEqual([])
   })
 
+  it('keeps the box and the day that eats it while the dinner stays, and drops both with it (#379)', async () => {
+    const { started, send, day, first } = await setUp()
+    const later = addDays(first, 2)
+    const event = (date: string, fields: Record<string, unknown>) =>
+      send('/events', 'POST', {
+        date,
+        note: null,
+        ...fields
+      })
+    const current = async () =>
+      (
+        (await (await send('/plans/current', 'GET')).json()) as {
+          draft: Plan
+        }
+      ).draft
+    await event(later, {
+      kind: 'needLeftovers',
+      source: {
+        from: 'freezer',
+        mealIds: [
+          plannedMealId(first)
+        ]
+      }
+    })
+    const eating = day(await current(), later)
+    expect(eating?.dinner?.fromFreezer).toHaveLength(1)
+
+    await event(first, {
+      kind: 'moreServings',
+      servings: 5
+    })
+
+    const more = await current()
+    expect(day(more, first)?.dinner).toMatchObject({
+      recipeId: day(started, first)?.dinner?.recipeId,
+      servings: 8,
+      extra: {
+        use: 'freezer',
+        servings: 3
+      }
+    })
+    expect(day(more, later)).toEqual(eating)
+
+    // No recipe is made in a minute.
+    await event(first, {
+      kind: 'limitedTime',
+      maxMinutes: 1
+    })
+    expect(day(await current(), first)?.dinner).toBeNull()
+    const left = await send(`/events?from=${later}&to=${later}`, 'GET')
+    expect(await left.json()).toEqual([])
+  })
+
   it('treats a planner-made leftovers day as empty when swapping, and drops its source’s extra', async () => {
     const { started, send, day, first } = await setUp()
     // Cook Fläskfilé, whose extra goes to a day, then swap onto the eater.
@@ -194,5 +248,54 @@ describe('leftover days on the contract (#254)', () => {
     expect(
       leftoversDaysFor(days, first, [], first).map((d) => d.date)
     ).not.toContain(addDays(first, 1))
+  })
+
+  it('keeps the day that already eats the leftovers, whatever condition it has (#379)', async () => {
+    const { started, first } = await setUp()
+    const eater = addDays(first, 1)
+    const other = addDays(first, 2)
+    const eating = started.days.map((d) =>
+      d.date === eater
+        ? {
+            ...d,
+            dinner: d.dinner && {
+              ...d.dinner,
+              leftoversOf: first
+            }
+          }
+        : d
+    )
+    const more = (date: string) => ({
+      id: date,
+      date,
+      note: null,
+      kind: 'moreServings' as const,
+      servings: 6
+    })
+    const choices = (days: Plan['days'], events: PlanEvent[]) =>
+      leftoversDaysFor(days, first, events, first).map((d) => d.date)
+
+    const events = [
+      more(eater),
+      more(other)
+    ]
+    expect(choices(eating, events)).toEqual([
+      eater
+    ])
+    expect(choices(started.days, events)).toEqual([])
+    expect(
+      choices(eating, [
+        {
+          id: 'limit',
+          date: eater,
+          note: null,
+          kind: 'limitedTime',
+          maxMinutes: 20
+        }
+      ])
+    ).toEqual([
+      eater,
+      other
+    ])
   })
 })

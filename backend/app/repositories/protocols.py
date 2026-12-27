@@ -97,12 +97,8 @@ class PushSubscriptionRepositoryProtocol(Protocol):
         ...
 
 
-class ThawReminderRepositoryProtocol(Protocol):
-    """Protocol for thaw reminder data access — implement or mock in tests. Moments are timezone-aware datetimes."""
-
-    async def now(self) -> datetime:
-        """The database's clock."""
-        ...
+class ReminderPreferenceRepositoryProtocol(Protocol):
+    """Each user's switch for one kind of reminder."""
 
     async def get_preference(self, user_id: str) -> bool | None:
         """The user's saved preference, or None if they never saved one."""
@@ -112,6 +108,27 @@ class ThawReminderRepositoryProtocol(Protocol):
 
     async def preferences(self, user_ids: Sequence[str]) -> dict[str, bool]:
         """The saved preference of each of these users who has one."""
+        ...
+
+
+class FreezerReminderRepositoryProtocol(ReminderPreferenceRepositoryProtocol, Protocol):
+    """Protocol for freezer reminder data access — implement or mock in tests. A month is its first day."""
+
+    async def households_left(self, month: date) -> list[str]:
+        """Every household whose reminder for the month isn't claimed."""
+        ...
+
+    async def claim(self, household_id: str, month: date) -> bool:
+        """Take care of the household's reminder for the month. True for the one caller that got it. Another caller at
+        the same time waits until this one commits or rolls back."""
+        ...
+
+
+class ThawReminderRepositoryProtocol(ReminderPreferenceRepositoryProtocol, Protocol):
+    """Protocol for thaw reminder data access — implement or mock in tests. Moments are timezone-aware datetimes."""
+
+    async def now(self) -> datetime:
+        """The database's clock."""
         ...
 
     async def households_to_check(self, today: date) -> list[str]:
@@ -449,6 +466,19 @@ class LockedRecipe:
     favourite: bool = False
 
 
+@dataclass(frozen=True)
+class RecipeContents:
+    """Which ingredients and side recipes a recipe has, without amounts."""
+
+    id: UUID
+    name: str
+    is_side: bool
+    # In its lines or, for a main, among its sides as a plain ingredient. Always served and varied sides alike.
+    ingredient_ids: frozenset[UUID]
+    # The side recipes among a main's sides. Empty for a side.
+    side_recipe_ids: frozenset[UUID]
+
+
 class RecipeRepositoryProtocol(Protocol):
     """Protocol for recipe data access — implement or mock in tests. Every call is scoped to one household."""
 
@@ -512,6 +542,10 @@ class RecipeRepositoryProtocol(Protocol):
 
     async def has_special_tag(self, household_id: str, tag: str) -> bool:
         """Whether any of the household's recipes has this special tag, compared with swedish_ci."""
+        ...
+
+    async def list_contents(self, household_id: str) -> list[RecipeContents]:
+        """What every recipe in the household has in it, sorted by name A–Ö. One query."""
         ...
 
     async def names_using_ingredient(self, household_id: str, ingredient_id: UUID) -> list[str]:
@@ -587,6 +621,8 @@ class StoredFreezerPack(FreezerPackFields):
     id: UUID
     added_on: date
     taken: int = 0
+    # How much of `size` has been compared with what was bought (040): a rebuild of the shopping lists counts the rest.
+    counted: int = 0
 
     @property
     def left(self) -> int:
@@ -643,6 +679,10 @@ class FreezerPackRepositoryProtocol(Protocol):
     async def settle_past(self, household_id: str, today: date) -> None:
         """Make the rows of days before `today` real: each pack shrinks by them (and goes when nothing is left), and the
         rows are deleted. The caller has locked the packs."""
+        ...
+
+    async def set_counted(self, household_id: str, sizes: Mapping[UUID, int]) -> None:
+        """Mark packs as compared with what was bought, up to these sizes (040)."""
         ...
 
     async def households_to_settle(self, today: date) -> list[str]:
@@ -1189,13 +1229,16 @@ class StoredShoppingList:
     shopping_day: date
     first_day: date
     last_day: date
+    # What each day needed at the last rebuild (040), as `shopping_used.dump_needs` writes it; None before the first.
+    needs: Mapping[str, Mapping[str, str]] | None = None
 
 
 @dataclass(frozen=True)
 class StoredShoppingItem:
-    """A row of a shopping list. What it shows is `amount` (planned + adjust - settled) when that is above 0; a row
-    with nothing left is kept, so a rebuild never brings back what was bought. `status` is the API's value. `origin` is
-    `recipe`, `side` (a plain ingredient side: no amount, stored as 1 so that it is bought like any row) or `extra`."""
+    """A row of a shopping list. What it shows is `amount` (planned + adjust + used - settled) when that is above 0; a
+    row with nothing left is kept, so a rebuild never brings back what was bought. `status` is the API's value. `origin`
+    is `recipe`, `side` (a plain ingredient side: no amount, stored as 1 per dinner so that it is bought like any row)
+    or `extra`."""
 
     id: UUID
     list_id: UUID
@@ -1213,10 +1256,12 @@ class StoredShoppingItem:
     bought: Decimal = Decimal(0)
     # Fresh goods carried from an earlier shop onto this list (#80): its own row, never merged.
     previously_bought: bool = False
+    # What is gone of what was bought, found at home or moved to another list (040): eaten, or in the freezer as a pack.
+    used: Decimal = Decimal(0)
 
     @property
     def amount(self) -> Decimal:
-        return self.planned + self.adjust - self.settled
+        return self.planned + self.adjust + self.used - self.settled
 
 
 @dataclass(frozen=True)
@@ -1268,6 +1313,10 @@ class ShoppingRepositoryProtocol(Protocol):
         """Give a list its plan and days (the big list's day moves, its id stays)."""
         ...
 
+    async def set_needs(self, household_id: str, list_id: UUID, needs: Mapping[str, Mapping[str, str]]) -> None:
+        """Store what each day needs of the list (040)."""
+        ...
+
     async def delete_lists(self, household_id: str, list_ids: Collection[UUID]) -> None:
         """Delete lists, their rows with them."""
         ...
@@ -1286,7 +1335,7 @@ class ShoppingRepositoryProtocol(Protocol):
         ...
 
     async def update_item(self, household_id: str, item_id: UUID, **fields: object) -> None:
-        """Set the given columns of a row (planned, adjust, settled, status, at_home_amount, list_id, name, unit,
+        """Set the given columns of a row (planned, adjust, settled, used, status, at_home_amount, list_id, name, unit,
         store_category_id)."""
         ...
 

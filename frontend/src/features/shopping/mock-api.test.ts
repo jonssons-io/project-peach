@@ -29,6 +29,7 @@ afterEach(() => {
 
 function recipe(id: string, lines: Recipe['lines']): Recipe {
   return {
+    unused: false,
     id,
     name: id,
     servings: 4,
@@ -100,7 +101,6 @@ function plan(firstDay = '2026-12-20', lastDay = '2027-01-01'): Plan {
         leftoversOf: null,
         fromFreezer: [],
         packs: [],
-        side: null,
         sides: [],
         extra: null
       },
@@ -668,7 +668,6 @@ describe('items without an amount and lists without a plan (#289)', () => {
     leftoversOf: null,
     fromFreezer: [],
     packs: [],
-    side: null,
     sides,
     extra: null
   })

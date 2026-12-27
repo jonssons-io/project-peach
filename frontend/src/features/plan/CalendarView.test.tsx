@@ -17,6 +17,7 @@ import { tk } from '@/test/tk'
 import { CalendarView } from './CalendarView'
 import { DaysWeeks } from './DaysWeeks'
 import { formatMonth, formatWeekdayAndDay } from './dates'
+import type { PlanEvent, PlanEventInput } from './events-api'
 
 let backend: MockBackend
 
@@ -30,6 +31,13 @@ vi.mock('@tanstack/react-router', () => ({
       recipeId: string
     }
   }) => <a href={`/recipes/${params.recipeId}`}>{children}</a>
+}))
+
+// The condition drawer reads the household's settings.
+vi.mock('@clerk/react', () => ({
+  useOrganization: () => ({
+    organization: null
+  })
 }))
 
 // The picker has its own tests; here it only says it was opened.
@@ -268,5 +276,228 @@ describe('DaysWeeks without a plan (#136)', () => {
       })
     )
     expect(await screen.findByText('empty')).toBeTruthy()
+  })
+})
+
+describe('conditions outside a plan (#385)', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers({
+      toFake: [
+        'Date'
+      ]
+    })
+    vi.setSystemTime(new Date(2026, 11, 26, 12))
+    backend = await serveMockBackend()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  const addEvent = (input: PlanEventInput) =>
+    backend.send('POST', '/api/v1/events', input)
+  const eventsOn = async (date: string) =>
+    (await backend.send(
+      'GET',
+      `/api/v1/events?from=${date}&to=${date}`
+    )) as PlanEvent[]
+  const leftovers = (date: string, source: string): PlanEventInput => ({
+    date,
+    kind: 'needLeftovers',
+    source: {
+      from: 'day',
+      date: source
+    },
+    note: null
+  })
+  const openMenu = async (date: string) =>
+    fireEvent.pointerDown(
+      await screen.findByRole('button', {
+        name: menuLabel(date)
+      }),
+      {
+        button: 0,
+        ctrlKey: false
+      }
+    )
+  /** Opens the drawer for the day's only condition, through its menu. */
+  async function editCondition(date: string) {
+    await openMenu(date)
+    fireEvent.click(
+      await screen.findByRole('menuitem', {
+        name: tk('planWeeks.menu.editConditions')
+      })
+    )
+    fireEvent.click(
+      await screen.findByRole('menuitem', {
+        name: startsWithKey('planWeeks.condition.kindWithSummary')
+      })
+    )
+    await screen.findByText(tk('planForms.eventDrawer.titleEdit'))
+  }
+  const weeks = (from = '2026-12-26', to = '2027-01-08') =>
+    renderWith(
+      <DaysWeeks
+        from={from}
+        to={to}
+        recipes={recipes}
+        emptyText="empty"
+      />
+    )
+
+  it.each([
+    [
+      'the calendar',
+      () => renderWith(<CalendarView recipes={recipes} />)
+    ],
+    [
+      'the list without a plan',
+      () => weeks()
+    ]
+  ])('removes a Rester with nothing to eat, in %s', async (_, show) => {
+    await addEvent(leftovers('2026-12-28', '2026-12-27'))
+    show()
+    await screen.findByText(startsWithKey('planWeeks.day.noLeftoversFrom'))
+    await editCondition('2026-12-28')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('common.remove')
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByText(startsWithKey('planWeeks.day.noLeftoversFrom'))
+      ).toBeNull()
+    )
+    expect(await eventsOn('2026-12-28')).toEqual([])
+    // The day takes a dinner again.
+    expect(
+      screen.getAllByRole('button', {
+        name: startsWithKey('planWeeks.pickRecipeOn')
+      }).length
+    ).toBeGreaterThan(1)
+  })
+
+  it('adds a condition to an empty day', async () => {
+    weeks()
+    await openMenu('2026-12-30')
+    fireEvent.click(
+      await screen.findByRole('menuitem', {
+        name: tk('planWeeks.menu.addCondition')
+      })
+    )
+    fireEvent.click(
+      await screen.findByRole('radio', {
+        name: startsWithKey('plan.events.kindLabel.noDinner')
+      })
+    )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('common.add')
+      })
+    )
+    expect(await screen.findByText(tk('planWeeks.day.noDinner'))).toBeTruthy()
+    expect(await eventsOn('2026-12-30')).toEqual([
+      expect.objectContaining({
+        kind: 'noDinner'
+      })
+    ])
+  })
+
+  it('changes a condition', async () => {
+    await addEvent({
+      date: '2026-12-30',
+      kind: 'moreServings',
+      servings: 6,
+      note: null
+    })
+    weeks()
+    await editCondition('2026-12-30')
+    fireEvent.change(
+      screen.getByRole('textbox', {
+        name: startsWithKey('planForms.eventForm.servingsLabel')
+      }),
+      {
+        target: {
+          value: '8'
+        }
+      }
+    )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('common.save')
+      })
+    )
+    await waitFor(async () =>
+      expect(await eventsOn('2026-12-30')).toEqual([
+        expect.objectContaining({
+          servings: 8
+        })
+      ])
+    )
+  })
+
+  it('takes leftovers from a day before the shown ones', async () => {
+    await handAdd('2026-12-31', new Date(2026, 11, 26, 12))
+    vi.setSystemTime(new Date(2026, 11, 26, 12))
+    weeks('2027-01-01', '2027-01-31')
+    await openMenu('2027-01-01')
+    fireEvent.click(
+      await screen.findByRole('menuitem', {
+        name: tk('planWeeks.menu.addCondition')
+      })
+    )
+    fireEvent.click(
+      await screen.findByRole('radio', {
+        name: startsWithKey('plan.events.kindLabel.needLeftovers')
+      })
+    )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: tk('common.add')
+      })
+    )
+    await waitFor(async () =>
+      expect(await eventsOn('2027-01-01')).toEqual([
+        expect.objectContaining({
+          source: {
+            from: 'day',
+            date: '2026-12-31'
+          }
+        })
+      ])
+    )
+  })
+
+  it('knows a Rester after the shown days, which keeps the last one cooking', async () => {
+    await addEvent(leftovers('2027-01-01', '2026-12-31'))
+    weeks('2026-12-26', '2026-12-31')
+    await openMenu('2026-12-31')
+    fireEvent.click(
+      await screen.findByRole('menuitem', {
+        name: tk('planWeeks.menu.addCondition')
+      })
+    )
+    const noDinner = await screen.findByRole('radio', {
+      name: startsWithKey('plan.events.kindLabel.noDinner')
+    })
+    expect((noDinner as HTMLInputElement).disabled).toBe(true)
+  })
+
+  it('leaves the conditions of days before today alone', async () => {
+    vi.setSystemTime(new Date(2026, 11, 20, 12))
+    await addEvent({
+      date: '2026-12-22',
+      kind: 'noDinner',
+      note: null
+    })
+    vi.setSystemTime(new Date(2026, 11, 26, 12))
+    renderWith(<CalendarView recipes={recipes} />)
+    await screen.findByText(tk('planWeeks.day.noDinner'))
+    expect(
+      screen.queryByRole('button', {
+        name: menuLabel('2026-12-22')
+      })
+    ).toBeNull()
   })
 })

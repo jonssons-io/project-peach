@@ -17,7 +17,6 @@ const cooked: PlanDinner = {
   leftoversOf: null,
   fromFreezer: [],
   packs: [],
-  side: null,
   sides: [],
   extra: null
 }

@@ -769,8 +769,8 @@
       "maxMinutesInfo": "Gäller i stället för den vanliga gränsen i inställningarna, så den kan vara både kortare och längre. Recept som tar längre föreslås inte.",
       "sourceMissing": "Välj var resterna kommer från.",
       "sourceLabel": "Resterna kommer från",
-      "sourceDay": "En tidigare dag i planen",
-      "sourceDayNone": "Planen har ingen dag {{days}} dagar före, från idag",
+      "sourceDay": "En tidigare dag",
+      "sourceDayNone": "Ingen dag att ta rester från de {{days}} dagarna före, från idag",
       "sourceDayDescription": "Den dagen lagas större, med den här dagens portioner",
       "sourceFreezer": "Frysen",
       "sourceFreezerDescription": "Färdiga matlådor. Dagens portioner blir lådornas summa",
@@ -797,7 +797,7 @@
       "mealAddedOn": "Inlagd {{day}}",
       "titleEdit": "Ändra villkor",
       "titleAdd": "Nytt villkor",
-      "description": "{{day}}. Dagen föreslås om när ni sparar.",
+      "description": "{{day}}. Middagen byts bara ut om villkoret kräver det.",
       "saveFailed": "Det gick inte att spara villkoret. Försök igen.",
       "conflict": {
         "eventKindTaken": "Den dagen har redan det villkoret.",
@@ -1128,7 +1128,9 @@
       "loading": "Laddar receptet…",
       "loadFailed": "Det gick inte att hämta receptet.",
       "titleEdit": "Redigera recept",
+      "titleEditNamed": "Redigera recept · {{name}}",
       "titleNew": "Nytt recept",
+      "titleNewNamed": "Nytt recept · {{name}}",
       "moreActions": "Fler val för receptet",
       "freeze": "Lägg i frysen",
       "freezeLabel": "Lägg receptet i frysen som färdig rätt",
@@ -1144,7 +1146,7 @@
       "sides": "Tillbehör",
       "variedSides": "Tillval",
       "sideFor": "Tillbehör till",
-      "noMains": "Inget recept har det som tillbehör än. Lägg till det under Tillbehör på ett huvudrecept.",
+      "noMains": "Inget recept har det som tillbehör, så det planeras inte. Lägg till det under Tillbehör på ett huvudrecept.",
       "instructions": "Gör så här",
       "source": "Originalrecept"
     },
@@ -1328,6 +1330,8 @@
         "hint": "Flera proteiner: markera huvudproteinet. Bara det sprids ut i planen, så bacon som smaksättning stoppar inte en kycklingrätt."
       },
       "sides": {
+        "amountForFavourite_one": "{{names}} behöver en mängd innan favoriten kan sparas. Fyll i den här och spara receptet.",
+        "amountForFavourite_other": "{{names}} behöver varsin mängd innan favoriten kan sparas. Fyll i dem här och spara receptet.",
         "always": {
           "label": "Tillbehör",
           "assistiveText": "Serveras varje gång",
@@ -1396,6 +1400,16 @@
       "reading": "Läser…",
       "tooMany": "Du kan klistra in högst {{max}} rader åt gången.",
       "failed": "Det gick inte att läsa raderna. Försök igen."
+    },
+    "unused": {
+      "ingredient": "Finns inte i något recept, så den planeras inte.",
+      "ingredientInSides": "Finns bara i tillbehör som inget recept har ({{sides}}), så den planeras inte.",
+      "ingredientShort": "Inget recept",
+      "ingredientInSidesShort": "Bara oanvänt tillbehör",
+      "side": "Inget recept har det som tillbehör, så det planeras inte.",
+      "sideShort": "Används inte",
+      "addRecipe": "Nytt recept",
+      "openSide": "Öppna {{name}}"
     }
   },
   "shopping": {

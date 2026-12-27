@@ -49,6 +49,8 @@ import { RecipeEditor } from './RecipeEditor'
 import { SERVINGS_LIMITS } from './RecipeForm'
 import { SideList } from './SideList'
 import { formatAmount, formatServingCount, scaleAmount } from './scale'
+import { canBeSaved } from './sides'
+import { UnusedNote } from './UnusedNote'
 
 type FrameProps = {
   title: ReactNode
@@ -125,6 +127,14 @@ export function RecipePane({
   const recipes = useQuery(recipesQueryOptions())
   const [deleting, setDeleting] = useState(false)
   const [freezing, setFreezing] = useState(false)
+  // Set when the heart had to open the form instead (#387).
+  const [pendingFavourite, setPendingFavourite] = useState<boolean>()
+  // Forgotten when the form closes, whether by saving, cancelling or going back.
+  const [wasEditing, setWasEditing] = useState(editing)
+  if (editing !== wasEditing) {
+    setWasEditing(editing)
+    if (!editing) setPendingFavourite(undefined)
+  }
   const remove = useDeleteRecipe()
 
   const startDelete = () => {
@@ -172,20 +182,12 @@ export function RecipePane({
 
   if (editing) {
     return (
-      <PaneFrame
-        title={
-          <h2 className="truncate font-semibold">
-            {t('recipes.pane.titleEdit')}
-          </h2>
-        }
+      <EditRecipePane
+        recipe={recipe.data}
+        pendingFavourite={pendingFavourite}
+        onStopEditing={onStopEditing}
         onClose={onClose}
-      >
-        <RecipeEditor
-          recipe={recipe.data}
-          onCancel={onStopEditing}
-          onSaved={onStopEditing}
-        />
-      </PaneFrame>
+      />
     )
   }
 
@@ -207,7 +209,13 @@ export function RecipePane({
       }
       actions={
         <>
-          <FavouriteToggle recipe={recipe.data} />
+          <FavouriteToggle
+            recipe={recipe.data}
+            onAmountMissing={(favourite) => {
+              setPendingFavourite(favourite)
+              onEdit()
+            }}
+          />
           {/* Phones: one menu, to leave room for the name. */}
           <span className="lg:hidden">
             <DropdownMenu>
@@ -327,7 +335,17 @@ export function RecipePane({
  * Hearts or un-hearts the recipe at once (#327). It shows the new state while
  * it saves, and goes back, saying so, if the save fails.
  */
-function FavouriteToggle({ recipe }: { recipe: Recipe }) {
+function FavouriteToggle({
+  recipe,
+  onAmountMissing
+}: {
+  recipe: Recipe
+  /**
+   * Called instead of saving when a side has no amount: the whole recipe is
+   * saved with the heart, and that needs one (#387).
+   */
+  onAmountMissing: (favourite: boolean) => void
+}) {
   const { t } = useTranslation()
   const save = useSaveRecipe()
   const favourite =
@@ -353,11 +371,16 @@ function FavouriteToggle({ recipe }: { recipe: Recipe }) {
         aria-disabled={save.isPending}
         onClick={() => {
           if (save.isPending) return
-          const { id, ...input } = recipe
+          const { id, unused: _, sides, ...input } = recipe
+          if (!sides.every(canBeSaved)) {
+            onAmountMissing(!recipe.favourite)
+            return
+          }
           save.mutate({
             id,
             input: {
               ...input,
+              sides,
               favourite: !recipe.favourite
             }
           })
@@ -366,6 +389,58 @@ function FavouriteToggle({ recipe }: { recipe: Recipe }) {
         {favourite ? <FavouriteIcon /> : <HeartIcon />}
       </Button>
     </>
+  )
+}
+
+/**
+ * The form's title. It wraps to a second line, so a long name isn't cut off
+ * right after the start on a phone.
+ */
+function FormTitle({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="line-clamp-2 min-w-0 break-words font-semibold leading-tight">
+      {children}
+    </h2>
+  )
+}
+
+/** The recipe being edited in place, named in the title in every step. */
+function EditRecipePane({
+  recipe,
+  pendingFavourite,
+  onStopEditing,
+  onClose
+}: {
+  recipe: Recipe
+  /** See RecipeForm. */
+  pendingFavourite?: boolean
+  onStopEditing: () => void
+  onClose: () => void
+}) {
+  const { t } = useTranslation()
+  const [typedName, setTypedName] = useState(recipe.name)
+  const name = typedName.trim()
+  return (
+    <PaneFrame
+      title={
+        <FormTitle>
+          {name
+            ? t('recipes.pane.titleEditNamed', {
+                name
+              })
+            : t('recipes.pane.titleEdit')}
+        </FormTitle>
+      }
+      onClose={onClose}
+    >
+      <RecipeEditor
+        recipe={recipe}
+        pendingFavourite={pendingFavourite}
+        onNameChange={setTypedName}
+        onCancel={onStopEditing}
+        onSaved={onStopEditing}
+      />
+    </PaneFrame>
   )
 }
 
@@ -381,15 +456,24 @@ export function NewRecipePane({
   onCreated: (recipe: Recipe) => void
 }) {
   const { t } = useTranslation()
+  const [typedName, setTypedName] = useState(draft?.name ?? '')
+  const name = typedName.trim()
   return (
     <PaneFrame
       title={
-        <h2 className="truncate font-semibold">{t('recipes.pane.titleNew')}</h2>
+        <FormTitle>
+          {name
+            ? t('recipes.pane.titleNewNamed', {
+                name
+              })
+            : t('recipes.pane.titleNew')}
+        </FormTitle>
       }
       onClose={onClose}
     >
       <RecipeEditor
         draft={draft}
+        onNameChange={setTypedName}
         onCancel={onClose}
         onSaved={onCreated}
       />
@@ -601,11 +685,9 @@ export function RecipeView({
                 )
               })}
             </ul>
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              {t('recipes.view.noMains')}
-            </p>
-          )}
+          ) : recipe.unused ? (
+            <UnusedNote>{t('recipes.view.noMains')}</UnusedNote>
+          ) : null}
         </section>
       ) : null}
 

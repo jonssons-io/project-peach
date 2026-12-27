@@ -43,8 +43,8 @@ def test_list_freezer_packs_groups_them_per_ingredient_in_the_repositorys_order(
 
     assert resp.status_code == 200
     assert resp.json() == [
-        {"ingredientId": str(INGREDIENT_ID), "packs": [pack_json(older), pack_json(PACK)]},
-        {"ingredientId": str(TORTILLA_ID), "packs": [pack_json(tortilla)]},
+        {"ingredientId": str(INGREDIENT_ID), "packs": [pack_json(older), pack_json(PACK)], "unused": {"sides": []}},
+        {"ingredientId": str(TORTILLA_ID), "packs": [pack_json(tortilla)], "unused": {"sides": []}},
     ]
     mock_freezer_pack_repository.list_for_household.assert_awaited_once_with(local_org_id)
 

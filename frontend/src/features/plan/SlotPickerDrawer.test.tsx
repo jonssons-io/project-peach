@@ -19,9 +19,11 @@ import {
   PACK_TORTILLA_1,
   REC_FLASKFILE,
   REC_KOTTFARSSAS,
+  REC_ROSTAD_BROCCOLI,
   REC_WRAPS
 } from '@/api/mock-ids'
 import { seedData } from '@/features/ingredients/mock-api'
+import { cookingTime } from '@/features/recipes/labels'
 import { seedRecipes } from '@/features/recipes/mock-api'
 import { createQueryClient } from '@/integrations/tanstack-query/root-provider'
 import { type MockBackend, serveMockBackend } from '@/test/mock-backend'
@@ -93,6 +95,7 @@ const CANDIDATES: SlotCandidate[] = [
 ]
 
 let backend: MockBackend
+let candidates = CANDIDATES
 const onOpenChange = vi.fn()
 
 beforeEach(async () => {
@@ -103,7 +106,7 @@ beforeEach(async () => {
       const { pathname } = new URL(request.url)
       if (pathname === '/api/v1/freezer-meals') return Response.json([])
       if (pathname === '/api/v1/plans/plan-1/days/2026-12-15/candidates') {
-        return Response.json(CANDIDATES)
+        return Response.json(candidates)
       }
       if (pathname === '/api/v1/plans/plan-1/days/2026-12-15/dinner') {
         return Response.json({
@@ -119,6 +122,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup()
   onOpenChange.mockReset()
+  candidates = CANDIDATES
 })
 
 const DATE = '2026-12-15'
@@ -271,6 +275,47 @@ describe('SlotPickerDrawer (#65)', () => {
         DATE,
         seedData()
       )
+    )
+  })
+
+  it('shows the side’s time when it is the longest, and names it in the warning (#362)', async () => {
+    const slow = {
+      recipeId: REC_ROSTAD_BROCCOLI,
+      cookingMinutes: 45
+    }
+    candidates = [
+      {
+        recipeId: REC_FLASKFILE,
+        coverage: 'none',
+        packs: [],
+        brokenRules: [
+          {
+            rule: 'weekdayTime',
+            maxMinutes: 40,
+            side: slow
+          }
+        ]
+      }
+    ]
+    renderDrawer(
+      plan,
+      seedRecipes().map((recipe) => ({
+        ...recipe,
+        cookingMinutes: recipe.id === REC_ROSTAD_BROCCOLI ? 45 : 30
+      }))
+    )
+    await screen.findByRole('list', {
+      name: tk('planForms.slotPicker.listLabel')
+    })
+    const [flaskfile] = recipeNames()
+    expect(flaskfile).toContain(cookingTime(45))
+    expect(flaskfile).not.toContain(cookingTime(30))
+    expect(flaskfile).toContain(
+      tk('plan.slotRules.sideTime', {
+        side: 'Ugnsrostad broccoli',
+        minutes: 45,
+        max: 40
+      })
     )
   })
 

@@ -2,9 +2,10 @@
 
 What the lists hold comes from the plan: `PlanService.shopping_wanted` works out the lists and lines (app/services/
 shopping_build.py), and `sync` reconciles the stored lists with it. A rebuild must never undo what the household did, so
-a row keeps three numbers (032-shopping-lists): `planned`, the only one a rebuild writes; `adjust`, what moves and extra
-items add or take away; and `settled`, what was bought or found at home for good. A row shows `planned + adjust -
-settled` when that is above 0 and is kept when it is not, so what was bought doesn't come back.
+a row keeps four numbers (032-shopping-lists): `planned`, what the plan needs now; `adjust`, what moves and extra items
+add or take away; `settled`, what was bought or found at home for good; and `used`, what is gone of that since: eaten,
+or in the freezer as a pack (#395, shopping_used.py). A rebuild writes `planned` and `used`. A row shows `planned +
+adjust + used - settled` when that is above 0 and is kept when it is not, so what was bought doesn't come back.
 
 Locks: `sync` runs under the plans lock and then locks every list of the household; an item write locks only the list
 or lists it touches, in id order (a move locks two), so the two never wait for each other in a circle. Rows are read
@@ -13,10 +14,11 @@ after the locks are taken.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from fractions import Fraction
 from typing import Protocol
 from uuid import UUID, uuid4
 
@@ -38,8 +40,9 @@ from app.repositories.protocols import (
 from app.services.errors import conflict, not_found, unprocessable
 from app.services.household import Household
 from app.services.member_names import MemberNames
-from app.services.shopping_build import BIG, PLAIN_AMOUNT, Wanted, WantedLine
+from app.services.shopping_build import BIG, PLAIN_AMOUNT, LineKey, Wanted, WantedLine
 from app.services.shopping_leftovers import plan_carry
+from app.services.shopping_used import Line, dump_needs, use_up
 from app.services.sides import QUANTUM
 
 NOT_FOUND = "Shopping list or item not found."
@@ -121,10 +124,21 @@ def _clamped(item: StoredShoppingItem, planned: Decimal) -> Decimal | None:
     """The row's at-home amount once its planned amount is `planned`: never more than what is left."""
     if item.at_home_amount is None:
         return None
-    left = planned + item.adjust - item.settled
+    left = planned + item.adjust + item.used - item.settled
     if left <= 0:
         return None
     return min(item.at_home_amount, left)
+
+
+def _by_list(
+    needs: Mapping[LineKey, Mapping[date, Fraction]], ids: Mapping[object, UUID]
+) -> dict[UUID, dict[Line, Mapping[date, Fraction]]]:
+    """What each day needs, per stored list."""
+    lists: dict[UUID, dict[Line, Mapping[date, Fraction]]] = {}
+    for (list_key, ingredient_id, plain), days in needs.items():
+        if list_key in ids:
+            lists.setdefault(ids[list_key], {})[(ingredient_id, plain)] = days
+    return lists
 
 
 class ShoppingService:
@@ -195,7 +209,9 @@ class ShoppingService:
             await self._repo.insert_items(household_id, [replace(row, list_id=ids[BIG]) for row in rehome])
             changed = True
         list_days = {ids[spec.key]: spec.shopping_day for spec in wanted.lists}
-        changed = await self._sync_items(household_id, wanted, ids, list_days) or changed
+        kept_lists = [stored for stored in lists if stored.id in kept]
+        changed = await self._sync_items(household_id, wanted, ids, list_days, kept_lists) or changed
+        await self._sync_needs(household_id, wanted, ids, lists)
         if changed:
             self._changes.changed(household_id)
         return changed
@@ -229,11 +245,56 @@ class ShoppingService:
                     keep.append(stored)
         return drop, keep, rehome, purge
 
+    async def _sync_needs(
+        self, household_id: str, wanted: Wanted, ids: dict[object, UUID], lists: Sequence[StoredShoppingList]
+    ) -> None:
+        """Store what each day needs of each list now, in the transaction that used the passed days up (#395). A list
+        the plan no longer wants needs nothing. It is nothing a client sees, so it is no change to tell about."""
+        needs = {list_id: dump_needs(lines) for list_id, lines in _by_list(wanted.needs, ids).items()}
+        stored = {entry.id: entry.needs for entry in lists}
+        for list_id in {*ids.values(), *stored}:
+            if stored.get(list_id) != needs.get(list_id, {}):
+                await self._repo.set_needs(household_id, list_id, needs.get(list_id, {}))
+
+    async def _use_up(
+        self,
+        household_id: str,
+        rows: Sequence[StoredShoppingItem],
+        wanted: Wanted,
+        ids: dict[object, UUID],
+        lists: Sequence[StoredShoppingList],
+    ) -> tuple[list[StoredShoppingItem], bool]:
+        """Write what is eaten or in the freezer by now (shopping_used.py). The rows as they are then, and whether any
+        changed."""
+        here = {stored.id for stored in lists}
+        now = use_up(
+            [row for row in rows if row.list_id in here],
+            lists,
+            past=_by_list(wanted.past, ids),
+            frozen={(ids[key], ing): amount for (key, ing, plain), amount in wanted.frozen.items() if key in ids},
+            spare=wanted.spare,
+            planned={(ids[key], ing): line.planned for (key, ing, plain), line in wanted.lines.items() if not plain},
+            today=wanted.today or date.min,
+        )
+        used = {row.id: row for row in now}
+        changed = False
+        for row in rows:
+            if row.id in used and used[row.id].used != row.used:
+                await self._repo.update_item(household_id, row.id, used=used[row.id].used)
+                changed = True
+        return [used.get(row.id, row) for row in rows], changed
+
     async def _sync_items(
-        self, household_id: str, wanted: Wanted, ids: dict[object, UUID], list_days: dict[UUID, date]
+        self,
+        household_id: str,
+        wanted: Wanted,
+        ids: dict[object, UUID],
+        list_days: dict[UUID, date],
+        lists: Sequence[StoredShoppingList],
     ) -> bool:
         listed = set(ids.values())
         rows = [row for row in await self._repo.items(household_id) if row.list_id in listed] if listed else []
+        rows, used = await self._use_up(household_id, rows, wanted, ids, lists)
         existing = {
             (row.list_id, row.ingredient_id, row.origin == SIDE): row
             for row in rows
@@ -252,7 +313,7 @@ class ShoppingService:
             wanted.fresh,
             wanted.today or date.min,
         )
-        changed = await self._sync_carried(household_id, rows, carried, wanted_keys)
+        changed = await self._sync_carried(household_id, rows, carried, wanted_keys) or used
         for key, amount in carried.items():
             line_key = (key[0], key[1], False)
             line = wanted_keys[line_key]
@@ -261,7 +322,7 @@ class ShoppingService:
             else:
                 wanted_keys[line_key] = replace(line, amount=line.amount - amount)
         for key, line in wanted_keys.items():
-            planned = PLAIN_AMOUNT if line.plain else line.amount
+            planned = line.planned
             row = existing.get(key)
             if row is None:
                 await self._repo.insert_items(
@@ -636,6 +697,7 @@ class ShoppingService:
                 adjust=amount,
                 settled=ZERO,
                 bought=ZERO,
+                used=ZERO,
                 status=TO_BUY,
             )
             await self._repo.insert_items(
@@ -656,6 +718,7 @@ class ShoppingService:
                         origin=item.origin,
                         bought=item.bought,
                         previously_bought=item.previously_bought,
+                        used=item.used,
                     )
                 ],
             )

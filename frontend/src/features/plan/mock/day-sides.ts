@@ -22,10 +22,11 @@ import {
   planSide,
   sameSide,
   sideLines,
+  sideMinutes,
   sideRef
 } from '@/features/recipes/sides'
 import type { Plan, PlanDay, PlanDinner } from '../api'
-import { sideNeedsCooking, sidesWithoutCooking } from '../no-cooking'
+import { sidesWithoutCooking } from '../no-cooking'
 
 /** A side of a day; `leftovers` left out is false. */
 export type DaySide = SideRef & {
@@ -101,10 +102,49 @@ export const isLeftoverFriendly = (side: SideRef, recipes: Recipe[]) =>
   side.kind === 'recipe' &&
   recipes.some((r) => r.id === side.recipeId && r.leftoverFriendly)
 
+/**
+ * The varied sides a cooking day may get (#362): those that fit its time
+ * limit, or the quickest when none does.
+ */
+function variedFor(
+  varied: PreferredSide[],
+  limit: number | null,
+  recipes: Recipe[]
+): PreferredSide[] {
+  const fitting = varied.filter((side) => fitsIn(side, limit, recipes))
+  if (fitting.length > 0) return fitting
+  const minutes = varied.map((side) => sideMinutes(side, recipes))
+  return varied.filter((_, i) => minutes[i] === Math.min(...minutes))
+}
+
+/**
+ * The sides that count for the time of a recipe before its varied side is
+ * picked (#362): the always served ones, and the quickest of the varied when
+ * none of them fits. When one fits, the day gets that one.
+ */
+export function broughtSides(
+  recipe: Recipe,
+  limit: number | null,
+  recipes: Recipe[]
+): SideRef[] {
+  const options = usableSides(recipe, recipes)
+  const [varied] = variedFor(
+    options.filter((side) => !side.always),
+    limit,
+    recipes
+  )
+  return [
+    ...options.filter((side) => side.always),
+    ...(varied && !fitsIn(varied, limit, recipes)
+      ? [
+          varied
+        ]
+      : [])
+  ]
+}
+
 const fitsIn = (side: SideRef, limit: number | null, recipes: Recipe[]) =>
-  limit === null ||
-  side.kind === 'ingredient' ||
-  (recipes.find((r) => r.id === side.recipeId)?.cookingMinutes ?? 0) <= limit
+  limit === null || sideMinutes(side, recipes) <= limit
 
 /**
  * Whether the planner can make a leftovers day of `recipe` with this time
@@ -164,26 +204,36 @@ export function leftoversWithoutCooking(
  * becomes one (#342): a varied side that needs cooking is swapped for one that
  * doesn't, when the recipe has one.
  */
-export function keptWithoutCooking(
+export const keptWithoutCooking = (
   kept: KeptSide,
+  recipes: Recipe[]
+): KeptSide => keptWithin(kept, 0, recipes)
+
+/**
+ * The same for a day whose longest cooking time is `limit` minutes (#379): a
+ * varied side the day makes that takes longer is swapped for one that fits.
+ */
+export function keptWithin(
+  kept: KeptSide,
+  limit: number,
   recipes: Recipe[],
   random: () => number = Math.random
 ): KeptSide {
   const recipe = recipes.find((r) => r.id === kept.recipeId)
   if (!recipe) return kept
   const varied = usableSides(recipe, recipes).filter((side) => !side.always)
-  const cooked = kept.sides.filter(
+  const tooSlow = kept.sides.filter(
     (side) =>
       !side.leftovers &&
       varied.some((v) => sameSide(v, side)) &&
-      sideNeedsCooking(side, recipes)
+      !fitsIn(side, limit, recipes)
   )
-  const options = varied.filter((side) => !sideNeedsCooking(side, recipes))
-  if (cooked.length === 0 || options.length === 0) return kept
+  const options = varied.filter((side) => fitsIn(side, limit, recipes))
+  if (tooSlow.length === 0 || options.length === 0) return kept
   return {
     ...kept,
     sides: [
-      ...kept.sides.filter((side) => !cooked.includes(side)),
+      ...kept.sides.filter((side) => !tooSlow.includes(side)),
       sideRef(options[Math.floor(random() * options.length)])
     ]
   }
@@ -350,7 +400,7 @@ export function serveSides(
     } else {
       has = [
         ...always.map(fresh),
-        ...pick(noCooking(date) && fitting.length > 0 ? fitting : varied)
+        ...pick(variedFor(varied, limitOn(date), recipes))
       ]
     }
     // The always sides first, then the varied, each in the recipe's order.
@@ -376,9 +426,6 @@ export function serveSides(
         }))
       )
     }
-    const firstVaried = has.find((s) => !s.side.always)
-    // Deprecated, but still in the answer: the first varied side.
-    dinner.side = firstVaried ? sideRef(firstVaried.side) : null
   }
 
   for (const day of days) {
@@ -453,19 +500,19 @@ export function cookedFor<D extends Day>(
 }
 
 /**
- * The side that breaks the day's time limit on a leftovers or freezer day:
- * the longest of the side recipes it makes, when that takes longer.
+ * The side recipe that takes longest of the `sides` a day makes, when it takes
+ * longer than `mainMinutes`: the first when several take as long.
  */
-export function slowSide(
-  dinner: PlanDinner,
-  limit: number | null,
+export function slowestSide(
+  sides: readonly DaySide[],
+  mainMinutes: number,
   recipes: Recipe[]
 ): TimeRuleSide | undefined {
   let slowest: TimeRuleSide | undefined
-  for (const side of dinner.sides) {
+  for (const side of sides) {
     if (side.kind !== 'recipe' || side.leftovers) continue
-    const minutes = recipes.find((r) => r.id === side.recipeId)?.cookingMinutes
-    if (minutes && minutes > (slowest?.cookingMinutes ?? limit ?? minutes)) {
+    const minutes = sideMinutes(side, recipes)
+    if (minutes > (slowest?.cookingMinutes ?? mainMinutes)) {
       slowest = {
         recipeId: side.recipeId,
         cookingMinutes: minutes
@@ -547,21 +594,4 @@ export function chosenSides(
       (isLeftoverFriendly(side, recipes) &&
         cooked.some((c) => sameSide(c, side)))
   }))
-}
-
-/**
- * The day's sides (`current`) after the deprecated route sets `side`: its
- * always sides stay, and `side` takes the place of every varied one. An
- * always side it already has changes nothing.
- */
-export function withVariedSide(
-  current: PlanDinner['sides'],
-  side: SideRef | null
-): SideRef[] {
-  if (!side) return current.filter((s) => s.always)
-  if (current.some((s) => s.always && sameSide(s, side))) return current
-  return [
-    ...current.filter((s) => s.always),
-    side
-  ]
 }

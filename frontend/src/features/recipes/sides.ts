@@ -1,5 +1,11 @@
 import type { PlanSide } from '@/api/generated/types.gen'
-import { type PreferredSide, type Recipe, type SideRef, sideKey } from './api'
+import {
+  type PreferredSide,
+  type Recipe,
+  type RecipeInput,
+  type SideRef,
+  sideKey
+} from './api'
 import { scaleAmount } from './scale'
 
 /** Only what tells which side it is, the way a plan day's sides are sent. */
@@ -18,6 +24,40 @@ export function sideRef(side: SideRef): SideRef {
 /** Whether two sides are the same ingredient or recipe. */
 export const sameSide = (a: SideRef, b: SideRef): boolean =>
   sideKey(a) === sideKey(b)
+
+/** Whether a recipe with this side can be saved as it is (#346). */
+export const canBeSaved = (
+  side: PreferredSide
+): side is PreferredSide & RecipeInput['sides'][number] =>
+  side.kind === 'recipe' || side.amount !== null
+
+/**
+ * The sides saved before plain ingredients had an amount (#338). The recipe
+ * can't be saved again until they have one.
+ */
+export const sidesWithoutAmount = (
+  recipe: Pick<Recipe, 'sides'>
+): PreferredSide[] => recipe.sides.filter((side) => !canBeSaved(side))
+
+/** How long a side takes to make. A plain ingredient has no time. */
+export const sideMinutes = (side: SideRef, recipes: Recipe[]): number =>
+  side.kind === 'recipe'
+    ? (recipes.find((r) => r.id === side.recipeId)?.cookingMinutes ?? 0)
+    : 0
+
+/**
+ * How long a main and its sides take (#362). They are cooked at the same time,
+ * so it is the longest of their times, never the sum.
+ */
+export const longestMinutes = (
+  main: Pick<Recipe, 'cookingMinutes'>,
+  sides: readonly SideRef[],
+  recipes: Recipe[]
+): number =>
+  Math.max(
+    main.cookingMinutes,
+    ...sides.map((side) => sideMinutes(side, recipes))
+  )
 
 /**
  * How much of a side goes with `servings` of its main (#338): servings of a

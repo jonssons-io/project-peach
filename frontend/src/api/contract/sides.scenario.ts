@@ -80,7 +80,6 @@ async function jerkPork(household: Household) {
     })
   return {
     k,
-    path,
     sides,
     setSides
   }
@@ -88,60 +87,85 @@ async function jerkPork(household: Household) {
 
 behaviour('Several sides', () => {
   scenario(
-    'a recipe answers its sides as they were sent, and a save in the old form keeps them',
+    'a recipe answers its sides as they were sent, and a save as read keeps them',
     async (household) => {
       const { k, sides } = await jerkPork(household)
       const path = `/api/v1/recipes/${k.recipes['Jerk Pork']}`
       const { id: _, ...body } = (await household.send('GET', path)).body
 
       expect(body.sides).toEqual(sides)
-      const saved = await household.send('PUT', path, {
-        ...body,
-        sides: [
-          ingredient(k, 'Ris'),
-          recipe(k, 'Coleslaw'),
-          ingredient(k, 'Broccoli')
-        ]
-      })
+      const saved = await household.send('PUT', path, body)
 
       expect(saved.status).toBe(200)
       expect(saved.body.sides).toEqual(sides)
     }
   )
 
-  scenario(
-    'a new plain side needs an amount when it is sent with always',
-    async (household) => {
-      const { k } = await jerkPork(household)
-      const path = `/api/v1/recipes/${k.recipes['Jerk Pork']}`
-      const { id: _, ...body } = (await household.send('GET', path)).body
-      const side = ingredient(k, 'Vitkål')
+  scenario('a new plain side needs an amount', async (household) => {
+    const { k } = await jerkPork(household)
+    const path = `/api/v1/recipes/${k.recipes['Jerk Pork']}`
+    const { id: _, ...body } = (await household.send('GET', path)).body
 
-      const refused = await household.send('PUT', path, {
-        ...body,
-        sides: [
-          {
-            ...side,
-            always: true,
-            amount: null
-          }
-        ]
-      })
-      const oldForm = await household.send('PUT', path, {
-        ...body,
-        sides: [
-          side
-        ]
-      })
-
-      expect(refused.status).toBe(422)
-      expect(oldForm.status).toBe(200)
-      expect(oldForm.body.sides).toEqual([
+    const refused = await household.send('PUT', path, {
+      ...body,
+      sides: [
         {
-          ...side,
-          always: false,
+          ...ingredient(k, 'Vitkål'),
+          always: true,
           amount: null
         }
+      ]
+    })
+
+    expect(refused.status).toBe(422)
+  })
+
+  scenario(
+    'a side without always, or a plain side without an amount, is refused',
+    async (household) => {
+      const { k, sides } = await jerkPork(household)
+      const path = `/api/v1/recipes/${k.recipes['Jerk Pork']}`
+      const { id: _, ...body } = (await household.send('GET', path)).body
+      const save = (side: Record<string, unknown>) =>
+        household.send('PUT', path, {
+          ...body,
+          sides: [
+            side
+          ]
+        })
+      const plain = ingredient(k, 'Vitkål')
+
+      const refused = [
+        await save({
+          ...plain,
+          amount: 100
+        }),
+        await save({
+          ...recipe(k, 'Coleslaw'),
+          servings: 5
+        }),
+        await save({
+          ...plain,
+          always: true
+        })
+      ]
+
+      expect(refused.map((answer) => answer.status)).toEqual([
+        422,
+        422,
+        422
+      ])
+      // Nothing was saved, and the same side with both is.
+      expect((await household.send('GET', path)).body.sides).toEqual(sides)
+      const whole = {
+        ...plain,
+        always: true,
+        amount: 100
+      }
+      const saved = await save(whole)
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+      expect(saved.body.sides).toEqual([
+        whole
       ])
     }
   )
@@ -180,7 +204,6 @@ behaviour('Several sides', () => {
           leftovers: false
         }
       ])
-      expect(dinner.side).toEqual(ingredient(k, 'Ris'))
     }
   )
 
@@ -203,29 +226,6 @@ behaviour('Several sides', () => {
       ])
       expect(none.status).toBe(200)
       expect(none.body.days[0].dinner.sides).toEqual([])
-    }
-  )
-
-  scenario(
-    'the deprecated route changes only the varied side',
-    async (household) => {
-      const { k, path, setSides } = await jerkPork(household)
-      await setSides(recipe(k, 'Coleslaw'), ingredient(k, 'Ris'))
-
-      const removed = await household.send('PUT', `${path}/side`, {
-        side: null
-      })
-
-      expect(removed.status).toBe(200)
-      expect(removed.body.days[0].dinner.side).toBeNull()
-      expect(removed.body.days[0].dinner.sides).toEqual([
-        {
-          ...recipe(k, 'Coleslaw'),
-          always: true,
-          servings: 6.6667,
-          leftovers: false
-        }
-      ])
     }
   )
 

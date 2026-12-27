@@ -104,7 +104,7 @@ async function setUp(alwaysMakeLeftovers = false) {
 }
 
 describe('days without cooking in the mock (#342)', () => {
-  it('takes over an extra that was going to the freezer, and gives it back when the event goes', async () => {
+  it('takes over an extra that was going to the freezer, and keeps the leftovers when the event goes (#379)', async () => {
     const { first, second, main, noCooking, draft, current, send } =
       await setUp(true)
     await main('Gryta', {
@@ -127,13 +127,7 @@ describe('days without cooking in the mock (#342)', () => {
 
     await send('DELETE', `/events/${event.id}`)
     const after = await current()
-    expect(after.days[0].dinner).toMatchObject({
-      servings: 3,
-      extra: {
-        use: 'none'
-      }
-    })
-    expect(after.days[1].dinner.leftoversOf).toBeNull()
+    expect(after.days.slice(0, 2)).toEqual(during.days.slice(0, 2))
   })
 
   it('leaves the extra in the freezer when the household moves it back there', async () => {
@@ -142,10 +136,9 @@ describe('days without cooking in the mock (#342)', () => {
     await main('Gryta', {
       freezable: true
     })
-    const plan = await draft()
     // Only today can feed the day.
-    await send('DELETE', `/plans/${plan.id}/days/${second}/dinner`)
     await noCooking(second)
+    const plan = await draft()
     expect((await current()).days[1].dinner.leftoversOf).toBe(first)
 
     const moved = await send('PUT', `/plans/${plan.id}/days/${first}/extra`, {

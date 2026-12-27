@@ -62,7 +62,8 @@ export async function createMockApi(
     { createUsualItemMockHandler },
     demo,
     { createCalendarMockHandler },
-    { createSettingsMockHandler }
+    { createSettingsMockHandler },
+    { withUnused }
   ] = await Promise.all([
     import('@/features/ingredients/mock-api'),
     import('@/features/freezer/mock-api'),
@@ -74,7 +75,8 @@ export async function createMockApi(
     import('@/features/shopping/usual-mock-api'),
     import('./demo-data'),
     import('@/features/calendar/mock-api'),
-    import('@/features/settings/mock-api')
+    import('@/features/settings/mock-api'),
+    import('@/features/recipes/unused-mock')
   ])
   const seeded = (options.seed ?? 'demo') === 'demo'
   // Each feature's small seed, plus the demo data so a plan fills up.
@@ -117,7 +119,7 @@ export async function createMockApi(
         r.sides.some((s) => s.kind === 'ingredient' && s.ingredientId === id)
     )
   // The planner reads the events and the freezer's meals, and a change to
-  // either re-proposes the days it touches. Events reserve freezer meals.
+  // either changes the days it touches. Events reserve freezer meals.
   // The ingredients give each recipe's main protein, for the gaps.
   const planHandler = createPlanMockHandler({
     recipes: () => recipes,
@@ -132,7 +134,7 @@ export async function createMockApi(
   const events = createEventMockHandler({
     recipes: () => recipes,
     meals: () => meals.meals(),
-    onChange: (dates) => planHandler.reproposeDays(dates)
+    onChange: (dates, before) => planHandler.followEvents(dates, before)
   })
   // Ready-made meals check against the recipes' current list.
   const meals = createFreezerMealMockHandler(
@@ -230,8 +232,9 @@ export async function createMockApi(
     // what this change left unused. Nothing to catch up on is a no-op.
     if (change) await shopping.sync()
     for (const handle of handlers) {
-      const mocked = await handle(request.clone())
-      if (!mocked) continue
+      const handled = await handle(request.clone())
+      if (!handled) continue
+      const mocked = await withUnused(request, handled, recipes)
       if (!change || !mocked.ok) return mocked
       const answer = await withUnusedBought(mocked, shopping.sync)
       // Like the backend, a saved change to the plan's dinners or to a list

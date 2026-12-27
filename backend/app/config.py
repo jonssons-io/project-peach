@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     # The background thaw reminders (app/calendar_worker.py, app/services/thaw_reminders.py). Only unit tests turn it
     # off: false is refused unless APP_ENV=local.
     thaw_reminders_enabled: bool = True
+    # The monthly freezer reminders (app/calendar_worker.py, app/services/freezer_reminders.py). Only unit tests turn
+    # them off: false is refused unless APP_ENV=local.
+    freezer_reminders_enabled: bool = True
     # The background stash pass (app/calendar_worker.py, `PlanService.settle`, #20): it deducts the active plan's
     # packs, puts back the ones of dinners that went and eats what has passed. Only unit tests turn it off: false is
     # refused unless APP_ENV=local.
@@ -167,6 +170,8 @@ class Settings(BaseSettings):
             raise ValueError("CALENDAR_SYNC_ENABLED=false is only allowed when APP_ENV=local")
         if not self.thaw_reminders_enabled and self.app_env != "local":
             raise ValueError("THAW_REMINDERS_ENABLED=false is only allowed when APP_ENV=local")
+        if not self.freezer_reminders_enabled and self.app_env != "local":
+            raise ValueError("FREEZER_REMINDERS_ENABLED=false is only allowed when APP_ENV=local")
         if not self.stash_worker_enabled and self.app_env != "local":
             raise ValueError("STASH_WORKER_ENABLED=false is only allowed when APP_ENV=local")
         if not self.app_url.startswith(("https://", "http://")) or (
