@@ -4,6 +4,7 @@ needs, and what a rebuild writes."""
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -262,9 +263,15 @@ class FakeRepo:
     async def update_list(self, household_id, list_id, plan_id, shopping_day, first_day, last_day):
         self.writes += 1
         self.lists = [
-            StoredShoppingList(s.id, plan_id, s.kind, shopping_day, first_day, last_day) if s.id == list_id else s
+            StoredShoppingList(s.id, plan_id, s.kind, shopping_day, first_day, last_day, s.needs)
+            if s.id == list_id
+            else s
             for s in self.lists
         ]
+
+    async def set_needs(self, household_id, list_id, needs):
+        self.writes += 1
+        self.lists = [replace(s, needs=needs) if s.id == list_id else s for s in self.lists]
 
     async def delete_lists(self, household_id, list_ids):
         self.writes += 1
