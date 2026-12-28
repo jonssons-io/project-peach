@@ -1,5 +1,6 @@
-"""Whole four-week plans, for many made-up households (#428, #442): how many servings every day gets when the packs run
-out along the way, are far too big or far too small, and belong to ingredients in g, ml and pieces.
+"""Whole four-week plans, for many made-up households (#428, #442, #457): how many servings every day gets when the
+packs run out along the way, are far too big or far too small, and belong to ingredients in g, ml and pieces, and when
+events take leftovers from some of the days.
 
 What each day should get is worked out here from the tickets' rules, day by day and with a freezer of its own, without
 `pack_offer`, `settle` or `take`. The planner only decides which recipe a day gets.
@@ -19,10 +20,10 @@ import pytest
 
 from app.generated.models import FreezerMode
 from app.repositories.protocols import RecipeLineFields, StoredEvent, StoredFreezerPack, StoredPlan, StoredRecipe
-from app.services.leftovers import eating_days, planner_eaters
+from app.services.leftovers import days_events_eat, eating_days, planner_eaters
 from app.services.packs import RunningStock, stock_of
 from app.services.planner import History, Rules, SideRecipes, days_of, event_rules, propose
-from app.services.plans import _candidate, _claims_of, _Freezer
+from app.services.plans import _candidate, _claims_of, _event_eaters, _Freezer
 from app.weekdays import WEEKDAYS
 
 WHOLE, LOOSE = FreezerMode.WHOLE_PACK, FreezerMode.LOOSE
@@ -62,6 +63,7 @@ class Home:
     packs: list[StoredFreezerPack]
     more: dict[date, int]
     no_cooking: set[date]
+    leftovers: dict[date, date]  # the day of a needLeftovers event, and the day it eats from
     random: Random = field(repr=False)
 
     @property
@@ -70,7 +72,11 @@ class Home:
             StoredEvent(id=uuid.uuid4(), day=day, kind="moreServings", note=None, servings=servings)
             for day, servings in self.more.items()
         ]
-        return more + [StoredEvent(id=uuid.uuid4(), day=day, kind="noCooking", note=None) for day in self.no_cooking]
+        more += [StoredEvent(id=uuid.uuid4(), day=day, kind="noCooking", note=None) for day in self.no_cooking]
+        return more + [
+            StoredEvent(id=uuid.uuid4(), day=day, kind="needLeftovers", note=None, source_day=source)
+            for day, source in self.leftovers.items()
+        ]
 
 
 def _recipe(random: Random, number: int) -> StoredRecipe:
@@ -100,6 +106,18 @@ def _recipe(random: Random, number: int) -> StoredRecipe:
     )
 
 
+def _leftovers(random: Random, no_cooking: set[date]) -> dict[date, date]:
+    """Days with a needLeftovers event from 1 or 2 days before, also one after the plan's last day. The day they
+    eat from has none of the events that the API refuses there."""
+    leftovers: dict[date, date] = {}
+    for day in [*random.sample(DAYS[1:], 3), DAYS[-1] + timedelta(days=random.choice([1, 2]))]:
+        source = day - timedelta(days=random.choice([1, 2]))
+        if source >= FIRST and source not in no_cooking and source not in leftovers and day not in leftovers.values():
+            if source <= DAYS[-1]:
+                leftovers[day] = source
+    return leftovers
+
+
 def _home(seed: int, always: bool) -> Home:
     random = Random(seed)
     standard = random.choice([2, 3, 3, 4, 5])
@@ -121,6 +139,7 @@ def _home(seed: int, always: bool) -> Home:
         packs=packs,
         more={day: random.choice([1, 1, 2, 5, 6, 8, 10]) for day in picked[:5]},
         no_cooking=set(picked[4:]),  # one of them has more servings too
+        leftovers=_leftovers(Random(seed), set(picked[4:])),
         random=random,
     )
 
@@ -145,6 +164,7 @@ def _plan(home: Home) -> StoredPlan:
         random=home.random,
         freezer=RunningStock(freezer.stock, freezer.needs),
         side_recipes=SideRecipes.of(home.recipes.values()),
+        sources=days_events_eat(home.events),
     )
     return StoredPlan(id=uuid.uuid4(), status="draft", first_day=DAYS[0], last_day=DAYS[-1], days=tuple(days))
 
@@ -194,24 +214,33 @@ def _expected(home: Home, plan: StoredPlan, seen: Counter) -> dict[date, tuple]:
     left: dict[str, list[int]] = defaultdict(list)
     for pack in home.packs:
         left[NAMES[pack.ingredient_id]].append(pack.size)
-    has_event = set(home.more) | home.no_cooking
+    has_event = set(home.more) | home.no_cooking | set(home.leftovers)
+    must_cook = set(home.leftovers.values())
     expected: dict[date, tuple] = {}
     for day in plan.days:
         if day.day in expected:
+            continue
+        if day.day in home.leftovers:
+            expected[day.day] = ("eat", home.more.get(day.day, home.standard), None)
             continue
         if day.dinner is None:
             assert day.day in home.no_cooking and day.leftovers_servings is None
             continue
         recipe = home.recipes[day.dinner.recipe_id]
         own = home.more.get(day.day, home.standard)
+        # What events take from the day decides it: it gets no extra, whatever the pack.
+        eaters = [other for other, source in home.leftovers.items() if source == day.day and other in DAYS]
+        fixed = sum(home.more.get(other, home.standard) for other in eaters)
+        seen["an event's leftovers"] += bool(eaters)
         window = [day.day + timedelta(days=offset) for offset in range(1, WINDOW + 1)]
         window = [other for other in window if other in DAYS and other not in expected]
-        hungry = next((other for other in window if other in home.no_cooking), None)
-        free = next((other for other in window if other not in has_event), None)
+        hungry = next((other for other in window if other in home.no_cooking - set(home.leftovers)), None)
+        free = next((other for other in window if other not in has_event | must_cook), None)
+        seen["the next day must cook"] += bool(window) and window[0] in must_cook - has_event
 
         # The proposal.
         use, extra, eater = None, 0, None
-        if recipe.leftover_friendly:
+        if recipe.leftover_friendly and not fixed:
             if hungry is not None:
                 use, extra, eater = "day", home.more.get(hungry, home.standard), hungry
             elif home.always and recipe.freezable:
@@ -224,7 +253,7 @@ def _expected(home: Home, plan: StoredPlan, seen: Counter) -> dict[date, tuple]:
         others = [name for name in per if name != protein and MODES.get(IDS[name]) == WHOLE and left[name]]
         if protein is None or MODES.get(IDS[protein]) != WHOLE or not left[protein]:
             seen["only another ingredient has a pack"] += bool(others)
-        else:
+        elif not fixed:
             each = per[protein]
             sizes = [left[protein][i] for i in _closest(left[protein], ceil(each * (own + extra)))]
             total = sum(sizes)
@@ -257,7 +286,7 @@ def _expected(home: Home, plan: StoredPlan, seen: Counter) -> dict[date, tuple]:
         for name, each in per.items():
             if MODES.get(IDS[name]) == WHOLE:
                 fitting = [size for size in left[name]]
-                best = _closest_fitting(home, fitting, each, own + extra)
+                best = _closest_fitting(home, fitting, each, own + fixed + extra)
                 left[name] = [size for i, size in enumerate(fitting) if i not in best]
     return expected
 
@@ -284,7 +313,7 @@ def _planned(plan: StoredPlan) -> dict[date, tuple]:
     return shown
 
 
-SEEDS = range(150)
+SEEDS = range(300)
 
 
 @pytest.mark.parametrize("always", [False, True])
@@ -297,13 +326,18 @@ def test_every_day_of_a_four_week_plan_gets_the_servings_the_rules_give(always):
         assert _planned(plan) == expected, f"seed {seed}"
 
         # The limits on their own, whatever led to them.
+        eating = eating_days(plan.days, home.events)
+        for day, source in home.leftovers.items():
+            if day in DAYS:
+                assert eating[day].cooking_day.day == source, (seed, day)
+        assert not {day.day for day in plan.days if day.leftovers_of} & set(home.leftovers.values()), seed
         for day, (kind, servings, *rest) in expected.items():
             asked = home.more.get(day, home.standard)
             assert servings == asked, (seed, day)
             if kind == "cook" and rest[0] == "freezer":
                 assert rest[1] <= max(home.standard, asked if always else 0), (seed, day)
     # The households do meet the cases the rules are about.
-    met = {"only another ingredient has a pack"}
+    met = {"only another ingredient has a pack", "an event's leftovers", "the next day must cook"}
     if always:
         met |= {"leftovers day kept, small pack", "leftovers day kept, big pack"}
         met |= {"box shrunk", "box grown", "box not grown"}
@@ -324,6 +358,8 @@ def test_every_dinner_of_a_four_week_plan_takes_only_packs_that_fit_it(always):
             source: sum(day.leftovers_servings for day in days)
             for source, days in planner_eaters(plan.days, home.events).items()
         }
+        for source, servings in _event_eaters(plan.days, home.events).items():
+            eaten[source] = eaten.get(source, 0) + servings
         claims = _claims_of(
             plan, plan.days, home.events, eaten, eating_days(plan.days, home.events), {}, today=plan.first_day
         )

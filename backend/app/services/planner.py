@@ -649,6 +649,7 @@ def propose(
     side_recipes: SideRecipes = SideRecipes(),
     feeders: Sequence[Feeder] = (),
     had: Mapping[date, PlanDayFields] | None = None,
+    sources: Collection[date] = (),
 ) -> list[PlanDayFields]:
     """
     A proposal for each day, in date order.
@@ -671,7 +672,9 @@ def propose(
     pack changes its extra, never its own servings (`settle`). A leftover-friendly dinner gets an extra when
     `rules.always_make_leftovers` is on: a box in the freezer, or one of the next days in `days` that has no event,
     which then becomes its leftovers day (`leftovers_of`), so the day after it is planned as usual. `eaten` holds the
-    servings that leftovers days of events outside `days` already eat from a day.
+    servings that leftovers days of events outside `days` already eat from a day. A day that an event takes leftovers
+    from has to cook, so it never becomes a leftovers day (#457): `sources` holds those days, also for events after the
+    plan's last day.
 
     With `ready` (the household's ready-made meals that no day reserves), a day where no recipe passes gets boxes of one
     recipe that cover its servings instead of being flagged, if there are any (#239): a freezer day, not a cooking day,
@@ -705,6 +708,7 @@ def propose(
     for day in days:
         if day.kind == LEFTOVERS and day.leftovers_from is not None:
             fixed_by_day[day.leftovers_from] += day.servings or servings
+    must_cook = {*sources, *fixed_by_day}
     # The days the planner has turned into leftovers days so far: the day, the cooking day and the servings.
     reserved: dict[date, tuple[date, int]] = {}
 
@@ -714,7 +718,11 @@ def propose(
         return [
             day
             for day in window
-            if day in by_day and by_day[day].kind == COOK and not by_day[day].has_event and day not in reserved
+            if day in by_day
+            and by_day[day].kind == COOK
+            and not by_day[day].has_event
+            and day not in reserved
+            and day not in must_cook
         ]
 
     def feeds(recipe: Candidate, cooking_day: date) -> Extra:

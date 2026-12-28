@@ -1305,7 +1305,8 @@ def test_candidates_follow_the_days_limited_time_and_special_events(
         {"recipeId": str(SOUP_ID), "brokenRules": [too_long, missing], "coverage": "none", "packs": []},
         {"recipeId": str(TACOS_ID), "brokenRules": [too_long, missing], "coverage": "none", "packs": []},
     ]
-    mock_event_repository.list_between.assert_any_await(ANY, date(2026, 12, 14), date(2026, 12, 15))
+    # Two days past the plan's last: an event there can take leftovers from a day in it.
+    mock_event_repository.list_between.assert_any_await(ANY, date(2026, 12, 14), date(2026, 12, 17))
 
 
 def test_candidates_are_listed_for_a_day_before_today_too(client, mock_plan_repository, local_auth_header):
