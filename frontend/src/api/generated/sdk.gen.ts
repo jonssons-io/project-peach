@@ -968,7 +968,8 @@ export const listEvents = <ThrowOnError extends boolean = false>(options: Option
  * them.
  *
  * The draft and the active plan that have the day keep its dinner, and propose the day again only when the event
- * makes it necessary (see **When an event changes** in `Plan`).
+ * makes it necessary (see **When an event changes** in `Plan`). The day a `needLeftovers` event takes leftovers
+ * from is proposed again too, when it eats leftovers or ready-made meals itself.
  */
 export const createEvent = <ThrowOnError extends boolean = false>(options: Options<CreateEventData, ThrowOnError>): RequestResult<CreateEventResponses, CreateEventErrors, ThrowOnError> => (options.client ?? client).post<CreateEventResponses, CreateEventErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -994,7 +995,7 @@ export const deleteEvent = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Replace an event, which may change its kind and date too.
  *
- * The same rules as `createEvent`, checked as if the event were not there. An event on a day before today can't be changed (`422`). The event's old day and its new day each keep their dinner, and are proposed again only when the change makes it necessary (see **When an event changes** in `Plan`). A change to only the note changes no plan day.
+ * The same rules as `createEvent`, checked as if the event were not there. An event on a day before today can't be changed (`422`). The event's old day and its new day each keep their dinner, and are proposed again only when the change makes it necessary (see **When an event changes** in `Plan`), and so is the day a `needLeftovers` event takes leftovers from, as in `createEvent`. A change to only the note changes no plan day.
  */
 export const updateEvent = <ThrowOnError extends boolean = false>(options: Options<UpdateEventData, ThrowOnError>): RequestResult<UpdateEventResponses, UpdateEventErrors, ThrowOnError> => (options.client ?? client).put<UpdateEventResponses, UpdateEventErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
