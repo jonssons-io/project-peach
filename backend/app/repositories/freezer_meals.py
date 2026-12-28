@@ -81,11 +81,12 @@ class FreezerMealRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def list_for_household(self, household_id: str) -> list[StoredFreezerMeal]:
+    async def list_for_household(self, household_id: str, *, with_deducted: bool = False) -> list[StoredFreezerMeal]:
+        listed = [] if with_deducted else [~_deducted()]
         result = await self._session.execute(
             select(*_COLUMNS)
             .join(Recipe, and_(Recipe.id == FreezerMeal.recipe_id, Recipe.household_id == FreezerMeal.household_id))
-            .where(FreezerMeal.household_id == household_id, FreezerMeal.eaten_on.is_(None), ~_deducted())
+            .where(FreezerMeal.household_id == household_id, FreezerMeal.eaten_on.is_(None), *listed)
             .order_by(
                 Recipe.name.collate(SORT_COLLATION),
                 Recipe.id,

@@ -1,15 +1,17 @@
-"""The ready-made meals the planner gives a day when no recipe fits it (#239). Plain code with no I/O."""
+"""Which boxes a day takes of the ready-made meals: the planner's days when no recipe fits (#239), and what
+the household is offered for a day (#434). Plain code with no I/O."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection, Iterable
+from datetime import date
 from uuid import UUID
 
-from app.repositories.protocols import EventMeal, ReadyMeal
+from app.repositories.protocols import EventMeal, ReadyMeal, StoredFreezerMeal
 
 
-def cover(boxes: list[ReadyMeal], servings: int) -> list[ReadyMeal] | None:
+def cover[Box: (ReadyMeal, StoredFreezerMeal)](boxes: list[Box], servings: int) -> list[Box] | None:
     """The fewest of `boxes` (one recipe's, oldest first) that together hold at least `servings`, the oldest ones
     among those; None when all of them don't. Going through the boxes oldest first, a box is taken when the boxes
     still to come can finish the job with it, so the choice is the oldest set of that size."""
@@ -21,7 +23,7 @@ def cover(boxes: list[ReadyMeal], servings: int) -> list[ReadyMeal] | None:
         count, total = count + 1, total + size
     if total < servings:
         return None
-    chosen: list[ReadyMeal] = []
+    chosen: list[Box] = []
     held = 0
     for index, box in enumerate(boxes):
         slots = count - len(chosen)
@@ -32,6 +34,14 @@ def cover(boxes: list[ReadyMeal], servings: int) -> list[ReadyMeal] | None:
             chosen.append(box)
             held += box.servings
     return chosen
+
+
+def to_take(boxes: list[StoredFreezerMeal], servings: int, today: date) -> list[StoredFreezerMeal]:
+    """The boxes to take when the household eats `boxes` (one recipe's, oldest first) on a day of `servings`: the
+    planner's choice, `cover`, among those in the freezer. The planner never uses a planned box, so one is only taken
+    when those aren't enough. When all of them aren't enough either, all of them."""
+    frozen = [box for box in boxes if box.planned_from is None or box.planned_from < today]
+    return cover(frozen, servings) or cover(boxes, servings) or boxes
 
 
 class ReadyStock:

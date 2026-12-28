@@ -25,8 +25,8 @@ from app.generated.models import (
     UnusedBoughtAnswer,
 )
 from app.household import CurrentHousehold
-from app.services.deps import get_plan_service
-from app.services.errors import not_implemented
+from app.services.deps import get_event_service, get_plan_service
+from app.services.events import EventService
 from app.services.plans import PlanService
 from app.unused_bought import attach
 
@@ -141,8 +141,13 @@ async def list_slot_candidates(
 
 
 @router.get("/{planId}/days/{date}/ready-meals", operation_id="getSlotReadyMeals", response_model=SlotReadyMeals)
-async def get_slot_ready_meals(plan_id: PlanId, day: PlanDate, household: CurrentHousehold) -> SlotReadyMeals:
-    raise not_implemented()  # TODO(#434): the implementation replaces the stub
+async def get_slot_ready_meals(
+    plan_id: PlanId,
+    day: PlanDate,
+    household: CurrentHousehold,
+    events: Annotated[EventService, Depends(get_event_service)],
+) -> SlotReadyMeals:
+    return await events.ready_meals(household, plan_id, day)
 
 
 @router.put("/{planId}/days/{date}/dinner", operation_id="setPlanDayDinner", response_model=PlanWithUnusedBought)

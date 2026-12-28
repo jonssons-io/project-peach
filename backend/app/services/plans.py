@@ -2905,6 +2905,16 @@ class PlanService:
             picked, dinner=replace(picked.dinner, sides=await self._sides_locked(household, picked.dinner.sides))
         )
 
+    async def check_plan_day(self, household: Household, plan_id: UUID, day: date) -> None:
+        """404 for a plan the household doesn't have, or a date outside its period."""
+        await self._plan_day(household, plan_id, day)
+
+    async def own_servings(self, household_id: str, day: date, events: Sequence[StoredEvent]) -> int:
+        """A day's own servings, in a plan or not: its more-servings event's among `events`, or the default."""
+        settings = await self._settings.get(household_id) or DEFAULT_SETTINGS
+        [day_rules] = event_rules([day], _rules(settings), events)
+        return day_rules.servings or settings.default_servings
+
     async def _plan_day(self, household: Household, plan_id: UUID, day: date) -> tuple[StoredPlan, PlanDayFields]:
         """The plan and its day. 404 for a plan the household doesn't have, or a date outside its period."""
         plan = await self._plans.get(household.id, plan_id)
