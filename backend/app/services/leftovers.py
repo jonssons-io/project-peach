@@ -44,6 +44,12 @@ def may_eat_extra(kinds: Collection[str]) -> bool:
     return not kinds or ("noCooking" in kinds and set(kinds) <= {"noCooking", "moreServings"})
 
 
+def days_events_eat(events: Iterable[StoredEvent]) -> frozenset[date]:
+    """The days that events take leftovers from. Such a day has to cook, so no other day's leftovers go there (#457).
+    An event can be up to FRIDGE_DAYS after its source, so those after a plan's last day count for its days too."""
+    return frozenset(event.source_day for event in events if event.source_day is not None)
+
+
 def planner_eaters(days: Sequence[PlanDayFields], events: Sequence[StoredEvent]) -> dict[date, list[PlanDayFields]]:
     """The leftovers days the planner made, by the cooking day each eats from (#70). A link counts only while its
     cooking day cooks a recipe of its own and no event decides the day itself (`NOT_COOKING`; the others leave a day

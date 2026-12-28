@@ -1915,8 +1915,8 @@ export type RecipeGapRule = {
  * eating day's own servings, the *standard servings*, for a day: the household's `defaultServings`, or those of
  * the day's own `moreServings` event. A day is *free* when it is in the
  * plan, from today on, has no event (a day with `noCooking` has rules of its own, see **Days without
- * cooking**), eats no other day's leftovers, is no other day's cooking day, and is
- * still to be proposed (`createPlan` and days proposed again because of an event), or is empty (re-roll and
+ * cooking**), eats no other day's leftovers, is no other day's cooking day (that of a `needLeftovers`
+ * event just after the plan's last day counts too), and is still to be proposed (`createPlan` and days proposed again because of an event), or is empty (re-roll and
  * `setPlanDayDinner`: no dinner, not emptied by hand), and the sides it would make fit its time limit (see
  * **Sides on days that eat leftovers**). So a hand-placed dinner and a day emptied by hand are
  * never taken. The day after a leftovers day is planned as usual: there are no chains, and no leftovers day
@@ -2089,9 +2089,9 @@ export type RecipeGapRule = {
  * - `moreServings`: the day's own servings.
  *
  * Events on days from today on can be added, changed and removed at any time, with or without a plan. A change
- * follows **When an event changes** below, on the event's date, and on its earlier date when it moves. Every
- * other day keeps its recipe and its sides, and when a day is proposed again the gaps are kept towards the days
- * on both sides. A cooking day's servings follow its leftovers days, and a leftovers day eats whatever its cooking
+ * follows **When an event changes** below, on the event's date, on its earlier date when it moves, and sometimes on
+ * the day a `needLeftovers` event takes leftovers from. Every other day keeps its recipe and its sides, and when a
+ * day is proposed again the gaps are kept towards the days on both sides. A cooking day's servings follow its leftovers days, and a leftovers day eats whatever its cooking
  * day cooks, as the plan is read.
  *
  * **When an event changes** (#373): adding, changing or removing an event keeps the day's dinner, unless the event
@@ -2105,6 +2105,12 @@ export type RecipeGapRule = {
  * shorter, a dinner over the new limit is picked again, also if it was over the old one.
  * 3. There is no dinner to keep: the day is flagged `noSuitableOption` or is empty for another reason, or it
  * was decided by a `noDinner` or `needLeftovers` event that is gone. A day emptied by hand stays empty.
+ * - *The day a `needLeftovers` event takes leftovers from* has to cook (#457). When it eats another day's leftovers
+ * without an event for them, or ready-made meals the planner gave it, it is proposed again too, whoever chose
+ * that. The day whose leftovers it ate keeps its dinner and its sides, and is no longer cooked bigger for it. If
+ * no recipe passes, the day still doesn't cook, and the event's day has no dinner. A dinner of its own stays, and
+ * a day emptied by hand stays empty. It is the same when the event's date is after the plan's last day.
+ * Removing the event later keeps the dinner the day got.
  * - *What stays with a dinner:* its sides, its leftovers day and its extra, also one in the freezer, with the
  * planned box and the day that has reserved it. The days it feeds don't change.
  * - `moreServings` always keeps a cooking day's dinner. Its own servings become exactly the event's, or
