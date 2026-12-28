@@ -207,7 +207,10 @@ def test_the_same_recipe_without_the_mash_is_eaten_as_leftovers(home, today, tom
 
     cooked, eaten = home.day(today)["dinner"], home.day(tomorrow)["dinner"]
     # Cooked bigger, although "Laga dubbelt" is off.
-    assert (cooked["servings"], cooked["extra"]) == (6, {"use": "day", "servings": 3, "date": tomorrow.isoformat()})
+    assert (cooked["servings"], cooked["extra"]) == (
+        6,
+        {"use": "day", "servings": 3, "freezerServings": 0, "date": tomorrow.isoformat()},
+    )
     assert (eaten["leftoversOf"], eaten["servings"]) == (today.isoformat(), 3)
     assert home.sides(tomorrow) == {"Coleslaw": True}
     assert home.day(tomorrow)["brokenRules"] == []
@@ -296,7 +299,12 @@ def test_the_day_takes_over_an_extra_that_went_to_the_freezer_until_the_househol
 
     home.event(tomorrow)
 
-    assert home.day(today)["dinner"]["extra"] == {"use": "day", "servings": 3, "date": tomorrow.isoformat()}
+    assert home.day(today)["dinner"]["extra"] == {
+        "use": "day",
+        "servings": 3,
+        "freezerServings": 0,
+        "date": tomorrow.isoformat(),
+    }
     assert home.day(today)["dinner"]["servings"] == 6
     assert home._send("GET", "/api/v1/freezer-meals", None, 200) == []
 

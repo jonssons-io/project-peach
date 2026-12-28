@@ -152,7 +152,7 @@ def test_more_servings_keeps_the_extra_and_a_box_that_another_day_has_reserved(h
 
     assert home.eats(today) == "Gryta"
     assert home.dinner(today)["servings"] == 8
-    assert home.dinner(today)["extra"] == {"use": "freezer", "servings": 3, "date": None}
+    assert home.dinner(today)["extra"] == {"use": "freezer", "servings": 3, "freezerServings": 3, "date": None}
     assert home.boxes() == {box: (3, later.isoformat())}
     assert home.from_freezer(later) == {box}
     home.remove(event)
@@ -178,7 +178,12 @@ def test_the_leftovers_day_and_its_sides_stay_when_either_day_gets_more_servings
     eating = home.event(tomorrow, "moreServings", servings=5)
     assert (home.dinner(tomorrow)["leftoversOf"], home.dinner(tomorrow)["servings"]) == (today.isoformat(), 5)
     assert home.dinner(today)["servings"] == 11
-    assert home.dinner(today)["extra"] == {"use": "day", "servings": 5, "date": tomorrow.isoformat()}
+    assert home.dinner(today)["extra"] == {
+        "use": "day",
+        "servings": 5,
+        "freezerServings": 0,
+        "date": tomorrow.isoformat(),
+    }
     assert home.sides(tomorrow) == {"Coleslaw": False, "Mos": False}
     home.remove(eating)
     home.remove(cooking)
@@ -344,7 +349,12 @@ def test_a_day_without_cooking_keeps_its_leftovers_when_the_event_is_removed(hom
     home.remove(more)
 
     assert home.day(tomorrow) == before
-    assert home.dinner(today)["extra"] == {"use": "day", "servings": 3, "date": tomorrow.isoformat()}
+    assert home.dinner(today)["extra"] == {
+        "use": "day",
+        "servings": 3,
+        "freezerServings": 0,
+        "date": tomorrow.isoformat(),
+    }
 
 
 # ── the planner's leftovers days and ready-made meals days ─

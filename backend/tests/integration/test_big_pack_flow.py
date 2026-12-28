@@ -30,7 +30,7 @@ from tests.integration.test_shopping_lists_flow import _items, _lists, _settle, 
 from tests.integration.test_shopping_together_flow import _finish
 
 BIG = 921  # 6.14 servings: too big for 3, and what a dinner for 6 is made for
-NONE = {"use": "none", "servings": 0, "date": None}
+NONE = {"use": "none", "servings": 0, "freezerServings": 0, "date": None}
 
 
 def _current(client, headers, status: str) -> dict:
@@ -101,8 +101,9 @@ def test_a_pack_that_is_too_big_is_taken_only_when_the_rest_is_saved(
         assert _dinner(plan, day)["recipeId"] == other
 
     cooked = own + 3 if use else own
-    extra = {"day": {"use": "day", "servings": 3, "date": after.isoformat()}}.get(
-        use, {"use": "freezer", "servings": 3, "date": None} if use else NONE if friendly else None
+    extra = {"day": {"use": "day", "servings": 3, "freezerServings": 0, "date": after.isoformat()}}.get(
+        use,
+        {"use": "freezer", "servings": 3, "freezerServings": 3, "date": None} if use else NONE if friendly else None,
     )
     second = 0 if days == 1 or use == "day" else _dinner(plan, after)["servings"]
     bought = (0 if use else own * GRAMS) + second * GRAMS

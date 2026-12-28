@@ -157,7 +157,7 @@ def test_a_hand_added_dinner_has_no_extra_even_for_a_leftover_friendly_freezable
 
     body = _put(client, headers, today + timedelta(days=30), friendly).json()
 
-    assert body["dinner"]["extra"] in (None, {"use": "none", "servings": 0, "date": None})
+    assert body["dinner"]["extra"] in (None, {"use": "none", "servings": 0, "freezerServings": 0, "date": None})
     assert body["dinner"]["servings"] == 4
     assert _query("SELECT count(*) FROM freezer_meals WHERE household_id = $1", household[0])[0][0] == 0
 

@@ -331,7 +331,7 @@ def test_a_day_that_makes_a_side_takes_its_own_packs(jerk, today):
 def test_the_extra_to_the_freezer_makes_no_side_bigger_except_on_a_dinner_planned_before(client, household, today):
     jerk = Jerk(client, household[1], freezable=True)
     plan = jerk.plan(today, 1)
-    assert _dinner(plan, today)["extra"] == {"use": "freezer", "servings": 3, "date": None}
+    assert _dinner(plan, today)["extra"] == {"use": "freezer", "servings": 3, "freezerServings": 3, "date": None}
     assert jerk.sides(plan, today) == {"Coleslaw": (5, False), "Mos": (3, False)}
 
     _query("UPDATE plan_days SET sides_for_freezer = true WHERE plan_id = $1", uuid.UUID(plan["id"]))

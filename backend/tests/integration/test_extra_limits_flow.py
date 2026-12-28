@@ -164,7 +164,12 @@ def test_what_the_main_proteins_pack_does_with_the_extra(
     def check(plan: dict, deducted: bool) -> None:
         dinner = _dinner(plan, day)
         date_of = after.isoformat() if use == "day" else None
-        assert dinner["extra"] == {"use": use, "servings": servings, "date": date_of}
+        assert dinner["extra"] == {
+            "use": use,
+            "servings": servings,
+            "freezerServings": servings if use == "freezer" else 0,
+            "date": date_of,
+        }
         assert dinner["servings"] == 3 + servings
         # The day after may take the pack that this one leaves.
         assert [pack["amount"] for pack in dinner["packs"]] == ([100 * size] if taken else [])
@@ -265,7 +270,7 @@ def test_a_leftovers_day_with_more_servings_keeps_them_whatever_the_pack(client,
     # The day without cooking that eats from the dinner gets its own servings too.
     _add(client, headers, _event(after, "noCooking"))
     plan = _put_dinner(client, headers, plan, day, kitchen.cook("Andra", {"Färs": 100}, "Färs", friendly=True)).json()
-    assert _dinner(plan, day)["extra"] == {"use": "day", "servings": 5, "date": after.isoformat()}
+    assert _dinner(plan, day)["extra"] == {"use": "day", "servings": 5, "freezerServings": 0, "date": after.isoformat()}
     assert (_dinner(plan, day)["servings"], _dinner(plan, day)["packs"]) == (8, [])
 
 

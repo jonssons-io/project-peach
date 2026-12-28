@@ -407,12 +407,17 @@ def to_model(
         if day.day in event_sources:
             continue
         if eaters:
-            dinner["extra"] = {"use": DAY, "servings": sum(d.leftovers_servings for d in eaters), "date": eaters[0].day}
+            dinner["extra"] = {
+                "use": DAY,
+                "servings": sum(d.leftovers_servings for d in eaters),
+                "freezerServings": 0,  # TODO(#442): a box next to the leftovers day.
+                "date": eaters[0].day,
+            }
         elif freezer:
             dinner["servings"] += freezer
-            dinner["extra"] = {"use": FREEZER, "servings": freezer, "date": None}
+            dinner["extra"] = {"use": FREEZER, "servings": freezer, "freezerServings": freezer, "date": None}
         elif day.dinner.recipe_id in recipes and recipes[day.dinner.recipe_id].leftover_friendly:
-            dinner["extra"] = {"use": NO_USE, "servings": 0, "date": None}
+            dinner["extra"] = {"use": NO_USE, "servings": 0, "freezerServings": 0, "date": None}
     side_recipes = SideRecipes.of(recipes.values())
     solved: dict[date, dict[UUID, WaysOut]] = defaultdict(dict)
     for day in plan.days:
