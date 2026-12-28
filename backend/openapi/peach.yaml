@@ -3681,6 +3681,91 @@ components:
             - type: 'null'
       required: [active, draft]
 
+    StartPlanChanges:
+      type: object
+      description: >-
+        What a new plan does to the days that are planned now, once it is confirmed (`getStartPlanChanges`). Each list
+        is in date order, and a day is in at most one of them. Days before today are in none, since they never change.
+        A planned day from today on that is in no list stays as it is.
+      properties:
+        replacedDates:
+          type: array
+          description: >-
+            The active plan's days in the period, which the new plan's days replace, with a dinner or without.
+          items:
+            type: string
+            format: date
+          examples: [['2026-12-20', '2026-12-21']]
+        laterDates:
+          type: array
+          description: >-
+            The active plan's days after the period. `keepLaterDinners` decides about them: true keeps them, and false deletes
+            them.
+          items:
+            type: string
+            format: date
+          examples: [['2026-12-22', '2026-12-23']]
+        handAddedDates:
+          type: array
+          description: >-
+            The hand-added days with a dinner in the period (see **Hand-added days** in `Plan`). `keepHandAddedDinners` decides
+            about them: true keeps their dinners as days of the plan, and false replaces them.
+          items:
+            type: string
+            format: date
+          examples: [['2026-12-24']]
+      required: [replacedDates, laterDates, handAddedDates]
+
+    ConfirmPlanChanges:
+      description: >-
+        What confirming a draft does to the days that are planned now (`getConfirmPlanChanges`): the same lists as
+        before it was started, for the draft's period and as things are now, and the plan's period afterwards. The
+        draft's own `keepLaterDinners` and `keepHandAddedDinners` say which of the choices it has.
+      allOf:
+        - $ref: '#/components/schemas/StartPlanChanges'
+        - type: object
+          properties:
+            editedHandAddedDates:
+              type: array
+              description: >-
+                The hand-added days with a dinner in the period that the draft's day replaces whatever `keepHandAddedDinners`
+                says, because the household changed the copy of them in the draft. They aren't in `handAddedDates`.
+              items:
+                type: string
+                format: date
+              examples: [[]]
+            firstDay:
+              type: string
+              format: date
+              description: >-
+                The first day of the active plan once the draft is confirmed. It can be before today.
+              examples: ['2026-12-14']
+            lastDay:
+              type: string
+              format: date
+              description: The last day of the active plan once the draft is confirmed.
+              examples: ['2026-12-27']
+          required: [editedHandAddedDates, firstDay, lastDay]
+
+    ClearPlansChanges:
+      type: object
+      description: What `clearCurrentPlans` would remove now (`getClearPlansChanges`).
+      properties:
+        removedDates:
+          type: array
+          description: >-
+            The active plan's days that are removed, with a dinner or without: those from today on, in date order. Empty when
+            there is no active plan.
+          items:
+            type: string
+            format: date
+          examples: [['2026-12-16', '2026-12-17']]
+        deletesDraft:
+          type: boolean
+          description: Whether there is a draft, which is deleted whole.
+          examples: [false]
+      required: [removedDates, deletesDraft]
+
     PlanLengthSuggestion:
       type: object
       description: >-
@@ -6189,6 +6274,73 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/plans/current/clear-changes:
+    get:
+      operationId: getClearPlansChanges
+      summary: Say what clearing the planned dinners would remove.
+      description: >-
+        What `clearCurrentPlans` would remove if it were called now, for the question before it. The answer comes from
+        the code that clears. Hand-added days outside the plan are never removed. It only reads.
+      tags: [Plans]
+      responses:
+        '200':
+          description: What would be removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClearPlansChanges'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/start-changes:
+    get:
+      operationId: getStartPlanChanges
+      summary: Say what a new plan for a period would do to the days that are planned now.
+      description: >-
+        Before `createPlan`: what a plan for the period does to the active plan and the hand-added days once it is
+        confirmed, so that the household can choose `keepLaterDinners` and `keepHandAddedDinners`. The answer is the same
+        for both values of each. It comes from the code that `confirmPlan` merges with. It only reads: starting the plan
+        changes none of these days until it is confirmed, and an existing draft doesn't count, since a new one replaces
+        it.
+
+
+        `422` for a period that `createPlan` would refuse (see `PlanInput`).
+      tags: [Plans]
+      parameters:
+        - name: firstDay
+          in: query
+          required: true
+          description: The period's first day, as `YYYY-MM-DD`. Today or later.
+          schema:
+            type: string
+            format: date
+        - name: lastDay
+          in: query
+          required: true
+          description: The period's last day, as `YYYY-MM-DD`, included in the period.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: What the plan would change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartPlanChanges'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/plans/length-suggestion:
     get:
       operationId: getPlanLengthSuggestion
@@ -6296,6 +6448,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlanWithUnusedBought'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/confirm-changes:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getConfirmPlanChanges
+      summary: Say what confirming a draft would do to the days that are planned now.
+      description: >-
+        What `confirmPlan` would do if it were called now. The answer comes from the code that confirms, so it follows
+        what has changed since the draft was started: a draft day before today replaces nothing. It only reads.
+
+
+        Refused as `confirmPlan` is: `404` for a plan the household doesn't have, `409` with `code` `planNotDraft` when
+        the plan isn't a draft, and `422` when the draft's last day has passed.
+      tags: [Plans]
+      responses:
+        '200':
+          description: What confirming would change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmPlanChanges'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

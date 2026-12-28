@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, Path, Query, Response, status
 
 from app.api_types import ApiDate
 from app.generated.models import (
+    ClearPlansChanges,
+    ConfirmPlanChanges,
     CurrentPlans,
     CurrentPlansWithUnusedBought,
     Plan,
@@ -21,10 +23,12 @@ from app.generated.models import (
     PlanSwap,
     PlanWithUnusedBought,
     SlotCandidate,
+    StartPlanChanges,
     UnusedBoughtAnswer,
 )
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
+from app.services.errors import not_implemented
 from app.services.plans import PlanService
 from app.unused_bought import attach
 
@@ -55,6 +59,20 @@ async def clear_current_plans(household: CurrentHousehold, service: Service) -> 
     return attach(CurrentPlansWithUnusedBought, plans, unused)
 
 
+@router.get("/current/clear-changes", operation_id="getClearPlansChanges", response_model=ClearPlansChanges)
+async def get_clear_plans_changes(household: CurrentHousehold) -> ClearPlansChanges:
+    raise not_implemented()  # TODO(#435): the implementation replaces the stub
+
+
+@router.get("/start-changes", operation_id="getStartPlanChanges", response_model=StartPlanChanges)
+async def get_start_plan_changes(
+    household: CurrentHousehold,
+    first_day: Annotated[ApiDate, Query(alias="firstDay")],
+    last_day: Annotated[ApiDate, Query(alias="lastDay")],
+) -> StartPlanChanges:
+    raise not_implemented()  # TODO(#435): the implementation replaces the stub
+
+
 @router.get("/length-suggestion", operation_id="getPlanLengthSuggestion", response_model=PlanLengthSuggestion)
 async def get_plan_length_suggestion(household: CurrentHousehold, service: Service) -> PlanLengthSuggestion:
     return await service.suggest_length(household)
@@ -77,6 +95,11 @@ async def confirm_plan(plan_id: PlanId, household: CurrentHousehold, service: Se
     plan, unused = await service.watched(household.id, lambda: service.confirm(household, plan_id))
     logger.info("confirmPlan | household=%s id=%s", household.id, plan_id)
     return attach(PlanWithUnusedBought, plan, unused)
+
+
+@router.get("/{planId}/confirm-changes", operation_id="getConfirmPlanChanges", response_model=ConfirmPlanChanges)
+async def get_confirm_plan_changes(plan_id: PlanId, household: CurrentHousehold) -> ConfirmPlanChanges:
+    raise not_implemented()  # TODO(#435): the implementation replaces the stub
 
 
 @router.put("/{planId}/days/{date}/sides", operation_id="setPlanDaySides", response_model=PlanWithUnusedBought)

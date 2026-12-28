@@ -2542,6 +2542,56 @@ export type CurrentPlans = {
 };
 
 /**
+ * What a new plan does to the days that are planned now, once it is confirmed (`getStartPlanChanges`). Each list is in date order, and a day is in at most one of them. Days before today are in none, since they never change. A planned day from today on that is in no list stays as it is.
+ */
+export type StartPlanChanges = {
+    /**
+     * The active plan's days in the period, which the new plan's days replace, with a dinner or without.
+     */
+    replacedDates: Array<string>;
+    /**
+     * The active plan's days after the period. `keepLaterDinners` decides about them: true keeps them, and false deletes them.
+     */
+    laterDates: Array<string>;
+    /**
+     * The hand-added days with a dinner in the period (see **Hand-added days** in `Plan`). `keepHandAddedDinners` decides about them: true keeps their dinners as days of the plan, and false replaces them.
+     */
+    handAddedDates: Array<string>;
+};
+
+/**
+ * What confirming a draft does to the days that are planned now (`getConfirmPlanChanges`): the same lists as before it was started, for the draft's period and as things are now, and the plan's period afterwards. The draft's own `keepLaterDinners` and `keepHandAddedDinners` say which of the choices it has.
+ */
+export type ConfirmPlanChanges = StartPlanChanges & {
+    /**
+     * The hand-added days with a dinner in the period that the draft's day replaces whatever `keepHandAddedDinners` says, because the household changed the copy of them in the draft. They aren't in `handAddedDates`.
+     */
+    editedHandAddedDates: Array<string>;
+    /**
+     * The first day of the active plan once the draft is confirmed. It can be before today.
+     */
+    firstDay: string;
+    /**
+     * The last day of the active plan once the draft is confirmed.
+     */
+    lastDay: string;
+};
+
+/**
+ * What `clearCurrentPlans` would remove now (`getClearPlansChanges`).
+ */
+export type ClearPlansChanges = {
+    /**
+     * The active plan's days that are removed, with a dinner or without: those from today on, in date order. Empty when there is no active plan.
+     */
+    removedDates: Array<string>;
+    /**
+     * Whether there is a draft, which is deleted whole.
+     */
+    deletesDraft: boolean;
+};
+
+/**
  * A plan length suggested from the protein in the freezer, looking at quantities only: the planner's rules, events and the variety of the recipe bank play no part.
  *
  * For each protein ingredient with packs in the freezer, one dinner needs the household's `defaultServings` times the amount per serving that the household's main recipes with it as their main protein use (the median over those recipes of each recipe's amount divided by its servings). The ingredient covers as many whole dinners as the total size of its packs holds. A protein that no main recipe has as its main protein covers none, and neither do ingredients that aren't proteins or ready-made meals. `freezerDinners` is the sum over the proteins, and `days` is that many days, at most 42 (the longest plan).
@@ -5041,6 +5091,85 @@ export type ClearCurrentPlansResponses = {
 
 export type ClearCurrentPlansResponse = ClearCurrentPlansResponses[keyof ClearCurrentPlansResponses];
 
+export type GetClearPlansChangesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/plans/current/clear-changes';
+};
+
+export type GetClearPlansChangesErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetClearPlansChangesError = GetClearPlansChangesErrors[keyof GetClearPlansChangesErrors];
+
+export type GetClearPlansChangesResponses = {
+    /**
+     * What would be removed.
+     */
+    200: ClearPlansChanges;
+};
+
+export type GetClearPlansChangesResponse = GetClearPlansChangesResponses[keyof GetClearPlansChangesResponses];
+
+export type GetStartPlanChangesData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The period's first day, as `YYYY-MM-DD`. Today or later.
+         */
+        firstDay: string;
+        /**
+         * The period's last day, as `YYYY-MM-DD`, included in the period.
+         */
+        lastDay: string;
+    };
+    url: '/api/v1/plans/start-changes';
+};
+
+export type GetStartPlanChangesErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetStartPlanChangesError = GetStartPlanChangesErrors[keyof GetStartPlanChangesErrors];
+
+export type GetStartPlanChangesResponses = {
+    /**
+     * What the plan would change.
+     */
+    200: StartPlanChanges;
+};
+
+export type GetStartPlanChangesResponse = GetStartPlanChangesResponses[keyof GetStartPlanChangesResponses];
+
 export type GetPlanLengthSuggestionData = {
     body?: never;
     path?: never;
@@ -5167,6 +5296,53 @@ export type ConfirmPlanResponses = {
 };
 
 export type ConfirmPlanResponse = ConfirmPlanResponses[keyof ConfirmPlanResponses];
+
+export type GetConfirmPlanChangesData = {
+    body?: never;
+    path: {
+        planId: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/{planId}/confirm-changes';
+};
+
+export type GetConfirmPlanChangesErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * Conflicts with what the household already has. `code` says which rule it broke.
+     */
+    409: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetConfirmPlanChangesError = GetConfirmPlanChangesErrors[keyof GetConfirmPlanChangesErrors];
+
+export type GetConfirmPlanChangesResponses = {
+    /**
+     * What confirming would change.
+     */
+    200: ConfirmPlanChanges;
+};
+
+export type GetConfirmPlanChangesResponse = GetConfirmPlanChangesResponses[keyof GetConfirmPlanChangesResponses];
 
 export type SwapPlanDaysData = {
     body: PlanSwap;
