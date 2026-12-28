@@ -2219,7 +2219,7 @@ components:
           $ref: '#/components/schemas/SideNeedsCooking'
         canBeLeftovers:
           $ref: '#/components/schemas/SideCanBeLeftovers'
-      required: [kind, ingredientId, always, amount, leftovers, needsCooking]
+      required: [kind, ingredientId, always, amount, leftovers, needsCooking, canBeLeftovers]
 
     PlanRecipeSide:
       type: object
@@ -2248,7 +2248,7 @@ components:
           $ref: '#/components/schemas/SideNeedsCooking'
         canBeLeftovers:
           $ref: '#/components/schemas/SideCanBeLeftovers'
-      required: [kind, recipeId, always, servings, leftovers, needsCooking]
+      required: [kind, recipeId, always, servings, leftovers, needsCooking, canBeLeftovers]
 
     SideLeftovers:
       type: boolean
@@ -2281,8 +2281,7 @@ components:
 
 
         Read-only: worked out on every read, by the rules `setPlanDaySides` checks, and ignored if sent. A side in a
-        `noCooking` rule has the same answer there (`NoCookingSide.canBeLeftovers`). Always present in an answer. It
-        becomes required once the app reads it.
+        `noCooking` rule has the same answer there (`NoCookingSide.canBeLeftovers`).
       examples: [false]
 
     PlanExtra:
@@ -2463,13 +2462,12 @@ components:
             hand-added day, which is in no plan.
 
 
-            Read-only: worked out on every read, by the checks `swapPlanDays` makes. Always present in an answer. It
-            becomes required once the app reads it.
+            Read-only: worked out on every read, by the checks `swapPlanDays` makes.
           items:
             type: string
             format: date
           examples: [['2026-12-16', '2026-12-17']]
-      required: [date, dinner, noSuitableOption, brokenRules]
+      required: [date, dinner, noSuitableOption, brokenRules, swapDates]
 
     NoSuitableOption:
       type: object
@@ -2661,8 +2659,7 @@ components:
             before today, and a hand-added day.
 
 
-            Read-only: worked out on every read, by the rules `setPlanDaySides` checks. Always present in an answer.
-            It becomes required once the app reads it.
+            Read-only: worked out on every read, by the rules `setPlanDaySides` checks.
           items:
             $ref: '#/components/schemas/SideReplacement'
         canBeLeftovers:
@@ -2677,9 +2674,9 @@ components:
             Always the same as the side's own `canBeLeftovers` in the dinner's `sides` (`SideCanBeLeftovers`).
 
 
-            Read-only, as `replacements`. Always present in an answer. It becomes required once the app reads it.
+            Read-only, as `replacements`.
           examples: [true]
-      required: [recipeId, cookingMinutes]
+      required: [recipeId, cookingMinutes, replacements, canBeLeftovers]
 
     SideReplacement:
       description: >-
