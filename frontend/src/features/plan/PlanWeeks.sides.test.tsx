@@ -108,7 +108,8 @@ const day = (
     ...extra
   },
   noSuitableOption: null,
-  brokenRules: []
+  brokenRules: [],
+  swapDates: []
 })
 
 // Fläskfilé has Ugnsrostad broccoli (a side recipe), Köttfärssås has broccoli
@@ -626,8 +627,9 @@ describe('PlanWeeks sides (#73)', () => {
                       ...d.dinner,
                       sides: d.dinner.sides.map((side) => ({
                         ...side,
-                        canBeLeftovers:
-                          side.kind === 'recipe' ? rostadCan : broccoliCan
+                        canBeLeftovers: (side.kind === 'recipe'
+                          ? rostadCan
+                          : broccoliCan) as boolean
                       }))
                     }
                   }

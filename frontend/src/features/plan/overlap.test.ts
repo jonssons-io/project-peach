@@ -36,7 +36,8 @@ function plan(
         extra: null
       },
       noSuitableOption: null,
-      brokenRules: []
+      brokenRules: [],
+      swapDates: []
     }))
   }
 }

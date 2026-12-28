@@ -32,6 +32,7 @@ const days: PlanDay[] = [
   {
     date: '2026-12-14',
     brokenRules: [],
+    swapDates: [],
     dinner: {
       recipeId: REC_FLASKFILE,
       recipeName: 'Recept',
@@ -47,6 +48,7 @@ const days: PlanDay[] = [
   {
     date: '2026-12-15',
     brokenRules: [],
+    swapDates: [],
     dinner: null,
     noSuitableOption: {
       reasons: []
@@ -112,6 +114,7 @@ describe('rankCandidates (#65)', () => {
         {
           date: '2026-12-16',
           brokenRules: [],
+          swapDates: [],
           dinner: null,
           noSuitableOption: null
         }

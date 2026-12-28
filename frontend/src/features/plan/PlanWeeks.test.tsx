@@ -83,6 +83,7 @@ const plan: Plan = {
       date: '2026-12-19',
       noSuitableOption: null,
       brokenRules: [],
+      swapDates: [],
       dinner: {
         recipeId: REC_WRAPS,
         recipeName: 'Recept',
@@ -98,12 +99,14 @@ const plan: Plan = {
       date: '2026-12-20',
       noSuitableOption: null,
       brokenRules: [],
+      swapDates: [],
       dinner: null
     },
     {
       date: '2026-12-21',
       noSuitableOption: null,
       brokenRules: [],
+      swapDates: [],
       dinner: {
         recipeId: REC_GONE,
         recipeName: 'Gammal gryta',
@@ -119,6 +122,7 @@ const plan: Plan = {
       date: '2026-12-22',
       noSuitableOption: null,
       brokenRules: [],
+      swapDates: [],
       dinner: {
         recipeId: REC_KOTTFARSSAS,
         recipeName: 'Recept',
@@ -145,6 +149,7 @@ describe('PlanWeeks with events', () => {
               date: day.date,
               noSuitableOption: null,
               brokenRules: [],
+              swapDates: [],
               dinner: {
                 recipeId: REC_WRAPS,
                 recipeName: 'Recept',
@@ -286,6 +291,7 @@ describe('PlanWeeks with freezer leftovers', () => {
               date: '2026-12-21',
               noSuitableOption: null,
               brokenRules: [],
+              swapDates: [],
               dinner: {
                 recipeId: REC_KOTTFARSSAS,
                 recipeName: 'Recept',
@@ -374,6 +380,7 @@ describe('PlanWeeks', () => {
         date,
         noSuitableOption: null,
         brokenRules: [],
+        swapDates: [],
         dinner: dinner(date === '2026-12-21' ? REC_WRAPS : null)
       }))
     }
@@ -473,6 +480,7 @@ describe('PlanWeeks', () => {
             {
               date: '2026-12-23',
               brokenRules: [],
+              swapDates: [],
               dinner: null,
               noSuitableOption: null
             }
@@ -868,6 +876,7 @@ describe('PlanWeeks with extra servings (#71)', () => {
         date: '2026-12-19',
         noSuitableOption: null,
         brokenRules: [],
+        swapDates: [],
         dinner: dinner(REC_FLASKFILE, 8, {
           extra: {
             use: 'day',
@@ -880,6 +889,7 @@ describe('PlanWeeks with extra servings (#71)', () => {
         date: '2026-12-20',
         noSuitableOption: null,
         brokenRules: [],
+        swapDates: [],
         dinner: dinner(REC_FLASKFILE, 4, {
           leftoversOf: '2026-12-19'
         })
@@ -888,6 +898,7 @@ describe('PlanWeeks with extra servings (#71)', () => {
         date: '2026-12-21',
         noSuitableOption: null,
         brokenRules: [],
+        swapDates: [],
         dinner: dinner(REC_KOTTFARSSAS, 8, {
           extra: {
             use: 'freezer',
@@ -900,6 +911,7 @@ describe('PlanWeeks with extra servings (#71)', () => {
         date: '2026-12-22',
         noSuitableOption: null,
         brokenRules: [],
+        swapDates: [],
         dinner: dinner(REC_WRAPS, 4)
       }
     ]
@@ -1023,6 +1035,7 @@ describe('PlanWeeks with a box a later day eats (#71)', () => {
       date,
       noSuitableOption: null,
       brokenRules: [],
+      swapDates: [],
       dinner: {
         recipeId,
         recipeName: 'Recept',

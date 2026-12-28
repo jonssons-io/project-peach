@@ -314,7 +314,8 @@ describe('StartPlanForm', () => {
         date,
         dinner: null,
         noSuitableOption: null,
-        brokenRules: []
+        brokenRules: [],
+        swapDates: []
       }))
     }
 
@@ -413,7 +414,8 @@ describe('StartPlanForm hand-added dinners (#136)', () => {
       extra: null
     },
     noSuitableOption: null,
-    brokenRules: []
+    brokenRules: [],
+    swapDates: []
   }))
   const period = {
     firstDay: '2026-12-09',

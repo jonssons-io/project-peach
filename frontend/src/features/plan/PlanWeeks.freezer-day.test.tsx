@@ -50,13 +50,15 @@ const plan: Plan = {
         extra: null
       },
       noSuitableOption: null,
-      brokenRules: []
+      brokenRules: [],
+      swapDates: []
     },
     {
       date: '2026-12-22',
       dinner: null,
       noSuitableOption: null,
-      brokenRules: []
+      brokenRules: [],
+      swapDates: []
     }
   ]
 }
