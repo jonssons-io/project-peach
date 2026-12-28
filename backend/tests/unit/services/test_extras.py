@@ -1,22 +1,43 @@
 from datetime import date
+from uuid import UUID
 
 import pytest
 
+from app.generated.models import FreezerMode
 from app.services.extras import DAY, FREEZER, NO_EXTRA, Extra, settle
+from app.services.packs import Need, PackOffer
 
 D1, D2 = date(2026, 12, 14), date(2026, 12, 15)
 
 
-def _settle(*, friendly=False, freezable=False, own=4, fixed=0, make=False, free=(D1,), pack=None, feeds=NO_EXTRA):
+def _settle(
+    *,
+    friendly=False,
+    freezable=False,
+    own=4,
+    standard=4,
+    fixed=0,
+    make=False,
+    free=(D1,),
+    pack=None,
+    feeds=NO_EXTRA,
+    tolerance=20,
+):
+    """`pack` is how many servings the main protein's pack is enough for, at 100 g each."""
+
+    def fit(servings: int) -> PackOffer | None:
+        need = Need(UUID(int=1), 100 * servings, FreezerMode.WHOLE_PACK, servings=servings, tolerance=tolerance)
+        return None if pack is None or need.within_tolerance(100 * pack) else PackOffer(need, 100 * pack)
+
     return settle(
         leftover_friendly=friendly,
         freezable=freezable,
         own=own,
         fixed=fixed,
-        day_servings=own,
+        day_servings=standard,
         make_leftovers=make,
         free=list(free),
-        fit=lambda servings: pack,
+        fit=fit,
         feeds=feeds,
     )
 
@@ -47,14 +68,64 @@ def test_a_bigger_pack_with_nowhere_for_its_surplus_changes_nothing(pack):
         assert (settled.own, settled.extra) == (4, NO_EXTRA)
 
 
-def test_a_surplus_that_would_make_a_freezer_box_too_big_is_not_saved_in_part():
-    # A ready-made meal holds at most 50 servings: 46 more next to the 4 fit, 47 don't.
-    assert _settle(friendly=True, freezable=True, make=True, pack=54).extra == Extra(FREEZER, 50)
-    assert _settle(friendly=True, freezable=True, make=True, pack=55).extra == Extra(FREEZER, 4)
-    assert _settle(friendly=True, freezable=True, free=(), pack=55).extra == NO_EXTRA
+NOWHERE, ON_A_DAY = NO_EXTRA, Extra(DAY, 3, D1)
 
 
-def test_a_smaller_pack_comes_off_the_extra_and_never_the_own_servings():
+@pytest.mark.parametrize(
+    ("make", "free", "pack", "freezable", "extra"),
+    [
+        # The table of #442, for a household of 3. The rows that will give both a leftovers day and a box keep the
+        # leftovers day they have, and the pack stays.
+        (True, True, 4, False, ON_A_DAY),
+        (True, True, 7, False, ON_A_DAY),
+        (True, True, 9, False, ON_A_DAY),
+        (True, True, 150, False, ON_A_DAY),
+        (False, True, 6, True, ON_A_DAY),
+        (False, True, 6, False, ON_A_DAY),
+        (False, False, 6, True, Extra(FREEZER, 3)),
+        (False, False, 6, False, NOWHERE),
+        (False, True, 5, True, Extra(FREEZER, 2)),
+        (False, True, 5, False, NOWHERE),
+        (False, True, 9, True, NOWHERE),
+        (False, False, 9, True, NOWHERE),
+        # Seven is within the tolerance of six, but leaves more than one extra dinner for a box.
+        (False, True, 7, True, ON_A_DAY),
+        (False, False, 7, True, NOWHERE),
+        (False, True, 150, True, NOWHERE),
+        # A box that is proposed is one extra dinner already.
+        (True, True, 7, True, Extra(FREEZER, 3)),
+        (True, True, 8, True, Extra(FREEZER, 3)),
+        (True, True, 150, True, Extra(FREEZER, 3)),
+        (True, True, 4, True, Extra(FREEZER, 1)),
+    ],
+)
+def test_what_a_pack_does_with_the_extra(make, free, pack, freezable, extra):
+    settled = _settle(
+        friendly=True, freezable=freezable, own=3, standard=3, make=make, free=(D1, D2) if free else (), pack=pack
+    )
+
+    assert (settled.own, settled.extra) == (3, extra)
+
+
+def test_a_pack_makes_a_leftovers_day_only_when_it_is_not_too_big_for_both():
+    assert _settle(friendly=True, freezable=True, pack=9, tolerance=20).extra == Extra(DAY, 4, D1)
+    assert _settle(friendly=True, freezable=True, pack=9, tolerance=0).extra == NO_EXTRA
+
+
+def test_a_pack_never_makes_a_box_bigger_than_one_extra_dinner():
+    # A day with more servings gets a box for as many again. No pack makes it bigger, and a small one still shrinks it.
+    more = {"friendly": True, "freezable": True, "own": 6, "standard": 3, "make": True}
+    assert _settle(**more).extra == Extra(FREEZER, 6)
+    assert _settle(**more, pack=15).extra == Extra(FREEZER, 6)
+    assert _settle(**more, pack=8).extra == Extra(FREEZER, 2)
+    # One with fewer servings has room for the surplus, whole or not at all.
+    fewer = {"friendly": True, "freezable": True, "own": 1, "standard": 3, "make": True}
+    assert _settle(**fewer).extra == Extra(FREEZER, 1)
+    assert _settle(**fewer, pack=4).extra == Extra(FREEZER, 3)
+    assert _settle(**fewer, pack=5).extra == Extra(FREEZER, 1)
+
+
+def test_a_smaller_pack_comes_off_a_box_and_never_the_own_servings():
     settled = _settle(friendly=True, freezable=True, make=True, pack=6)
     assert (settled.own, settled.extra) == (4, Extra(FREEZER, 2))
     settled = _settle(friendly=True, freezable=True, make=True, pack=3)
@@ -64,15 +135,13 @@ def test_a_smaller_pack_comes_off_the_extra_and_never_the_own_servings():
     assert _settle(friendly=True, fixed=3, pack=2).total == 7
 
 
-def test_a_day_without_cooking_eats_first_and_a_small_pack_never_takes_from_it():
+@pytest.mark.parametrize("pack", [None, 1, 5, 9, 150])
+def test_a_day_without_cooking_eats_first_and_gets_its_own_servings_whatever_the_pack(pack):
     feeds = Extra(DAY, 3, D2)
 
     # Whatever the setting says, and before the freezer.
-    assert _settle(friendly=True, make=False, feeds=feeds).extra == feeds
-    assert _settle(friendly=True, freezable=True, make=True, feeds=feeds).extra == feeds
+    assert _settle(friendly=True, make=False, feeds=feeds, pack=pack).extra == feeds
+    assert _settle(friendly=True, freezable=True, make=True, feeds=feeds, pack=pack).extra == feeds
     # Not without the tag, nor when an event's leftovers day already eats from the dinner.
-    assert _settle(feeds=feeds).extra == NO_EXTRA
-    assert _settle(friendly=True, fixed=4, feeds=feeds).extra == NO_EXTRA
-    small = _settle(friendly=True, feeds=feeds, pack=5)
-    assert (small.own, small.extra) == (4, feeds)
-    assert _settle(friendly=True, feeds=feeds, pack=9).extra == Extra(DAY, 5, D2)
+    assert _settle(feeds=feeds, pack=pack).extra == NO_EXTRA
+    assert _settle(friendly=True, fixed=4, feeds=feeds, pack=pack).extra == NO_EXTRA

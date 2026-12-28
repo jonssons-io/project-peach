@@ -78,15 +78,17 @@ def test_a_pack_that_is_too_big_is_taken_only_when_the_rest_is_saved(
         client,
         headers,
         alwaysMakeLeftovers=False,
-        defaultServings=2 if by_event else 3,
+        defaultServings=3,
         packTolerancePercent=tolerance,
     )
     kitchen.recipe("Filé", pork=True, friendly=friendly, freezable=freezable)
     day, after = today + timedelta(days=3), today + timedelta(days=4)
-    kitchen.pack(BIG)
+    # "Fler portioner" decides the dinner's servings, and the pack is again for 3 more than those.
+    own = 4 if by_event else 3
+    size = BIG + (own - 3) * GRAMS
+    kitchen.pack(size)
     if by_event:
-        # "Fler portioner" decides the servings.
-        _add(client, headers, _event(day, "moreServings", servings=3))
+        _add(client, headers, _event(day, "moreServings", servings=own))
     plan = kitchen.start(day, days)
     if placed in ("reroll", "by hand"):
         other = kitchen.recipe("Andra filén", pork=True, friendly=friendly, freezable=freezable)
@@ -98,17 +100,17 @@ def test_a_pack_that_is_too_big_is_taken_only_when_the_rest_is_saved(
         plan = resp.json()
         assert _dinner(plan, day)["recipeId"] == other
 
-    cooked = 6 if use else 3
+    cooked = own + 3 if use else own
     extra = {"day": {"use": "day", "servings": 3, "date": after.isoformat()}}.get(
         use, {"use": "freezer", "servings": 3, "date": None} if use else NONE if friendly else None
     )
     second = 0 if days == 1 or use == "day" else _dinner(plan, after)["servings"]
-    bought = (0 if use else 3 * GRAMS) + second * GRAMS
+    bought = (0 if use else own * GRAMS) + second * GRAMS
 
     def check(plan: dict, deducted: bool) -> None:
         dinner = _dinner(plan, day)
         assert (dinner["servings"], dinner["extra"]) == (cooked, extra)
-        assert _taken(dinner) == ([(BIG, deducted)] if use else [])
+        assert _taken(dinner) == ([(size, deducted)] if use else [])
         if use == "day":
             assert (_dinner(plan, after)["servings"], _dinner(plan, after)["leftoversOf"]) == (3, day.isoformat())
 
@@ -116,15 +118,15 @@ def test_a_pack_that_is_too_big_is_taken_only_when_the_rest_is_saved(
     check(_current(client, headers, "draft"), False)
     # The picker says the same about the recipe the day has.
     candidate = _candidates(client, headers, plan, day)[_dinner(plan, day)["recipeId"]]
-    assert (candidate["coverage"], _taken(candidate)) == (("full", [(BIG, False)]) if use else ("none", []))
-    assert _freezer(client, headers) == [(BIG, 0)]
+    assert (candidate["coverage"], _taken(candidate)) == (("full", [(size, False)]) if use else ("none", []))
+    assert _freezer(client, headers) == [(size, 0)]
 
     check(_confirm(client, headers, plan), bool(use))
     assert _bought(client, headers) == bought
     _settle(org_id)
     check(_current(client, headers, "active"), bool(use))
     assert _bought(client, headers) == bought
-    assert _freezer(client, headers) == ([] if use else [(BIG, 0)])
+    assert _freezer(client, headers) == ([] if use else [(size, 0)])
 
 
 @pytest.mark.parametrize("friendly", [False, True])

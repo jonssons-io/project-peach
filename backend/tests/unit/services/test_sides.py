@@ -24,6 +24,8 @@ def _recipe(servings, lines, sides=()):
         servings=servings,
         lines=[SimpleNamespace(ingredient_id=i, amount=Decimal(a)) for i, a in lines],
         sides=sides,
+        main_protein_ingredient_id=None,
+        protein_ingredient_ids=tuple(i for i, _ in lines if i == PORK),
     )
 
 
@@ -159,3 +161,22 @@ def test_a_day_that_makes_only_sides_is_judged_by_the_servings_it_makes_them_for
 
     assert (need.ingredient_id, need.servings, need.amount) == (CABBAGE, 3, 300)
     assert (need.too_big(340), need.too_big(400)) == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("chosen", "proteins", "main"),
+    [
+        (PORK, (CABBAGE, PORK), PORK),
+        (None, (PORK, CABBAGE), PORK),
+        # The one that was chosen is no longer a protein: the first that is, as the API shows it.
+        (SALT, (PORK, CABBAGE), PORK),
+        (SALT, (), None),
+    ],
+)
+def test_the_main_proteins_need_is_marked_as_the_api_shows_it(chosen, proteins, main):
+    recipe = _recipe(2, [(CABBAGE, 900), (PORK, 500), (SALT, 5)])
+    recipe.main_protein_ingredient_id, recipe.protein_ingredient_ids = chosen, proteins
+
+    needs = dinner_needs({MAIN: recipe}, {CABBAGE: WHOLE, PORK: WHOLE, SALT: WHOLE}, MAIN, 2)
+
+    assert [need.ingredient_id for need in needs if need.main_protein] == ([main] if main else [])

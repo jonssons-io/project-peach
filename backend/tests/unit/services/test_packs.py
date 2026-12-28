@@ -1,6 +1,7 @@
 """Freezer packs: which packs a dinner takes and how well the freezer covers a recipe, on their own."""
 
 import uuid
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -15,7 +16,7 @@ from app.services.packs import (
     coverage_of,
     has_unclaimed,
     needs_of,
-    pack_servings,
+    pack_offer,
     stock_of,
     take,
 )
@@ -166,8 +167,14 @@ def test_an_ingredient_is_unclaimed_while_one_of_its_packs_has_something_left():
 
 def dinner(grams: str, servings: int, tolerance: int = 20, ingredient: uuid.UUID = PORK) -> Need:
     """The need of a dinner cooked at `servings`, of a recipe that needs `grams` per serving, thawed whole."""
-    [need] = needs_of([([(ingredient, Decimal(grams))], 1, servings)], {ingredient: WHOLE}, servings, tolerance)
+    lines = [(ingredient, Decimal(grams))]
+    [need] = needs_of([(lines, 1, servings)], {ingredient: WHOLE}, servings, tolerance, main_protein=PORK)
     return need
+
+
+def offered(needs: list[Need], *packs: StoredFreezerPack) -> int | None:
+    offer = pack_offer(needs, stock_of(packs))
+    return None if offer is None else offer.servings
 
 
 def taken_sizes(need: Need, *sizes: int) -> list[int]:
@@ -199,16 +206,42 @@ def test_a_dinner_made_bigger_for_a_pack_always_keeps_it(per_serving, tolerance)
     """The pack never looks too big at the servings it gave, whatever rounding leaves, and it is still the one taken."""
     for own in range(1, 9):
         for size in range(1, 2000, 13):
-            servings = pack_servings([dinner(per_serving, own, tolerance)], stock_of([pack(PORK, size)]))
+            servings = offered([dinner(per_serving, own, tolerance)], pack(PORK, size))
             if servings is not None and servings > own:
                 assert taken_sizes(dinner(per_serving, servings, tolerance), size) == [size]
 
 
-def test_the_servings_a_pack_gives_look_at_the_closest_pack_whatever_its_size():
-    assert pack_servings([dinner("250", 3)], stock_of([pack(PORK, 1536)])) == 6
-    assert pack_servings([dinner("250", 3)], stock_of([pack(PORK, 800)])) is None
-    assert pack_servings([dinner("250", 3)], stock_of([pack(PORK, 250)])) == 1
-    assert pack_servings([dinner("250", 3)], stock_of([])) is None
+@pytest.mark.parametrize("tolerance", [0, 1, 20])
+@pytest.mark.parametrize("per_serving", ["250", "133.3333", "0.4", "0.75", "1.5", "7"])
+def test_a_dinner_that_gets_a_leftovers_day_for_a_pack_keeps_the_pack(per_serving, tolerance):
+    """The leftovers day has its own servings, not the pack's (#442), so the pack is judged at those: it is still the
+    one taken when the plan is read exactly when `too_big_at` says that it isn't too big."""
+    for own in range(1, 9):
+        for size in range(1, 2000, 13):
+            offer = pack_offer([dinner(per_serving, own, tolerance)], stock_of([pack(PORK, size)]))
+            if offer is not None:
+                for cooked in (own + 3, own + 4):
+                    kept = taken_sizes(dinner(per_serving, cooked, tolerance), size) == [size]
+                    assert kept is not offer.too_big_at(cooked)
+
+
+def test_the_offer_looks_at_the_closest_pack_whatever_its_size():
+    assert offered([dinner("250", 3)], pack(PORK, 1536)) == 6
+    assert offered([dinner("250", 3)], pack(PORK, 800)) is None
+    assert offered([dinner("250", 3)], pack(PORK, 250)) == 1
+    assert offered([dinner("250", 3)]) is None
+
+
+def test_only_the_main_proteins_pack_is_offered():
+    """Butter for 50 dinners, and 200 ml of something next to 3 pieces of the protein (#428)."""
+    pork, butter = dinner("250", 3), dinner("3.3333", 3, ingredient=SALT)
+    assert offered([pork, butter], pack(SALT, 500)) is None
+    assert offered([butter], pack(SALT, 500)) is None
+    pieces, cream = dinner("1", 3), dinner("66", 3, ingredient=SALT)
+    assert offered([cream, pieces], pack(SALT, 5000)) is None
+    assert offered([cream, pieces], pack(SALT, 5000), pack(PORK, 6)) == 6
+    # A loose main protein changes nothing either.
+    assert offered([replace(pork, mode=LOOSE)], pack(PORK, 1536)) is None
 
 
 def test_a_pack_that_one_dinner_leaves_is_free_for_another():
