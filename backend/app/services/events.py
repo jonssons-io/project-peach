@@ -8,7 +8,7 @@ stays unless the event makes another one necessary, #373) are written in the sam
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from uuid import UUID
@@ -17,7 +17,7 @@ from app.generated.models import (
     LeftoversFromDay,
     PlanEvent,
     PlanEventInput,
-    ProblemCode,
+    SlotReadyMeals,
     UnusedBought,
 )
 from app.repositories.protocols import (
@@ -27,35 +27,19 @@ from app.repositories.protocols import (
     PlanRepositoryProtocol,
     RecipeRepositoryProtocol,
     StoredEvent,
+    StoredFreezerMeal,
 )
+from app.services.by_hand import Refusal
 from app.services.calendar_trigger import CalendarSyncTriggerProtocol, NoCalendarSync
 from app.services.errors import conflict, not_found, unprocessable
+from app.services.event_checks import DayRefusal, boxes_refusal, dates_refusal, day_refusal, reserved_refusal
 from app.services.extras import FRIDGE_DAYS
 from app.services.household import Household
 from app.services.plans import PlanService
+from app.services.ready_meals import to_take
 
 NOT_FOUND = "Event not found."
 MAX_LIST_DAYS = 366
-
-LABELS = {
-    "moreServings": "more servings",
-    "limitedTime": "limited time",
-    "needLeftovers": "need leftovers",
-    "special": "special",
-    "noDinner": "no dinner",
-    "noCooking": "no cooking",
-}
-# The kinds each kind can share a day with. Freezer leftovers and more servings are refused on their own (`_check_day`).
-COMBINES = {
-    "moreServings": {"limitedTime", "needLeftovers", "special", "noCooking"},
-    "limitedTime": {"moreServings", "special"},
-    "needLeftovers": {"moreServings", "noCooking"},
-    "special": {"moreServings", "limitedTime"},
-    "noDinner": set(),
-    "noCooking": {"moreServings", "needLeftovers"},
-}
-# The kinds that keep another day's event from taking leftovers from the day. A noCooking day rarely cooks anything.
-NO_SOURCE = {"noDinner", "needLeftovers", "noCooking"}
 
 
 def to_model(event: StoredEvent) -> PlanEvent:
@@ -129,7 +113,7 @@ class EventService:
     async def create(self, household: Household, body: PlanEventInput) -> PlanEvent:
         fields = _fields(body)
         today = await self._plans.today()
-        _check_dates(fields, today)
+        _accept(dates_refusal(fields, today))
         await self._plans.lock_plans(household.id)
         await self._check_references(household, fields)
         await self._check_day(household, fields, except_id=None)
@@ -148,7 +132,7 @@ class EventService:
             raise not_found(NOT_FOUND)
         if current.day < today:
             raise unprocessable(f"The event is on {current.day.isoformat()}, before today, so it can't be changed.")
-        _check_dates(fields, today)
+        _accept(dates_refusal(fields, today))
         await self._check_references(household, fields)
         await self._check_day(household, fields, except_id=event_id)
         days = {current.day, fields.day}
@@ -181,96 +165,84 @@ class EventService:
         if fields.kind == "special" and not await self._recipes.has_special_tag(household.id, fields.tag or ""):
             raise unprocessable(f"tag is not a special tag on any of the household's recipes: {fields.tag}.")
         if fields.meal_ids:
-            if len(set(fields.meal_ids)) != len(fields.meal_ids):
-                raise unprocessable("source.mealIds has a meal twice.")
             found = await self._meals.lock_for_reserving(household.id, fields.meal_ids)
-            if missing := [meal_id for meal_id in fields.meal_ids if meal_id not in found]:
-                raise unprocessable(f"source.mealIds has a meal that isn't in the household's freezer: {missing[0]}.")
-            # A planned box is made on its cooking day, so only a later day can eat it.
             planned = await self._meals.planned_from_of(household.id, fields.meal_ids)
-            if early := next((meal_id for meal_id, made in planned.items() if fields.day <= made), None):
-                raise unprocessable(
-                    f"source.mealIds has a planned box that is made on {planned[early].isoformat()}, "
-                    f"so it can only be eaten on a later day than that: {early}."
-                )
+            _accept(boxes_refusal(fields.day, fields.meal_ids, found, planned))
 
     async def _check_day(self, household: Household, fields: EventFields, *, except_id: UUID | None) -> None:
         """409 when the day can't take the event, looking at every other event (`except_id` is the one changed)."""
-        nearby = [
-            event
-            for event in await self._events.list_between(
-                household.id, fields.day - timedelta(days=FRIDGE_DAYS), fields.day + timedelta(days=FRIDGE_DAYS)
-            )
-            if event.id != except_id
-        ]
-        same_day = [event for event in nearby if event.day == fields.day]
-        if any(event.kind == fields.kind for event in same_day):
-            raise conflict(
-                f"{fields.day.isoformat()} already has a {LABELS[fields.kind]} event.",
-                code=ProblemCode.EVENT_KIND_TAKEN,
-            )
-        for event in same_day:
-            if event.kind not in COMBINES[fields.kind]:
-                raise conflict(
-                    f"A {LABELS[fields.kind]} event can't share {fields.day.isoformat()} with its "
-                    f"{LABELS[event.kind]} event.",
-                    code=ProblemCode.EVENT_KINDS_CLASH,
-                )
-            freezer_leftovers = (fields.kind == "needLeftovers" and fields.source_day is None) or event.from_freezer
-            if freezer_leftovers and {fields.kind, event.kind} == {"needLeftovers", "moreServings"}:
-                raise conflict(
-                    f"{fields.day.isoformat()} eats ready-made meals from the freezer, whose servings are the day's, "
-                    "so it can't have more servings.",
-                    code=ProblemCode.EVENT_KINDS_CLASH,
-                )
-        if fields.kind in NO_SOURCE:
-            user = next((event for event in nearby if event.source_day == fields.day), None)
-            if user is not None:
-                raise conflict(
-                    f"{user.day.isoformat()} eats leftovers from {fields.day.isoformat()}, so that day must cook.",
-                    code=ProblemCode.LEFTOVERS_SOURCE_IN_USE,
-                )
-        if fields.source_day is not None:
-            blocker = next(
-                (event for event in nearby if event.day == fields.source_day and event.kind in NO_SOURCE), None
-            )
-            if blocker is not None:
-                raise conflict(
-                    f"{fields.source_day.isoformat()} doesn't cook: it has a {LABELS[blocker.kind]} event.",
-                    code=ProblemCode.LEFTOVERS_SOURCE_NOT_COOKING,
-                )
+        _accept(day_refusal(fields, await self._nearby(household.id, fields.day, except_id)))
         if fields.meal_ids:
-            reserved = {
-                meal_id: event
-                for meal_id, event in (await self._events.reserved(household.id, fields.meal_ids)).items()
-                if event.id != except_id
-            }
-            if reserved:
-                meal_id, event = next(iter(reserved.items()))
-                raise conflict(
-                    f"Ready-made meal {meal_id} is already reserved for {event.day.isoformat()}.",
-                    code=ProblemCode.MEAL_RESERVED,
-                )
-            # A planner day (#239) can have reserved it too, unless it is the event's own day: that day lets go of its
-            # meals to the event when it is proposed again.
-            if planned := await self._meals.planner_reserved(household.id, fields.meal_ids, except_day=fields.day):
-                raise conflict(
-                    f"Ready-made meal {next(iter(planned))} is already reserved for a day the planner gave it to.",
-                    code=ProblemCode.MEAL_RESERVED,
-                )
+            by_event, by_planner = await self._reservations(household.id, fields.day, fields.meal_ids, except_id)
+            _accept(reserved_refusal(fields.meal_ids, by_event, by_planner))
+
+    async def _nearby(self, household_id: str, day: date, except_id: UUID | None = None) -> Sequence[StoredEvent]:
+        """The events that `day_refusal` looks at, without `except_id`."""
+        reach = timedelta(days=FRIDGE_DAYS)
+        events = await self._events.list_between(household_id, day - reach, day + reach)
+        return [event for event in events if event.id != except_id]
+
+    async def _reservations(
+        self, household_id: str, day: date, meal_ids: Sequence[UUID], except_id: UUID | None = None
+    ) -> tuple[dict[UUID, StoredEvent], set[UUID]]:
+        """Which of the meals another day has reserved, as `reserved_refusal` takes them: by an event and by the
+        planner."""
+        by_event = await self._events.reserved(household_id, meal_ids)
+        by_planner = await self._meals.planner_reserved(household_id, meal_ids, except_day=day)
+        return {meal_id: event for meal_id, event in by_event.items() if event.id != except_id}, by_planner
+
+    async def ready_meals(self, household: Household, plan_id: UUID, day: date) -> SlotReadyMeals:
+        """The ready-made meals a day of a plan can eat (#434). 404 when the plan doesn't have the day."""
+        await self._plan_service.check_plan_day(household, plan_id, day)
+        return await self._ready_meals(household.id, day)
+
+    async def _ready_meals(self, household_id: str, day: date) -> SlotReadyMeals:
+        """What `create` accepts as a needLeftovers event from the freezer on `day`, by recipe, or why it accepts none.
+        It asks the same checks about each box, and works for any day, in a plan or not. It only reads, and locks
+        nothing."""
+        event = EventFields(day=day, kind="needLeftovers", note=None)
+        today = await self._plans.today()
+        nearby = await self._nearby(household_id, day)
+        if (refusal := dates_refusal(event, today) or day_refusal(event, nearby)) is not None:
+            return SlotReadyMeals.model_validate({"meals": [], "refusal": _refusal_json(refusal)})
+        boxes = await self._meals.list_for_household(household_id, with_deducted=True)
+        ids = {box.id for box in boxes}
+        planned = {box.id: box.planned_from for box in boxes if box.planned_from is not None}
+        by_event, by_planner = await self._reservations(household_id, day, list(ids))
+        by_recipe: dict[UUID, list[StoredFreezerMeal]] = {}
+        for box in boxes:
+            if (boxes_refusal(day, [box.id], ids, planned) or reserved_refusal([box.id], by_event, by_planner)) is None:
+                by_recipe.setdefault(box.recipe_id, []).append(box)
+        servings = await self._plan_service.own_servings(household_id, day, nearby)
+        meals = []
+        for recipe_id, free in by_recipe.items():
+            taken = to_take(free, servings, today)
+            meals.append(
+                {
+                    "recipeId": recipe_id,
+                    "mealIds": [box.id for box in taken],
+                    "servings": sum(box.servings for box in taken),
+                    "availableServings": sum(box.servings for box in free),
+                }
+            )
+        return SlotReadyMeals.model_validate({"meals": meals, "refusal": None})
 
 
-def _check_dates(fields: EventFields, today: date) -> None:
-    """422 for a day before today, or a leftovers source day outside the fridge window."""
-    if fields.day < today:
-        raise unprocessable(f"date is before today ({today.isoformat()}).")
-    if fields.source_day is not None:
-        if fields.source_day < today:
-            raise unprocessable(f"source.date is before today ({today.isoformat()}).")
-        if fields.source_day >= fields.day:
-            raise unprocessable("source.date must be before date.")
-        if (fields.day - fields.source_day).days > FRIDGE_DAYS:
-            raise unprocessable(f"source.date must be at most {FRIDGE_DAYS} days before date.")
+def _accept(refusal: Refusal | None) -> None:
+    """Raise what a check refuses: 409 when it has a code, as every rule about other events and days does, and otherwise
+    422."""
+    if refusal is None:
+        return
+    raise unprocessable(refusal.detail) if refusal.code is None else conflict(refusal.detail, code=refusal.code)
+
+
+def _refusal_json(refusal: Refusal) -> dict:
+    event = refusal.event if isinstance(refusal, DayRefusal) else None
+    return {
+        "code": refusal.code,
+        "detail": refusal.detail,
+        "event": None if event is None else {"date": event.day, "kind": event.kind},
+    }
 
 
 def _as_fields(event: StoredEvent) -> EventFields:

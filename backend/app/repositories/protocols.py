@@ -742,8 +742,9 @@ class PlannedBoxFields:
 class FreezerMealRepositoryProtocol(Protocol):
     """Protocol for ready-made meal data access — implement or mock in tests. Every call is scoped to one household."""
 
-    async def list_for_household(self, household_id: str) -> list[StoredFreezerMeal]:
-        """Every meal in the household, by recipe name A–Ö, then oldest first (added_on, then when created)."""
+    async def list_for_household(self, household_id: str, *, with_deducted: bool = False) -> list[StoredFreezerMeal]:
+        """Every meal in the household, by recipe name A–Ö, then oldest first (added_on, then when created). The meals
+        a confirmed day from today on has reserved are out of the freezer, and only there `with_deducted`."""
         ...
 
     async def get_locked(self, household_id: str, meal_id: UUID) -> StoredFreezerMeal | None:
