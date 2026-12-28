@@ -1036,19 +1036,28 @@ class PlanRepositoryProtocol(Protocol):
         draft_id: UUID,
         *,
         start: date,
-        drop_through: date | None,
+        dropped: Collection[date],
+        hand_dropped: Collection[date],
         gaps: Sequence[PlanDayFields],
         first_day: date,
         last_day: date,
     ) -> StoredPlan:
-        """Merge the draft into the active plan, which keeps its id: delete the active plan's days from `start` to
-        `drop_through` (to its end when None), move the draft's days from `start` on into it, add the empty `gaps`,
-        delete the draft and give the active plan its new period. Returns the merged plan."""
+        """Merge the draft into the active plan, which keeps its id: delete the active plan's `dropped` days,
+        move the draft's days from `start` on into it, add the empty `gaps`, delete the draft and give the active plan
+        its new period. The hand-added days in the draft's period from `start` on replace the draft's days, apart from
+        the `hand_dropped` ones, which are deleted. Returns the merged plan."""
         ...
 
-    async def activate(self, household_id: str, plan_id: UUID, today: date) -> StoredPlan:
-        """Make the household's draft with this id active. It replaces the hand-added days in its period from `today`
-        on."""
+    async def activate(
+        self, household_id: str, plan_id: UUID, *, start: date, hand_dropped: Collection[date]
+    ) -> StoredPlan:
+        """Make the household's draft with this id active. The hand-added days in its period are settled as in
+        `merge_draft`."""
+        ...
+
+    async def clear_days(self, household_id: str, plan_id: UUID, days: Collection[date]) -> bool:
+        """Remove the last `days` of a plan, with the freezer meals they reserve. The plan keeps its id and ends the day
+        before them, or is deleted when it has no day left. Returns whether it is kept."""
         ...
 
     async def delete(self, household_id: str, plan_id: UUID) -> bool:

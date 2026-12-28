@@ -28,7 +28,6 @@ from app.generated.models import (
 )
 from app.household import CurrentHousehold
 from app.services.deps import get_plan_service
-from app.services.errors import not_implemented
 from app.services.plans import PlanService
 from app.unused_bought import attach
 
@@ -60,17 +59,18 @@ async def clear_current_plans(household: CurrentHousehold, service: Service) -> 
 
 
 @router.get("/current/clear-changes", operation_id="getClearPlansChanges", response_model=ClearPlansChanges)
-async def get_clear_plans_changes(household: CurrentHousehold) -> ClearPlansChanges:
-    raise not_implemented()  # TODO(#435): the implementation replaces the stub
+async def get_clear_plans_changes(household: CurrentHousehold, service: Service) -> ClearPlansChanges:
+    return await service.clear_changes(household)
 
 
 @router.get("/start-changes", operation_id="getStartPlanChanges", response_model=StartPlanChanges)
 async def get_start_plan_changes(
     household: CurrentHousehold,
+    service: Service,
     first_day: Annotated[ApiDate, Query(alias="firstDay")],
     last_day: Annotated[ApiDate, Query(alias="lastDay")],
 ) -> StartPlanChanges:
-    raise not_implemented()  # TODO(#435): the implementation replaces the stub
+    return await service.start_changes(household, first_day, last_day)
 
 
 @router.get("/length-suggestion", operation_id="getPlanLengthSuggestion", response_model=PlanLengthSuggestion)
@@ -98,8 +98,10 @@ async def confirm_plan(plan_id: PlanId, household: CurrentHousehold, service: Se
 
 
 @router.get("/{planId}/confirm-changes", operation_id="getConfirmPlanChanges", response_model=ConfirmPlanChanges)
-async def get_confirm_plan_changes(plan_id: PlanId, household: CurrentHousehold) -> ConfirmPlanChanges:
-    raise not_implemented()  # TODO(#435): the implementation replaces the stub
+async def get_confirm_plan_changes(
+    plan_id: PlanId, household: CurrentHousehold, service: Service
+) -> ConfirmPlanChanges:
+    return await service.confirm_changes(household, plan_id)
 
 
 @router.put("/{planId}/days/{date}/sides", operation_id="setPlanDaySides", response_model=PlanWithUnusedBought)
