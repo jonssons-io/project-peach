@@ -2457,6 +2457,88 @@ export type SlotCandidate = {
 };
 
 /**
+ * The ready-made meals one day can eat (`getSlotReadyMeals`), and why it can't eat any when an event is in the way.
+ */
+export type SlotReadyMeals = {
+    /**
+     * One entry per recipe with at least one box that the day can eat, by recipe name A–Ö (Swedish order). Empty when there is no such box, and always when `refusal` is set.
+     */
+    meals: Array<SlotReadyMeal>;
+    /**
+     * Why the day can't eat ready-made meals, whichever they are: what `createEvent` would refuse the event by. Null when the day can, also when the freezer has nothing for it.
+     */
+    refusal: EventRefusal | null;
+};
+
+/**
+ * The boxes of one recipe that a day can eat, and which of them to take.
+ */
+export type SlotReadyMeal = {
+    /**
+     * The boxes' recipe. It doesn't have to be one of the day's candidates (`listSlotCandidates`): on a day with a `noCooking` event a box of a recipe that needs cooking only has to be warmed.
+     */
+    recipeId: string;
+    /**
+     * The boxes to take for the day's servings, as `createEvent` should get them in `source.mealIds`, oldest first. See `getSlotReadyMeals` for how they are chosen.
+     */
+    mealIds: Array<string>;
+    /**
+     * What the boxes in `mealIds` hold together. It can be more than the day's servings, since a box is eaten whole, or fewer when the recipe's boxes aren't enough.
+     */
+    servings: PlanServings;
+    /**
+     * What all the recipe's boxes that the day can eat hold together, those not in `mealIds` too.
+     */
+    availableServings: PlanServings;
+};
+
+/**
+ * Why a day can't have an event, before anyone tries to add it.
+ */
+export type EventRefusal = {
+    /**
+     * The `code` that `createEvent` would answer. Null when it would answer without one, which is on a day before today (`422`).
+     */
+    code: ProblemCode | null;
+    /**
+     * The `detail` that `createEvent` would answer, in English and for developers.
+     */
+    detail: string;
+    /**
+     * The event in the way. With `eventKindTaken` and `eventKindsClash` it is on the day itself, and with `leftoversSourceInUse` it is the `needLeftovers` event of the day that eats this day's leftovers. Null on a day before today.
+     */
+    event: BlockingEvent | null;
+};
+
+/**
+ * An event that keeps a day from having another one.
+ */
+export type BlockingEvent = {
+    /**
+     * The event's day, as `YYYY-MM-DD`.
+     */
+    date: string;
+    kind: EventKind;
+};
+
+/**
+ * What kind of event it is (see `PlanEventInput`).
+ */
+export const EventKind = {
+    MORE_SERVINGS: 'moreServings',
+    LIMITED_TIME: 'limitedTime',
+    NEED_LEFTOVERS: 'needLeftovers',
+    SPECIAL: 'special',
+    NO_DINNER: 'noDinner',
+    NO_COOKING: 'noCooking'
+} as const;
+
+/**
+ * What kind of event it is (see `PlanEventInput`).
+ */
+export type EventKind = typeof EventKind[keyof typeof EventKind];
+
+/**
  * A rule one recipe would break on a day, told apart by `rule`. These are the rules that can leave a day empty (`SlotRule`), seen from one recipe. A day has one time rule: `limitedTime` with its limited-time event's limit, and otherwise `weekdayTime` with the weekday's limit as the settings have it now. A gap names the recipe's own main protein or its family, so `ingredientIds` and `proteinFamilyIds` hold exactly one id. The special rule is split in two, because a recipe can break it either way: `missingTag` on a special day and `specialRecipe` on an ordinary one. The time rule is about whatever takes longest, the main or a side, and its `side` names the side (see **Cooking time** in `Plan`). `noCooking` is only in a day's `brokenRules`, never in a candidate's.
  */
 export type CandidateRule = ({
@@ -5523,6 +5605,53 @@ export type ListSlotCandidatesResponses = {
 };
 
 export type ListSlotCandidatesResponse = ListSlotCandidatesResponses[keyof ListSlotCandidatesResponses];
+
+export type GetSlotReadyMealsData = {
+    body?: never;
+    path: {
+        planId: string;
+        /**
+         * The day, as `YYYY-MM-DD`.
+         */
+        date: string;
+    };
+    query?: never;
+    url: '/api/v1/plans/{planId}/days/{date}/ready-meals';
+};
+
+export type GetSlotReadyMealsErrors = {
+    /**
+     * Missing or invalid Bearer token
+     */
+    401: ProblemDetails;
+    /**
+     * Valid Bearer token, but it has no active organization (household). Make one active and retry.
+     */
+    403: ProblemDetails;
+    /**
+     * The household has nothing with that id
+     */
+    404: ProblemDetails;
+    /**
+     * The request body or parameters failed validation
+     */
+    422: ProblemDetails;
+    /**
+     * Unexpected server or database error
+     */
+    500: ProblemDetails;
+};
+
+export type GetSlotReadyMealsError = GetSlotReadyMealsErrors[keyof GetSlotReadyMealsErrors];
+
+export type GetSlotReadyMealsResponses = {
+    /**
+     * What the day can eat, or why it can't.
+     */
+    200: SlotReadyMeals;
+};
+
+export type GetSlotReadyMealsResponse = GetSlotReadyMealsResponses[keyof GetSlotReadyMealsResponses];
 
 export type ClearPlanDayDinnerData = {
     body?: never;

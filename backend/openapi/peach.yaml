@@ -3566,6 +3566,105 @@ components:
             $ref: '#/components/schemas/PlannedPack'
       required: [recipeId, brokenRules, coverage, packs]
 
+    SlotReadyMeals:
+      type: object
+      description: >-
+        The ready-made meals one day can eat (`getSlotReadyMeals`), and why it can't eat any when an event is in the way.
+      properties:
+        meals:
+          type: array
+          description: >-
+            One entry per recipe with at least one box that the day can eat, by recipe name A–Ö (Swedish order). Empty
+            when there is no such box, and always when `refusal` is set.
+          items:
+            $ref: '#/components/schemas/SlotReadyMeal'
+        refusal:
+          description: >-
+            Why the day can't eat ready-made meals, whichever they are: what `createEvent` would refuse the event by.
+            Null when the day can, also when the freezer has nothing for it.
+          oneOf:
+            - $ref: '#/components/schemas/EventRefusal'
+            - type: 'null'
+      required: [meals, refusal]
+
+    SlotReadyMeal:
+      type: object
+      description: The boxes of one recipe that a day can eat, and which of them to take.
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          description: >-
+            The boxes' recipe. It doesn't have to be one of the day's candidates (`listSlotCandidates`): on a day with a
+            `noCooking` event a box of a recipe that needs cooking only has to be warmed.
+          examples: [5d8a1f3e-2c4b-4e6a-9f7d-1b3c5e7a9d2f]
+        mealIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          description: >-
+            The boxes to take for the day's servings, as `createEvent` should get them in `source.mealIds`, oldest
+            first. See `getSlotReadyMeals` for how they are chosen.
+          items:
+            type: string
+            format: uuid
+          examples: [[7b2e4c1a-9d3f-4e8b-a6c5-2f1d0e9b8a73]]
+        servings:
+          $ref: '#/components/schemas/PlanServings'
+          description: >-
+            What the boxes in `mealIds` hold together. It can be more than the day's servings, since a box is eaten
+            whole, or fewer when the recipe's boxes aren't enough.
+        availableServings:
+          $ref: '#/components/schemas/PlanServings'
+          description: What all the recipe's boxes that the day can eat hold together, those not in `mealIds` too.
+      required: [recipeId, mealIds, servings, availableServings]
+
+    EventRefusal:
+      type: object
+      description: Why a day can't have an event, before anyone tries to add it.
+      properties:
+        code:
+          description: >-
+            The `code` that `createEvent` would answer. Null when it would answer without one, which is on a day before
+            today (`422`).
+          oneOf:
+            - $ref: '#/components/schemas/ProblemCode'
+            - type: 'null'
+          examples: [eventKindsClash]
+        detail:
+          type: string
+          description: The `detail` that `createEvent` would answer, in English and for developers.
+          examples: [2026-12-16 already has a need leftovers event.]
+        event:
+          description: >-
+            The event in the way. With `eventKindTaken` and `eventKindsClash` it is on the day itself, and with
+            `leftoversSourceInUse` it is the `needLeftovers` event of the day that eats this day's leftovers. Null on a
+            day before today.
+          oneOf:
+            - $ref: '#/components/schemas/BlockingEvent'
+            - type: 'null'
+      required: [code, detail, event]
+
+    BlockingEvent:
+      type: object
+      description: An event that keeps a day from having another one.
+      properties:
+        date:
+          type: string
+          format: date
+          description: The event's day, as `YYYY-MM-DD`.
+          examples: ['2026-12-16']
+        kind:
+          $ref: '#/components/schemas/EventKind'
+      required: [date, kind]
+
+    EventKind:
+      type: string
+      description: What kind of event it is (see `PlanEventInput`).
+      enum: [moreServings, limitedTime, needLeftovers, special, noDinner, noCooking]
+      examples: [moreServings]
+
     CandidateRule:
       description: >-
         A rule one recipe would break on a day, told apart by `rule`. These are the rules that can leave a day empty
@@ -6765,6 +6864,76 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/SlotCandidate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoActiveHousehold'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/plans/{planId}/days/{date}/ready-meals:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        description: The day, as `YYYY-MM-DD`.
+        schema:
+          type: string
+          format: date
+    get:
+      operationId: getSlotReadyMeals
+      summary: Say which ready-made meals a day can eat, and which boxes to take.
+      description: >-
+        The ready-made meals (`FreezerMeal`) for the picker, beside `listSlotCandidates`: what the day can eat from the
+        freezer instead of cooking. To eat them, send the entry's `mealIds` as they are to `createEvent`, in a
+        `needLeftovers` event with `source.from` `freezer`. The answer comes from the same checks that `createEvent`
+        refuses by, so it accepts every entry for as long as nothing changes. It only reads.
+
+
+        **Which boxes are listed:** every box in the freezer that no other day has reserved, by an event or by the
+        planner, and every planned box (`FreezerMeal.plannedFrom`) made on an earlier day than this one. A box that is
+        frozen on the day or later is never listed. Boxes that the planner gave this very day are listed, although
+        `listFreezerMeals` may leave them out: the day lets go of them to the event.
+
+
+        **Which boxes to take:** the day's servings are the household's `defaultServings`. `mealIds` follows the rule the
+        planner uses (see **Ready-made meals the planner uses** in `Plan`): the fewest boxes that together hold at least
+        the day's servings, and the oldest ones among those. Planned boxes are only used when the boxes in the freezer
+        aren't enough. When all of the recipe's boxes together aren't enough either, `mealIds` is all of them.
+
+
+        **When the day can't eat ready-made meals**, `meals` is empty and `refusal` says why:
+
+        - `eventKindTaken`: the day already has a `needLeftovers` event.
+
+        - `eventKindsClash`: the day has an event that leftovers from the freezer can't share it with, such as
+        `moreServings`. A `noCooking` event is not in the way.
+
+        - `leftoversSourceInUse`: another day eats this day's leftovers.
+
+        - null: the day is before today.
+
+
+        The dinner the day has doesn't count: the event replaces it. `404` for a plan the household doesn't have, or a
+        date outside the plan's period.
+      tags: [Plans]
+      responses:
+        '200':
+          description: What the day can eat, or why it can't.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotReadyMeals'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
