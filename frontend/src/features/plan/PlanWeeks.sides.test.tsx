@@ -399,7 +399,8 @@ describe('PlanWeeks sides (#73)', () => {
               {
                 ...served(rostad),
                 leftovers: eaten,
-                needsCooking: !eaten
+                needsCooking: !eaten,
+                canBeLeftovers: true
               },
               served(broccoli)
             ]
@@ -603,6 +604,72 @@ describe('PlanWeeks sides (#73)', () => {
         },
         sideRef(broccoli)
       ])
+    })
+
+    it('offers the switch only on the sides the backend says (#432)', () => {
+      const switches = (
+        rostadCan: boolean | undefined,
+        broccoliCan: boolean | undefined
+      ) => {
+        cleanup()
+        // The cooking day has both, and Ugnsrostad broccoli is leftovers now:
+        // neither decides it.
+        const answered = leftoverPlan(true)
+        renderPlan({
+          plan: {
+            ...answered,
+            days: answered.days.map((d) =>
+              d.date === eating && d.dinner
+                ? {
+                    ...d,
+                    dinner: {
+                      ...d.dinner,
+                      sides: d.dinner.sides.map((side) => ({
+                        ...side,
+                        canBeLeftovers:
+                          side.kind === 'recipe' ? rostadCan : broccoliCan
+                      }))
+                    }
+                  }
+                : d
+            )
+          },
+          recipes,
+          onSetSides: vi.fn()
+        })
+        openMenu(eating)
+        fireEvent.keyDown(
+          screen.getByRole('menuitem', {
+            name: tk('planWeeks.menu.changeSide')
+          }),
+          {
+            key: 'ArrowRight'
+          }
+        )
+        return [
+          'Ugnsrostad broccoli',
+          'Broccoli'
+        ].filter((side) =>
+          screen.queryByRole('group', {
+            name: tk('planWeeks.menu.eatOrMake', {
+              side
+            })
+          })
+        )
+      }
+
+      expect(switches(true, true)).toEqual([
+        'Ugnsrostad broccoli',
+        'Broccoli'
+      ])
+      expect(switches(false, true)).toEqual([
+        'Broccoli'
+      ])
+      expect(switches(true, false)).toEqual([
+        'Ugnsrostad broccoli'
+      ])
+      // An answer without the field offers nothing.
+      expect(switches(undefined, undefined)).toEqual([])
     })
   })
 

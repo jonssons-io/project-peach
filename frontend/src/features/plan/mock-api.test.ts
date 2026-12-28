@@ -1164,7 +1164,8 @@ describe('createPlanMockHandler', () => {
           always: true,
           amount: 300,
           leftovers: false,
-          needsCooking: false
+          needsCooking: false,
+          canBeLeftovers: false
         }
       ])
       const removed = (await (await put([])).json()) as Plan
@@ -1251,7 +1252,8 @@ describe('createPlanMockHandler', () => {
           ...first,
           amount: null,
           leftovers: false,
-          needsCooking: false
+          needsCooking: false,
+          canBeLeftovers: false
         }
       ])
     })
@@ -1390,7 +1392,8 @@ describe('createPlanMockHandler', () => {
             ...broccoli,
             amount: 300,
             leftovers: false,
-            needsCooking: false
+            needsCooking: false,
+            canBeLeftovers: false
           }
         ]
       ])

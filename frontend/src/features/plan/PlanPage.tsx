@@ -55,7 +55,6 @@ import { plannedDaysQueryOptions } from './days-api'
 import { EventDrawer, type EventTarget } from './EventDrawer'
 import { type PlanEditState, usePlanEdit } from './edits'
 import { eventsQueryOptions } from './events-api'
-import { FRIDGE_DAYS } from './leftovers'
 import { mergeNote } from './merge-note'
 import { handAddedIn, mergePlans, overlapOf } from './overlap'
 import { PlanWeeks } from './PlanWeeks'
@@ -484,17 +483,6 @@ function PlanDays({
       sides
     })
   const editError = editErrorKey(edit.state, plan)
-  // A Rester day can eat from a day before the plan, e.g. a dinner added by
-  // hand (#341). Its sides say what can be eaten as leftovers.
-  const sourceDays = useQuery({
-    ...plannedDaysQueryOptions(
-      addDays(plan.firstDay, -FRIDGE_DAYS),
-      addDays(plan.firstDay, -1)
-    ),
-    enabled: plan.days.some(
-      ({ dinner }) => dinner?.leftoversOf && dinner.leftoversOf < plan.firstDay
-    )
-  })
 
   return (
     <>
@@ -533,7 +521,6 @@ function PlanDays({
           })
         }
         onSetSides={onSetSides}
-        sourceDays={sourceDays.data}
         onSetExtra={(date, extra) =>
           edit.run({
             kind: 'extra',
