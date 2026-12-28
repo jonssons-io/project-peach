@@ -1361,7 +1361,8 @@ export const listEventsOptions = (options: Options<ListEventsData>) => queryOpti
  * them.
  *
  * The draft and the active plan that have the day keep its dinner, and propose the day again only when the event
- * makes it necessary (see **When an event changes** in `Plan`).
+ * makes it necessary (see **When an event changes** in `Plan`). The day a `needLeftovers` event takes leftovers
+ * from is proposed again too, when it eats leftovers or ready-made meals itself.
  */
 export const createEventMutation = (options?: Partial<Options<CreateEventData>>): UseMutationOptions<CreateEventResponse, CreateEventError, Options<CreateEventData>> => {
     const mutationOptions: UseMutationOptions<CreateEventResponse, CreateEventError, Options<CreateEventData>> = {
@@ -1399,7 +1400,7 @@ export const deleteEventMutation = (options?: Partial<Options<DeleteEventData>>)
 /**
  * Replace an event, which may change its kind and date too.
  *
- * The same rules as `createEvent`, checked as if the event were not there. An event on a day before today can't be changed (`422`). The event's old day and its new day each keep their dinner, and are proposed again only when the change makes it necessary (see **When an event changes** in `Plan`). A change to only the note changes no plan day.
+ * The same rules as `createEvent`, checked as if the event were not there. An event on a day before today can't be changed (`422`). The event's old day and its new day each keep their dinner, and are proposed again only when the change makes it necessary (see **When an event changes** in `Plan`), and so is the day a `needLeftovers` event takes leftovers from, as in `createEvent`. A change to only the note changes no plan day.
  */
 export const updateEventMutation = (options?: Partial<Options<UpdateEventData>>): UseMutationOptions<UpdateEventResponse, UpdateEventError, Options<UpdateEventData>> => {
     const mutationOptions: UseMutationOptions<UpdateEventResponse, UpdateEventError, Options<UpdateEventData>> = {

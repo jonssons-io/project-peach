@@ -11,7 +11,7 @@ import pytest
 
 from tests.integration.live_api_utils import request
 from tests.integration.test_big_pack_flow import _current
-from tests.integration.test_events_flow import _add, _event, _from_day
+from tests.integration.test_events_flow import _add, _event, _from_day, _meal
 from tests.integration.test_extra_limits_flow import Pantry
 from tests.integration.test_leftover_days_flow import (  # noqa: F401 (fixtures)
     _confirm,
@@ -52,6 +52,10 @@ class Home(Pantry):
         resp = request(self.client, "POST", path, headers=self.headers)
         assert resp.status_code == 200, resp.text
         return resp.json()
+
+    def call(self, method: str, path: str, body: dict | None = None) -> None:
+        resp = request(self.client, method, path, headers=self.headers, json=body)
+        assert resp.is_success, resp.text
 
     def shown(self, plan: dict) -> list[tuple]:
         """Each day's servings, and the number of the day it eats from (None when it cooks), or None for no dinner."""
@@ -177,8 +181,17 @@ def test_a_dinner_moved_to_the_source_day_is_what_the_event_eats(client, househo
     assert home.shown(resp.json()) == [(3, None), (6, None), (3, 2), (3, None)]
 
 
+@pytest.fixture
+def eating(client, household, today) -> Home:
+    """A draft of 4 days: day 2 eats day 1's leftovers, and day 4 eats day 3's."""
+    home = Home(client, household, today)
+    assert home.shown(home.start(home.first, 4)) == [(6, None), (3, 1), (6, None), (3, 3)]
+    return home
+
+
 @pytest.mark.parametrize("chosen", [False, True])
-def test_an_event_added_later_on_a_day_whose_source_eats_leftovers(client, household, today, chosen):
+def test_an_event_from_a_leftovers_day_gives_that_day_a_dinner(client, household, today, chosen):
+    """Whoever made it a leftovers day, and the dinner stays when the event goes."""
     home = Home(client, household, today, always=not chosen)
     plan = home.start(home.first, 3)
     if chosen:
@@ -187,6 +200,87 @@ def test_an_event_added_later_on_a_day_whose_source_eats_leftovers(client, house
         plan = resp.json()
     assert home.shown(plan) == [(6, None), (3, 1), (3, None)]
 
+    event = home.eats_from(3, 2)
+
+    plan = _current(client, home.headers, "draft")
+    assert home.shown(plan) == [(3, None), (6, None), (3, 2)]
+    assert _dinner(plan, home.day(1))["extra"]["use"] == "none"
+
+    home.call("DELETE", f"/api/v1/events/{event}")
+    assert home.shown(_current(client, home.headers, "draft"))[:2] == [(3, None), (3, None)]
+
+
+def test_an_event_changed_to_eat_from_a_leftovers_day(client, eating):
+    event = eating.eats_from(4, 3)
+    assert eating.shown(_current(client, eating.headers, "draft")) == [(6, None), (3, 1), (6, None), (3, 3)]
+
+    body = _event(eating.day(4), "needLeftovers", source=_from_day(eating.day(2)))
+    eating.call("PUT", f"/api/v1/events/{event}", body)
+
+    assert eating.shown(_current(client, eating.headers, "draft")) == [(3, None), (6, None), (3, None), (3, 2)]
+
+
+def test_an_event_after_the_plan_gives_the_leftovers_day_a_dinner(client, eating):
+    _confirm(client, eating.headers, _current(client, eating.headers, "draft"))
+
+    eating.eats_from(5, 4)
+
+    active = _current(client, eating.headers, "active")
+    assert [source for _, source in eating.shown(active)] == [None, 1, None, None]
+    assert _dinner(eating.start(eating.day(5), 1), eating.day(5))["leftoversOf"] == eating.day(4).isoformat()
+
+
+def test_the_draft_and_the_active_plan_are_judged_on_their_own(client, eating):
+    _confirm(client, eating.headers, _current(client, eating.headers, "draft"))
+    draft = eating.start(eating.first, 4)
+    # In the draft, day 2 has a dinner that the household picked.
+    picked = eating.cook("Annan gryta", {"Färs": 100}, "Färs")
+    assert _put_dinner(client, eating.headers, draft, eating.day(2), picked).status_code == 200
+    before = [_dinner(_current(client, eating.headers, status), eating.day(1)) for status in ("draft", "active")]
+
+    eating.eats_from(3, 2)
+
+    draft, active = (_current(client, eating.headers, status) for status in ("draft", "active"))
+    assert _dinner(draft, eating.day(2))["recipeId"] == picked
+    assert [_dinner(plan, eating.day(1))["recipeId"] for plan in (draft, active)] == [
+        dinner["recipeId"] for dinner in before
+    ]
+    assert eating.shown(draft)[:3] == eating.shown(active)[:3] == [(3, None), (6, None), (3, 2)]
+
+
+def test_a_source_day_that_no_recipe_passes_for_is_flagged(client, eating):
+    # It has time for the leftovers, but not to cook.
+    _add(client, eating.headers, _event(eating.day(2), "limitedTime", maxMinutes=15))
+    assert eating.shown(_current(client, eating.headers, "draft"))[1] == (3, 1)
+
+    eating.eats_from(3, 2)
+
+    plan = _current(client, eating.headers, "draft")
+    assert eating.shown(plan)[:3] == [(3, None), None, None]
+    assert plan["days"][1]["noSuitableOption"] is not None
+
+
+@pytest.mark.parametrize("quick", [False, True])
+def test_a_source_day_with_ready_made_meals_cooks_when_a_recipe_passes(client, household, today, quick):
+    home = Home(client, household, today, always=False, recipe=False)
+    stew = home.cook("Gryta", {"Färs": 100}, "Färs", friendly=True, freezable=True)
+    _add(client, home.headers, _event(home.day(2), "limitedTime", maxMinutes=15))
+    _meal(client, home.headers, stew, 3)
+    assert _dinner(home.start(home.first, 3), home.day(2))["fromFreezer"]
+    if quick:
+        home.cook("Snabbgryta", {"Färs": 100}, "Färs", minutes=10)
+
     home.eats_from(3, 2)
 
-    assert home.shown(_current(client, home.headers, "draft")) == [(3, None), (6, None), (3, 2)]
+    plan = _current(client, home.headers, "draft")
+    assert bool(_dinner(plan, home.day(2))["fromFreezer"]) is not quick
+    assert home.shown(plan) == [(3, None), *([(6, None), (3, 2)] if quick else [(3, None), None])]
+
+
+def test_a_source_day_emptied_by_hand_stays_empty(client, eating):
+    plan = _current(client, eating.headers, "draft")
+    eating.call("DELETE", f"/api/v1/plans/{plan['id']}/days/{eating.day(2)}/dinner")
+
+    eating.eats_from(3, 2)
+
+    assert eating.shown(_current(client, eating.headers, "draft"))[:3] == [(3, None), None, None]

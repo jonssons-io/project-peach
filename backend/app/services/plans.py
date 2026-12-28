@@ -1052,10 +1052,16 @@ class PlanService:
         active plan and its hand-added days, from today on (#373). A day keeps what it eats, with its sides, its extra
         and its leftovers days, unless the events make another dinner necessary (`_kept_day`): only then is it proposed
         again (`repropose`). It doesn't matter who picked the dinner. Each plan's day is judged on its own. The caller
-        holds `lock_plans`."""
+        holds `lock_plans`.
+
+        A day that an event on these dates takes leftovers from has to cook (#457). When it eats another day's
+        leftovers, or ready-made meals the planner gave it, it is proposed again too, also in a plan that ends before
+        the event's date."""
         today = await self._plans.today()
         await self._repropose_hand(household_id, dates, None, today)
-        targets = await self._touched(household_id, dates, today)
+        on_dates = await self._events.list_between(household_id, min(dates), max(dates))
+        sources = days_events_eat(event for event in on_dates if event.day in dates)
+        targets = await self._touched(household_id, {*dates, *sources}, today)
         if not targets:
             return
         # Locks the recipes before any day is written, as `repropose` does.
@@ -1068,12 +1074,16 @@ class PlanService:
         for plan, touched in targets:
             events = await self._events.list_between(household_id, plan.first_day, plan.last_day)
             eating = eating_days(plan.days, events)
-            rules = zip(
-                event_rules(touched, setup.rules, before), event_rules(touched, setup.rules, events), strict=True
-            )
             days = {day.day: day for day in plan.days}
+            must_cook = [
+                day for day in touched if day in sources and (days[day].leftovers_of is not None or days[day].meals)
+            ]
+            followed = [day for day in touched if day in dates and day not in must_cook]
+            rules = zip(
+                event_rules(followed, setup.rules, before), event_rules(followed, setup.rules, events), strict=True
+            )
             changed: list[PlanDayFields] = []
-            picked_again: list[date] = []
+            picked_again = list(must_cook)
             for rules_before, rules_after in rules:
                 day = days[rules_after.day]
                 kept = await self._kept_day(
