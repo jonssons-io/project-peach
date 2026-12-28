@@ -139,7 +139,8 @@ const day = (date: string, recipeId: string): PlanDay => ({
     extra: null
   },
   noSuitableOption: null,
-  brokenRules: []
+  brokenRules: [],
+  swapDates: []
 })
 
 describe('the slot-emptying rules', () => {
@@ -511,7 +512,8 @@ describe('the slot-emptying rules', () => {
       date: '2026-12-14',
       dinner: null,
       noSuitableOption: null,
-      brokenRules: []
+      brokenRules: [],
+      swapDates: []
     })
   })
 

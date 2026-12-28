@@ -31,7 +31,8 @@ function everyDay(from: string, to: string, planned: PlanDay[]): PlanDay[] {
         date,
         dinner: null,
         noSuitableOption: null,
-        brokenRules: []
+        brokenRules: [],
+        swapDates: []
       }
   )
 }

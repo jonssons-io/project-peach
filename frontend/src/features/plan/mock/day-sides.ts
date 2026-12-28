@@ -543,7 +543,10 @@ export function slowestSide(
   return slowest
 }
 
-/** The side recipes the dinner's day makes that need cooking, in its order (#342). */
+/**
+ * The side recipes the dinner's day makes that need cooking, in its order
+ * (#342). The ways out are worked out on every answer (`withChoices`).
+ */
 export function cookedSides(
   dinner: PlanDinner,
   recipes: Recipe[]
@@ -555,7 +558,9 @@ export function cookedSides(
       ? [
           {
             recipeId: side.recipeId,
-            cookingMinutes: minutes
+            cookingMinutes: minutes,
+            replacements: [],
+            canBeLeftovers: false
           }
         ]
       : []

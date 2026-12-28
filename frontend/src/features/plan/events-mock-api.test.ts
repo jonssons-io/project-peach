@@ -191,7 +191,8 @@ describe('generateDays with events', () => {
           always: true,
           servings: 8,
           leftovers: false,
-          needsCooking: true
+          needsCooking: true,
+          canBeLeftovers: false
         }
       ],
       // Leftover friendly, with "always make leftovers" off (#71).
@@ -309,7 +310,8 @@ describe('generateDays with events', () => {
           always: true,
           amount: 500,
           leftovers: false,
-          needsCooking: false
+          needsCooking: false,
+          canBeLeftovers: false
         }
       ],
       extra: null

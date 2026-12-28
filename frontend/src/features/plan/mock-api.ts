@@ -924,7 +924,7 @@ export function generateDays(
     )
   }
 
-  const days: Omit<PlanDay, 'brokenRules'>[] = []
+  const days: Omit<PlanDay, 'brokenRules' | 'swapDates'>[] = []
   /**
    * The nearest day before that keeps its dinner and can be cooked bigger for
    * this day without cooking (#342). An extra in the freezer doesn't stop it,
@@ -1189,7 +1189,9 @@ export function generateDays(
         : [
             ...noCookingRule(day),
             ...sideTimeRule(day)
-          ]
+          ],
+      // Worked out on every answer, by withChoices (./mock/by-hand.ts).
+      swapDates: []
     }
   })
 }
@@ -2884,7 +2886,8 @@ export function createPlanMockHandler({
               date,
               dinner: null,
               noSuitableOption: null,
-              brokenRules: []
+              brokenRules: [],
+              swapDates: []
             }
           )
         }

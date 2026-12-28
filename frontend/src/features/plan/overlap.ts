@@ -87,7 +87,8 @@ function emptyDay(date: string): PlanDay {
     date,
     dinner: null,
     noSuitableOption: null,
-    brokenRules: []
+    brokenRules: [],
+    swapDates: []
   }
 }
 

@@ -105,13 +105,15 @@ function renderPlan(second: Partial<PlanDay>, handlers = {}) {
           mos
         ]),
         noSuitableOption: null,
-        brokenRules: []
+        brokenRules: [],
+        swapDates: []
       },
       {
         date: SECOND,
         dinner: null,
         noSuitableOption: null,
         brokenRules: [],
+        swapDates: [],
         ...second
       }
     ]
@@ -263,7 +265,8 @@ describe('a day without cooking (#342)', () => {
     ],
     [
       'doesn’t say',
-      {}
+      // As a backend from before #414 answers.
+      {} as Pick<NoCookingSide, 'replacements' | 'canBeLeftovers'>
     ]
   ])(
     'offers only to take the side away when the backend %s (#415)',
