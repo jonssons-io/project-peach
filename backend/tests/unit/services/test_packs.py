@@ -9,6 +9,7 @@ import pytest
 
 from app.generated.models import FreezerMode
 from app.repositories.protocols import StoredFreezerPack
+from app.services.extras import DAY, NO_EXTRA, Extra, settle
 from app.services.packs import (
     Need,
     assign,
@@ -223,6 +224,34 @@ def test_a_dinner_that_gets_a_leftovers_day_for_a_pack_keeps_the_pack(per_servin
                 for cooked in (own + 3, own + 4):
                     kept = taken_sizes(dinner(per_serving, cooked, tolerance), size) == [size]
                     assert kept is not offer.too_big_at(cooked)
+
+
+@pytest.mark.parametrize("tolerance", [0, 1, 20])
+@pytest.mark.parametrize("per_serving", ["250", "133.3333", "0.4", "0.75", "1.5", "7"])
+@pytest.mark.parametrize("eater", [NO_EXTRA, Extra(DAY, 4, date(2026, 12, 14))], ids=["no extra", "leftovers day"])
+def test_a_dinner_whose_pack_is_saved_keeps_it_when_the_plan_is_read(per_serving, tolerance, eater):
+    """A pack that changed the extra is taken at the servings with the leftovers day and the box (#442), whatever
+    rounding leaves."""
+    both = 0
+    for own in range(1, 9):
+        for size in [*range(1, 40), *range(40, 4000, 13)]:
+            stock = stock_of([pack(PORK, size)])
+            settled = settle(
+                leftover_friendly=True,
+                freezable=True,
+                own=own,
+                fixed=0,
+                day_servings=3,
+                make_leftovers=False,
+                free=[date(2026, 12, 15)],
+                fit=lambda servings, stock=stock: pack_offer([dinner(per_serving, servings, tolerance)], stock),
+                feeds=eater,
+            )
+            if settled.extra != eater:
+                assert taken_sizes(dinner(per_serving, settled.total, tolerance), size) == [size]
+                assert settled.extra.beside <= 3
+                both += bool(settled.extra.beside)
+    assert both
 
 
 def test_the_offer_looks_at_the_closest_pack_whatever_its_size():

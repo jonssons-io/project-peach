@@ -15,12 +15,13 @@ import pytest
 
 from tests.integration.live_api_utils import request
 from tests.integration.test_big_pack_flow import _candidates, _current, _freezer
-from tests.integration.test_events_flow import _add, _event
+from tests.integration.test_events_flow import _add, _event, _list
 from tests.integration.test_leftover_days_flow import (  # noqa: F401 (fixtures)
     Kitchen,
     _boxes,
     _confirm,
     _dinner,
+    _extra,
     _put_dinner,
     client,
     household,
@@ -113,25 +114,29 @@ def _place(client, headers, plan: dict, how: str, day: date, cook) -> dict:
 
 
 # The table of #442: `alwaysMakeLeftovers`, the days in the plan (2: a free day), the servings the pack is for, whether
-# the recipe can be frozen, where the extra goes and its servings, and whether the pack is taken. Point 4 (both a
-# leftovers day and a box) isn't built yet: the pack stays, and the dinner keeps the leftovers day it had.
+# the recipe can be frozen, where the extra goes, its servings and those of them in the freezer, and whether the pack is
+# taken.
 TABLE = [
-    pytest.param(True, 2, 4, False, "day", 3, True, id="day, pack for 4"),
-    pytest.param(True, 2, 7, False, "day", 3, True, id="day, pack for 7"),
-    pytest.param(True, 2, 9, False, "day", 3, False, id="day, pack for 9"),
-    pytest.param(True, 2, 150, False, "day", 3, False, id="day, pack for 150"),
-    pytest.param(False, 2, 6, True, "day", 3, True, id="none, free day, pack for 6"),
-    pytest.param(False, 1, 6, True, "freezer", 3, True, id="none, no free day, pack for 6"),
-    pytest.param(False, 1, 6, False, "none", 0, False, id="none, no free day, pack for 6, not freezable"),
-    pytest.param(False, 2, 5, True, "freezer", 2, True, id="none, free day, pack for 5"),
-    pytest.param(False, 2, 5, False, "none", 0, False, id="none, free day, pack for 5, not freezable"),
-    pytest.param(False, 2, 9, True, "none", 0, False, id="none, free day, pack for 9"),
-    pytest.param(False, 1, 9, True, "none", 0, False, id="none, no free day, pack for 9"),
-    # A pack for 7 with no free day changes with point 4: it then gives a box of 3, as 7 is within the tolerance of 6.
-    pytest.param(False, 2, 7, True, "day", 3, True, id="none, free day, pack for 7"),
-    pytest.param(False, 1, 7, True, "none", 0, False, id="none, no free day, pack for 7"),
-    pytest.param(True, 1, 150, True, "freezer", 3, False, id="freezer, pack for 150"),
-    pytest.param(True, 1, 4, True, "freezer", 1, True, id="freezer, pack for 4"),
+    pytest.param(True, 2, 4, False, "day", 3, 0, True, id="day, pack for 4"),
+    pytest.param(True, 2, 7, False, "day", 3, 0, True, id="day, pack for 7"),
+    pytest.param(True, 2, 9, False, "day", 3, 0, False, id="day, pack for 9, not freezable"),
+    pytest.param(True, 2, 150, False, "day", 3, 0, False, id="day, pack for 150"),
+    pytest.param(False, 2, 6, True, "day", 3, 0, True, id="none, free day, pack for 6"),
+    pytest.param(False, 1, 6, True, "freezer", 3, 3, True, id="none, no free day, pack for 6"),
+    pytest.param(False, 1, 6, False, "none", 0, 0, False, id="none, no free day, pack for 6, not freezable"),
+    pytest.param(False, 2, 5, True, "freezer", 2, 2, True, id="none, free day, pack for 5"),
+    pytest.param(False, 2, 5, False, "none", 0, 0, False, id="none, free day, pack for 5, not freezable"),
+    pytest.param(False, 2, 8, True, "day", 5, 2, True, id="none, free day, pack for 8"),
+    pytest.param(False, 2, 9, True, "day", 6, 3, True, id="none, free day, pack for 9"),
+    pytest.param(False, 2, 10, True, "day", 6, 3, True, id="none, free day, pack for 10"),
+    pytest.param(False, 2, 12, True, "none", 0, 0, False, id="none, free day, pack for 12"),
+    pytest.param(False, 2, 9, False, "none", 0, 0, False, id="none, free day, pack for 9, not freezable"),
+    pytest.param(False, 1, 9, True, "none", 0, 0, False, id="none, no free day, pack for 9"),
+    # Seven is within the tolerance of six.
+    pytest.param(False, 2, 7, True, "day", 3, 0, True, id="none, free day, pack for 7"),
+    pytest.param(False, 1, 7, True, "freezer", 3, 3, True, id="none, no free day, pack for 7"),
+    pytest.param(True, 1, 150, True, "freezer", 3, 3, False, id="freezer, pack for 150"),
+    pytest.param(True, 1, 4, True, "freezer", 1, 1, True, id="freezer, pack for 4"),
 ]
 
 
@@ -144,9 +149,9 @@ ROWS = [
 ]
 
 
-@pytest.mark.parametrize(("how", "always", "days", "size", "freezable", "use", "servings", "taken"), ROWS)
+@pytest.mark.parametrize(("how", "always", "days", "size", "freezable", "use", "servings", "box", "taken"), ROWS)
 def test_what_the_main_proteins_pack_does_with_the_extra(
-    client, household, today, how, always, days, size, freezable, use, servings, taken
+    client, household, today, how, always, days, size, freezable, use, servings, box, taken
 ):
     _, headers = household
     foods = {"Färs": ("g", "wholePack", True)}
@@ -167,7 +172,7 @@ def test_what_the_main_proteins_pack_does_with_the_extra(
         assert dinner["extra"] == {
             "use": use,
             "servings": servings,
-            "freezerServings": servings if use == "freezer" else 0,
+            "freezerServings": box,
             "date": date_of,
         }
         assert dinner["servings"] == 3 + servings
@@ -177,8 +182,9 @@ def test_what_the_main_proteins_pack_does_with_the_extra(
         if use == "day":
             eater = _dinner(plan, after)
             assert (eater["servings"], eater["leftoversOf"]) == (3, day.isoformat())
-        if days == 1:
-            assert [box["servings"] for box in _boxes(client, headers)] == ([servings] if use == "freezer" else [])
+        if days == 1 or use == "day":
+            boxes = [(meal["servings"], meal["plannedFrom"]) for meal in _boxes(client, headers)]
+            assert boxes == ([(box, day.isoformat())] if box else [])
 
     check(plan, False)
     candidate = _candidates(client, headers, plan, day)[_dinner(plan, day)["recipeId"]]
@@ -301,6 +307,280 @@ def test_a_dinner_planned_before_the_limits_keeps_its_servings_until_it_is_place
     assert _to_buy(client, headers) == {"Färs": 6 * 133, "Smör": 18}
 
 
+# ───────── A leftovers day and a freezer box at once ─────────
+
+
+class Both:
+    """A household of 3 with a draft of five days whose first dinner has a leftovers day and a box of 3, from a pack
+    for 9. The days after them cook the same recipe, with nothing extra."""
+
+    def __init__(self, client, headers, today: date) -> None:
+        self.client, self.headers = client, headers
+        foods = {"Färs": ("g", "wholePack", True)}
+        self.kitchen = Pantry(client, headers, foods, alwaysMakeLeftovers=False, defaultServings=3)
+        self.recipe = self.kitchen.cook("Gryta", {"Färs": 100}, "Färs", friendly=True, freezable=True)
+        self.kitchen.freeze("Färs", 900)
+        self.days = [today + timedelta(days=offset) for offset in range(3, 8)]
+        self.plan = self.kitchen.start(self.days[0], 5)
+        assert self.extras(self.plan)[:3] == [("day", 6, 3, self.days[1]), None, ("none", 0, 0, None)]
+        assert self.boxes() == [(3, self.days[0])]
+
+    def extras(self, plan: dict) -> list[tuple | None]:
+        """Each day's extra, or None for a day without one."""
+        found = []
+        for day in self.days:
+            extra = (_dinner(plan, day) or {}).get("extra")
+            eater = extra and extra["date"] and date.fromisoformat(extra["date"])
+            found.append(extra and (extra["use"], extra["servings"], extra["freezerServings"], eater))
+        return found
+
+    def servings(self, plan: dict) -> list[int | None]:
+        return [dinner and dinner["servings"] for dinner in (_dinner(plan, day) for day in self.days)]
+
+    def boxes(self) -> list[tuple[int, date]]:
+        meals = _boxes(self.client, self.headers)
+        return sorted((meal["servings"], date.fromisoformat(meal["plannedFrom"])) for meal in meals)
+
+    def current(self) -> dict:
+        return _current(self.client, self.headers, "draft")
+
+    def choose(self, body: dict):
+        return _extra(self.client, self.headers, self.plan, self.days[0], body)
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        path = f"/api/v1/plans/{self.plan['id']}/{path}"
+        resp = request(self.client, method, path, headers=self.headers, json=body)
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    def swap(self, first: date, second: date) -> dict:
+        return self.call("POST", "swap", {"from": first.isoformat(), "to": second.isoformat()})
+
+
+@pytest.fixture
+def both(client, household, today) -> Both:
+    return Both(client, household[1], today)
+
+
+def test_a_choice_by_hand_replaces_both_the_leftovers_day_and_the_box(both):
+    first, after, third, *_ = both.days
+    # The day it has already changes nothing.
+    same = both.choose({"use": "day", "date": after.isoformat()})
+    assert same.status_code == 200 and same.json()["days"] == both.plan["days"]
+    assert both.boxes() == [(3, first)]
+
+    frozen = both.choose({"use": "freezer"}).json()
+    assert both.extras(frozen)[0] == ("freezer", 3, 3, None)
+    assert _dinner(frozen, after)["leftoversOf"] is None
+    # The pack for 9 is too big for 6, so it goes back.
+    assert (_dinner(frozen, first)["servings"], _dinner(frozen, first)["packs"]) == (6, [])
+    assert both.boxes() == [(3, first)]
+
+    moved = both.choose({"use": "day", "date": third.isoformat()}).json()
+    assert both.extras(moved)[0] == ("day", 3, 0, third)
+    assert both.boxes() == []
+
+
+@pytest.mark.parametrize("chosen", ["none", "another day"])
+def test_leaving_both_drops_the_box_and_plans_the_leftovers_day_again(both, chosen):
+    first, after, third, *_ = both.days
+    body = {"use": "none"} if chosen == "none" else {"use": "day", "date": third.isoformat()}
+
+    plan = both.choose(body).json()
+
+    assert both.extras(plan)[0] == (("none", 0, 0, None) if chosen == "none" else ("day", 3, 0, third))
+    assert _dinner(plan, after)["leftoversOf"] is None
+    assert both.boxes() == []
+
+
+def test_a_reserved_box_next_to_a_leftovers_day_cant_be_dropped(both):
+    first, after, third, fourth, _ = both.days
+    [box] = _boxes(both.client, both.headers)
+    source = {"from": "freezer", "mealIds": [box["id"]]}
+    _add(both.client, both.headers, _event(fourth, "needLeftovers", source=source))
+
+    for body in ({"use": "none"}, {"use": "day", "date": third.isoformat()}):
+        refused = both.choose(body)
+        assert refused.status_code == 409 and refused.json()["code"] == "plannedMealReserved", refused.text
+    assert both.extras(both.current())[0] == ("day", 6, 3, after)
+
+    for body, extra in (
+        ({"use": "day", "date": after.isoformat()}, ("day", 6, 3, after)),
+        ({"use": "freezer"}, ("freezer", 3, 3, None)),
+    ):
+        assert both.extras(both.choose(body).json())[0] == extra
+        [kept] = _boxes(both.client, both.headers)
+        assert (kept["id"], kept["plannedFor"]) == (box["id"], fourth.isoformat())
+
+
+@pytest.mark.parametrize("how", ["by hand", "reroll", "clear", "swap"])
+def test_a_leftovers_day_that_gets_something_else_leaves_the_box(both, how):
+    first, after, third, *_ = both.days
+    if how == "by hand":
+        plan = _put_dinner(both.client, both.headers, both.plan, after, both.recipe).json()
+    elif how == "reroll":
+        plan = both.call("POST", f"days/{after}/reroll")
+    elif how == "clear":
+        plan = both.call("DELETE", f"days/{after}/dinner")
+    else:
+        plan = both.swap(third, after)
+
+    assert both.extras(plan)[0] == ("freezer", 3, 3, None)
+    assert _dinner(plan, first)["servings"] == 6
+    assert both.boxes() == [(3, first)]
+
+
+def test_in_a_swap_the_box_goes_with_the_dinner_and_the_leftovers_day_stays(both):
+    first, after, third, *_ = both.days
+
+    there = both.swap(first, third)
+
+    assert both.extras(there)[:3] == [("day", 3, 0, after), None, ("freezer", 3, 3, None)]
+    assert both.servings(there)[:3] == [6, 3, 6]
+    assert both.boxes() == [(3, third)]
+
+    # A dinner with a box that arrives on the date with the leftovers day has both.
+    back = both.swap(third, first)
+    assert both.extras(back)[:3] == [("day", 6, 3, after), None, ("none", 0, 0, None)]
+    assert both.servings(back)[:3] == [9, 3, 3]
+    assert both.boxes() == [(3, first)]
+
+
+@pytest.mark.parametrize("pair", ["both and a box", "both and nothing", "a box and nothing"])
+def test_swapping_back_gives_both_days_what_they_had(both, household, pair):
+    first, after, third, fourth, _ = both.days
+    # Another main, so the shopping lists tell the dinners apart.
+    both.kitchen.foods["Linser"] = both.kitchen._food("Linser", "g", None, False)
+    soup = both.kitchen.cook("Soppa", {"Linser": 50}, None, friendly=True, freezable=True)
+    assert _put_dinner(both.client, both.headers, both.plan, third, soup).status_code == 200
+    assert _extra(both.client, both.headers, both.plan, third, {"use": "freezer"}).status_code == 200
+    _confirm(both.client, both.headers, both.current())
+    _settle(household[0])
+
+    def state() -> tuple:
+        plan = _current(both.client, both.headers, "active")
+        packs = [sum(pack["amount"] for pack in (_dinner(plan, day) or {"packs": []})["packs"]) for day in both.days]
+        recipes = [_dinner(plan, day)["recipeId"] for day in both.days]
+        return recipes, both.extras(plan), both.servings(plan), packs, both.boxes(), _to_buy(both.client, both.headers)
+
+    before = state()
+    meat, none = both.recipe, ("none", 0, 0, None)
+    # The pack for 9 covers the first dinner, and the two last days are bought: 2 dinners of 3.
+    assert before == (
+        [meat, meat, soup, meat, meat],
+        [("day", 6, 3, after), None, ("freezer", 3, 3, None), none, none],
+        [9, 3, 6, 3, 3],
+        [900, 0, 0, 0, 0],
+        [(3, first), (3, third)],
+        {"Färs": 600, "Linser": 300},
+    )
+
+    one, other = {
+        "both and a box": (first, third),
+        "both and nothing": (first, fourth),
+        "a box and nothing": (third, fourth),
+    }[pair]
+    both.swap(one, other)
+    _settle(household[0])
+    recipes, extras, servings, _, boxes, _ = state()
+    if pair == "both and a box":
+        assert recipes[:3] == [soup, soup, meat]
+        assert extras[:3] == [("day", 6, 3, after), None, ("freezer", 3, 3, None)]
+        assert (servings[:3], boxes) == ([9, 3, 6], [(3, first), (3, third)])
+    elif pair == "both and nothing":
+        assert (extras[0], extras[3]) == (("day", 3, 0, after), ("freezer", 3, 3, None))
+        assert (servings, boxes) == ([6, 3, 6, 6, 3], [(3, third), (3, fourth)])
+    else:
+        assert recipes[2:4] == [meat, soup]
+        assert (extras[2], extras[3]) == (none, ("freezer", 3, 3, None))
+        assert (servings, boxes) == ([9, 3, 3, 6, 3], [(3, first), (3, fourth)])
+
+    both.swap(other, one)
+    _settle(household[0])
+
+    assert state() == before
+
+
+def test_a_dinner_that_arrives_where_an_event_takes_leftovers_loses_its_box(both):
+    first, after, _, fourth, fifth = both.days
+    _add(both.client, both.headers, _event(fifth, "needLeftovers", source={"from": "day", "date": fourth.isoformat()}))
+
+    plan = both.swap(first, fourth)
+
+    assert both.extras(plan)[0] == ("day", 3, 0, after)
+    assert both.extras(plan)[3] is None
+    assert both.servings(plan)[3:] == [6, 3]
+    assert both.boxes() == []
+    # Nothing is left of it: the dinner has no box when the event is gone either.
+    [event] = [event for event in _list(both.client, both.headers, fourth, fifth) if event["kind"] == "needLeftovers"]
+    resp = request(both.client, "DELETE", f"/api/v1/events/{event['id']}", headers=both.headers)
+    assert resp.status_code == 200, resp.text
+    assert both.extras(both.current())[3] == ("none", 0, 0, None)
+    assert both.boxes() == []
+
+
+def test_an_event_that_takes_leftovers_from_the_dinner_takes_the_place_of_both(both):
+    first, after, third, *_ = both.days
+
+    _add(both.client, both.headers, _event(third, "needLeftovers", source={"from": "day", "date": first.isoformat()}))
+
+    plan = both.current()
+    assert _dinner(plan, first)["extra"] is None
+    assert _dinner(plan, first)["servings"] == 6
+    assert _dinner(plan, after)["leftoversOf"] is None
+    assert both.boxes() == []
+
+
+def test_more_servings_on_the_leftovers_day_leave_the_box_as_it_is(both):
+    first, after, *_ = both.days
+
+    _add(both.client, both.headers, _event(after, "moreServings", servings=5))
+
+    plan = both.current()
+    assert both.extras(plan)[0] == ("day", 8, 3, after)
+    assert both.servings(plan)[:2] == [11, 5]
+    assert both.boxes() == [(3, first)]
+
+
+def test_both_go_with_the_dinner_and_stay_when_the_plan_is_confirmed(both, household):
+    first, after, *_ = both.days
+
+    active = _confirm(both.client, both.headers, both.plan)
+    _settle(household[0])
+
+    assert both.extras(active)[0] == ("day", 6, 3, after)
+    assert both.boxes() == [(3, first)]
+    assert _freezer(both.client, both.headers) == []
+    cleared = both.call("DELETE", f"days/{first}/dinner")
+    assert [_dinner(cleared, day) for day in (first, after)] == [None, None]
+    assert both.boxes() == []
+
+
+@pytest.mark.parametrize("always", [False, True])
+@pytest.mark.parametrize(
+    ("size", "box", "taken"), [(4, 0, True), (7, 0, True), (8, 2, True), (10, 3, True), (12, 0, False)]
+)
+def test_what_a_pack_leaves_after_a_day_without_cooking_goes_in_the_freezer(
+    client, household, today, size, box, taken, always
+):
+    _, headers = household
+    foods = {"Färs": ("g", "wholePack", True)}
+    kitchen = Pantry(client, headers, foods, alwaysMakeLeftovers=always, defaultServings=3)
+    kitchen.cook("Gryta", {"Färs": 100}, "Färs", friendly=True, freezable=True)
+    kitchen.freeze("Färs", 100 * size)
+    day, after = today + timedelta(days=3), today + timedelta(days=4)
+    _add(client, headers, _event(after, "noCooking"))
+
+    plan = kitchen.start(day, 2)
+
+    dinner = _dinner(plan, day)
+    extra = {"use": "day", "servings": 3 + box, "freezerServings": box, "date": after.isoformat()}
+    assert (dinner["servings"], dinner["extra"]) == (6 + box, extra)
+    assert [pack["amount"] for pack in dinner["packs"]] == ([100 * size] if taken else [])
+    assert _dinner(plan, after)["servings"] == 3
+    assert [meal["servings"] for meal in _boxes(client, headers)] == ([box] if box else [])
+
+
 # ───────── Four weeks ─────────
 
 FOODS = {
@@ -372,15 +652,18 @@ def test_a_whole_four_week_plan(client, household, today, seed, always):
             if dinner["leftoversOf"] is not None:
                 assert dinner["servings"] == own, day
                 continue
-            extra = dinner["extra"] or {"use": "none", "servings": 0}
+            extra = dinner["extra"] or {"use": "none", "servings": 0, "freezerServings": 0}
+            box = extra["freezerServings"]
             friendly, freezable = tags[dinner["recipeId"]]
             assert dinner["servings"] == own + extra["servings"], day
             assert extra["use"] == "none" or friendly, day
             if extra["use"] == "day":
-                assert extra["servings"] == asked.get(date.fromisoformat(extra["date"]), 3), day
-            if extra["use"] == "freezer":
+                assert extra["servings"] - box == asked.get(date.fromisoformat(extra["date"]), 3), day
+                assert box <= 3, day
+            else:
                 # One extra dinner, or the box that a day with more servings is proposed with.
-                assert freezable and extra["servings"] <= max(3, own if always else 0), day
+                assert box == extra["servings"] <= max(3, own if always else 0), day
+            assert freezable or not box, day
             taken: Counter = Counter()
             for pack in dinner["packs"]:
                 taken[pack["ingredientId"]] += pack["amount"]

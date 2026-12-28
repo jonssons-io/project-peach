@@ -190,7 +190,7 @@ def _closest(sizes: list[int], need: int) -> tuple[int, ...] | None:
 
 
 def _expected(home: Home, plan: StoredPlan, seen: Counter) -> dict[date, tuple]:
-    """Each day's servings: ("cook", own, where the extra goes, its servings) or ("eat", servings, from)."""
+    """Each day's servings: ("cook", own, for a leftovers day, for the freezer) or ("eat", servings, from)."""
     left: dict[str, list[int]] = defaultdict(list)
     for pack in home.packs:
         left[NAMES[pack.ingredient_id]].append(pack.size)
@@ -210,54 +210,62 @@ def _expected(home: Home, plan: StoredPlan, seen: Counter) -> dict[date, tuple]:
         free = next((other for other in window if other not in has_event), None)
 
         # The proposal.
-        use, extra, eater = None, 0, None
+        fed, box, eater = 0, 0, None
         if recipe.leftover_friendly:
             if hungry is not None:
-                use, extra, eater = "day", home.more.get(hungry, home.standard), hungry
+                fed, eater = home.more.get(hungry, home.standard), hungry
             elif home.always and recipe.freezable:
-                use, extra = "freezer", own
+                box = own
             elif home.always and free is not None:
-                use, extra, eater = "day", home.standard, free
+                fed, eater = home.standard, free
 
-        # Only the main protein's pack can change it, and only a box or no extra at all.
+        # Only the main protein's pack can change it, and never a leftovers day's servings.
         protein, per = _main_protein(recipe), _per_serving(recipe)
         others = [name for name in per if name != protein and MODES.get(IDS[name]) == WHOLE and left[name]]
         if protein is None or MODES.get(IDS[protein]) != WHOLE or not left[protein]:
             seen["only another ingredient has a pack"] += bool(others)
         else:
             each = per[protein]
-            sizes = [left[protein][i] for i in _closest(left[protein], ceil(each * (own + extra)))]
+            sizes = [left[protein][i] for i in _closest(left[protein], ceil(each * (own + fed + box)))]
             total = sum(sizes)
-            if _outside_tolerance(home, total, each, own + extra):
-                spare = _portions(total, each) - own - extra
-                if use == "day":
-                    seen["leftovers day kept, small pack" if spare < 0 else "leftovers day kept, big pack"] += 1
-                elif use == "freezer" and spare < 0:
-                    extra = max(0, extra + spare)
-                    use = "freezer" if extra else None
-                    seen["box shrunk"] += 1
-                elif use == "freezer" and spare > 0:
-                    grows = extra + spare <= home.standard
-                    seen["box grown" if grows else "box not grown"] += 1
-                    extra += spare if grows else 0
-                elif spare > 0 and recipe.leftover_friendly:
-                    both = own + home.standard
-                    if free is not None and spare >= home.standard and not _too_big(home, total, each, both):
-                        use, extra, eater = "day", home.standard, free
-                        seen["pack made a leftovers day"] += 1
-                    elif recipe.freezable and spare <= home.standard:
-                        use, extra = "freezer", spare
-                        seen["pack made a box"] += 1
-                    else:
-                        seen["pack stays"] += 1
+            spare = _portions(total, each) - own - fed - box
+            if not _outside_tolerance(home, total, each, own + fed + box):
+                pass
+            elif spare < 0:
+                seen["leftovers day kept, small pack"] += bool(fed)
+                seen["box shrunk"] += bool(box)
+                box = max(0, box + spare)
+            elif spare > 0 and recipe.leftover_friendly:
+                # Every way to save something: with or without a new leftovers day, and a box of any size up to one
+                # extra dinner. The one that counts is the first whole leftovers day the pack is enough for, then the
+                # biggest box, and only if the pack fits what the dinner then has.
+                new_day = home.standard if not fed and not box and free is not None and spare >= home.standard else 0
+                rest = spare - new_day
+                bigger = box
+                if recipe.freezable and _too_big(home, total, each, own + fed + new_day + box):
+                    bigger = max(box, min(box + rest, home.standard))
+                fits = not _too_big(home, total, each, own + fed + new_day + bigger)
+                if fits:
+                    seen["pack made a leftovers day"] += bool(new_day)
+                    seen["pack made both"] += bool(new_day and bigger)
+                    seen["pack made a box next to a leftovers day"] += bool(fed and bigger)
+                    seen["box grown"] += bool(box and bigger > box)
+                    seen["pack made a box"] += bool(not fed and not new_day and not box and bigger)
+                    seen["more than one extra dinner, within the tolerance"] += rest > bigger - box > 0
+                    if new_day:
+                        fed, eater = new_day, free
+                    box = bigger
+                else:
+                    kind = "leftovers day kept, big pack" if fed else "box not grown" if box else "pack stays"
+                    seen[kind] += 1
 
-        expected[day.day] = ("cook", own, use, extra)
+        expected[day.day] = ("cook", own, fed, box)
         if eater is not None:
-            expected[eater] = ("eat", extra, day.day)
+            expected[eater] = ("eat", fed, day.day)
         for name, each in per.items():
             if MODES.get(IDS[name]) == WHOLE:
                 fitting = [size for size in left[name]]
-                best = _closest_fitting(home, fitting, each, own + extra)
+                best = _closest_fitting(home, fitting, each, own + fed + box)
                 left[name] = [size for i, size in enumerate(fitting) if i not in best]
     return expected
 
@@ -275,10 +283,9 @@ def _planned(plan: StoredPlan) -> dict[date, tuple]:
     shown: dict[date, tuple] = {}
     for day in plan.days:
         if day.dinner is not None:
-            box, eater = day.dinner.extra_freezer_servings, eaters.get(day.day)
-            assert box is None or eater is None
-            use = "freezer" if box else "day" if eater else None
-            shown[day.day] = ("cook", day.dinner.servings, use, box or (eater.leftovers_servings if eater else 0))
+            eater = eaters.get(day.day)
+            fed = eater.leftovers_servings if eater else 0
+            shown[day.day] = ("cook", day.dinner.servings, fed, day.dinner.extra_freezer_servings or 0)
         elif day.leftovers_servings is not None:
             shown[day.day] = ("eat", day.leftovers_servings, day.leftovers_of)
     return shown
@@ -300,15 +307,17 @@ def test_every_day_of_a_four_week_plan_gets_the_servings_the_rules_give(always):
         for day, (kind, servings, *rest) in expected.items():
             asked = home.more.get(day, home.standard)
             assert servings == asked, (seed, day)
-            if kind == "cook" and rest[0] == "freezer":
-                assert rest[1] <= max(home.standard, asked if always else 0), (seed, day)
+            if kind == "cook":
+                fed, box = rest
+                assert box <= (home.standard if fed or not always else max(home.standard, asked)), (seed, day)
     # The households do meet the cases the rules are about.
     met = {"only another ingredient has a pack"}
     if always:
         met |= {"leftovers day kept, small pack", "leftovers day kept, big pack"}
-        met |= {"box shrunk", "box grown", "box not grown"}
+        met |= {"box shrunk", "box grown", "box not grown", "pack made a box next to a leftovers day"}
     else:
-        met |= {"pack made a leftovers day", "pack made a box", "pack stays"}
+        met |= {"pack made a leftovers day", "pack made a box", "pack made both", "pack stays"}
+        met |= {"more than one extra dinner, within the tolerance"}
     assert {case for case, times in seen.items() if times >= 5} >= met, seen
 
 
@@ -328,6 +337,10 @@ def test_every_dinner_of_a_four_week_plan_takes_only_packs_that_fit_it(always):
             plan, plan.days, home.events, eaten, eating_days(plan.days, home.events), {}, today=plan.first_day
         )
         claims = [claim for claim in claims if claim.servings]
+        # What is cooked: the dinner's own servings, its leftovers day's and its box.
+        planned = _planned(plan)
+        cooked = {day: own + sum(extra) for day, (kind, own, *extra) in planned.items() if kind == "cook"}
+        assert {claim.day: claim.servings for claim in claims} == cooked, seed
         assigned, _ = freezer.assign(claims)
         used: Counter = Counter()
         for claim in claims:

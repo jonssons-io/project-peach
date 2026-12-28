@@ -29,7 +29,7 @@ from app.repositories.protocols import (
     StoredRecipe,
     WeekdayTimeReason,
 )
-from app.services.extras import DAY, FREEZER, FRIDGE_DAYS, NO_EXTRA, Extra, Settled, settle
+from app.services.extras import DAY, FRIDGE_DAYS, NO_EXTRA, Extra, Settled, settle
 from app.services.leftovers import Eating
 from app.services.packs import COVERAGE_RANK, RunningStock
 from app.services.ready_meals import ReadyStock
@@ -670,8 +670,8 @@ def propose(
     `shopping` None for none). The packs of the one picked are claimed for the days after it, at those servings; the
     pack changes its extra, never its own servings (`settle`). A leftover-friendly dinner gets an extra when
     `rules.always_make_leftovers` is on: a box in the freezer, or one of the next days in `days` that has no event,
-    which then becomes its leftovers day (`leftovers_of`), so the day after it is planned as usual. `eaten` holds the
-    servings that leftovers days of events outside `days` already eat from a day.
+    which then becomes its leftovers day (`leftovers_of`), so the day after it is planned as usual. A big pack can give
+    it both. `eaten` holds the servings that leftovers days of events outside `days` already eat from a day.
 
     With `ready` (the household's ready-made meals that no day reserves), a day where no recipe passes gets boxes of one
     recipe that cover its servings instead of being flagged, if there are any (#239): a freezer day, not a cooking day,
@@ -813,7 +813,7 @@ def propose(
                     recipe_id=recipe.id,
                     recipe_name=recipe.name,
                     servings=result.own,
-                    extra_freezer_servings=result.extra.servings if result.extra.use == FREEZER else None,
+                    extra_freezer_servings=result.extra.freezer_servings,
                 ),
             )
         )
