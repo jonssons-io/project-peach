@@ -27,7 +27,8 @@ async function household3(
   })
   expect(saved.status, JSON.stringify(saved.body)).toBe(200)
   await k.ingredient('Fläskfilé', {
-    freezerMode: 'wholePack'
+    freezerMode: 'wholePack',
+    isProtein: true
   })
   await k.recipe(
     'Filé',

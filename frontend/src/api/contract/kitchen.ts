@@ -7,6 +7,8 @@ import { type Household, plusDays, weekdayOf } from './scenario'
 export interface IngredientSpec {
   fresh?: boolean
   freezerMode?: 'wholePack' | 'loose'
+  /** In a protein family of its own. */
+  isProtein?: boolean
   baseUnit?: 'g' | 'ml' | 'pieces'
 }
 
@@ -73,6 +75,7 @@ export async function kitchen(household: Household): Promise<Kitchen> {
   })
   const ingredients: Record<string, string> = {}
   const recipes: Record<string, string> = {}
+  const proteins = new Set<string>()
 
   const self: Kitchen = {
     household,
@@ -80,6 +83,12 @@ export async function kitchen(household: Household): Promise<Kitchen> {
     ingredients,
     recipes,
     async ingredient(name, spec = {}) {
+      const family = spec.isProtein
+        ? await created('/api/v1/protein-families', {
+            name: `${name}, familj`,
+            emoji: '🥩'
+          })
+        : null
       ingredients[name] = await created('/api/v1/ingredients', {
         name,
         storeCategoryId: category,
@@ -88,9 +97,12 @@ export async function kitchen(household: Household): Promise<Kitchen> {
         canBeFrozen: spec.freezerMode !== undefined,
         freezerMode: spec.freezerMode ?? null,
         thawDaysAhead: spec.freezerMode === undefined ? null : 1,
-        isProtein: false,
-        proteinFamilyId: null
+        isProtein: family !== null,
+        proteinFamilyId: family
       })
+      if (family !== null) {
+        proteins.add(name)
+      }
       return ingredients[name]
     },
     async recipe(name, lines, spec = {}) {
@@ -107,7 +119,10 @@ export async function kitchen(household: Household): Promise<Kitchen> {
         leftoverFriendly: spec.leftoverFriendly ?? false,
         freezable: spec.freezable ?? false,
         specialTags: spec.specialTags ?? [],
-        mainProteinIngredientId: null,
+        mainProteinIngredientId:
+          ingredients[
+            Object.keys(lines).find((line) => proteins.has(line)) ?? ''
+          ] ?? null,
         emoji: null,
         isSide: spec.isSide ?? false,
         sides:
