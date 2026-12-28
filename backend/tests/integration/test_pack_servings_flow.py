@@ -167,7 +167,12 @@ def test_a_small_pack_takes_nothing_from_an_events_leftovers_day_or_a_day_withou
     plan = kitchen.start(first, 2)
 
     assert _dinner(plan, first)["servings"] == 10
-    assert _dinner(plan, first)["extra"] == {"use": "day", "servings": 5, "date": second.isoformat()}
+    assert _dinner(plan, first)["extra"] == {
+        "use": "day",
+        "servings": 5,
+        "freezerServings": 0,
+        "date": second.isoformat(),
+    }
     assert (_dinner(plan, second)["servings"], _dinner(plan, second)["leftoversOf"]) == (5, first.isoformat())
 
     resp = request(client, "DELETE", f"/api/v1/events/{event['id']}", headers=headers)

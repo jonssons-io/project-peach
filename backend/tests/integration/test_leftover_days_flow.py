@@ -162,7 +162,7 @@ def test_with_the_setting_on_a_freezable_recipe_goes_to_the_freezer_as_a_planned
     for offset in range(3):
         dinner = _dinner(plan, first + timedelta(days=offset))
         assert dinner["servings"] == 8
-        assert dinner["extra"] == {"use": "freezer", "servings": 4, "date": None}
+        assert dinner["extra"] == {"use": "freezer", "servings": 4, "freezerServings": 4, "date": None}
         assert dinner["leftoversOf"] is None
     boxes = _boxes(client, headers)
     assert sorted((box["plannedFrom"], box["servings"], box["addedOn"]) for box in boxes) == [
@@ -186,7 +186,7 @@ def test_with_the_setting_on_a_recipe_that_cant_be_frozen_makes_the_next_day_its
     days = [first + timedelta(days=offset) for offset in range(5)]
     cooking, eating = _dinner(plan, days[0]), _dinner(plan, days[1])
     assert cooking["servings"] == 8
-    assert cooking["extra"] == {"use": "day", "servings": 4, "date": days[1].isoformat()}
+    assert cooking["extra"] == {"use": "day", "servings": 4, "freezerServings": 0, "date": days[1].isoformat()}
     assert eating["leftoversOf"] == days[0].isoformat()
     assert (eating["recipeId"], eating["servings"], eating["packs"], eating["extra"]) == (
         cooking["recipeId"],
@@ -204,7 +204,7 @@ def test_with_the_setting_on_a_recipe_that_cant_be_frozen_makes_the_next_day_its
         None,
     ]
     # The last day has no day after it in the plan, so it has no extra servings to place.
-    assert _dinner(plan, days[4])["extra"] == {"use": "none", "servings": 0, "date": None}
+    assert _dinner(plan, days[4])["extra"] == {"use": "none", "servings": 0, "freezerServings": 0, "date": None}
     assert _boxes(client, headers) == []
 
 
@@ -216,7 +216,7 @@ def test_with_the_setting_off_the_proposal_is_none(client, household, today):
 
     plan = kitchen.start(first, 2)
 
-    assert _dinner(plan, first)["extra"] == {"use": "none", "servings": 0, "date": None}
+    assert _dinner(plan, first)["extra"] == {"use": "none", "servings": 0, "freezerServings": 0, "date": None}
     assert _dinner(plan, first)["servings"] == 4
     assert _dinner(plan, first + timedelta(days=1))["leftoversOf"] is None
 
@@ -263,14 +263,19 @@ def test_choosing_a_day_the_freezer_or_none_moves_the_extra_and_plans_the_old_da
 
     plan = _extra(client, headers, plan, first, {"use": "day", "date": third.isoformat()}).json()
 
-    assert _dinner(plan, first)["extra"] == {"use": "day", "servings": 4, "date": third.isoformat()}
+    assert _dinner(plan, first)["extra"] == {
+        "use": "day",
+        "servings": 4,
+        "freezerServings": 0,
+        "date": third.isoformat(),
+    }
     assert _dinner(plan, first)["servings"] == 8
     assert _dinner(plan, third)["leftoversOf"] == first.isoformat()
     assert _dinner(plan, second)["leftoversOf"] is None and _dinner(plan, second)["recipeId"]
 
     plan = _extra(client, headers, plan, first, {"use": "freezer"}).json()
 
-    assert _dinner(plan, first)["extra"] == {"use": "freezer", "servings": 4, "date": None}
+    assert _dinner(plan, first)["extra"] == {"use": "freezer", "servings": 4, "freezerServings": 4, "date": None}
     assert _dinner(plan, first)["servings"] == 8
     # The leftovers day cooks again, as the planner proposed it.
     assert _dinner(plan, third)["leftoversOf"] is None and _dinner(plan, third)["recipeId"]
@@ -284,7 +289,7 @@ def test_choosing_a_day_the_freezer_or_none_moves_the_extra_and_plans_the_old_da
 
     plan = _extra(client, headers, plan, first, {"use": "none"}).json()
 
-    assert _dinner(plan, first)["extra"] == {"use": "none", "servings": 0, "date": None}
+    assert _dinner(plan, first)["extra"] == {"use": "none", "servings": 0, "freezerServings": 0, "date": None}
     assert _dinner(plan, first)["servings"] == 4
     assert not any(meal["plannedFrom"] == first.isoformat() for meal in _boxes(client, headers))
 
@@ -375,7 +380,7 @@ def test_a_dinner_placed_on_the_leftovers_day_makes_it_a_cooking_day_and_the_ext
     plan = _put_dinner(client, headers, plan, day, kitchen.recipes["Pasta"]).json()
 
     assert _dinner(plan, day)["leftoversOf"] is None and _dinner(plan, day)["recipeId"] == kitchen.recipes["Pasta"]
-    assert _dinner(plan, first)["extra"] == {"use": "none", "servings": 0, "date": None}
+    assert _dinner(plan, first)["extra"] == {"use": "none", "servings": 0, "freezerServings": 0, "date": None}
     assert _dinner(plan, first)["servings"] == 4
 
 
@@ -410,7 +415,7 @@ def test_a_swap_onto_the_leftovers_day_moves_the_dinner_there_and_the_extra_goes
     assert swapped.status_code == 200, swapped.text
     plan = swapped.json()
     assert _dinner(plan, day)["leftoversOf"] is None and _dinner(plan, day)["recipeId"]
-    assert _dinner(plan, first)["extra"] == {"use": "none", "servings": 0, "date": None}
+    assert _dinner(plan, first)["extra"] == {"use": "none", "servings": 0, "freezerServings": 0, "date": None}
 
 
 def test_clearing_the_leftovers_day_empties_it_and_the_extra_goes(client, household, leftovers):
@@ -423,7 +428,7 @@ def test_clearing_the_leftovers_day_empties_it_and_the_extra_goes(client, househ
 
     assert cleared.status_code == 200, cleared.text
     assert _dinner(cleared.json(), day) is None
-    assert _dinner(cleared.json(), first)["extra"] == {"use": "none", "servings": 0, "date": None}
+    assert _dinner(cleared.json(), first)["extra"] == {"use": "none", "servings": 0, "freezerServings": 0, "date": None}
 
 
 def test_a_leftovers_day_cant_be_moved_but_the_dinner_it_eats_can(client, household, leftovers):
@@ -607,7 +612,12 @@ def test_an_oversized_pack_sends_its_surplus_to_a_leftovers_day_when_the_recipe_
 
     cooking = _dinner(plan, first)
     assert cooking["servings"] == 8
-    assert cooking["extra"] == {"use": "day", "servings": 4, "date": (first + timedelta(days=1)).isoformat()}
+    assert cooking["extra"] == {
+        "use": "day",
+        "servings": 4,
+        "freezerServings": 0,
+        "date": (first + timedelta(days=1)).isoformat(),
+    }
     assert [(pack["size"], pack["amount"]) for pack in cooking["packs"]] == [(1200, 1200)]
     assert _dinner(plan, first + timedelta(days=1))["servings"] == 4
 
@@ -627,7 +637,7 @@ def test_an_oversized_pack_goes_to_the_freezer_only_for_a_leftover_friendly_reci
 
     # The recipe without anywhere for the surplus is first by name, and ranked last.
     assert _dinner(plan, first)["recipeId"] == kitchen.recipes["B fryst"]
-    assert _dinner(plan, first)["extra"] == {"use": "freezer", "servings": 4, "date": None}
+    assert _dinner(plan, first)["extra"] == {"use": "freezer", "servings": 4, "freezerServings": 4, "date": None}
     assert _dinner(plan, first)["servings"] == 8
     candidates = request(
         client, "GET", f"/api/v1/plans/{plan['id']}/days/{first.isoformat()}/candidates", headers=headers
@@ -675,7 +685,7 @@ def test_a_smaller_pack_takes_its_shortfall_off_the_extra_first(client, househol
     # 8 servings need 1200 g and the pack has 900 (25% short): 6 servings, the extra shrinks from 4 to 2.
     dinner = _dinner(plan, first)
     assert dinner["servings"] == 6
-    assert dinner["extra"] == {"use": "freezer", "servings": 2, "date": None}
+    assert dinner["extra"] == {"use": "freezer", "servings": 2, "freezerServings": 2, "date": None}
 
 
 # ───────── Locks ─────────
