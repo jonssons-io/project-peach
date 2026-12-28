@@ -229,6 +229,7 @@ def mock_plan_repository() -> MagicMock:
     repo.merge_draft = AsyncMock()
     repo.activate = AsyncMock()
     repo.delete = AsyncMock(return_value=False)
+    repo.clear_days = AsyncMock(return_value=False)
     repo.release_recipe = AsyncMock(return_value=None)
     repo.set_sides = AsyncMock(return_value=None)
     repo.set_day_sides = AsyncMock(return_value=None)

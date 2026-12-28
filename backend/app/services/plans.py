@@ -13,6 +13,8 @@ from types import MappingProxyType
 from uuid import UUID
 
 from app.generated.models import (
+    ClearPlansChanges,
+    ConfirmPlanChanges,
     CurrentPlans,
     FreezerMode,
     IngredientSideChoice,
@@ -27,6 +29,7 @@ from app.generated.models import (
     ProblemCode,
     RecipeSideChoice,
     SlotCandidate,
+    StartPlanChanges,
     UnusedBought,
 )
 from app.repositories.protocols import (
@@ -108,7 +111,7 @@ from app.services.packs import (
     stock_of,
 )
 from app.services.plan_length import MAX_PLAN_DAYS, amounts_per_serving, freezer_dinners, suggested_days
-from app.services.plan_merge import merge
+from app.services.plan_merge import Changes, changes, changes_of, cleared, merge
 from app.services.planner import (
     COOK,
     NONE,
@@ -190,6 +193,24 @@ class WaysOut:
 
     replacements: tuple[DaySide, ...] = ()
     can_be_leftovers: bool = False
+
+
+def _check_period(first_day: date, last_day: date, today: date) -> None:
+    """422 for a period no plan can be started for."""
+    if first_day < today:
+        raise unprocessable(f"firstDay is before today ({today.isoformat()}).")
+    if last_day < first_day:
+        raise unprocessable("lastDay is before firstDay.")
+    if (last_day - first_day).days + 1 > MAX_PLAN_DAYS:
+        raise unprocessable(f"A plan has at most {MAX_PLAN_DAYS} days.")
+
+
+def _changes_json(changed: Changes) -> dict:
+    return {
+        "replacedDates": changed.replaced,
+        "laterDates": changed.later,
+        "handAddedDates": changed.hand_added,
+    }
 
 
 def _slot_rule(reason: SlotReason, solved: Mapping[UUID, WaysOut] = MappingProxyType({})) -> dict:
@@ -893,12 +914,7 @@ class PlanService:
     async def create(self, household: Household, body: PlanInput) -> Plan:
         """A draft with the planner's proposal for the period, replacing the household's draft."""
         today = await self._plans.today()
-        if body.first_day < today:
-            raise unprocessable(f"firstDay is before today ({today.isoformat()}).")
-        if body.last_day < body.first_day:
-            raise unprocessable("lastDay is before firstDay.")
-        if (body.last_day - body.first_day).days + 1 > MAX_PLAN_DAYS:
-            raise unprocessable(f"A plan has at most {MAX_PLAN_DAYS} days.")
+        _check_period(body.first_day, body.last_day, today)
 
         await self._plans.lock_plans(household.id)
         setup = await self._setup(household.id)
@@ -977,28 +993,25 @@ class PlanService:
         """
         today = await self._plans.today()
         await self._lock(household.id)
-        plan = await self._plans.get(household.id, plan_id)
-        if plan is None:
-            raise not_found(NOT_FOUND)
-        if plan.status != DRAFT:
-            raise conflict(
-                "Only a draft can be confirmed, and this plan is already active.", code=ProblemCode.PLAN_NOT_DRAFT
-            )
-        if plan.last_day < today:
-            raise unprocessable(f"The draft's last day ({plan.last_day.isoformat()}) has passed.")
+        plan = await self._confirmable(household.id, plan_id, today)
         active = await self._plans.find_current(household.id, ACTIVE, today)
+        changed_days = changes_of(plan, active, await self._plans.get_hand(household.id), today)
+        hand_dropped = changed_days.hand_dropped(keep_hand_added=plan.keep_hand_added_dinners)
         if active is None:
-            plan = await self._plans.activate(household.id, plan_id, today)
+            plan = await self._plans.activate(
+                household.id, plan_id, start=changed_days.start, hand_dropped=hand_dropped
+            )
             changed = await self._hold(household.id)
         else:
             # Only the plans' rows change, under `lock_plans`: no recipe or side is written, so none needs locking.
-            merged = merge(active, plan, today)
+            merged = merge(active, plan, changed_days)
             plan = await self._plans.merge_draft(
                 household.id,
                 active.id,
                 plan.id,
-                start=merged.start,
-                drop_through=merged.drop_through,
+                start=changed_days.start,
+                dropped=changed_days.dropped(keep_later=plan.keep_later_dinners),
+                hand_dropped=hand_dropped,
                 gaps=merged.gaps,
                 first_day=merged.first_day,
                 last_day=merged.last_day,
@@ -1022,6 +1035,49 @@ class PlanService:
         await self._sync_boxes(household.id)
         self._calendar_sync.wake(household.id)
 
+    async def _confirmable(self, household_id: str, plan_id: UUID, today: date) -> StoredPlan:
+        """The draft, or why it can't be confirmed: 404, 409 for a plan that is no draft, 422 when it has passed."""
+        plan = await self._plans.get(household_id, plan_id)
+        if plan is None:
+            raise not_found(NOT_FOUND)
+        if plan.status != DRAFT:
+            raise conflict(
+                "Only a draft can be confirmed, and this plan is already active.", code=ProblemCode.PLAN_NOT_DRAFT
+            )
+        if plan.last_day < today:
+            raise unprocessable(f"The draft's last day ({plan.last_day.isoformat()}) has passed.")
+        return plan
+
+    async def start_changes(self, household: Household, first_day: date, last_day: date) -> StartPlanChanges:
+        """What a plan for the period does to the planned days once it is confirmed (#435). It only reads, and locks
+        nothing, as the two below."""
+        today = await self._plans.today()
+        _check_period(first_day, last_day, today)
+        active = await self._plans.find_current(household.id, ACTIVE, today)
+        hand = await self._plans.get_hand(household.id)
+        return StartPlanChanges.model_validate(_changes_json(changes(first_day, last_day, active, hand, today)))
+
+    async def confirm_changes(self, household: Household, plan_id: UUID) -> ConfirmPlanChanges:
+        """What `confirm` would do to the planned days now, refused as it is."""
+        today = await self._plans.today()
+        draft = await self._confirmable(household.id, plan_id, today)
+        active = await self._plans.find_current(household.id, ACTIVE, today)
+        changed = changes_of(draft, active, await self._plans.get_hand(household.id), today)
+        period = draft if active is None else merge(active, draft, changed)
+        return ConfirmPlanChanges.model_validate(
+            _changes_json(changed)
+            | {"editedHandAddedDates": changed.edited, "firstDay": period.first_day, "lastDay": period.last_day}
+        )
+
+    async def clear_changes(self, household: Household) -> ClearPlansChanges:
+        """What `clear` would remove now."""
+        today = await self._plans.today()
+        draft = await self._plans.find_current(household.id, DRAFT, today)
+        active = await self._plans.find_current(household.id, ACTIVE, today)
+        return ClearPlansChanges.model_validate(
+            {"removedDates": cleared(active, today), "deletesDraft": draft is not None}
+        )
+
     async def clear(self, household: Household) -> CurrentPlans:
         """Clear all planned dinners from today on (#138): the draft is deleted whole, the active plan loses its days
         from today on (it ends yesterday, or goes when it has no day before today). Days before today stay, and so
@@ -1035,7 +1091,7 @@ class PlanService:
         if draft is not None:
             await self._plans.delete(household.id, draft.id)
         if active is not None:
-            await self._plans.clear_from(household.id, active.id, today)
+            await self._plans.clear_days(household.id, active.id, cleared(active, today))
         if draft is not None or active is not None:
             # The cleared days' planned boxes go, their packs are put back, and what has passed is left as it was.
             await self._sync_boxes(household.id)

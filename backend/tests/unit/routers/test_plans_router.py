@@ -456,7 +456,9 @@ def test_confirm_plan_makes_the_draft_active(
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "active"
     mock_plan_repository.lock_plans.assert_awaited_with(local_org_id)
-    mock_plan_repository.activate.assert_awaited_once_with(local_org_id, PLAN_ID, date(2026, 12, 14))
+    mock_plan_repository.activate.assert_awaited_once_with(
+        local_org_id, PLAN_ID, start=date(2026, 12, 14), hand_dropped=()
+    )
     calendar_sync.wake.assert_called_once_with(local_org_id)  # the new active plan's calendar entries
 
 
@@ -526,11 +528,131 @@ def test_confirm_while_another_plan_is_active_merges_the_draft_into_it(
     (household_id, active_id, draft_id), merged = mock_plan_repository.merge_draft.await_args
     assert (household_id, active_id, draft_id) == (local_org_id, OTHER_PLAN_ID, PLAN_ID)
     assert merged["start"] == date(2026, 12, 21)
-    assert merged["drop_through"] == date(2026, 12, 22)
+    assert (merged["dropped"], merged["hand_dropped"]) == ((), ())
     assert [gap.day for gap in merged["gaps"]] == [date(2026, 12, 19), date(2026, 12, 20)]
     assert (merged["first_day"], merged["last_day"]) == (date(2026, 12, 14), date(2026, 12, 22))
     mock_plan_repository.activate.assert_not_awaited()
     calendar_sync.wake.assert_called_once_with(local_org_id)
+
+
+# ───────── What a new plan or clearing changes ─────────
+
+
+@pytest.fixture
+def planned(mock_plan_repository):
+    """An active plan 14-18 December, hand-added dinners on the 20th and 25th, and a draft 17-21 December that changed
+    its copy of the 20th."""
+
+    def days(*numbers):
+        return [PlanDayFields(day=date(2026, 12, n), dinner=None) for n in numbers]
+
+    draft = plan(
+        first_day=date(2026, 12, 17),
+        last_day=date(2026, 12, 21),
+        days=[replace(day, copy_edited=day.day.day == 20) for day in days(*range(17, 22))],
+    )
+    active = plan(plan_id=OTHER_PLAN_ID, status="active", last_day=date(2026, 12, 18), days=days(*range(14, 19)))
+    mock_plan_repository.get.return_value = draft
+    mock_plan_repository.find_current.side_effect = find_current(active=active, draft=draft)
+    mock_plan_repository.get_hand.return_value = plan(
+        plan_id=uuid.uuid4(),
+        status="hand",
+        first_day=date(2026, 12, 20),
+        last_day=date(2026, 12, 25),
+        days=days(20, 25),
+    )
+    yield
+    # The reads write nothing and make nobody wait.
+    for name in ("lock_plans", "merge_draft", "activate", "clear_days", "delete", "replace_draft", "save_days"):
+        getattr(mock_plan_repository, name).assert_not_awaited()
+
+
+@pytest.mark.usefixtures("planned")
+def test_start_changes_answers_the_days_in_the_period_and_after_it(client, local_auth_header, calendar_sync):
+    resp = client.get("/api/v1/plans/start-changes?firstDay=2026-12-15&lastDay=2026-12-16", headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "replacedDates": ["2026-12-15", "2026-12-16"],
+        "laterDates": ["2026-12-17", "2026-12-18"],
+        "handAddedDates": [],
+    }
+    calendar_sync.wake.assert_not_called()
+
+
+@pytest.mark.usefixtures("planned")
+def test_start_changes_answers_the_hand_added_days_in_the_period(client, local_auth_header):
+    resp = client.get("/api/v1/plans/start-changes?firstDay=2026-12-19&lastDay=2026-12-24", headers=local_auth_header)
+
+    assert resp.json() == {"replacedDates": [], "laterDates": [], "handAddedDates": ["2026-12-20"]}
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "detail"),
+    [
+        ("2026-12-13", "2026-12-15", "firstDay is before today (2026-12-14)."),
+        ("2026-12-16", "2026-12-15", "lastDay is before firstDay."),
+        ("2026-12-14", "2027-12-31", "A plan has at most"),
+    ],
+)
+def test_start_changes_refuses_a_period_as_create_plan_does(client, local_auth_header, first, last, detail):
+    read = client.get(f"/api/v1/plans/start-changes?firstDay={first}&lastDay={last}", headers=local_auth_header)
+    create = client.post("/api/v1/plans", json={"firstDay": first, "lastDay": last}, headers=local_auth_header)
+
+    assert (read.status_code, create.status_code) == (422, 422)
+    assert read.json()["detail"].startswith(detail)
+    assert read.json()["detail"] == create.json()["detail"]
+
+
+@pytest.mark.usefixtures("planned")
+def test_confirm_changes_answers_the_draft_and_the_merged_period(client, local_auth_header, calendar_sync):
+    resp = client.get(f"/api/v1/plans/{PLAN_ID}/confirm-changes", headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "replacedDates": ["2026-12-17", "2026-12-18"],
+        "laterDates": [],
+        "handAddedDates": [],
+        "editedHandAddedDates": ["2026-12-20"],
+        "firstDay": "2026-12-14",
+        "lastDay": "2026-12-21",
+    }
+    calendar_sync.wake.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("stored", "status"),
+    [
+        (None, 404),
+        (plan(status="active"), 409),
+        (plan(first_day=date(2026, 12, 10), last_day=date(2026, 12, 13), days=[]), 422),
+    ],
+)
+def test_confirm_changes_is_refused_as_confirming_is(client, mock_plan_repository, local_auth_header, stored, status):
+    mock_plan_repository.get.return_value = stored
+
+    read = client.get(f"/api/v1/plans/{PLAN_ID}/confirm-changes", headers=local_auth_header)
+    confirm = client.post(f"/api/v1/plans/{PLAN_ID}/confirm", headers=local_auth_header)
+
+    assert (read.status_code, confirm.status_code) == (status, status)
+    assert read.json()["detail"] == confirm.json()["detail"]
+    assert read.json().get("code") == confirm.json().get("code")
+
+
+@pytest.mark.usefixtures("planned")
+def test_clear_changes_answers_the_days_from_today_and_the_draft(client, mock_plan_repository, local_auth_header):
+    mock_plan_repository.today.return_value = date(2026, 12, 16)
+
+    resp = client.get("/api/v1/plans/current/clear-changes", headers=local_auth_header)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"removedDates": ["2026-12-16", "2026-12-17", "2026-12-18"], "deletesDraft": True}
+
+
+def test_clear_changes_with_nothing_planned_is_empty(client, local_auth_header):
+    resp = client.get("/api/v1/plans/current/clear-changes", headers=local_auth_header)
+
+    assert resp.json() == {"removedDates": [], "deletesDraft": False}
 
 
 # ───────── deletePlan ─────────
