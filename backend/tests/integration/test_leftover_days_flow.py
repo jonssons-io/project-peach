@@ -647,11 +647,10 @@ def test_an_oversized_pack_goes_to_the_freezer_only_for_a_leftover_friendly_reci
 
 @pytest.mark.parametrize(
     ("pack", "tolerance", "extra"),
-    [(1300, 20, 4), (1500, 20, 6), (900, 20, 2), (900, 25, 4), (1200, 0, 4), (1350, 0, 5)],
+    # A box for 4 is one extra dinner already, so a bigger pack never makes it bigger (#442).
+    [(1300, 20, 4), (1500, 20, 4), (900, 20, 2), (900, 25, 4), (1200, 0, 4), (1350, 0, 4)],
 )
-def test_the_extra_stays_within_the_pack_tolerance_and_follows_the_pack_beyond_it(
-    client, household, today, pack, tolerance, extra
-):
+def test_a_box_only_shrinks_for_a_pack_and_only_beyond_the_tolerance(client, household, today, pack, tolerance, extra):
     _, headers = household
     kitchen = Kitchen(client, headers, alwaysMakeLeftovers=True, packTolerancePercent=tolerance)
     kitchen.recipe("Filé", friendly=True, freezable=True, pork=True)
