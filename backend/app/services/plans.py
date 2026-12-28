@@ -406,15 +406,15 @@ def to_model(
         freezer = day.dinner.extra_freezer_servings or 0
         if day.day in event_sources:
             continue
+        dinner["servings"] += freezer
         if eaters:
             dinner["extra"] = {
                 "use": DAY,
-                "servings": sum(d.leftovers_servings for d in eaters),
-                "freezerServings": 0,  # TODO(#442): a box next to the leftovers day.
+                "servings": sum(d.leftovers_servings for d in eaters) + freezer,
+                "freezerServings": freezer,
                 "date": eaters[0].day,
             }
         elif freezer:
-            dinner["servings"] += freezer
             dinner["extra"] = {"use": FREEZER, "servings": freezer, "freezerServings": freezer, "date": None}
         elif day.dinner.recipe_id in recipes and recipes[day.dinner.recipe_id].leftover_friendly:
             dinner["extra"] = {"use": NO_USE, "servings": 0, "freezerServings": 0, "date": None}
@@ -1308,7 +1308,8 @@ class PlanService:
                 had=before,
                 sources=must_cook,
             )
-            # The kept days that are now cooked bigger for a day without cooking: an extra can only go to one place.
+            # The kept days that are now cooked bigger for a day without cooking: it gets the extra that went to the
+            # freezer. Only a pack or a swap gives a dinner both.
             fed_from = {day.leftovers_of for day in proposed} - set(touched)
             fed_from = {day for day in fed_from if day is not None and before[day].dinner.extra_freezer_servings}
             released += [day for day in kept if day.day in fed_from]
@@ -2149,7 +2150,7 @@ class PlanService:
             recipe_id=recipe.id,
             recipe_name=recipe.name,
             servings=result.own,
-            extra_freezer_servings=result.extra.servings if result.extra.use == FREEZER else None,
+            extra_freezer_servings=result.extra.freezer_servings,
         )
         if keep_sides is not None:
             # The sides are locked FOR SHARE as `set_sides` locks them, and the day goes without one that is gone.
@@ -2291,12 +2292,7 @@ class PlanService:
             for day in plan.days:
                 if day.day < today or any(first <= day.day <= last for first, last in replaced):
                     continue
-                if (
-                    cooks(day, kinds[day.day])
-                    and day.dinner.extra_freezer_servings
-                    and day.day not in sources
-                    and not any(other.leftovers_of == day.day for other in plan.days)
-                ):
+                if cooks(day, kinds[day.day]) and day.dinner.extra_freezer_servings and day.day not in sources:
                     wanted[day.day] = PlannedBoxFields(
                         recipe_id=day.dinner.recipe_id, servings=day.dinner.extra_freezer_servings
                     )
@@ -2736,7 +2732,7 @@ class PlanService:
         plan = await self._plans.get(household.id, plan_id)
         if plan is None:
             raise not_found(NOT_FOUND)
-        events = await self._events.list_between(household.id, min(first, second), max(first, second))
+        events = await self._events.list_between(household.id, plan.first_day, plan.last_day)
         kinds: dict[date, set[str]] = defaultdict(set)
         for event in events:
             kinds[event.day].add(event.kind)
@@ -2765,12 +2761,12 @@ class PlanService:
         _accept(swap.dinners_refusal(first, second, moving, other, candidates, side_recipes))
         if moving is None:
             raise AssertionError("A day without a dinner was accepted as the day a dinner moves from.")
-        # A leftovers day keeps its cooking day's date, so a date that has one decides its extra: a dinner arriving
-        # there loses its own freezer extra. Otherwise the extra (freezer or none) goes with the dinner.
-        with_leftovers = {day.leftovers_of for day in plan.days if day.leftovers_of is not None}
+        # A box goes with its dinner, and a leftovers day keeps its cooking day's date, so a dinner can arrive to have
+        # both. Where an event takes leftovers from the date, the event decides, and the dinner loses its box.
+        sources = {event.source_day for event in events if event.kind == "needLeftovers"}
 
         def arriving(dinner: PlanDinnerFields, day: date) -> PlanDinnerFields:
-            extra = None if day in with_leftovers else dinner.extra_freezer_servings
+            extra = None if day in sources else dinner.extra_freezer_servings
             return replace(dinner, extra_freezer_servings=extra, sides_for_freezer=False)
 
         settings = await self._settings.get(household.id) or DEFAULT_SETTINGS
@@ -2813,7 +2809,8 @@ class PlanService:
         freezer (a freezable recipe), or nowhere. On the draft and the active plan, from today on.
 
         The extra's servings are the eating day's own servings (the default) for a day, and the dinner's own servings
-        again for the freezer; the pack's servings aren't worked out again. A day that ate the extra before is proposed
+        again for the freezer; the pack's servings aren't worked out again. The choice replaces all of the extra, so a
+        dinner that had both a leftovers day and a box has one of them. A day that ate the extra before is proposed
         again. Locks, in this order: the household's plans, then the dinner's recipe FOR SHARE (so its tags stay),
         before the days and the planned boxes are written."""
         today = await self._plans.today()
@@ -2856,7 +2853,7 @@ class PlanService:
         previous = [eater.day for eater in eating]
         if (
             (chosen is not None and previous == [chosen])
-            or (freezer_servings is not None and current == freezer_servings)
+            or (freezer_servings is not None and current == freezer_servings and not previous)
             or (chosen is None and freezer_servings is None and not previous and not current)
         ):
             return await self._model(household.id, plan)
