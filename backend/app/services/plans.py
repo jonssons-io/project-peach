@@ -1674,8 +1674,20 @@ class PlanService:
         """The active plan's dinners and the hand-added dinners from `today` on that cook a recipe of their own, in date
         order, at the servings they are cooked at (their own plus their leftovers days'), and the leftovers days and
         freezer days, at 0 servings and with the sides they make themselves. The draft's days are not included. Thaw
-        reminders (app/services/thaw_reminders.py) are worked out from these."""
+        reminders (app/services/thaw_reminders.py) are worked out from these and `taken_from_freezer`."""
         return await self._claims(household_id, today, CONFIRMED_STATUSES)
+
+    async def taken_from_freezer(
+        self, household_id: str, dinners: Sequence[CookingDinner]
+    ) -> dict[tuple[UUID, date], frozenset[UUID]]:
+        """The ingredients that each of the `cooking_dinners` takes from the freezer, by plan and day: those of the
+        packs it has deducted or claims, assigned for all of them at once, as `PlanDinner.packs` shows them. A draft
+        takes nothing from them until it is confirmed, as in `shopping_wanted`."""
+        freezer = await self._freezer(household_id)
+        if not freezer.stock:
+            return {}
+        assigned, _ = freezer.assign(dinners)
+        return {key: frozenset(pack.ingredient_id for pack in packs) for key, packs in assigned.items()}
 
     async def _assignment(self, household_id: str, today: date) -> dict[tuple[UUID, date], list[Taken]]:
         """The packs every dinner of the draft and the active plan takes, assigned for all of them at once."""

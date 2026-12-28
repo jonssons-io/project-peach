@@ -2,6 +2,8 @@
 
 A reminder moment is when one or more freezable ingredients of the active plan's dinners are to be taken out: 18:00
 Europe/Stockholm, `thawDaysAhead` days before the cooking day (1–7), or 09:00 on the cooking day for 0 ("Samma dag").
+Only an ingredient that the day takes some of from the freezer counts (#446): the packs it holds or claims decide that,
+and the amount is still the recipe's need.
 Everything due at one moment is one push per user. The moments, their order and what each says are plain code here;
 nothing is stored about the text. What is stored (025-thaw-reminders) is only which moments are armed and sent.
 
@@ -9,8 +11,8 @@ A run for a household (`prepare`, then `deliver`; app/calendar_worker.py) works 
 reconciles the armed moments with it:
 - a moment in the future that isn't armed gets armed. A moment that is already past is never armed, so a plan confirmed
   or changed after a moment has no late reminder for it, and days before today give nothing.
-- an armed moment the plan no longer wants is deleted, so a swap, a re-roll, a deleted plan or a changed thaw setting
-  moves or cancels it.
+- an armed moment the plan no longer wants is deleted, so a swap, a re-roll, a deleted plan, a changed thaw setting or
+  a pack that is gone moves or cancels it.
 - an armed moment that has come, and is at most GRACE old, is claimed: marked sent by one UPDATE that only one caller
   wins. The claim is committed before anything is sent, so a moment is sent at most once, whatever else runs at the
   same time or after a restart. A crash between the claim and the push loses that push, which is the price of "at most
@@ -131,12 +133,18 @@ class ThawMoments:
         }
         if not ingredients:
             return {}
+        taken = await self._plans.taken_from_freezer(household_id, dinners)
+        if not taken:
+            return {}
         modes = {ingredient_id: i.freezer_mode for ingredient_id, i in ingredients.items()}
         recipes = {recipe.id: recipe for recipe in await self._recipes.list_for_household(household_id)}
         # Moment → ingredient and cooking day → amount; dicts keep the order things first appear in.
         due: dict[datetime, dict[tuple[UUID, date], int]] = defaultdict(dict)
         for dinner in dinners:
+            from_freezer = taken.get((dinner.plan_id, dinner.day), frozenset())
             for need in dinner_needs(recipes, modes, dinner.recipe_id, dinner.servings, dinner.sides):
+                if need.ingredient_id not in from_freezer:
+                    continue
                 moment = moment_of(dinner.day, ingredients[need.ingredient_id].thaw_days_ahead)
                 key = (need.ingredient_id, dinner.day)
                 due[moment][key] = due[moment].get(key, 0) + need.amount

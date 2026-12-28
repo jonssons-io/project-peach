@@ -142,14 +142,25 @@ class World:
     dinners: list[CookingDinner] = field(default_factory=list)
     ingredients: list[StoredIngredient] = field(default_factory=list)
     recipes: list[StoredRecipe] = field(default_factory=list)
+    # The ingredients each day takes from the freezer. A day that isn't here takes all it needs.
+    taken: dict[date, set[uuid.UUID]] = field(default_factory=dict)
     subscriptions: dict[str, list[StoredPushSubscription]] = field(default_factory=dict)
     clerk: FakeClerk = field(default_factory=FakeClerk)
     sender: MagicMock = field(default_factory=MagicMock)
     push_repo: MagicMock = field(default_factory=MagicMock)
 
-    def moments(self) -> ThawMoments:
+    def _plans(self) -> MagicMock:
+        def taken(household_id, dinners):
+            everything = {ingredient.id for ingredient in self.ingredients}
+            return {(d.plan_id, d.day): frozenset(self.taken.get(d.day, everything)) for d in dinners}
+
         plans = MagicMock()
         plans.cooking_dinners = AsyncMock(side_effect=lambda household_id, today: list(self.dinners))
+        plans.taken_from_freezer = AsyncMock(side_effect=taken)
+        return plans
+
+    def moments(self) -> ThawMoments:
+        plans = self._plans()
         recipes = MagicMock()
         recipes.list_for_household = AsyncMock(side_effect=lambda household_id: list(self.recipes))
         ingredients = MagicMock()
@@ -157,8 +168,7 @@ class World:
         return ThawMoments(plans, recipes, ingredients)
 
     def service(self) -> ThawReminderService:
-        plans = MagicMock()
-        plans.cooking_dinners = AsyncMock(side_effect=lambda household_id, today: list(self.dinners))
+        plans = self._plans()
         recipes = MagicMock()
         recipes.list_for_household = AsyncMock(side_effect=lambda household_id: list(self.recipes))
         ingredients = MagicMock()
@@ -292,6 +302,69 @@ async def test_the_same_ingredient_for_two_cooking_days_at_one_moment_is_one_ite
     wanted = await world.service().wanted(HOUSEHOLD, D - timedelta(days=5))
 
     assert wanted[at(D - timedelta(days=1), 18)].items == (ThawItem(D, "Bacon", "g", 800),)
+
+
+async def test_only_what_a_day_takes_from_the_freezer_is_listed_and_counted():
+    world = _world(at(D - timedelta(days=5), 12))
+    world.ingredients = [replace_thaw(i, 1) for i in world.ingredients if i.can_be_frozen]
+    next_day = D + timedelta(days=1)
+    world.recipes = [_recipe(WRAPS, "Allt", [(BACON, "400"), (PEAS, "100"), (TORTILLA, "8")])]
+    world.dinners = [_dinner(D, WRAPS), _dinner(next_day, WRAPS)]
+    world.taken = {D: {BACON}, next_day: {BACON, TORTILLA}}
+
+    wanted = await world.service().wanted(HOUSEHOLD, D)
+
+    assert wanted[at(D - timedelta(days=1), 18)].items == (ThawItem(D, "Bacon", "g", 400),)
+    assert [item.name for item in wanted[at(D, 18)].items] == ["Bacon", "Tortillas"]
+
+
+async def test_two_days_at_one_moment_count_only_the_one_that_takes_the_ingredient_from_the_freezer():
+    world = _world(at(D - timedelta(days=5), 12))
+    world.ingredients[0] = _ingredient(BACON, "Bacon", thaw=1)
+    # The mince of the next day (2 days ahead) is due with the bacon (1 day ahead); the bacon is bought.
+    next_day = D + timedelta(days=1)
+    world.dinners = [_dinner(D, WRAPS), _dinner(next_day, TACOS)]
+    world.taken = {D: set(), next_day: {MINCE}}
+
+    wanted = await world.service().wanted(HOUSEHOLD, D)
+
+    [reminder] = wanted.values()
+    assert reminder.items == (ThawItem(next_day, "Köttfärs", "g", 500),)
+    assert reminder.day == next_day
+
+
+async def test_a_moment_with_nothing_from_the_freezer_has_no_push_and_no_calendar_line():
+    world = _world(at(D - timedelta(days=1), 12))
+    world.dinners = [_dinner(D, WRAPS)]
+    world.taken = {D: set()}
+    service = world.service()
+
+    assert await service.wanted(HOUSEHOLD, D) == {}
+    assert await world.moments().calendar_lines(HOUSEHOLD, D - timedelta(days=1)) == {}
+    await service.prepare(HOUSEHOLD)
+    world.repo.current = at(D - timedelta(days=1), 18, 1)
+    assert await service.prepare(HOUSEHOLD) == []
+
+
+async def test_the_reminder_follows_the_packs_until_its_moment_and_is_never_late():
+    world = _world(at(D - timedelta(days=1), 12))
+    world.dinners = [_dinner(D, WRAPS)]
+    moment = at(D - timedelta(days=1), 18)
+    service = world.service()
+    armed = []
+    for taken in (set(), {BACON}, set(), {BACON}):
+        world.taken = {D: taken}
+        await service.prepare(HOUSEHOLD)
+        armed.append(list(world.repo.rows))
+    assert armed == [[], [moment], [], [moment]]
+
+    # Gone at the moment itself: nothing is sent, and a pack that comes after it is too late.
+    world.taken = {D: set()}
+    world.repo.current = at(D - timedelta(days=1), 18, 1)
+    assert await service.prepare(HOUSEHOLD) == []
+    world.taken = {D: {BACON}}
+    world.repo.current = at(D - timedelta(days=1), 18, 2)
+    assert await service.prepare(HOUSEHOLD) == []
 
 
 async def test_nothing_is_wanted_without_dinners_or_thaw_settings():
