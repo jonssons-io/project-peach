@@ -110,6 +110,7 @@ const plan: Plan = {
     {
       date: '2026-12-14',
       brokenRules: [],
+      swapDates: [],
       noSuitableOption: null,
       dinner: {
         recipeId: REC_WRAPS,
@@ -125,6 +126,7 @@ const plan: Plan = {
     {
       date: '2026-12-15',
       brokenRules: [],
+      swapDates: [],
       noSuitableOption: null,
       dinner: null
     }

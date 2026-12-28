@@ -49,6 +49,7 @@ const cooking = (
 ): PlanDay => ({
   date,
   brokenRules: [],
+  swapDates: [],
   noSuitableOption: null,
   dinner: {
     recipeId,
@@ -138,7 +139,8 @@ describe('assignPacks (#69 mock)', () => {
               always: true,
               amount: 140,
               leftovers: false,
-              needsCooking: false
+              needsCooking: false,
+              canBeLeftovers: false
             }
           ])
         ])

@@ -15,7 +15,8 @@ function plan(firstDay: string, lastDay: string, status: Plan['status']): Plan {
       date,
       dinner: null,
       noSuitableOption: null,
-      brokenRules: []
+      brokenRules: [],
+      swapDates: []
     }))
   }
 }
