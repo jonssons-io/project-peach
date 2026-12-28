@@ -361,6 +361,8 @@ def test_the_thaw_line_is_in_the_entry_of_the_reminder_day_and_follows_the_ingre
         }
 
     save(freezable)
+    pack = {"ingredientId": beef["id"], "size": 50_000}
+    assert request(client, "POST", "/api/v1/freezer-packs", headers=headers, json=pack).status_code == 201
     days = _confirmed_plan(client, headers, today + timedelta(days=3), today + timedelta(days=5))
     tacos_day = next(day for day, name in days.items() if name == "Tacos")
     _wait_shown(calendar_id, _titles(days))

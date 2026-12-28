@@ -132,6 +132,7 @@ def test_a_user_with_no_devices_saves_it_like_anyone_and_a_bad_body_is_422(clien
 
 
 def _kitchen(client, headers, *, thaw: int = 1) -> dict[str, str]:
+    """A recipe with bacon, and more bacon in the freezer than any plan here needs, so every dinner takes some."""
     category = request(client, "POST", "/api/v1/store-categories", headers=headers, json={"name": "Chark"})
     assert category.status_code == 201, category.text
     bacon = request(
@@ -152,6 +153,8 @@ def _kitchen(client, headers, *, thaw: int = 1) -> dict[str, str]:
         },
     )
     assert bacon.status_code == 201, bacon.text
+    pack = {"ingredientId": bacon.json()["id"], "size": 50_000}
+    assert request(client, "POST", "/api/v1/freezer-packs", headers=headers, json=pack).status_code == 201
     recipe = request(
         client,
         "POST",
