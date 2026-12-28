@@ -78,7 +78,8 @@ export function sideQuantity(
  * A side as a planned dinner answers it (#337): what `servings` of the main
  * make of it, rounded to 4 decimals, whether the day has to cook it (#413) and
  * whether it eats it as leftovers (#341). Only the mocks work it out; the app
- * shows what the backend sends.
+ * shows what the backend sends. Whether it can be leftovers (#430) depends on
+ * the plan, so the plan mock says that on every answer.
  */
 export function planSide(
   side: PreferredSide,
@@ -96,7 +97,8 @@ export function planSide(
         always: side.always,
         amount: rounded,
         leftovers,
-        needsCooking
+        needsCooking,
+        canBeLeftovers: false
       }
     : {
         kind: 'recipe',
@@ -104,7 +106,8 @@ export function planSide(
         always: side.always,
         servings: rounded ?? servings,
         leftovers,
-        needsCooking
+        needsCooking,
+        canBeLeftovers: false
       }
 }
 

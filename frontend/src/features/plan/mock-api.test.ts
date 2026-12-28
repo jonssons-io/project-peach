@@ -985,7 +985,8 @@ describe('createPlanMockHandler', () => {
           }
         : null,
       noSuitableOption: null,
-      brokenRules: []
+      brokenRules: [],
+      swapDates: []
     })
     const draft: NonNullable<CurrentPlans['draft']> = {
       id: 'plan-edit',
@@ -1355,7 +1356,8 @@ describe('createPlanMockHandler', () => {
                     {
                       ...broccoli,
                       leftovers: false,
-                      needsCooking: false
+                      needsCooking: false,
+                      canBeLeftovers: false
                     }
                   ],
                   extra: null

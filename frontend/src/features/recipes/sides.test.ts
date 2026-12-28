@@ -68,12 +68,14 @@ describe('a side with its main (#338)', () => {
       ...coleslaw(5),
       servings: 6.6667,
       leftovers: false,
-      needsCooking: true
+      needsCooking: true,
+      canBeLeftovers: false
     })
     expect(planSide(broccoli(null), main(4), 2, false, true)).toEqual({
       ...broccoli(null),
       leftovers: true,
-      needsCooking: false
+      needsCooking: false,
+      canBeLeftovers: false
     })
   })
 })

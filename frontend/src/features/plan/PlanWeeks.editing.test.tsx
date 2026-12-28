@@ -81,6 +81,7 @@ const day = (
     : null,
   noSuitableOption: null,
   brokenRules: [],
+  swapDates: [],
   ...extra
 })
 

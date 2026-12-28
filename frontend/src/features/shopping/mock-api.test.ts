@@ -105,7 +105,8 @@ function plan(firstDay = '2026-12-20', lastDay = '2027-01-01'): Plan {
         extra: null
       },
       noSuitableOption: null,
-      brokenRules: []
+      brokenRules: [],
+      swapDates: []
     }))
   }
 }
@@ -260,7 +261,8 @@ describe('buildShoppingLists', () => {
         always: true,
         servings: 8,
         leftovers: false,
-        needsCooking: true
+        needsCooking: true,
+        canBeLeftovers: false
       }
     ]
     second.dinner.sides = [
@@ -270,7 +272,8 @@ describe('buildShoppingLists', () => {
         always: true,
         amount: null,
         leftovers: false,
-        needsCooking: false
+        needsCooking: false,
+        canBeLeftovers: false
       }
     ]
     const [big] = buildShoppingLists({
@@ -662,7 +665,8 @@ describe('items without an amount and lists without a plan (#289)', () => {
     always: true,
     amount: null,
     leftovers: false,
-    needsCooking: false
+    needsCooking: false,
+    canBeLeftovers: false
   }
   const dinner = (recipeId: string, sides: PlanSide[] = []) => ({
     recipeId,
@@ -678,7 +682,8 @@ describe('items without an amount and lists without a plan (#289)', () => {
     date,
     dinner: dinner(recipeId),
     noSuitableOption: null,
-    brokenRules: []
+    brokenRules: [],
+    swapDates: []
   })
 
   it('adds a plain ingredient side as one row without an amount, never summed', () => {
