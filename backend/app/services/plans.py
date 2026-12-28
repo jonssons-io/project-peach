@@ -107,7 +107,7 @@ from app.services.packs import (
     coverage_of,
     has_unclaimed,
     needs_of,
-    pack_servings,
+    pack_offer,
     stock_of,
 )
 from app.services.plan_length import MAX_PLAN_DAYS, amounts_per_serving, freezer_dinners, suggested_days
@@ -710,9 +710,12 @@ def dinner_needs(
 ) -> list[Need]:
     """What a dinner needs of the ingredients in `modes` at `servings`: its recipe's lines and all its sides, scaled
     (`dinner_parts`), added per ingredient and rounded up to a whole base unit (`needs_of`). With the pack `tolerance`
-    the needs say which packs are too big; a day that makes only sides is judged by the servings it makes them for."""
+    the needs say which packs are too big; a day that makes only sides is judged by the servings it makes them for. The
+    need of the recipe's main protein, the one the API shows, is marked: only its pack can change the extra (#428)."""
     cooked = servings or max(made_for(sides, servings).values(), default=0) or 1
-    return needs_of(dinner_parts(recipes, recipe_id, servings, sides), modes, cooked, tolerance)
+    recipe = recipes.get(recipe_id)
+    protein = None if recipe is None else main_protein(recipe.main_protein_ingredient_id, recipe.protein_ingredient_ids)
+    return needs_of(dinner_parts(recipes, recipe_id, servings, sides), modes, cooked, tolerance, protein)
 
 
 @dataclass(frozen=True)
@@ -2277,7 +2280,7 @@ class PlanService:
             day_servings=settings.default_servings,
             make_leftovers=settings.always_make_leftovers,
             free=[other for other in free if side_recipes.fit_leftovers(as_candidate, limits[other])],
-            fit=lambda total: pack_servings(freezer.needs(recipe.id, total), left),
+            fit=lambda total: pack_offer(freezer.needs(recipe.id, total), left),
             feeds=self._feeds(recipe, plan, events, settings, day_rules.day, side_recipes),
         )
 

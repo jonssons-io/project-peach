@@ -483,7 +483,7 @@ export type HouseholdSettingsInput = {
      */
     alwaysMakeLeftovers: boolean;
     /**
-     * How far a whole pack may differ from what a dinner with its extra needs, in percent, before it counts as too big or too small. Beyond it, the dinner's extra gets bigger or smaller to fit the pack. A pack that is too big stays in the freezer when what is left of it can't become an extra: only a `leftoverFriendly` recipe's can. It never changes a dinner's own servings (see **Freezer packs** and **Extra servings and packs** in `Plan`). Default 20.
+     * How far a whole pack may differ from what a dinner with its extra needs, in percent, before it counts as too big or too small. Beyond it, the pack of the recipe's main protein can change the dinner's extra, within limits. A pack that is too big stays in the freezer when what is left of it can't become an extra: only a `leftoverFriendly` recipe's can. It never changes a dinner's own servings or a leftovers day's (see **Freezer packs** and **Extra servings and packs** in `Plan`). Default 20.
      */
     packTolerancePercent: Percent;
     /**
@@ -1338,7 +1338,7 @@ export type PlanDinner = {
     recipeName: string;
     /**
      * How many servings the day's dinner is. A day's own servings are its `moreServings` event's, or else the household's `defaultServings` from the settings when the day was proposed. A cooking day adds the servings of every leftovers day that eats from it, since it is cooked bigger for them, and its `extra`'s servings, whether they go to a leftovers day or to the freezer. A freezer day's servings are its meals' total. A leftovers day's servings are its own: the extra's, when the planner made it. These are the servings of the main. A side can be made for fewer of them (see `sides`).
-     * A freezer pack never changes a day's own servings: what a smaller pack doesn't cover is bought. Only the `extra` can follow the pack (see **Extra servings and packs** in `Plan`). It is worked out when the dinner is placed or proposed, so it doesn't change when the freezer does.
+     * A freezer pack never changes a day's own servings, nor a leftovers day's: what a smaller pack doesn't cover is bought. Only the `extra` can follow the main protein's pack, within limits (see **Extra servings and packs** in `Plan`). It is worked out when the dinner is placed or proposed, so it doesn't change when the freezer does.
      */
     servings: PlanServings;
     /**
@@ -1391,7 +1391,7 @@ export type PlanIngredientSide = {
     amount: number | null;
     leftovers: SideLeftovers;
     needsCooking: SideNeedsCooking;
-    canBeLeftovers?: SideCanBeLeftovers;
+    canBeLeftovers: SideCanBeLeftovers;
 };
 
 /**
@@ -1407,7 +1407,7 @@ export type PlanRecipeSide = {
     servings: number;
     leftovers: SideLeftovers;
     needsCooking: SideNeedsCooking;
-    canBeLeftovers?: SideCanBeLeftovers;
+    canBeLeftovers: SideCanBeLeftovers;
 };
 
 /**
@@ -1425,7 +1425,7 @@ export type SideNeedsCooking = boolean;
 /**
  * Whether the household can have the day eat the side as leftovers (Rester): `true` when `setPlanDaySides` accepts the side with `leftovers` true and the day's other sides as they are. That is on a leftovers day whose cooking day makes the side, whether it is `leftoverFriendly` or not, and also when the side is leftovers already. The cooking day can be outside the plan. `false` on a cooking day, on a freezer day, and on a day whose sides `setPlanDaySides` can't change: a day before today, and a hand-added day.
  *
- * Read-only: worked out on every read, by the rules `setPlanDaySides` checks, and ignored if sent. A side in a `noCooking` rule has the same answer there (`NoCookingSide.canBeLeftovers`). Always present in an answer. It becomes required once the app reads it.
+ * Read-only: worked out on every read, by the rules `setPlanDaySides` checks, and ignored if sent. A side in a `noCooking` rule has the same answer there (`NoCookingSide.canBeLeftovers`).
  */
 export type SideCanBeLeftovers = boolean;
 
@@ -1456,7 +1456,7 @@ export type PlanExtra = {
      */
     use: 'day' | 'freezer' | 'none';
     /**
-     * The extra servings cooked. 0 only for `none`, and for a `day` or a `freezer` that has been shrunk to nothing by a small pack, which is shown as `none`.
+     * The extra servings cooked. 0 only for `none`, which is also what a `freezer` that a small pack has shrunk to nothing is shown as.
      */
     servings: number;
     /**
@@ -1538,9 +1538,9 @@ export type PlanDay = {
      *
      * Empty when the dinner can't move: on a day that cooks no recipe of its own, on a day before today, and on a hand-added day, which is in no plan.
      *
-     * Read-only: worked out on every read, by the checks `swapPlanDays` makes. Always present in an answer. It becomes required once the app reads it.
+     * Read-only: worked out on every read, by the checks `swapPlanDays` makes.
      */
-    swapDates?: Array<string>;
+    swapDates: Array<string>;
 };
 
 /**
@@ -1662,17 +1662,17 @@ export type NoCookingSide = {
      *
      * Empty when nothing can replace the side, and on a day whose sides `setPlanDaySides` can't change: a day before today, and a hand-added day.
      *
-     * Read-only: worked out on every read, by the rules `setPlanDaySides` checks. Always present in an answer. It becomes required once the app reads it.
+     * Read-only: worked out on every read, by the rules `setPlanDaySides` checks.
      */
-    replacements?: Array<SideReplacement>;
+    replacements: Array<SideReplacement>;
     /**
      * Whether the side itself can be eaten as leftovers instead: `true` when `setPlanDaySides` accepts it with `leftovers` true and the day's other sides as they are. That is on a leftovers day whose cooking day makes the side, whether it is `leftoverFriendly` or not. `false` on a cooking day and a freezer day, and on a day whose sides can't be changed (see `replacements`).
      *
      * Always the same as the side's own `canBeLeftovers` in the dinner's `sides` (`SideCanBeLeftovers`).
      *
-     * Read-only, as `replacements`. Always present in an answer. It becomes required once the app reads it.
+     * Read-only, as `replacements`.
      */
-    canBeLeftovers?: boolean;
+    canBeLeftovers: boolean;
 };
 
 /**
@@ -1811,10 +1811,11 @@ export type RecipeGapRule = {
  * pack
  * is 1536 g, which gives 6 servings. Cooked at 3 it leaves the pack, and cooked at 6, with 3 of them for a
  * leftovers day, it takes it. Each `wholePack` ingredient is judged on its own, at the servings the dinner ends
- * up with. A dinner whose extra was made bigger for a pack is cooked at just the servings the pack gives, so it
- * keeps the pack every time the plan is read, whatever the tolerance.
+ * up with: 500 g of butter stays in the freezer when the dinner needs 10 g of it. A dinner whose extra was made
+ * for its main protein's pack is cooked at servings the pack isn't too big for, so it keeps the pack every time
+ * the plan is read, whatever the tolerance.
  * - *Another dinner can still come first.* The largest need picks first, so a dinner that is planned later and
- * needs more can take a pack that an earlier dinner's extra was made bigger for, until the active plan has
+ * needs more can take a pack that an earlier dinner's extra was made for, until the active plan has
  * deducted it. The earlier dinner keeps its servings, and what it then lacks is bought.
  * - *Coverage.* `listSlotCandidates` gives each recipe `full`, `partial` or `none` (see `FreezerCoverage`), from
  * the stock the other days leave, at the servings the dinner would get if it were placed: the day's own, its
@@ -1888,7 +1889,9 @@ export type RecipeGapRule = {
  *
  * **Extra servings and packs** (#70). A cooking day can cook more than it eats (`PlanDinner.extra`), and a pack
  * can give it more or fewer servings than it needs. A pack changes only the extra, never the dinner's own
- * servings (#406): the servings asked for are the servings planned. The same rules apply whenever a dinner is
+ * servings (#406): the servings asked for are the servings planned. Only the main protein's pack can change the
+ * extra (#428), and only within limits (#442): a leftovers day always has its standard servings, and a pack
+ * saves at most one extra dinner in the freezer. The same rules apply whenever a dinner is
  * placed, a hand-added one too: when the planner proposes a day (`createPlan`, and a day proposed again because
  * of an event), and for `rerollPlanDay` and `setPlanDayDinner`. They are worked out then and stored with the
  * dinner, like its own servings, so they don't move when the freezer does. So `packs` and `coverage`, which are
@@ -1900,16 +1903,17 @@ export type RecipeGapRule = {
  * them. They are stored, and `setPlanDayExtra` never works them out again: `freezer` takes the dinner's own
  * servings as they are stored as the extra, and going back to `none` leaves them. A dinner planned before #406
  * keeps the servings its pack gave it until it is placed or proposed again or its `moreServings` event
- * changes. A pack surplus that went to a `day` extra is part of that leftovers day's servings; choosing `freezer` or
- * `none` instead lets it go (the dinner is cooked at its own servings plus the new extra), and choosing
- * another day gives that day the household's `defaultServings`, not the surplus. A `moreServings` event that
+ * changes. A leftovers day and a freezer box planned before #442 also keep the servings they have until the
+ * dinner is placed or proposed again, another choice is made with `setPlanDayExtra`, or the leftovers day's
+ * `moreServings` event changes. A `moreServings` event that
  * is added, changed or removed sets the own servings of a dinner that stays to exactly the day's, and leaves
  * the extra as it is. A hand-added dinner is placed again instead.
  * - *The proposal.* A recipe with the `leftoverFriendly` tag gets an extra, and a recipe without it none. With
  * `alwaysMakeLeftovers` on, the proposal is the freezer for a `freezable` recipe, otherwise the first free day
  * within 2 days after the cooking day, and otherwise none. With it off, the proposal is none, and the
  * household can still choose. The extra's servings are the dinner's own servings again for the freezer, and the
- * eating day's own servings, the household's `defaultServings`, for a day. A day is *free* when it is in the
+ * eating day's own servings, the *standard servings*, for a day: the household's `defaultServings`, or those of
+ * the day's own `moreServings` event. A day is *free* when it is in the
  * plan, from today on, has no event (a day with `noCooking` has rules of its own, see **Days without
  * cooking**), eats no other day's leftovers, is no other day's cooking day, and is
  * still to be proposed (`createPlan` and days proposed again because of an event), or is empty (re-roll and
@@ -1917,31 +1921,41 @@ export type RecipeGapRule = {
  * **Sides on days that eat leftovers**). So a hand-placed dinner and a day emptied by hand are
  * never taken. The day after a leftovers day is planned as usual: there are no chains, and no leftovers day
  * lies past the plan's last day.
- * - *Within the tolerance.* The dinner's whole-pack ingredient with the largest need (the one the others
- * follow) gets its closest pack or pair. When that pack differs from the need by at most `packTolerancePercent`
+ * - *Whose pack.* Only the recipe's main protein (`mainProteinIngredientId`, as the recipe is answered) can
+ * change the extra, and only when its `freezerMode` is `wholePack`. Its closest pack or pair is compared with
+ * what the dinner needs of it. When it has no pack left, is `loose` or can't be frozen, or the recipe has no
+ * main protein, no pack changes the extra. Every other ingredient only takes the packs that aren't too big for
+ * the servings the dinner ends up with (see **Freezer packs**), whatever its need or unit.
+ * - *Within the tolerance.* When the main protein's pack differs from the need by at most `packTolerancePercent`
  * of the need, the pack changes nothing: the extra stays as proposed, and what a smaller pack lacks is
  * bought. The need is the one of the dinner with its leftovers days and its proposed extra. The tolerance also
  * decides which packs are too big for a dinner (see **Freezer packs**), and nothing else.
+ * - *A leftovers day keeps its servings.* No pack makes a `day` extra bigger or smaller, and the same goes for a
+ * day with `noCooking` that eats from the dinner. What a smaller pack lacks is bought, and a pack that is too
+ * big for the dinner and its leftovers day stays in the freezer.
  * - *A bigger pack.* Beyond the tolerance, the pack gives more servings than the dinner had: the pack's size over
- * what one serving needs, rounded. The servings beyond what the dinner had go to the extra. A
- * dinner with a `day` or `freezer` extra gets them added to it. Otherwise, a
- * `leftoverFriendly` recipe gets a leftovers day (the first free day within 2 days, with the surplus as its
- * servings), and failing that, when it is also `freezable`, the freezer. A recipe that isn't
- * `leftoverFriendly` sends nothing to the freezer either. The surplus is saved whole or not at all: when it
- * would make a `freezer` extra more than a ready-made meal's 50 servings, it has nowhere to go. When the
- * servings have nowhere to go (#411), the dinner keeps its servings and its extra as proposed, and the pack is
- * too big for it: it stays in the freezer, and the dinner takes the closest pack or pair that isn't too big, if
- * there is one. The rest is bought. When the household later takes the extra away (`setPlanDayExtra` with
- * `none`), or an event does, a pack that is then too big goes back to the freezer the same way. Days with more
- * servings
- * get the oversized packs first, as they get their pick of the packs first.
- * - *A smaller pack.* Beyond the tolerance, the shortfall comes off the extra, down to nothing. It never comes off
- * the dinner's own servings, those of the leftovers days that `needLeftovers` events send to the day, or those
- * of a day with `noCooking` that eats from it (see **Days without cooking**). What the pack then doesn't cover
+ * what one serving needs, rounded. The servings beyond what the dinner had are the surplus, and only a
+ * `leftoverFriendly` recipe's can be saved, whole or not at all:
+ * 1. A dinner without an extra gets a leftovers day (the first free day within 2 days, at `defaultServings`)
+ * when the pack is enough for the dinner and that whole day, and isn't too big for both.
+ * 2. Otherwise a surplus of at most one extra dinner, `defaultServings`, goes to the freezer when the recipe is
+ * also `freezable`.
+ * 3. A `freezer` extra grows by the surplus when the box is then at most one extra dinner. One proposed at that
+ * or more, as on a day with more servings, never grows.
+ *
+ * When the surplus can't be saved (#411), the dinner keeps its servings and its extra as proposed, and a pack
+ * that is too big for it stays in the freezer. The dinner takes the closest pack or pair that isn't too big, if
+ * there is one, and the rest is bought. When the household later takes the extra away (`setPlanDayExtra` with
+ * `none`), or an event does, a pack that is then too big goes back to the freezer the same way.
+ *
+ * Examples, with `defaultServings` 3, a tolerance of 20% and a `leftoverFriendly` recipe. With a leftovers day
+ * proposed, a pack for 4 or 7 servings is taken and one for 9 stays, and the leftovers day has 3 servings each
+ * time. With no extra proposed, a pack for 6 gives a leftovers day for 3, or a box of 3 when there is no free
+ * day, a pack for 5 gives a box of 2, and a pack for 9 stays; without `freezable` there are no boxes.
+ * - *A smaller pack.* Beyond the tolerance, the shortfall comes off a `freezer` extra, down to nothing, which is
+ * `none`. It never comes off the dinner's own servings or any leftovers day's. What the pack then doesn't cover
  * is bought: with a pack for 3 servings, a dinner for 5 is planned for 5, and the shopping list has the other
- * 2 servings' amount. An extra shrunk to nothing is `none`: a `day` extra then leaves its
- * eating day an empty day, planned like any other.
- * - A loose ingredient never changes the extra.
+ * 2 servings' amount.
  *
  * **Fresh-first ordering:** among the recipes that pass, the planner prefers fresh ones just after a shopping
  * day and ones without fresh ingredients late in the week. It only ranks: it never leaves a day empty, never
