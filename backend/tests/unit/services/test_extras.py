@@ -88,7 +88,7 @@ NOWHERE, ON_A_DAY = NO_EXTRA, Extra(DAY, 3, D1)
         (False, True, 5, False, NOWHERE),
         (False, True, 9, True, NOWHERE),
         (False, False, 9, True, NOWHERE),
-        # Seven is within the tolerance of six, but leaves more than one extra dinner for a box.
+        # The second of these changes with point 4: seven is within the tolerance of six, so it then gives a box of 3.
         (False, True, 7, True, ON_A_DAY),
         (False, False, 7, True, NOWHERE),
         (False, True, 150, True, NOWHERE),

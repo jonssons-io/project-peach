@@ -127,6 +127,9 @@ TABLE = [
     pytest.param(False, 2, 5, False, "none", 0, False, id="none, free day, pack for 5, not freezable"),
     pytest.param(False, 2, 9, True, "none", 0, False, id="none, free day, pack for 9"),
     pytest.param(False, 1, 9, True, "none", 0, False, id="none, no free day, pack for 9"),
+    # A pack for 7 with no free day changes with point 4: it then gives a box of 3, as 7 is within the tolerance of 6.
+    pytest.param(False, 2, 7, True, "day", 3, True, id="none, free day, pack for 7"),
+    pytest.param(False, 1, 7, True, "none", 0, False, id="none, no free day, pack for 7"),
     pytest.param(True, 1, 150, True, "freezer", 3, False, id="freezer, pack for 150"),
     pytest.param(True, 1, 4, True, "freezer", 1, True, id="freezer, pack for 4"),
 ]
