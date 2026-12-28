@@ -24,12 +24,14 @@ const plan: Plan = {
       date: '2026-12-19',
       noSuitableOption: null,
       brokenRules: [],
+      swapDates: [],
       dinner: null
     },
     {
       date: '2026-12-20',
       noSuitableOption: null,
       brokenRules: [],
+      swapDates: [],
       dinner: null
     }
   ]

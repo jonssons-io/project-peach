@@ -419,7 +419,8 @@ describe('a plain side without an amount', () => {
     always: true,
     amount: null,
     leftovers: false,
-    needsCooking: false
+    needsCooking: false,
+    canBeLeftovers: false
   }
   const recipe = (id: string): Recipe => ({
     unused: false,
@@ -481,7 +482,8 @@ describe('a plain side without an amount', () => {
               }
             : null,
           noSuitableOption: null,
-          brokenRules: []
+          brokenRules: [],
+          swapDates: []
         }
       })
     }

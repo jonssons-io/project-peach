@@ -9,7 +9,8 @@ function days(firstDay: string, lastDay: string): PlanDay[] {
     date,
     dinner: null,
     noSuitableOption: null,
-    brokenRules: []
+    brokenRules: [],
+    swapDates: []
   }))
 }
 
