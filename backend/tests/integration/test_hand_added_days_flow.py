@@ -807,6 +807,8 @@ def test_a_hand_added_dinner_gets_the_thaw_line_in_its_calendar_entry(client, lo
     }
     saved = request(client, "PUT", f"/api/v1/ingredients/{beef['id']}", headers=headers, json=fields)
     assert saved.status_code == 200, saved.text
+    pack = {"ingredientId": beef["id"], "size": 50_000}
+    assert request(client, "POST", "/api/v1/freezer-packs", headers=headers, json=pack).status_code == 201
     day, evening_before = today + timedelta(days=45), today + timedelta(days=44)
 
     def descriptions() -> dict[str, str]:

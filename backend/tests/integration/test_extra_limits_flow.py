@@ -531,6 +531,20 @@ def test_an_event_that_takes_leftovers_from_the_dinner_takes_the_place_of_both(b
     assert both.boxes() == []
 
 
+def test_an_event_that_takes_leftovers_from_the_leftovers_day_leaves_the_box(both):
+    """That day has to cook then (#457), so the dinner keeps only its box."""
+    first, after, third, *_ = both.days
+
+    _add(both.client, both.headers, _event(third, "needLeftovers", source={"from": "day", "date": after.isoformat()}))
+
+    plan = both.current()
+    assert both.extras(plan)[:2] == [("freezer", 3, 3, None), None]
+    assert both.servings(plan)[:3] == [6, 6, 3]
+    assert _dinner(plan, after)["leftoversOf"] is None
+    assert _dinner(plan, third)["leftoversOf"] == after.isoformat()
+    assert both.boxes() == [(3, first)]
+
+
 def test_more_servings_on_the_leftovers_day_leave_the_box_as_it_is(both):
     first, after, *_ = both.days
 

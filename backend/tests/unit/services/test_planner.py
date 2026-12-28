@@ -562,6 +562,28 @@ def test_each_day_follows_its_events():
     ]
 
 
+@pytest.mark.parametrize("in_the_plan", [True, False])
+def test_a_day_an_event_takes_leftovers_from_never_becomes_a_leftovers_day(in_the_plan):
+    stew = replace(PORK, leftover_friendly=True)
+    rules = replace(_rules(recipe_gap=0), always_make_leftovers=True)
+    days = weekday_rules([MONDAY, TUESDAY], rules)
+    if in_the_plan:
+        days.append(DayRules(day=WEDNESDAY, max_minutes=None, kind=LEFTOVERS, has_event=True, leftovers_from=TUESDAY))
+
+    proposed = propose(
+        days,
+        [stew],
+        rules=rules,
+        history=History(),
+        servings=4,
+        random=Random(1),
+        sources=() if in_the_plan else {TUESDAY},
+    )
+
+    assert _names(proposed)[:2] == [stew.name, stew.name]
+    assert {day.leftovers_of for day in proposed} == {None}
+
+
 def test_days_that_dont_cook_are_never_flagged_and_keep_the_default_servings():
     days = [
         DayRules(day=MONDAY, max_minutes=None, kind=NONE),

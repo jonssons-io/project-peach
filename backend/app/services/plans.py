@@ -86,6 +86,7 @@ from app.services.leftovers import (
     NOT_COOKING,
     Eating,
     cooks,
+    days_events_eat,
     eating_days,
     has_own_dinner,
     may_eat_extra,
@@ -910,7 +911,7 @@ class PlanService:
 
         await self._plans.lock_plans(household.id)
         setup = await self._setup(household.id)
-        events = await self._events.list_between(household.id, body.first_day, body.last_day)
+        events, sources = await self._events_and_sources(household.id, body.first_day, body.last_day)
         history = await self._history(household.id, body.first_day, setup)
         # The new draft replaces the old one and the active plan's days in its period, and when it doesn't keep later
         # dinners, the active plan's days after it: only the active plan's other days claim.
@@ -961,6 +962,7 @@ class PlanService:
             ready=await self._ready_stock(household.id, today, replacing_draft=True),
             side_recipes=setup.side_times,
             feeders=await self._feeders(household.id, copies, events, setup, today),
+            sources=sources,
         )
         days = pick_sides(
             sorted([*copies, *proposed], key=lambda day: day.day),
@@ -1055,10 +1057,16 @@ class PlanService:
         active plan and its hand-added days, from today on (#373). A day keeps what it eats, with its sides, its extra
         and its leftovers days, unless the events make another dinner necessary (`_kept_day`): only then is it proposed
         again (`repropose`). It doesn't matter who picked the dinner. Each plan's day is judged on its own. The caller
-        holds `lock_plans`."""
+        holds `lock_plans`.
+
+        A day that an event on these dates takes leftovers from has to cook (#457). When it eats another day's
+        leftovers, or ready-made meals the planner gave it, it is proposed again too, also in a plan that ends before
+        the event's date."""
         today = await self._plans.today()
         await self._repropose_hand(household_id, dates, None, today)
-        targets = await self._touched(household_id, dates, today)
+        on_dates = await self._events.list_between(household_id, min(dates), max(dates))
+        sources = days_events_eat(event for event in on_dates if event.day in dates)
+        targets = await self._touched(household_id, {*dates, *sources}, today)
         if not targets:
             return
         # Locks the recipes before any day is written, as `repropose` does.
@@ -1071,12 +1079,16 @@ class PlanService:
         for plan, touched in targets:
             events = await self._events.list_between(household_id, plan.first_day, plan.last_day)
             eating = eating_days(plan.days, events)
-            rules = zip(
-                event_rules(touched, setup.rules, before), event_rules(touched, setup.rules, events), strict=True
-            )
             days = {day.day: day for day in plan.days}
+            must_cook = [
+                day for day in touched if day in sources and (days[day].leftovers_of is not None or days[day].meals)
+            ]
+            followed = [day for day in touched if day in dates and day not in must_cook]
+            rules = zip(
+                event_rules(followed, setup.rules, before), event_rules(followed, setup.rules, events), strict=True
+            )
             changed: list[PlanDayFields] = []
-            picked_again: list[date] = []
+            picked_again = list(must_cook)
             for rules_before, rules_after in rules:
                 day = days[rules_after.day]
                 kept = await self._kept_day(
@@ -1236,7 +1248,7 @@ class PlanService:
         draft = await self._plans.find_current(household_id, DRAFT, today)
         dropped: set[date] = set()
         for plan, touched in targets:
-            events = await self._events.list_between(household_id, plan.first_day, plan.last_day)
+            events, must_cook = await self._events_and_sources(household_id, plan.first_day, plan.last_day)
             history = await self._history(household_id, plan.first_day, setup)
             # What an event's leftovers day takes from a day decides it: that day keeps no extra.
             sources = {
@@ -1294,6 +1306,7 @@ class PlanService:
                 if wants_food
                 else (),
                 had=before,
+                sources=must_cook,
             )
             # The kept days that are now cooked bigger for a day without cooking: it gets the extra that went to the
             # freezer. Only a pack or a swap gives a dinner both.
@@ -1680,8 +1693,20 @@ class PlanService:
         """The active plan's dinners and the hand-added dinners from `today` on that cook a recipe of their own, in date
         order, at the servings they are cooked at (their own plus their leftovers days'), and the leftovers days and
         freezer days, at 0 servings and with the sides they make themselves. The draft's days are not included. Thaw
-        reminders (app/services/thaw_reminders.py) are worked out from these."""
+        reminders (app/services/thaw_reminders.py) are worked out from these and `taken_from_freezer`."""
         return await self._claims(household_id, today, CONFIRMED_STATUSES)
+
+    async def taken_from_freezer(
+        self, household_id: str, dinners: Sequence[CookingDinner]
+    ) -> dict[tuple[UUID, date], frozenset[UUID]]:
+        """The ingredients that each of the `cooking_dinners` takes from the freezer, by plan and day: those of the
+        packs it has deducted or claims, assigned for all of them at once, as `PlanDinner.packs` shows them. A draft
+        takes nothing from them until it is confirmed, as in `shopping_wanted`."""
+        freezer = await self._freezer(household_id)
+        if not freezer.stock:
+            return {}
+        assigned, _ = freezer.assign(dinners)
+        return {key: frozenset(pack.ingredient_id for pack in packs) for key, packs in assigned.items()}
 
     async def _assignment(self, household_id: str, today: date) -> dict[tuple[UUID, date], list[Taken]]:
         """The packs every dinner of the draft and the active plan takes, assigned for all of them at once."""
@@ -1970,7 +1995,7 @@ class PlanService:
             mains = [recipe for recipe in mains if has_unclaimed(left, recipe.protein_id)]
         elif wanted is not None:
             mains = [recipe for recipe in mains if recipe.protein_id == wanted.protein_id]
-        events = await self._events.list_between(household.id, plan.first_day, plan.last_day)
+        events, sources = await self._events_and_sources(household.id, plan.first_day, plan.last_day)
         [day_rules] = event_rules([day], rules, events)
         side_recipes = SideRecipes.of(stored)
         # The one rule that leaves recipes out: a day without cooking lists only what it can have (#343).
@@ -1980,7 +2005,7 @@ class PlanService:
         # A recipe planned as a main, and a side since, still counts with its protein.
         nearby = nearby_of(day, (_planned_as(other, recipe_id, by_id.get(recipe_id)) for other, recipe_id in cooking))
         stored_by_id = {recipe.id: recipe for recipe in stored}
-        free = self._free_days(plan, events, day, today, rules)
+        free = self._free_days(plan, events, sources, day, today)
         shopping = await self._shopping(household.id, plan.first_day)
         unused = await self._unused(household.id)
         ranked = []
@@ -2116,10 +2141,10 @@ class PlanService:
         than picking new ones, for a day placed again."""
         day = day_rules.day
         today = await self._plans.today()
-        events = await self._events.list_between(household.id, plan.first_day, plan.last_day)
+        events, sources = await self._events_and_sources(household.id, plan.first_day, plan.last_day)
         freezer = await self._freezer(household.id)
         left = await self._stock_left(household.id, today, freezer, without=(plan.id, day))
-        free = self._free_days(plan, events, day, today, _rules(settings))
+        free = self._free_days(plan, events, sources, day, today)
         result = self._settled(recipe, day_rules, plan, events, settings, free, freezer, left, SideRecipes.of(recipes))
         dinner = PlanDinnerFields(
             recipe_id=recipe.id,
@@ -2160,17 +2185,26 @@ class PlanService:
         await self._sync_boxes(household.id, dropped={day})
         self._calendar_sync.wake(household.id)
 
+    async def _events_and_sources(
+        self, household_id: str, first_day: date, last_day: date
+    ) -> tuple[list[StoredEvent], frozenset[date]]:
+        """The events of a plan's days, and the days that events take leftovers from (`days_events_eat`), with those of
+        the events just after the plan."""
+        events = await self._events.list_between(household_id, first_day, last_day + timedelta(days=FRIDGE_DAYS))
+        return [event for event in events if event.day <= last_day], days_events_eat(events)
+
     def _free_days(
-        self, plan: StoredPlan, events: Sequence[StoredEvent], day: date, today: date, rules: Rules
+        self, plan: StoredPlan, events: Sequence[StoredEvent], sources: Collection[date], day: date, today: date
     ) -> list[date]:
         """The days that can become the leftovers day of a dinner placed on `day` by hand: within the fridge window
         after it, in the plan, from today on, with no dinner (flagged, or planned as leftovers of this very day), no
-        event, not emptied by hand, and not another day's leftovers. A hand-placed dinner is never taken."""
+        event, not emptied by hand, not another day's leftovers, and not one of the `sources`, which events take
+        leftovers from (#457). A hand-placed dinner is never taken."""
         with_events = {event.day for event in events}
         free = []
         for offset in range(1, FRIDGE_DAYS + 1):
             other = day + timedelta(days=offset)
-            if other > plan.last_day or other < today or other in with_events:
+            if other > plan.last_day or other < today or other in with_events or other in sources:
                 continue
             planned = next((planned for planned in plan.days if planned.day == other), None)
             if planned is None or planned.dinner is not None or planned.emptied_by_hand or planned.meals:
@@ -2556,8 +2590,8 @@ class PlanService:
         # preference among those, as the planner picks.
         freezer = await self._freezer(household.id)
         left = await self._stock_left(household.id, today, freezer, without=(plan.id, day))
-        all_events = await self._events.list_between(household.id, plan.first_day, plan.last_day)
-        free = self._free_days(plan, all_events, day, today, rules)
+        all_events, sources = await self._events_and_sources(household.id, plan.first_day, plan.last_day)
+        free = self._free_days(plan, all_events, sources, day, today)
         # The best coverage at the servings the dinner would get.
         unused = await self._unused(household.id)
         by_stored = {recipe.id: recipe for recipe in stored}
@@ -2784,7 +2818,7 @@ class PlanService:
         plan, planned = await self._plan_day(household, plan_id, day)
         if day < today:
             raise unprocessable(PAST_DAY.format(day=day.isoformat(), today=today.isoformat()))
-        events = await self._events.list_between(household.id, plan.first_day, plan.last_day)
+        events, sources = await self._events_and_sources(household.id, plan.first_day, plan.last_day)
         kinds = {event.day: set() for event in events}
         for event in events:
             kinds[event.day].add(event.kind)
@@ -2811,7 +2845,7 @@ class PlanService:
                 freezer_servings = min(dinner.servings, MEAL_MAX)
             case "day":
                 chosen = choice.date
-                self._check_extra_day(plan, events, kinds, day, chosen, today, [eater.day for eater in eating])
+                self._check_extra_day(plan, sources, kinds, day, chosen, today, [eater.day for eater in eating])
             case _:
                 pass
 
@@ -2854,7 +2888,7 @@ class PlanService:
     def _check_extra_day(
         self,
         plan: StoredPlan,
-        events: Sequence[StoredEvent],
+        sources: Collection[date],
         kinds: Mapping[date, Collection[str]],
         day: date,
         chosen: date,
@@ -2871,9 +2905,7 @@ class PlanService:
         target = _day(plan, chosen)
         if target.leftovers_of is not None and chosen not in own_eaters:
             raise unprocessable(EXTRA_DAY_EATS_OTHERS.format(chosen=chosen.isoformat()))
-        if any(other.leftovers_of == chosen for other in plan.days) or any(
-            event.kind == "needLeftovers" and event.source_day == chosen for event in events
-        ):
+        if chosen in sources or any(other.leftovers_of == chosen for other in plan.days):
             raise unprocessable(EXTRA_DAY_IS_A_SOURCE.format(chosen=chosen.isoformat()))
 
     async def _with_new_sides(

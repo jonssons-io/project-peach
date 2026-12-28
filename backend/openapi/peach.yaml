@@ -394,11 +394,21 @@ components:
 
         *What is due when.* Each day of the active plan, from today on, that makes something: a cooking day's recipe
         and all its sides, and the sides that a leftovers day or a freezer day makes itself. Below, the cooking day is
-        the day that makes it. Each line of the recipe and of the side recipes, and each plain ingredient side with an amount,
-        whose ingredient can be frozen and has a `thawDaysAhead` gives one reminder moment, in the time zone Europe/Stockholm and fixed, never a setting: `thawDaysAhead` 1–7
-        is 18:00 that many days before the cooking day, 0 ("Samma dag") is 09:00 on the cooking day itself, and null
+        the day that makes it. Each line of the recipe and of the side recipes, and each plain ingredient side with an
+        amount, gives one reminder moment when its ingredient can be frozen, has a `thawDaysAhead`, and the cooking day
+        takes some of it from the freezer (next paragraph). The moment is in the time zone Europe/Stockholm and fixed,
+        never a setting: `thawDaysAhead` 1–7 is 18:00 that many days before the cooking day, 0 ("Samma dag") is 09:00 on the cooking day itself, and null
         gives none. A side eaten as leftovers is due on the day that makes it. A draft plan gives none. All
         the ingredients due at one moment, from one cooking day or several, are one reminder.
+
+
+        *Only what comes from the freezer* (#446). An ingredient is in a reminder only when the cooking day takes some of
+        it from the freezer, judged per ingredient and cooking day by the packs that day has: those in `packs`
+        (`PlannedPack`), on a leftovers day or a freezer day those for the sides it makes itself, whether they are
+        `deducted` or only claimed. Nothing is said about an ingredient that the household has to buy, also when the
+        freezer has a pack of it that the day doesn't take: one that is too big for the dinner, or that another day
+        takes (see **Freezer packs** in `Plan`). A draft takes nothing from the active plan's days here, since it isn't
+        confirmed. When nothing is left to thaw at a moment, there is no reminder and no calendar line.
 
 
         *Who gets it.* At a moment, every member of the household with `enabled` true (the default) who has at
@@ -426,10 +436,10 @@ components:
         `PlanDinner.servings` says on a cooking day: its own, plus those of the leftovers days that eat from it,
         and plus any extra servings a cooking day is cooked for (#70). A side's are the ones it is made for
         (`PlanSide`). Amounts of one ingredient
-        due at the same moment for different cooking days are added. **Not covered:** what the freezer holds. The
-        amount is the recipe's need, not the size of the packs the dinner claims (`PlanDinner.packs`), so a
-        `wholePack` ingredient can be thawed in a different amount than the reminder says, and an ingredient with
-        no pack in the freezer still gets its reminder.
+        due at the same moment for different cooking days are added, for the days that take it from the freezer.
+        **Not covered:** how much the freezer holds. The amount is the recipe's need, not the size of the packs the dinner takes (`PlanDinner.packs`), so a
+        `wholePack` ingredient can be thawed in a different amount than the reminder says, and so can one that the
+        freezer has only a part of.
 
 
         *At most once, never late.* Each moment of a household is sent at most once, also if the plan changes back and
@@ -441,8 +451,10 @@ components:
         *Changes.* What is sent is always what the active plan says when the moment comes: confirming a plan, a
         swap, a re-roll, setting or clearing a dinner, an event on a day, discarding or replacing the plan, and a
         change of an ingredient's `thawDaysAhead` move, replace or cancel pending reminders, and a reminder whose
-        ingredients are all gone by then is not sent. The reminders are reconciled within seconds of such a change,
-        and every minute regardless, which is also how punctual a push is: a push for 18:00 goes out between 18:00
+        ingredients are all gone by then is not sent. So do the packs: one that is added, changed or removed before the
+        moment adds or removes the reminder when it changes what the day takes. The reminders are reconciled within
+        seconds of a change to the plan or an ingredient, and every minute regardless, which is when a change to the
+        packs counts. That is also how punctual a push is: a push for 18:00 goes out between 18:00
         and about 18:01, and a backend that was down still sends it up to 30 minutes late, never later.
 
 
@@ -453,17 +465,13 @@ components:
         that day has no entry or there is no dinner calendar. Several cooking days that share a moment give one line. A
         member's `enabled` does not change it: the line is for the whole household. "A moment that has passed is
         skipped" applies to the push only: the line is written for every entry from today on, even when its push moment
-        has passed (it is there to be read), and it follows the plan like the entry does.
+        has passed (it is there to be read), and it follows the plan like the entry does. A change to the packs reaches it
+        within about five minutes.
 
 
         *The preference and devices.* `enabled` does not depend on devices: a user with no subscribed device, or
         whose devices are all gone, reads and saves it like anyone else, with no error. It is also not removed with a
         device.
-
-
-        *No pack, still a reminder.* The reminder follows the recipe's need, not the freezer: an ingredient the freezer
-        holds no pack of still gets its reminder, since what the recipe needs frozen is what the household was meant
-        to have.
       properties:
         enabled:
           type: boolean
@@ -2985,8 +2993,8 @@ components:
           eating day's own servings, the *standard servings*, for a day: the household's `defaultServings`, or those of
           the day's own `moreServings` event. A day is *free* when it is in the
           plan, from today on, has no event (a day with `noCooking` has rules of its own, see **Days without
-          cooking**), eats no other day's leftovers, is no other day's cooking day, and is
-          still to be proposed (`createPlan` and days proposed again because of an event), or is empty (re-roll and
+          cooking**), eats no other day's leftovers, is no other day's cooking day (that of a `needLeftovers`
+          event just after the plan's last day counts too), and is still to be proposed (`createPlan` and days proposed again because of an event), or is empty (re-roll and
           `setPlanDayDinner`: no dinner, not emptied by hand), and the sides it would make fit its time limit (see
           **Sides on days that eat leftovers**). So a hand-placed dinner and a day emptied by hand are
           never taken. The day after a leftovers day is planned as usual: there are no chains, and no leftovers day
@@ -3176,9 +3184,9 @@ components:
         - `moreServings`: the day's own servings.
 
         Events on days from today on can be added, changed and removed at any time, with or without a plan. A change
-        follows **When an event changes** below, on the event's date, and on its earlier date when it moves. Every
-        other day keeps its recipe and its sides, and when a day is proposed again the gaps are kept towards the days
-        on both sides. A cooking day's servings follow its leftovers days, and a leftovers day eats whatever its cooking
+        follows **When an event changes** below, on the event's date, on its earlier date when it moves, and sometimes on
+        the day a `needLeftovers` event takes leftovers from. Every other day keeps its recipe and its sides, and when a
+        day is proposed again the gaps are kept towards the days on both sides. A cooking day's servings follow its leftovers days, and a leftovers day eats whatever its cooking
         day cooks, as the plan is read.
 
         **When an event changes** (#373): adding, changing or removing an event keeps the day's dinner, unless the event
@@ -3192,6 +3200,12 @@ components:
              shorter, a dinner over the new limit is picked again, also if it was over the old one.
           3. There is no dinner to keep: the day is flagged `noSuitableOption` or is empty for another reason, or it
              was decided by a `noDinner` or `needLeftovers` event that is gone. A day emptied by hand stays empty.
+        - *The day a `needLeftovers` event takes leftovers from* has to cook (#457). When it eats another day's leftovers
+          without an event for them, or ready-made meals the planner gave it, it is proposed again too, whoever chose
+          that. The day whose leftovers it ate keeps its dinner and its sides, and is no longer cooked bigger for it. If
+          no recipe passes, the day still doesn't cook, and the event's day has no dinner. A dinner of its own stays, and
+          a day emptied by hand stays empty. It is the same when the event's date is after the plan's last day.
+          Removing the event later keeps the dinner the day got.
         - *What stays with a dinner:* its sides, its leftovers day and its extra, also one in the freezer, with the
           planned box and the day that has reserved it. The days it feeds don't change.
         - `moreServings` always keeps a cooking day's dinner. Its own servings become exactly the event's, or
@@ -6628,7 +6642,8 @@ paths:
           them.
 
         The draft and the active plan that have the day keep its dinner, and propose the day again only when the event
-        makes it necessary (see **When an event changes** in `Plan`).
+        makes it necessary (see **When an event changes** in `Plan`). The day a `needLeftovers` event takes leftovers
+        from is proposed again too, when it eats leftovers or ready-made meals itself.
       tags: [Events]
       requestBody:
         required: true
@@ -6668,8 +6683,8 @@ paths:
       description: >-
         The same rules as `createEvent`, checked as if the event were not there. An event on a day before today
         can't be changed (`422`). The event's old day and its new day each keep their dinner, and are proposed again only
-        when the change makes it necessary (see **When an event changes** in `Plan`). A change to only the note changes
-        no plan day.
+        when the change makes it necessary (see **When an event changes** in `Plan`), and so is the day a
+        `needLeftovers` event takes leftovers from, as in `createEvent`. A change to only the note changes no plan day.
       tags: [Events]
       requestBody:
         required: true
